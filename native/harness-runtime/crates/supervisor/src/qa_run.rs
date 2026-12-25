@@ -36,6 +36,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use state::canonical::{canonical_json, object_sha256, sha256_hex};
 use state::executions::{self, Change, Execution, KIND_QA, NewExecution, is_terminal};
+use state::saga::{self, BeginStep, SagaContour, StepState};
 use state::time::{iso_from_micros, iso_now, now_micros};
 
 use crate::container::{Checked, host_user, protected_inputs, removal_json};
@@ -549,6 +550,27 @@ impl Supervisor {
         });
         hooks_reach("qa.run:admitted")?;
         let execution = self.qa_intent(&mut connection, request, &qa, &admitted, &launch)?;
+        let bundle_payload = json!({
+            "dispatch_id": qa.dispatch_id,
+            "attempt": qa.attempt,
+            "plan_digest": admitted.checked.plan.plan_digest,
+            "command_count": qa.plan.commands().count(),
+        });
+        self.qa_saga_begin(&id, "build_bundle", &bundle_payload);
+        self.qa_saga_complete(
+            &id,
+            "build_bundle",
+            &json!({"plan_digest": admitted.checked.plan.plan_digest, "commands_dir": commands}),
+        );
+        self.qa_saga_begin(
+            &id,
+            "prepare_env",
+            &json!({
+                "dispatch_id": qa.dispatch_id,
+                "attempt": qa.attempt,
+                "run_root": admitted.room.run_root,
+            }),
+        );
         hooks_reach("qa.run:intent")?;
         let engine = self.engine(admitted.checked.plan.engine);
         let worker_image_id = observation.worker_image_id.clone().unwrap_or_default();
@@ -565,6 +587,11 @@ impl Supervisor {
         let sidecar = match ops::sidecar(engine.as_ref(), &spec, &base) {
             Ok(sidecar) => sidecar,
             Err(failure) => {
+                self.qa_saga_fail(
+                    &id,
+                    "prepare_env",
+                    &json!({"stage": failure.stage, "detail": failure.detail, "removals": failure.removals}),
+                );
                 let error = ErrorBody::new(
                     ErrorCode::EngineUnavailable,
                     FailureDomain::Infrastructure,
@@ -581,6 +608,7 @@ impl Supervisor {
                 return Err(error);
             }
         };
+        self.qa_saga_complete(&id, "prepare_env", &json!({"proxy_id": sidecar.proxy_id}));
         let receipt = self.qa_receipt(&mut connection, &execution, &sidecar)?;
         let stop = Arc::new(AtomicBool::new(false));
         guard(&self.inner.qa_stops).insert(id.clone(), Arc::clone(&stop));
@@ -730,6 +758,11 @@ impl Supervisor {
             mode: job.observation.mode,
             selinux: job.observation.selinux,
         };
+        self.qa_saga_begin(
+            id,
+            "run_stages",
+            &json!({"dispatch_id": job.execution.dispatch_id, "attempt": job.execution.attempt}),
+        );
         let outcome = match log_directory(&job.commands) {
             Ok(()) => {
                 let runner = Runner {
@@ -748,6 +781,10 @@ impl Supervisor {
             }
             Err(err) => Err(err.to_string()),
         };
+        match &outcome {
+            Ok(result) => self.qa_saga_complete(id, "run_stages", &result.to_json()),
+            Err(reason) => self.qa_saga_fail(id, "run_stages", &json!({"detail": reason})),
+        }
         let mut exit = match &outcome {
             Ok(outcome) => outcome.to_json(),
             Err(reason) => {
@@ -766,6 +803,7 @@ impl Supervisor {
         };
         exit["source"] = json!("qa-runner");
         exit["ended_at"] = json!(iso_now());
+        self.qa_saga_begin(id, "collect_evidence", &json!({"source": "qa-runner"}));
         let facts = json!({"source": "qa-runner", "stopped_by": exit["stopped_by"]});
         let mut recorded = false;
         for _ in 0..5 {
@@ -791,6 +829,15 @@ impl Supervisor {
         }
         if recorded {
             self.remove_after_exit(engine.as_ref(), &job.execution);
+            self.qa_saga_complete(id, "collect_evidence", &facts);
+            self.qa_saga_begin(id, "cleanup", &json!({"execution_id": id}));
+            self.qa_saga_complete(id, "cleanup", &json!({"removed": true}));
+        } else {
+            self.qa_saga_fail(
+                id,
+                "collect_evidence",
+                &json!({"detail": "execution already terminal or unavailable"}),
+            );
         }
     }
 
@@ -886,7 +933,21 @@ impl Supervisor {
                        "kill": {"ok": killed, "detail": kill}})
             })
             .collect();
+        self.qa_saga_begin(&execution.id, "cleanup", &json!({"source": "reconcile"}));
         let removal = ops::remove(engine.as_ref(), &objects);
+        if removal.failed.is_empty() {
+            self.qa_saga_complete(
+                &execution.id,
+                "cleanup",
+                &json!({"source": "reconcile", "objects": objects.len()}),
+            );
+        } else {
+            self.qa_saga_fail(
+                &execution.id,
+                "cleanup",
+                &json!({"source": "reconcile", "teardown": removal_json(&removal)}),
+            );
+        }
         let groups = execution
             .launch
             .get("groups")
@@ -947,6 +1008,111 @@ impl Supervisor {
         )?;
         fail_operation(&tx, &current.id, &error, &at)?;
         sql(tx.commit())
+    }
+
+    fn qa_saga_tx<F>(&self, op: F)
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>, &str) -> Result<(), ErrorBody>,
+    {
+        let state = match self.state() {
+            Ok(state) => state,
+            Err(err) => {
+                tracing::warn!(
+                    target: "harness.runtime.supervisor.qa_run",
+                    event = "supervisor.qa_saga_step_failed",
+                    stage = "state",
+                    error = %err.message,
+                    "failed to resolve state directory for qa_run saga step"
+                );
+                return;
+            }
+        };
+        let mut conn = match executions::connect(state) {
+            Ok(conn) => conn,
+            Err(err) => {
+                tracing::warn!(
+                    target: "harness.runtime.supervisor.qa_run",
+                    event = "supervisor.qa_saga_step_failed",
+                    stage = "connect",
+                    error = %err.message,
+                    "failed to connect to runtime store for qa_run saga step"
+                );
+                return;
+            }
+        };
+        let tx = match saga::begin(&mut conn) {
+            Ok(tx) => tx,
+            Err(err) => {
+                tracing::warn!(
+                    target: "harness.runtime.supervisor.qa_run",
+                    event = "supervisor.qa_saga_step_failed",
+                    stage = "begin",
+                    error = %err.message,
+                    "failed to start transaction for qa_run saga step"
+                );
+                return;
+            }
+        };
+        let at = iso_now();
+        if let Err(err) = op(&tx, &at) {
+            tracing::warn!(
+                target: "harness.runtime.supervisor.qa_run",
+                event = "supervisor.qa_saga_step_failed",
+                stage = "step",
+                error = %err.message,
+                "failed to record qa_run saga step"
+            );
+            return;
+        }
+        if let Err(err) = tx.commit() {
+            tracing::warn!(
+                target: "harness.runtime.supervisor.qa_run",
+                event = "supervisor.qa_saga_step_failed",
+                stage = "commit",
+                error = %err,
+                "failed to commit qa_run saga step"
+            );
+        }
+    }
+
+    fn qa_saga_begin(&self, saga_id: &str, step_name: &str, payload: &Value) {
+        let key = format!("{saga_id}:qa:{step_name}");
+        self.qa_saga_tx(|tx, at| {
+            let spec = BeginStep {
+                step_id: &key,
+                saga_id,
+                contour: SagaContour::QaRun,
+                step_name,
+                idempotency_key: &key,
+                payload,
+            };
+            let _ = saga::begin_or_resume(tx, &spec, at)?;
+            Ok(())
+        });
+    }
+
+    fn qa_saga_complete(&self, saga_id: &str, step_name: &str, result: &Value) {
+        let key = format!("{saga_id}:qa:{step_name}");
+        self.qa_saga_tx(|tx, at| {
+            if let Some(existing) = saga::load_by_key(tx, &key)?
+                && matches!(existing.state, StepState::Pending | StepState::Running)
+            {
+                saga::complete_step(tx, &existing, result, at)?;
+            }
+            Ok(())
+        });
+    }
+
+    fn qa_saga_fail(&self, saga_id: &str, step_name: &str, error: &Value) {
+        let key = format!("{saga_id}:qa:{step_name}");
+        self.qa_saga_tx(|tx, at| {
+            if let Some(existing) = saga::load_by_key(tx, &key)?
+                && matches!(existing.state, StepState::Pending | StepState::Running)
+            {
+                saga::fail_step(tx, &existing, error, at)?;
+            }
+            Ok(())
+        });
     }
 }
 

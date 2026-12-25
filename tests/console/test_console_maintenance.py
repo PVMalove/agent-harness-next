@@ -50,7 +50,10 @@ def test_the_maintenance_view_survives_its_json_payload(tmp_path: Path) -> None:
     view = MaintenanceView(
         soft,
         hard,
-        [WorktreeFact(tree, "feature/x", 2, ""), WorktreeFact(tmp_path, None, None, "x")],
+        [
+            WorktreeFact(tree, "feature/x", 2, ""),
+            WorktreeFact(tmp_path, None, None, "x"),
+        ],
         tree_sizes={tree: Size(5, 2)},
     )
     payload = json.loads(json.dumps(view.to_payload()))
@@ -95,7 +98,9 @@ def test_a_streaming_runner_gets_the_live_output_callback(tmp_path: Path) -> Non
     assert seen == ["part"] and (run.phase, run.stdout) == ("completed", "part")
 
 
-def test_path_size_counts_regular_files_without_following_symlinks(tmp_path: Path) -> None:
+def test_path_size_counts_regular_files_without_following_symlinks(
+    tmp_path: Path,
+) -> None:
     from harness.console.kernel.maintenance import path_size
 
     root = tmp_path / "tree"
@@ -112,11 +117,19 @@ def test_path_size_counts_regular_files_without_following_symlinks(tmp_path: Pat
 
     size = path_size(root)
     assert (size.bytes, size.files) == (117, 3)
-    assert (path_size(root / "top.txt").bytes, path_size(root / "top.txt").files) == (10, 1)
-    assert (path_size(root / "link-dir").bytes, path_size(root / "link-dir").files) == (0, 0)
+    assert (path_size(root / "top.txt").bytes, path_size(root / "top.txt").files) == (
+        10,
+        1,
+    )
+    assert (path_size(root / "link-dir").bytes, path_size(root / "link-dir").files) == (
+        0,
+        0,
+    )
 
 
-def test_one_maintenance_load_sizes_each_path_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_one_maintenance_load_sizes_each_path_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from harness.console.kernel import maintenance
 
     calls: list[Path] = []

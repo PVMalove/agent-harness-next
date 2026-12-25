@@ -335,14 +335,20 @@ def _run_policy_chain(
             and _clean_assessment(repo, state["batch"], _assessed_candidate(state))
         ):
             dispatch = state["dispatch"]
-            role = batch_writer_role(state["batch"]) if next_action == "developer" else next_action
+            role = (
+                batch_writer_role(state["batch"])
+                if next_action == "developer"
+                else next_action
+            )
             prepared = create_dispatch(
                 argparse.Namespace(
                     repo=str(repo),
                     state_dir=state_dir,
                     batch=batch_id,
                     role=role,
-                    runtime=None if role in SPECIALIST_WRITER_ROLES else dispatch.get("resolved_runtime"),
+                    runtime=None
+                    if role in SPECIALIST_WRITER_ROLES
+                    else dispatch.get("resolved_runtime"),
                     purpose="work",
                     candidate_commit=_assessed_candidate(state)
                     if next_action == "qa"

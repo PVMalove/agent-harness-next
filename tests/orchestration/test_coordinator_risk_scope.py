@@ -316,7 +316,9 @@ class CoordinatorRiskScopeTests(CoordinatorRetryRoutingBase):
                 blockers={"status": "present", "details": "worker transport failed"},
             ),
         )
-        with self.assertRaisesRegex(coordinator.CoordinatorError, "planned writer messaging-integration"):
+        with self.assertRaisesRegex(
+            coordinator.CoordinatorError, "planned writer messaging-integration"
+        ):
             self._decide(batch_id, "retry", retry_role="developer")
         self._decide(batch_id, "retry", reason_category="transport")
 
@@ -697,4 +699,3 @@ class CoordinatorRiskScopeTests(CoordinatorRetryRoutingBase):
         with self.assertRaises(coordinator.CoordinatorError) as refused:
             self._auto_dispatch("developer")
         self.assertIn("--approved-by", refused.exception.remedy)
-

@@ -160,7 +160,9 @@ REVIEW_FINDING_OBSTACLES = (
     "the review recommendation is not accept",
 )
 # A `path:line` or `path:first-last` reference in a finding's text, such as `seed.rs:468-477`.
-LOCATION = re.compile(r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?")
+LOCATION = re.compile(
+    r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?"
+)
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
     "uncovered, unclosed, open or outside the approved scope"
@@ -539,9 +541,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
     """The stop for a pytest plan stage that ended with exit code 4, a usage error before any
     test ran (no I/O, issue #1272): the stage's frozen configuration failed, not the code."""
     failed = [
-        row
-        for row in _plan_checks(report, dispatch)
-        if is_pytest_usage_error_row(row)
+        row for row in _plan_checks(report, dispatch) if is_pytest_usage_error_row(row)
     ]
     if not failed:
         return None
@@ -581,7 +581,9 @@ def _narrowed_source(dispatch: JsonObject) -> str | None:
     """The dispatch whose report a narrowed retry brief re-runs; ``None`` for any other brief."""
     section = dispatch.get("carried_items")
     items = (
-        section.get(carried_items.INCOMPLETE_ITEM) if isinstance(section, dict) else None
+        section.get(carried_items.INCOMPLETE_ITEM)
+        if isinstance(section, dict)
+        else None
     )
     for item in items if isinstance(items, list) else []:
         source = item.get("source") if isinstance(item, dict) else None
@@ -937,7 +939,10 @@ def deferred_evidence_stop(
         spec.get("blockers")
     ):
         return None
-    if standards.get("severity") in {"warning", "blocker"} or spec.get("severity") == "blocker":
+    if (
+        standards.get("severity") in {"warning", "blocker"}
+        or spec.get("severity") == "blocker"
+    ):
         return None
     rows = spec.get("criteria")
     if isinstance(rows, list) and any(
@@ -1018,7 +1023,9 @@ def report_stop(
             auto_retry_min_severity=auto_retry_min_severity,
             repeated=[
                 str(row["stage_id"])
-                for row in _repeated_failures(report, dispatch, earlier, identical=False)
+                for row in _repeated_failures(
+                    report, dispatch, earlier, identical=False
+                )
             ],
         )
         or repeated_stop(report, dispatch, earlier)
@@ -1044,7 +1051,9 @@ def earlier_reports(
         entries = entries[: ids.index(dispatch.get("dispatch_id"))]
     found = []
     for entry in reversed(entries):
-        if entry.get("state") != "reported" or not isinstance(entry.get("decision"), dict):
+        if entry.get("state") != "reported" or not isinstance(
+            entry.get("decision"), dict
+        ):
             continue
         try:
             found.append(
@@ -1665,7 +1674,7 @@ def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CoordinatorError(
             f"--ticket-rca-file {path} is not a readable JSON file: {exc}",
-            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from the bug ticket and run "
+            remedy='write {"ticket", "labels", "root_cause"} from the bug ticket and run '
             "batch auto-decide again",
         ) from exc
     if (
@@ -1677,8 +1686,8 @@ def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
         or not isinstance(document["root_cause"], str)
     ):
         raise CoordinatorError(
-            f"--ticket-rca-file {path} must be {{\"ticket\": str, \"labels\": [str], "
-            "\"root_cause\": str}",
+            f'--ticket-rca-file {path} must be {{"ticket": str, "labels": [str], '
+            '"root_cause": str}',
             remedy="write the ticket, its labels and its verbatim Root cause section",
         )
     return document, hashlib.sha256(raw).hexdigest()
@@ -1731,7 +1740,7 @@ def confirm_cause(
         raise CoordinatorError(
             "confirming the cause of a diagnostician report under approval_policy auto needs "
             "the ticket RCA",
-            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from `gh issue view` of the "
+            remedy='write {"ticket", "labels", "root_cause"} from `gh issue view` of the '
             "bug ticket to a file and run batch auto-decide again with --ticket-rca-file",
         )
     rca, digest = found
@@ -1746,7 +1755,9 @@ def confirm_cause(
     if cause.get("source") != "ticket-rca" or normalize_cause(
         str(cause.get("statement", ""))
     ) != normalize_cause(rca["root_cause"]):
-        return stop("rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest)
+        return stop(
+            "rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest
+        )
     return {"rca_match": True, "ticket_rca_sha256": digest}
 
 
@@ -1896,7 +1907,12 @@ _AUTOPILOT_PROFILES: dict[str, AutopilotProfileRules] = {
         profile="prod",
         allowed_failure_actions=frozenset({"stop", "defer"}),
         blocked_risk_triggers=frozenset(
-            {"authorization-security", "data-migration", "schema-change", "transactions"}
+            {
+                "authorization-security",
+                "data-migration",
+                "schema-change",
+                "transactions",
+            }
         ),
     ),
 }
@@ -2024,9 +2040,7 @@ def evaluate_platform_breaker(
         )
     anchor = max(obs.timestamp_secs for obs in infra) if now_secs is None else now_secs
     window_start = anchor - window_seconds
-    in_window = [
-        obs for obs in infra if window_start <= obs.timestamp_secs <= anchor
-    ]
+    in_window = [obs for obs in infra if window_start <= obs.timestamp_secs <= anchor]
     batches = tuple(sorted({obs.batch_id for obs in in_window}))
     tripped = len(batches) >= failure_threshold
     return PlatformBreakerResult(

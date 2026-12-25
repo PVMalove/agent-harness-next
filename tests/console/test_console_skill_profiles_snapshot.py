@@ -53,17 +53,22 @@ def _project(tmp_path: Path, config: object | None = CONFIG) -> Path:
     (repo / "CLAUDE.md").write_text("# Claude\n\nRules.\n", encoding="utf-8")
     (repo / "AGENTS.md").write_text("# Agents\n\nRules for agents.\n", encoding="utf-8")
     (repo / ".claude/rules").mkdir(parents=True)
-    (repo / ".claude/rules/style.md").write_text("Write short sentences.\n", encoding="utf-8")
+    (repo / ".claude/rules/style.md").write_text(
+        "Write short sentences.\n", encoding="utf-8"
+    )
     if config is not None:
         (repo / ".harness/skill-profiles.json").write_text(
-            json.dumps(config) if not isinstance(config, str) else config, encoding="utf-8"
+            json.dumps(config) if not isinstance(config, str) else config,
+            encoding="utf-8",
         )
     return repo
 
 
 def _whole(service: ScreenService) -> tuple[dict[str, object], dict[str, object]]:
     async def scenario() -> tuple[dict[str, object], dict[str, object]]:
-        raw = await respond(json.dumps({"id": 1, "type": "skill_profiles.snapshot"}), service)
+        raw = await respond(
+            json.dumps({"id": 1, "type": "skill_profiles.snapshot"}), service
+        )
         assert len(raw.encode("utf-8")) < MESSAGE_LIMIT
         first = json.loads(raw)
         assert first["ok"] is True, first
@@ -116,11 +121,28 @@ def test_a_valid_profile_file_is_served_with_its_dependencies_and_estimate(
     assert payload["roles"] == ["developer", "qa"]
     assert payload["assignments"] == [
         {"scope": "interactive", "role": None, "profile": "core", "effective": "core"},
-        {"scope": "worker.default", "role": None, "profile": "core", "effective": "core"},
-        {"scope": "worker.roles.developer", "role": "developer", "profile": None, "effective": "core"},
-        {"scope": "worker.roles.qa", "role": "qa", "profile": "review", "effective": "review"},
+        {
+            "scope": "worker.default",
+            "role": None,
+            "profile": "core",
+            "effective": "core",
+        },
+        {
+            "scope": "worker.roles.developer",
+            "role": "developer",
+            "profile": None,
+            "effective": "core",
+        },
+        {
+            "scope": "worker.roles.qa",
+            "role": "qa",
+            "profile": "review",
+            "effective": "review",
+        },
     ]
-    skills = {item["name"]: item for item in cast(list[dict[str, object]], payload["skills"])}
+    skills = {
+        item["name"]: item for item in cast(list[dict[str, object]], payload["skills"])
+    }
     assert list(skills) == ["alpha", "beta", "gamma"]
     assert (skills["alpha"]["hard"], skills["alpha"]["soft"]) == (["beta"], ["gamma"])
     assert (skills["gamma"]["hard"], skills["gamma"]["soft"]) == ([], ["alpha"])
@@ -131,18 +153,37 @@ def test_a_valid_profile_file_is_served_with_its_dependencies_and_estimate(
     context = cast(dict[str, object], payload["context"])
     served = cast(list[dict[str, object]], context["cells"])
     assert [
-        (cell["runtime"], cell["scope"], cell["profile"], cell["total_tokens"], cell["budget_tokens"])
+        (
+            cell["runtime"],
+            cell["scope"],
+            cell["profile"],
+            cell["total_tokens"],
+            cell["budget_tokens"],
+        )
         for cell in served
     ] == [
-        (cell["runtime"], cell["scope"], cell["profile"], cell["total_tokens"], cell["budget_tokens"])
+        (
+            cell["runtime"],
+            cell["scope"],
+            cell["profile"],
+            cell["total_tokens"],
+            cell["budget_tokens"],
+        )
         for cell in cells
     ]
     assert all("sources" not in cell for cell in served)
-    full = next(cell for cell in served if cell["runtime"] == "claude" and cell["scope"] == "full")
+    full = next(
+        cell
+        for cell in served
+        if cell["runtime"] == "claude" and cell["scope"] == "full"
+    )
     by_kind = cast(dict[str, int], full["by_kind"])
     assert sum(by_kind.values()) == full["total_tokens"] and by_kind["skill"] > 0
     base = cast(dict[str, dict[str, int]], context["base"])["claude"]
-    tokens = {name: cast(dict[str, int], item["tokens"])["claude"] for name, item in skills.items()}
+    tokens = {
+        name: cast(dict[str, int], item["tokens"])["claude"]
+        for name, item in skills.items()
+    }
     assert sum(base.values()) + sum(tokens.values()) == full["total_tokens"]
     assert context["context_window_tokens"] == 200000
 
@@ -161,7 +202,10 @@ def test_the_lock_state_follows_the_built_profiles(tmp_path: Path) -> None:
 
 
 def test_a_missing_hard_dependency_is_a_resolver_error(tmp_path: Path) -> None:
-    config = {**CONFIG, "profiles": {"core": {"skills": ["alpha"]}, "review": {"skills": ["gamma"]}}}
+    config = {
+        **CONFIG,
+        "profiles": {"core": {"skills": ["alpha"]}, "review": {"skills": ["gamma"]}},
+    }
     repo = _project(tmp_path, config)
 
     payload = collect_skill_profiles(repo)
@@ -170,7 +214,9 @@ def test_a_missing_hard_dependency_is_a_resolver_error(tmp_path: Path) -> None:
         "profile 'core': skill 'alpha' references ../beta/ but 'beta' is not in the profile"
     ]
     assert cast(dict[str, object], payload["lock"])["state"] == "unchecked"
-    cells = cast(list[dict[str, object]], cast(dict[str, object], payload["context"])["cells"])
+    cells = cast(
+        list[dict[str, object]], cast(dict[str, object], payload["context"])["cells"]
+    )
     assert {cell["scope"] for cell in cells} == {"full"}
 
 
@@ -185,7 +231,12 @@ def test_without_a_profile_file_the_full_set_is_measured(tmp_path: Path) -> None
     assert payload["assignments"] == [
         {"scope": "interactive", "role": None, "profile": None, "effective": None},
         {"scope": "worker.default", "role": None, "profile": None, "effective": None},
-        {"scope": "worker.roles.developer", "role": "developer", "profile": None, "effective": None},
+        {
+            "scope": "worker.roles.developer",
+            "role": "developer",
+            "profile": None,
+            "effective": None,
+        },
         {"scope": "worker.roles.qa", "role": "qa", "profile": None, "effective": None},
     ]
     assert len(cast(list[object], payload["skills"])) == 3
@@ -220,7 +271,9 @@ def test_the_reply_is_cached_until_forced(tmp_path: Path) -> None:
             {"type": "skill_profiles.snapshot", "force": True},
             {"type": "skill_profiles.snapshot", "online": True},
         ):
-            replies.append(json.loads(await respond(json.dumps({"id": 1, **request}), service)))
+            replies.append(
+                json.loads(await respond(json.dumps({"id": 1, **request}), service))
+            )
         return replies
 
     first, second, forced, unknown = asyncio.run(scenario())

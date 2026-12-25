@@ -131,7 +131,9 @@ def test_format_log_details_renders_pretty_json_and_exception_without_ansi() -> 
     details = format_log_details(entry)
     plain = plain_log_details(entry)
     assert not _ANSI_RE.search(plain)
-    assert json.dumps({"attempt": 3}, ensure_ascii=False, indent=2)[1:-1].strip() in plain
+    assert (
+        json.dumps({"attempt": 3}, ensure_ascii=False, indent=2)[1:-1].strip() in plain
+    )
     assert "ValueError: bad input" in plain
     assert any(
         brand.PALETTE["error"] in str(span.style)
@@ -250,4 +252,3 @@ def test_build_saga_tree_groups_by_saga_id_and_tracks_worst_status() -> None:
     assert node.status == "warn"
     assert node.steps == ("step-1", "step-2")
     assert node.ticket == "#1594"
-

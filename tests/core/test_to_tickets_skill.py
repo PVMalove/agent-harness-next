@@ -108,7 +108,12 @@ def test_repeat_acceptance_review_reads_current_tickets_and_exits() -> None:
     assert f"`{REVIEW}`" in check
     assert "return before decomposition" in check
     review = _section(TICKETS / REVIEW, "Review published tickets")
-    for marker in ("current tracker", "open and closed", "report incomplete coverage", "read-only"):
+    for marker in (
+        "current tracker",
+        "open and closed",
+        "report incomplete coverage",
+        "read-only",
+    ):
         assert marker in review
 
 

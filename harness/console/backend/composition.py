@@ -189,6 +189,7 @@ def screen_service(
 
         def bugfix(_repo: Path, /) -> JsonObject:
             return bugfix_reader.bugfix()
+
     return ScreenService(
         repo,
         ttl=ttl,
@@ -373,7 +374,9 @@ def roster_commits(
 
     async def count(batch_id: str) -> Mapping[str, int] | None:
         try:
-            return await asyncio.to_thread(read_dispatch_commits, repo, batch_id, run_git, cache)
+            return await asyncio.to_thread(
+                read_dispatch_commits, repo, batch_id, run_git, cache
+            )
         except LedgerUnavailable as exc:
             raise WorkerLedgerUnavailable(str(exc)) from None
 

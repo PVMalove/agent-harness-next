@@ -107,7 +107,11 @@ def _observe_pair(
 
 
 def _pair_plan(
-    repo: Path, root: Path, ledger: LifecycleLedger, record: JsonObject, pair: JsonObject
+    repo: Path,
+    root: Path,
+    ledger: LifecycleLedger,
+    record: JsonObject,
+    pair: JsonObject,
 ) -> tuple[str, JsonObject | None]:
     """The QA selection the recorded pair requires and, for ``ticket-diff`` or ``ticket-impact``,
     the scoped plan built from the source batch's frozen fields, as ``qa`` dispatches build it.
@@ -282,7 +286,9 @@ def _verified_generated(
             and _valid_result(root, result)
             and (
                 not require_verdict
-                or not open_state_repository(root).capabilities.supports_qa_evidence_verdicts
+                or not open_state_repository(
+                    root
+                ).capabilities.supports_qa_evidence_verdicts
                 or _recorded_verdict(root, request_id).get("verdict")
                 == QaEvidenceVerdict.OK
             )
@@ -306,7 +312,9 @@ def _pair_verdict(
 
     The answer carries ``pair_verdict``, or ``pair_verdict_reason`` when the runtime cannot
     answer; a later local QA of the same request records the verdict then."""
-    if not open_state_repository(root, ledger=ledger).capabilities.supports_qa_evidence_verdicts:
+    if not open_state_repository(
+        root, ledger=ledger
+    ).capabilities.supports_qa_evidence_verdicts:
         return {}
     request_id = result["request_id"]
     with _ledger_lock(ledger):
@@ -528,9 +536,11 @@ def integration_local_qa(args: argparse.Namespace) -> JsonObject:
         if state_view.exists(path):
             request = read_state_record(root, path, "local QA request")
             pinned = request.get("verification_plan")
-            if request.get("members") != members or (
-                None if pinned is None else verification_plan.plan_sha256(pinned)
-            ) != members["verification_plan_sha256"]:
+            if (
+                request.get("members") != members
+                or (None if pinned is None else verification_plan.plan_sha256(pinned))
+                != members["verification_plan_sha256"]
+            ):
                 raise CoordinatorError(
                     "local QA request failed integrity check",
                     remedy="restore the immutable request from trusted evidence",

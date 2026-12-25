@@ -70,7 +70,9 @@ class UpdateHarnessFacts:
         if drift is not None and not isinstance(drift, dict):
             raise ValueError("update harness drift")
         target = found["store_target_schema"]
-        if target is not None and (isinstance(target, bool) or not isinstance(target, int)):
+        if target is not None and (
+            isinstance(target, bool) or not isinstance(target, int)
+        ):
             raise ValueError("update harness store target schema")
         store = found["store"]
         return cls(

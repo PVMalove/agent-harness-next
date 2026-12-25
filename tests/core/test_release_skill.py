@@ -57,7 +57,9 @@ def test_plan_without_fragments_stops_with_nothing_to_release(tmp_path: Path) ->
     assert result.stdout == ""
 
 
-def test_plan_stops_on_ambiguous_root_version_files_and_names_both(tmp_path: Path) -> None:
+def test_plan_stops_on_ambiguous_root_version_files_and_names_both(
+    tmp_path: Path,
+) -> None:
     repo = _repo(
         tmp_path,
         {
@@ -75,7 +77,9 @@ def test_plan_stops_on_ambiguous_root_version_files_and_names_both(tmp_path: Pat
     assert "package.json" in result.stderr
 
 
-def test_plan_shows_the_computed_version_and_fragments_without_writing(tmp_path: Path) -> None:
+def test_plan_shows_the_computed_version_and_fragments_without_writing(
+    tmp_path: Path,
+) -> None:
     repo = _repo(
         tmp_path,
         {
@@ -94,26 +98,37 @@ def test_plan_shows_the_computed_version_and_fragments_without_writing(tmp_path:
     assert plan["version"] == "2.3.0"
     assert plan["version_files"] == ["harness/VERSION", "pyproject.toml"]
     assert plan["changelog"] == "CHANGELOG.md"
-    assert [(item["issue"], item["bump"], item["category"]) for item in plan["fragments"]] == [
+    assert [
+        (item["issue"], item["bump"], item["category"]) for item in plan["fragments"]
+    ] == [
         (10, "patch", "Fixed"),
         (12, "minor", "Added"),
     ]
     assert plan["fragments"][0]["path"] == "changelog.d/10.md"
     assert plan["fragments"][1]["text"] == "- **New:** Added. (#12)"
-    assert {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()} == before
+    assert {
+        path: path.read_bytes() for path in repo.rglob("*") if path.is_file()
+    } == before
 
 
 def test_apply_refuses_a_version_that_differs_from_the_plan_and_changes_nothing(
     tmp_path: Path,
 ) -> None:
-    repo = _repo(tmp_path, {**BASE, "changelog.d/10.md": _fragment("patch", "Fixed", "- Fix. (#10)")})
+    repo = _repo(
+        tmp_path,
+        {**BASE, "changelog.d/10.md": _fragment("patch", "Fixed", "- Fix. (#10)")},
+    )
     before = {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()}
 
-    result = _run("apply", "--repo", str(repo), "--version", "2.3.0", "--date", "2026-12-21")
+    result = _run(
+        "apply", "--repo", str(repo), "--version", "2.3.0", "--date", "2026-12-21"
+    )
 
     assert result.returncode == 1
     assert "2.2.4" in result.stderr
-    assert {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()} == before
+    assert {
+        path: path.read_bytes() for path in repo.rglob("*") if path.is_file()
+    } == before
 
 
 def test_apply_assembles_the_section_removes_fragments_and_bumps_every_version_file(
@@ -124,11 +139,15 @@ def test_apply_assembles_the_section_removes_fragments_and_bumps_every_version_f
         {
             **BASE,
             "changelog.d/10.md": _fragment("patch", "Fixed", "- **Fix:** Fixed. (#10)"),
-            "changelog.d/11.md": _fragment("patch", "Changed", "- **Change:** Changed. (#11)"),
+            "changelog.d/11.md": _fragment(
+                "patch", "Changed", "- **Change:** Changed. (#11)"
+            ),
         },
     )
 
-    result = _run("apply", "--repo", str(repo), "--version", "2.2.4", "--date", "2026-12-21")
+    result = _run(
+        "apply", "--repo", str(repo), "--version", "2.2.4", "--date", "2026-12-21"
+    )
 
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
@@ -144,7 +163,9 @@ def test_apply_assembles_the_section_removes_fragments_and_bumps_every_version_f
     assert 'version = "2.2.4"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
 
 
-def test_apply_stops_on_divergent_version_files_and_lists_their_values(tmp_path: Path) -> None:
+def test_apply_stops_on_divergent_version_files_and_lists_their_values(
+    tmp_path: Path,
+) -> None:
     repo = _repo(
         tmp_path,
         {
@@ -154,7 +175,9 @@ def test_apply_stops_on_divergent_version_files_and_lists_their_values(tmp_path:
         },
     )
 
-    result = _run("apply", "--repo", str(repo), "--version", "2.2.4", "--date", "2026-12-21")
+    result = _run(
+        "apply", "--repo", str(repo), "--version", "2.2.4", "--date", "2026-12-21"
+    )
 
     assert result.returncode == 1
     assert "harness/VERSION=2.2.3" in result.stderr
@@ -214,9 +237,15 @@ def test_release_pr_title_is_exactly_the_ticket_title_that_ci_recognizes() -> No
     assert "--title '<title>' --label pr::ticket" not in pr
     for page in ("site/docs/skills/release.md", "site/docs/skills/release.en.md"):
         assert "<ticket-title>" in (ROOT / page).read_text(encoding="utf-8"), page
-    releases_ru = " ".join((ROOT / "site/docs/agents/releases.md").read_text(encoding="utf-8").split())
-    assert "Заголовок PR выпуска в точности совпадает с заголовком тикета" in releases_ru
-    releases_en = " ".join((ROOT / "site/docs/agents/releases.en.md").read_text(encoding="utf-8").split())
+    releases_ru = " ".join(
+        (ROOT / "site/docs/agents/releases.md").read_text(encoding="utf-8").split()
+    )
+    assert (
+        "Заголовок PR выпуска в точности совпадает с заголовком тикета" in releases_ru
+    )
+    releases_en = " ".join(
+        (ROOT / "site/docs/agents/releases.en.md").read_text(encoding="utf-8").split()
+    )
     assert "The release PR title is exactly the ticket title" in releases_en
 
 
@@ -246,4 +275,7 @@ def test_release_offers_the_sync_pr_chain_after_the_merge_and_the_tag() -> None:
 def test_engineering_suite_ships_the_release_skill_and_its_script() -> None:
     files = package_files(["engineering-suite"])
     for relative in ("release/SKILL.md", "release/scripts/release_cut.py"):
-        assert files[f".harness/skills/{relative}"] == (SKILL_DIR.parent / relative).read_bytes()
+        assert (
+            files[f".harness/skills/{relative}"]
+            == (SKILL_DIR.parent / relative).read_bytes()
+        )

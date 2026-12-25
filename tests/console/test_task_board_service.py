@@ -360,7 +360,9 @@ def test_screen_service_without_a_board_is_not_found(tmp_path: Path) -> None:
         asyncio.run(screens_without.task_board_specs())
 
 
-def test_board_prompt_takes_the_blocks_of_the_project_prompt_file(tmp_path: Path) -> None:
+def test_board_prompt_takes_the_blocks_of_the_project_prompt_file(
+    tmp_path: Path,
+) -> None:
     reader, clock = FakeReader(), Clock()
     sut = TaskBoardService(tmp_path, clock=clock, reader=reader, ledger=_ledger)  # type: ignore[arg-type]
     template = tmp_path / ".harness" / "instructions" / "agent-prompt.md"
@@ -385,5 +387,7 @@ def test_board_prompt_takes_the_blocks_of_the_project_prompt_file(tmp_path: Path
         "\n\nARCHITECTURE INVARIANTS (MANDATORY):\n- One writer per entity.\n- No force push.\n"
         "### Storage\n# a shell comment\n- WAL only.\n\nIMPLEMENTATION DISCIPLINE:"
     ) in prompt
-    assert prompt.endswith("\n\nIMPLEMENTATION DISCIPLINE:\nRead the approved ADR first.")
+    assert prompt.endswith(
+        "\n\nIMPLEMENTATION DISCIPLINE:\nRead the approved ADR first."
+    )
     assert "Intro text." not in prompt

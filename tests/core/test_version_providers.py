@@ -68,7 +68,9 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_version_provider_reads_and_writes_only_the_version(tmp_path: Path, case: str) -> None:
+def test_version_provider_reads_and_writes_only_the_version(
+    tmp_path: Path, case: str
+) -> None:
     name, before, after = CASES[case]
     path = tmp_path / name
     path.write_bytes(before.encode("utf-8"))
@@ -81,7 +83,9 @@ def test_version_provider_reads_and_writes_only_the_version(tmp_path: Path, case
     assert provider.read(path) == "1.3.0"
 
 
-def test_version_provider_rejects_non_semver_write_without_touching_file(tmp_path: Path) -> None:
+def test_version_provider_rejects_non_semver_write_without_touching_file(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "VERSION"
     path.write_text("1.2.3\n", encoding="utf-8")
 
@@ -99,17 +103,25 @@ def test_version_provider_rejects_non_semver_read(tmp_path: Path) -> None:
         provider_for(path).read(path)
 
 
-def test_version_provider_pyproject_dynamic_version_is_not_found(tmp_path: Path) -> None:
+def test_version_provider_pyproject_dynamic_version_is_not_found(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "pyproject.toml"
-    path.write_text('[project]\nname = "demo"\ndynamic = ["version"]\n', encoding="utf-8")
+    path.write_text(
+        '[project]\nname = "demo"\ndynamic = ["version"]\n', encoding="utf-8"
+    )
 
     with pytest.raises(VersionNotFoundError):
         provider_for(path).read(path)
 
 
-def test_version_provider_package_json_nested_version_only_is_not_found(tmp_path: Path) -> None:
+def test_version_provider_package_json_nested_version_only_is_not_found(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "package.json"
-    path.write_text('{"name": "demo", "engines": {"version": "1.2.3"}}', encoding="utf-8")
+    path.write_text(
+        '{"name": "demo", "engines": {"version": "1.2.3"}}', encoding="utf-8"
+    )
 
     with pytest.raises(VersionNotFoundError):
         provider_for(path).read(path)
@@ -127,9 +139,13 @@ def test_version_provider_csproj_with_two_versions_is_an_error(tmp_path: Path) -
         provider_for(path).read(path)
 
 
-def test_version_provider_cargo_workspace_inherited_version_is_not_found(tmp_path: Path) -> None:
+def test_version_provider_cargo_workspace_inherited_version_is_not_found(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "Cargo.toml"
-    path.write_text('[package]\nname = "a"\nversion.workspace = true\n', encoding="utf-8")
+    path.write_text(
+        '[package]\nname = "a"\nversion.workspace = true\n', encoding="utf-8"
+    )
 
     with pytest.raises(VersionNotFoundError):
         provider_for(path).read(path)
@@ -137,7 +153,9 @@ def test_version_provider_cargo_workspace_inherited_version_is_not_found(tmp_pat
 
 def test_version_provider_inline_toml_version_is_not_guessed(tmp_path: Path) -> None:
     path = tmp_path / "pyproject.toml"
-    path.write_text('project = { name = "demo", version = "1.2.3" }\n', encoding="utf-8")
+    path.write_text(
+        'project = { name = "demo", version = "1.2.3" }\n', encoding="utf-8"
+    )
 
     with pytest.raises(VersionFileError):
         provider_for(path).write(path, "1.3.0")
@@ -158,23 +176,33 @@ def test_version_provider_broken_file_names_the_file(tmp_path: Path) -> None:
         provider_for(path).read(path)
 
 
-def test_version_provider_detection_selects_the_single_candidate(tmp_path: Path) -> None:
-    (tmp_path / "Cargo.toml").write_text('[package]\nversion = "0.4.0"\n', encoding="utf-8")
+def test_version_provider_detection_selects_the_single_candidate(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nversion = "0.4.0"\n', encoding="utf-8"
+    )
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "VERSION").write_text("9.9.9\n", encoding="utf-8")
 
     assert detect_version_files(tmp_path) == ("Cargo.toml",)
 
 
-def test_version_provider_detection_skips_manifests_without_version(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text("[tool.ruff]\nline-length = 100\n", encoding="utf-8")
+def test_version_provider_detection_skips_manifests_without_version(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.ruff]\nline-length = 100\n", encoding="utf-8"
+    )
     (tmp_path / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
 
     assert detect_version_files(tmp_path) == ("package.json",)
 
 
 def test_version_provider_detection_stops_on_several_candidates(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+    )
     (tmp_path / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
     config = ReleaseConfig()
 
@@ -187,7 +215,9 @@ def test_version_provider_detection_stops_on_several_candidates(tmp_path: Path) 
     assert "release.version_files" in str(caught.value)
 
 
-def test_version_provider_detection_without_candidates_is_an_error(tmp_path: Path) -> None:
+def test_version_provider_detection_without_candidates_is_an_error(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(NoVersionFileError):
         resolve_version_files(tmp_path, ReleaseConfig())
 
@@ -195,7 +225,9 @@ def test_version_provider_detection_without_candidates_is_an_error(tmp_path: Pat
 def test_version_provider_listed_files_override_detection(tmp_path: Path) -> None:
     (tmp_path / "harness").mkdir()
     (tmp_path / "harness" / "VERSION").write_text("2.2.3\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "2.2.3"\n', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "2.2.3"\n', encoding="utf-8"
+    )
     (tmp_path / "package.json").write_text('{"version": "0.0.1"}', encoding="utf-8")
     config = ReleaseConfig(version_files=("harness/VERSION", "pyproject.toml"))
 
@@ -205,16 +237,23 @@ def test_version_provider_listed_files_override_detection(tmp_path: Path) -> Non
     assert resolution.version == "2.2.3"
 
 
-def test_version_provider_listed_files_with_divergent_versions_name_each(tmp_path: Path) -> None:
+def test_version_provider_listed_files_with_divergent_versions_name_each(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "harness").mkdir()
     (tmp_path / "harness" / "VERSION").write_text("2.2.3\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "2.2.4"\n', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "2.2.4"\n', encoding="utf-8"
+    )
     config = ReleaseConfig(version_files=("harness/VERSION", "pyproject.toml"))
 
     with pytest.raises(DivergentVersionsError) as caught:
         resolve_version_files(tmp_path, config)
 
-    assert caught.value.versions == {"harness/VERSION": "2.2.3", "pyproject.toml": "2.2.4"}
+    assert caught.value.versions == {
+        "harness/VERSION": "2.2.3",
+        "pyproject.toml": "2.2.4",
+    }
     message = str(caught.value)
     for fragment in ("harness/VERSION", "2.2.3", "pyproject.toml", "2.2.4"):
         assert fragment in message

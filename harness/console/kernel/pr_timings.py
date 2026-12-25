@@ -189,7 +189,10 @@ def _pull_requests_bulk(
 
 
 def _apply_branch_prs(
-    view: LedgerView, by_branch: dict[str, list[JsonObject]] | Mapping[str, list[JsonObject] | None], *, truncated: bool
+    view: LedgerView,
+    by_branch: dict[str, list[JsonObject]] | Mapping[str, list[JsonObject] | None],
+    *,
+    truncated: bool,
 ) -> LedgerView:
     batches = list(view.batches)
     for index, batch in enumerate(batches):

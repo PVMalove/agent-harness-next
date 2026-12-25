@@ -77,9 +77,7 @@ def check_context(survey: Survey) -> None:
         for entry, dispatch in briefs:
             dispatch_id = dispatch["dispatch_id"]
             location = f"/dispatches/{dispatch_id}/context_package_id"
-            package = _load_context_package(
-                survey.root, dispatch["context_package_id"]
-            )
+            package = _load_context_package(survey.root, dispatch["context_package_id"])
             _validate_context_package(survey.root, batch, package)
             digest = hashlib.sha256(_canonical(package).encode("utf-8")).hexdigest()
             if digest != dispatch.get("context_package_sha256"):

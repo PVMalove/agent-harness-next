@@ -51,22 +51,6 @@ class _Loop:
         self.loop.close()
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 Answer = Callable[[dict[str, object]], str | bytes | list[str]]
 
 
@@ -262,8 +246,6 @@ def test_the_well_formed_fake_reply_is_accepted() -> None:
             client.close()
 
 
-
-
 def test_no_reply_within_the_reply_timeout_is_connection_lost(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -325,7 +307,11 @@ def _pages(text: str, size: int) -> Callable[[dict[str, object]], str]:
             assert request["snapshot_id"] == 5
         end = min(offset + size, len(text))
         return _ok(
-            request, snapshot_id=5, text=text[offset:end], next=end, done=end == len(text)
+            request,
+            snapshot_id=5,
+            text=text[offset:end],
+            next=end,
+            done=end == len(text),
         )
 
     return answer
@@ -353,7 +339,12 @@ def test_a_snapshot_is_read_across_several_pages_and_parsed_once() -> None:
         finally:
             client.close()
     assert view.batches[0].batch_id == "b-1"
-    assert requests[0] == {"id": 1, "type": "reports.snapshot", "force": False, "online": True}
+    assert requests[0] == {
+        "id": 1,
+        "type": "reports.snapshot",
+        "force": False,
+        "online": True,
+    }
     assert len(requests) > 3
     assert all(item["type"] == "snapshot.page" for item in requests[1:])
 
@@ -414,7 +405,9 @@ def test_the_ledger_lock_poll_and_its_unavailable_reason() -> None:
             client.close()
 
 
-def _job(phase: str, cursor: int, output: list[dict[str, str]], **rest: object) -> dict[str, object]:
+def _job(
+    phase: str, cursor: int, output: list[dict[str, str]], **rest: object
+) -> dict[str, object]:
     return {
         "id": "job-1",
         "command_id": "recovery-reload",
@@ -443,10 +436,14 @@ def test_a_job_is_started_and_followed_until_done(
                 request, job=_job("running", 1, [{"channel": "stdout", "text": '{"a"'}])
             )
         if request["cursor"] == 1:
-            return _ok(request, job=_job("running", 2, [{"channel": "stderr", "text": "w"}]))
+            return _ok(
+                request, job=_job("running", 2, [{"channel": "stderr", "text": "w"}])
+            )
         return _ok(
             request,
-            job=_job("completed", 3, [{"channel": "stdout", "text": ": 1}"}], returncode=0),
+            job=_job(
+                "completed", 3, [{"channel": "stdout", "text": ": 1}"}], returncode=0
+            ),
         )
 
     with _fake_server(answer) as endpoint:
@@ -511,7 +508,9 @@ def test_a_quiet_running_job_neither_blocks_other_requests_nor_times_out(
 
 
 def test_a_refused_job_start_surfaces_its_code() -> None:
-    with _fake_server(lambda request: _failed(request, "confirmation_required")) as endpoint:
+    with _fake_server(
+        lambda request: _failed(request, "confirmation_required")
+    ) as endpoint:
         client = ConsoleClient.connect(endpoint)
         try:
             with pytest.raises(ServerError) as refused:
@@ -642,14 +641,18 @@ def test_every_server_step_reason_is_accepted_and_has_screen_text() -> None:
     assert set(REASONS) <= set(STEP_REASONS)
 
 
-def test_the_diagnostics_and_harness_snapshots_are_decoded_with_the_kernel_codecs() -> None:
+def test_the_diagnostics_and_harness_snapshots_are_decoded_with_the_kernel_codecs() -> (
+    None
+):
     from harness.console.kernel.harness_facts import HarnessState
     from harness.health.model import CheckResult, Report
     from harness.health.report_json import to_json
 
     report = Report(1, "/r", True, [CheckResult("a.b", "core", "warn", "x")])
     state = HarnessState(True, "1.0.0", ("suite",), 1, 2, "t", False)
-    view = reports.LedgerView(batches=[reports.BatchSummary("b-1", "#1", "active", "t")])
+    view = reports.LedgerView(
+        batches=[reports.BatchSummary("b-1", "#1", "active", "t")]
+    )
     payloads: dict[str, object] = {
         "diagnostics.snapshot": to_json(report),
         "harness.snapshot": {
@@ -675,7 +678,11 @@ def test_the_diagnostics_and_harness_snapshots_are_decoded_with_the_kernel_codec
             assert client.harness_maintenance(force=True) == (None, "Git unavailable")
         finally:
             client.close()
-    assert (facts.state, facts.package_version, facts.drift) == (state, "1.0.1", "drift")
+    assert (facts.state, facts.package_version, facts.drift) == (
+        state,
+        "1.0.1",
+        "drift",
+    )
     assert facts.ledger.batches[0].batch_id == "b-1"
     assert [{k: v for k, v in item.items() if k != "id"} for item in requests] == [
         {"type": "diagnostics.snapshot", "online": True, "force": True},
@@ -715,7 +722,9 @@ def test_a_diagnostics_or_harness_snapshot_off_the_schema_is_malformed(
             client.close()
 
 
-def test_the_repo_map_snapshot_is_decoded_and_a_map_off_schema_v1_is_malformed() -> None:
+def test_the_repo_map_snapshot_is_decoded_and_a_map_off_schema_v1_is_malformed() -> (
+    None
+):
     from harness.console.kernel.repo_map_snapshot import RepoMapFacts
 
     from ._screen_facts import repo_map_facts
@@ -801,10 +810,14 @@ def test_a_job_carries_its_confirmation_and_plan_digest_and_streams_its_output(
     def answer(request: dict[str, object]) -> str:
         requests.append(request)
         if request["type"] == "job.start":
-            return _ok(request, job=_job("running", 1, [{"channel": "stdout", "text": "a"}]))
+            return _ok(
+                request, job=_job("running", 1, [{"channel": "stdout", "text": "a"}])
+            )
         return _ok(
             request,
-            job=_job("completed", 2, [{"channel": "stderr", "text": "b"}], returncode=0),
+            job=_job(
+                "completed", 2, [{"channel": "stderr", "text": "b"}], returncode=0
+            ),
         )
 
     seen: list[tuple[str, str]] = []
@@ -835,7 +848,9 @@ def test_a_job_carries_its_confirmation_and_plan_digest_and_streams_its_output(
     }
 
 
-def test_the_update_harness_and_configuration_snapshots_and_a_diff_are_decoded() -> None:
+def test_the_update_harness_and_configuration_snapshots_and_a_diff_are_decoded() -> (
+    None
+):
     from harness.console.kernel.configuration_snapshot import ConfigurationFacts
     from harness.console.kernel.update_harness_snapshot import UpdateHarnessFacts
 
@@ -910,14 +925,26 @@ def test_a_job_start_frame_is_measured_as_the_client_sends_it() -> None:
 
 
 def test_the_orchestration_snapshot_carries_the_batch_history_with_progress() -> None:
-    from harness.console.kernel.batch_history import History, HistoryBatch, ProgressSegment
+    from harness.console.kernel.batch_history import (
+        History,
+        HistoryBatch,
+        ProgressSegment,
+    )
     from harness.console.kernel.pipeline_kpi import pipeline_analytics, pipeline_kpi
 
     view = reports.LedgerView()
     history = History(
         (
             HistoryBatch(
-                "b-1", "#1", "br", "active", "t", False, 2, 1, "qa",
+                "b-1",
+                "#1",
+                "br",
+                "active",
+                "t",
+                False,
+                2,
+                1,
+                "qa",
                 (ProgressSegment("architect", "done", 1),),
             ),
         )
@@ -940,7 +967,9 @@ def test_the_orchestration_snapshot_carries_the_batch_history_with_progress() ->
     assert found.history == history
 
 
-def test_subscribe_logs_streams_on_dedicated_socket_with_pause_resume_and_stop() -> None:
+def test_subscribe_logs_streams_on_dedicated_socket_with_pause_resume_and_stop() -> (
+    None
+):
     from harness.console.tui.client import ServerUnavailable
 
     seen_controls: list[dict[str, object]] = []
@@ -1097,7 +1126,9 @@ def test_subscribe_logs_closes_connection_when_initial_send_fails(
             nonlocal closed
             closed = True
 
-    monkeypatch.setattr(ws_sync_client, "connect", lambda *_args, **_kwargs: _FailingConn())
+    monkeypatch.setattr(
+        ws_sync_client, "connect", lambda *_args, **_kwargs: _FailingConn()
+    )
 
     sub = LogSubscription(
         ServerEndpoint(port=12345, token="t"),

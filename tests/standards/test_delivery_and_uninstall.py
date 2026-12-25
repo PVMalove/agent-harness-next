@@ -43,7 +43,9 @@ def _init_git_repo(path: Path) -> Path:
     return path
 
 
-def _run_harness(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _run_harness(
+    *args: str, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     from harness.bin import harness as cli
 
     stdout, stderr = io.StringIO(), io.StringIO()
@@ -75,15 +77,10 @@ def _sha256(path: Path) -> str:
 
 def _local_extend_text(base_sha: str, *, inline: bool = False) -> str:
     if inline:
-        overrides = (
-            f"overrides: {{id: S18, mode: extend, base_sha256: {base_sha}}}"
-        )
+        overrides = f"overrides: {{id: S18, mode: extend, base_sha256: {base_sha}}}"
     else:
         overrides = (
-            "overrides:\n"
-            "  id: S18\n"
-            "  mode: extend\n"
-            f"  base_sha256: {base_sha}"
+            "overrides:\n" "  id: S18\n" "  mode: extend\n" f"  base_sha256: {base_sha}"
         )
     return (
         "---\n"
@@ -144,7 +141,9 @@ def test_init_and_adopt_deliver_standards_and_generate_index(tmp_path: Path) -> 
     assert not (adopt_repo / ".harness/standards/csharp").exists()
 
 
-def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path) -> None:
+def test_standards_cli_validate_lock_local_and_verify_local_flow(
+    tmp_path: Path,
+) -> None:
     repo = _init_git_repo(tmp_path / "cli-repo")
     assert (
         _run_harness(
@@ -241,13 +240,12 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
     assert any(item["code"] == "stale_extension" for item in val_payload["warnings"])
 
     # verify-local updates frontmatter base_sha256, local lock, and INDEX.md.
-    verified = _run_harness(
-        "standards", "verify-local", str(repo), "S18"
-    )
+    verified = _run_harness("standards", "verify-local", str(repo), "S18")
     assert verified.returncode == 0, verified.stderr
     assert new_sha in local_file.read_text(encoding="utf-8")
-    assert "Service stream keys must include tenant prefix `t:`." in local_file.read_text(
-        encoding="utf-8"
+    assert (
+        "Service stream keys must include tenant prefix `t:`."
+        in local_file.read_text(encoding="utf-8")
     )
     lock_verified = json.loads(lock_path.read_text(encoding="utf-8"))
     assert lock_verified["standards"][0]["overrides"]["base_sha256"] == new_sha
@@ -258,9 +256,7 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
 
     # Short form with inline overrides mapping: `harness standards verify-local <id>`.
     local_file.write_text(_local_extend_text(old_sha, inline=True), encoding="utf-8")
-    verified_short = _run_harness(
-        "standards", "verify-local", "S18", cwd=repo
-    )
+    verified_short = _run_harness("standards", "verify-local", "S18", cwd=repo)
     assert verified_short.returncode == 0, verified_short.stderr
     assert new_sha in local_file.read_text(encoding="utf-8")
     assert validate_standards(repo).warnings == ()
@@ -341,10 +337,12 @@ def test_update_cleanup_and_uninstall_preserve_local_standards_and_config(
     result = apply_uninstall(repo, uninstall_plan, confirm=CONFIRM_WORD)
     assert result["failed"] == []
     backup_dir = Path(result["backup_dir"] or "")
-    assert (backup_dir / ".harness/standards.json").read_text(encoding="utf-8") == config_text
-    assert (
-        backup_dir / ".harness/standards/local/S18.md"
-    ).read_text(encoding="utf-8") == local_text
+    assert (backup_dir / ".harness/standards.json").read_text(
+        encoding="utf-8"
+    ) == config_text
+    assert (backup_dir / ".harness/standards/local/S18.md").read_text(
+        encoding="utf-8"
+    ) == local_text
     assert not (backup_dir / ".harness/standards/INDEX.md").exists()
     assert not (repo / ".harness").exists()
 

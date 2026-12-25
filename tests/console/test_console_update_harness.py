@@ -102,7 +102,9 @@ def test_each_mode_is_its_server_job_and_the_seed_mode_names_the_ticked_files() 
     entry, values = update_job("update-seed-selected", ["a.md", "b/c.md"])
     assert entry is UPDATE_SEED_SELECTED and values == {"paths": "a.md\nb/c.md"}
     with pytest.raises(ValueError, match="update-force-seed|всех seed") as refused:
-        update_job("update-seed-selected", [f"dir/{'я' * 40}-{n}.md" for n in range(30)])
+        update_job(
+            "update-seed-selected", [f"dir/{'я' * 40}-{n}.md" for n in range(30)]
+        )
     assert str(refused.value) == TOO_MANY_SEEDS
 
 

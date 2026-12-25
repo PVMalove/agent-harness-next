@@ -44,6 +44,7 @@ from tests.orchestration._coordinator_harness import (
 CoordinatorLedgerMigrationTests = CoordinatorLedgerMigrationBase
 CoordinatorRetryRoutingTests = CoordinatorRetryRoutingBase
 
+
 class ImmutableReportPersistenceTests(unittest.TestCase):
     def test_markdown_failure_discards_the_incomplete_json_report(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:

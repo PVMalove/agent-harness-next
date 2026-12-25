@@ -29,7 +29,9 @@ TOOL = (
 
 
 def _load() -> types.ModuleType:
-    loader = importlib.machinery.SourceFileLoader("test_summary_usage_under_test", str(SCRIPT))
+    loader = importlib.machinery.SourceFileLoader(
+        "test_summary_usage_under_test", str(SCRIPT)
+    )
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None
     module = importlib.util.module_from_spec(spec)
@@ -43,7 +45,9 @@ summary = _load()
 @pytest.fixture(autouse=True)
 def _source_gate_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        summary, "_GATE_RUNNER", importlib.import_module("harness.gate_runner.gate_runner")
+        summary,
+        "_GATE_RUNNER",
+        importlib.import_module("harness.gate_runner.gate_runner"),
     )
 
 
@@ -61,15 +65,28 @@ def test_test_command_usage_error_recovers_after_the_glued_command_is_split(
 ) -> None:
     tool = tmp_path / "tool.py"
     tool.write_text(TOOL, encoding="utf-8")
-    glued = [sys.executable, str(tool), "-q", "tests", sys.executable, "x.py", "--check"]
+    glued = [
+        sys.executable,
+        str(tool),
+        "-q",
+        "tests",
+        sys.executable,
+        "x.py",
+        "--check",
+    ]
 
     code = summary.summarize(glued, tmp_path / "logs", 10, 10)
     out = capsys.readouterr().out
     assert code != 0
     assert "Usage error: tool: error: unrecognized arguments: --check" in out
-    assert f"FMEA: {FmeaId.TEST_COMMAND_USAGE_ERROR.value} (test-command-usage-error)" in out
+    assert (
+        f"FMEA: {FmeaId.TEST_COMMAND_USAGE_ERROR.value} (test-command-usage-error)"
+        in out
+    )
 
-    code = summary.summarize([sys.executable, str(tool), "-q", "tests"], tmp_path / "logs", 10, 10)
+    code = summary.summarize(
+        [sys.executable, str(tool), "-q", "tests"], tmp_path / "logs", 10, 10
+    )
     out = capsys.readouterr().out
     assert code == 0
     assert "FMEA:" not in out

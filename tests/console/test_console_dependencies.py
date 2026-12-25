@@ -332,7 +332,9 @@ def test_every_layer_rule_refuses_its_sample(name: str) -> None:
     assert RULES[name].violations(source, package)
 
 
-def test_the_domain_imports_only_itself_and_the_plain_data_kernel_from_the_console() -> None:
+def test_the_domain_imports_only_itself_and_the_plain_data_kernel_from_the_console() -> (
+    None
+):
     rule = RULES["domain"]
     package = f"{B}.domain"
     assert rule.violations("from ...kernel.home_snapshot import HomeSnapshot", package)

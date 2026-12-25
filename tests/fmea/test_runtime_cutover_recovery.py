@@ -36,7 +36,9 @@ def test_runtime_binary_missing_recovers_with_the_runtime_on_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _version_3_repo(tmp_path)
-    monkeypatch.setattr(runtime_cutover, "CHECKOUT_BINARY", Path("absent/harness-runtime"))
+    monkeypatch.setattr(
+        runtime_cutover, "CHECKOUT_BINARY", Path("absent/harness-runtime")
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", str(bin_dir))
@@ -92,7 +94,10 @@ def test_runtime_cutover_times_out_cleanly_and_run_returns_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = _version_3_repo(tmp_path)
-    cutover = Cutover(binary=tmp_path / "harness-runtime", approval=("op", "2026-11-30T00:00:00Z", "go"))
+    cutover = Cutover(
+        binary=tmp_path / "harness-runtime",
+        approval=("op", "2026-11-30T00:00:00Z", "go"),
+    )
 
     def _timeout(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(cmd=["harness-runtime"], timeout=1.0)
@@ -103,7 +108,9 @@ def test_runtime_cutover_times_out_cleanly_and_run_returns_output(
 
     def _ok(*_args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
         assert kwargs.get("timeout") == 5.0
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout="  migrated ok\n", stderr="")
+        return subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="  migrated ok\n", stderr=""
+        )
 
     monkeypatch.setattr(subprocess, "run", _ok)
     output = runtime_cutover.run(repo, cutover, timeout_seconds=5.0)

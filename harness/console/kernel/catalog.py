@@ -449,6 +449,7 @@ HARNESS_MENU_HIDDEN = frozenset(
     {"init", "update", "update-force-managed", "update-force-seed", "adopt"}
 )
 
+
 @dataclass(frozen=True)
 class DiagnosticsCheckFixCommand:
     """Targeted `harness health --fix --check <id> --json` for one auto-fixable check."""
@@ -487,9 +488,7 @@ class DiagnosticsCheckFixCommand:
         flags = ("--online", "--fix") if self.online else ("--fix",)
         return ["harness", "health", str(repo), *flags, "--check", check_id, "--json"]
 
-    def cli_line(
-        self, repo: Path, values: Mapping[str, str] | None = None
-    ) -> str:
+    def cli_line(self, repo: Path, values: Mapping[str, str] | None = None) -> str:
         return shlex.join(self.cli_argv(repo, values))
 
 
@@ -617,7 +616,11 @@ _CONFIGURATION_FUNCTION = "harness/console/kernel/configuration_cli.py:main"
 
 
 def _configuration(
-    key: str, title: str, operation: str, reversibility: Reversibility, request: bool = True
+    key: str,
+    title: str,
+    operation: str,
+    reversibility: Reversibility,
+    request: bool = True,
 ) -> CatalogEntry:
     return CatalogEntry(
         f"configuration-{key}",

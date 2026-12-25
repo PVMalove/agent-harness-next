@@ -20,7 +20,9 @@ def _init_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "t@example.com"], cwd=repo, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
     (repo / "tests").mkdir()
     (repo / "tests/test_sample.py").write_text(
@@ -79,7 +81,9 @@ def _make_fake_gemini(tmp_path: Path, payload: object) -> Path:
         script_py = tmp_path / "fake-gemini.py"
         script_py.write_text(body, encoding="utf-8")
         wrapper = tmp_path / "fake-gemini.cmd"
-        wrapper.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        wrapper.write_text(
+            f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8"
+        )
         return wrapper
     script = tmp_path / "fake-gemini"
     script.write_text(body, encoding="utf-8")
@@ -106,18 +110,26 @@ def test_preflight_refusal_reasons(tmp_path: Path) -> None:
     brief = _valid_brief(repo)
 
     with mock.patch("shutil.which", return_value=None):
-        with pytest.raises(gemini_test_author.GeminiRefused, match="runtime_unavailable"):
+        with pytest.raises(
+            gemini_test_author.GeminiRefused, match="runtime_unavailable"
+        ):
             gemini_test_author.preflight(repo, brief)
 
     with mock.patch("shutil.which", return_value="/usr/bin/gemini"):
         with pytest.raises(gemini_test_author.GeminiRefused, match="checkout_mismatch"):
-            gemini_test_author.preflight(repo, {**brief, "worktree": str(tmp_path / "other")})
+            gemini_test_author.preflight(
+                repo, {**brief, "worktree": str(tmp_path / "other")}
+            )
 
-        with pytest.raises(gemini_test_author.GeminiRefused, match="test_author_config_invalid"):
+        with pytest.raises(
+            gemini_test_author.GeminiRefused, match="test_author_config_invalid"
+        ):
             gemini_test_author.preflight(repo, {**brief, "coordinator_approval": {}})
 
         with mock.patch.object(isolated_runner, "probe", return_value="no bwrap"):
-            with pytest.raises(gemini_test_author.GeminiRefused, match="isolation_unavailable"):
+            with pytest.raises(
+                gemini_test_author.GeminiRefused, match="isolation_unavailable"
+            ):
                 gemini_test_author.preflight(repo, brief)
 
         with mock.patch.object(isolated_runner, "probe", return_value=None):
@@ -145,7 +157,9 @@ def test_run_applies_valid_proposal_and_invokes_isolated_runner(
         reason="test_failed",
         exit_code=1,
     )
-    with mock.patch.object(isolated_runner, "run_test", return_value=fake_outcome) as run_test:
+    with mock.patch.object(
+        isolated_runner, "run_test", return_value=fake_outcome
+    ) as run_test:
         code = gemini_test_author.run(
             repo,
             str(fake_gemini),
@@ -161,13 +175,17 @@ def test_run_applies_valid_proposal_and_invokes_isolated_runner(
     assert '"result":"fail"' in capsys.readouterr().out.replace(" ", "")
 
 
-def test_negative_proposals_are_rejected_before_writing_worktree(tmp_path: Path) -> None:
+def test_negative_proposals_are_rejected_before_writing_worktree(
+    tmp_path: Path,
+) -> None:
     repo = _init_repo(tmp_path)
     brief = _valid_brief(repo)
     original = (repo / "tests/test_sample.py").read_text(encoding="utf-8")
 
     # (b) Outside test_paths
-    with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):
+    with pytest.raises(
+        gemini_test_author.GeminiRefused, match="write_outside_test_paths"
+    ):
         gemini_test_author._patch(
             repo,
             {
@@ -180,7 +198,9 @@ def test_negative_proposals_are_rejected_before_writing_worktree(tmp_path: Path)
         )
 
     # (b2) Outside brief.allowed_paths
-    with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):
+    with pytest.raises(
+        gemini_test_author.GeminiRefused, match="write_outside_test_paths"
+    ):
         gemini_test_author._patch(
             repo,
             {
@@ -197,7 +217,9 @@ def test_negative_proposals_are_rejected_before_writing_worktree(tmp_path: Path)
     outside.write_text("x = 1\n", encoding="utf-8", newline="\n")
     link = repo / "tests/test_link.py"
     link.symlink_to(outside)
-    with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):
+    with pytest.raises(
+        gemini_test_author.GeminiRefused, match="write_outside_test_paths"
+    ):
         gemini_test_author._patch(
             repo,
             {

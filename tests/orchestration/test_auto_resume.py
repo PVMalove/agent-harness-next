@@ -42,7 +42,9 @@ def _event(kind: str, sequence: int, evidence: JsonObject) -> JsonObject:
             "transition_digest": None,
             "approved_by": "Operator" if human else approval.AUTO_APPROVER,
             "approved_at": MOMENT,
-            "note": "recovered" if human else "no-automatic-route: carried-items-not-closed",
+            "note": "recovered"
+            if human
+            else "no-automatic-route: carried-items-not-closed",
             "evidence": evidence,
         }
     )
@@ -111,10 +113,7 @@ def test_a_recovery_with_resume_auto_hands_the_batch_back_to_the_policy() -> Non
     assert approval.auto_active(CONFIG, batch)
     assert approval.current_stop(batch) is None
     assert _mode(batch) == approval.AUTO_APPROVER
-    assert (
-        decisions._auto_accept_policy(CONFIG, batch, ARCHITECT, _report())
-        == "auto"
-    )
+    assert decisions._auto_accept_policy(CONFIG, batch, ARCHITECT, _report()) == "auto"
 
 
 def test_the_next_pause_stops_the_resumed_batch_again() -> None:
@@ -142,7 +141,9 @@ def test_resume_auto_needs_a_batch_planned_under_auto() -> None:
     ("kind", "value"),
     [("pause", approval.AUTO_POLICY), ("resume-stop", "milestone")],
 )
-def test_only_a_human_recovery_may_carry_resume_auto(tmp_path: Path, kind: str, value: str) -> None:
+def test_only_a_human_recovery_may_carry_resume_auto(
+    tmp_path: Path, kind: str, value: str
+) -> None:
     batch = _stopped()
     if kind == "pause":
         batch["recovery_events"][0] = _event(
@@ -151,7 +152,11 @@ def test_only_a_human_recovery_may_carry_resume_auto(tmp_path: Path, kind: str, 
     else:
         # The only event, so the resume policy is checked before any audit lookup.
         batch["recovery_events"] = [
-            _event("resume-stop", 1, {"stop": batch["auto_stop"], approval.RESUME_POLICY: value})
+            _event(
+                "resume-stop",
+                1,
+                {"stop": batch["auto_stop"], approval.RESUME_POLICY: value},
+            )
         ]
         batch["manual_recovery"] = True
     with pytest.raises(CoordinatorError, match="resume policy"):

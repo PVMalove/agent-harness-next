@@ -664,6 +664,7 @@ mod tests {
             snapshots: Default::default(),
             supervisor: Default::default(),
             lifetime: Default::default(),
+            autopilot: Default::default(),
         }
     }
 

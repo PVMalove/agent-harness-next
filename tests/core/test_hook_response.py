@@ -68,11 +68,19 @@ def test_build_response_accepts_only_a_known_hook_fmea_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        hook_response, "HOOK_FMEA", {"branch-name": (GUID, "hook-branch-name", "rename")}
+        hook_response,
+        "HOOK_FMEA",
+        {"branch-name": (GUID, "hook-branch-name", "rename")},
     )
 
     response = hook_response.build_response(
-        "check-branch-name", "standard", "block", "branch-name", "rename", "ref", fmea=GUID
+        "check-branch-name",
+        "standard",
+        "block",
+        "branch-name",
+        "rename",
+        "ref",
+        fmea=GUID,
     )
 
     assert response["fmea"] == GUID
@@ -94,7 +102,10 @@ def test_the_verdict_parser_accepts_a_catalog_fmea_id_or_null() -> None:
 
     assert parse_hook_response(json.dumps({**base, "fmea": None}))["fmea"] is None
     catalog_id = str(FmeaId.GIT_TIMEOUT)
-    assert parse_hook_response(json.dumps({**base, "fmea": catalog_id}))["fmea"] == catalog_id
+    assert (
+        parse_hook_response(json.dumps({**base, "fmea": catalog_id}))["fmea"]
+        == catalog_id
+    )
     for bad in (OTHER_GUID, 7, ""):
         with pytest.raises(ContractError):
             parse_hook_response(json.dumps({**base, "fmea": bad}))
@@ -317,7 +328,11 @@ def test_an_advisory_hook_body_runs_only_in_its_active_profiles(
         project = _project(tmp_path / profile, {"profile": profile})
         marker = project / "ran"
 
-        done = _wrapper(project, hook_id, f"touch {shlex.quote(marker.as_posix())}; echo '[x] noise' >&2")
+        done = _wrapper(
+            project,
+            hook_id,
+            f"touch {shlex.quote(marker.as_posix())}; echo '[x] noise' >&2",
+        )
 
         assert done.returncode == 0
         verdict = parse_hook_response(done.stderr)
@@ -339,7 +354,9 @@ def test_the_remedy_is_bounded() -> None:
 
 def test_the_minimal_downgrade_keeps_the_whole_bounded_stderr() -> None:
     hook_id = next(
-        h for h in NON_CRITICAL if hook_response.HOOKS[h][0] != "ok" and h not in ADVISORY
+        h
+        for h in NON_CRITICAL
+        if hook_response.HOOKS[h][0] != "ok" and h not in ADVISORY
     )
     stderr = "y" * hook_response.REMEDY_LIMIT
 
@@ -688,7 +705,10 @@ def test_the_timeout_is_below_the_runtime_hook_timeout() -> None:
 def test_the_runtime_autostart_waits_longer_than_ensure_and_never_blocks() -> None:
     # `harness-runtime ensure` waits up to 40 s for a runtime it started (ADR 0031, section 5).
     assert 40 < hook_response.TIMEOUTS["runtime-autostart"] < 60
-    assert hook_response.HOOKS["runtime-autostart"] == ("runtime-autostart-failed", False)
+    assert hook_response.HOOKS["runtime-autostart"] == (
+        "runtime-autostart-failed",
+        False,
+    )
     assert hook_response.ACTIVE_PROFILES["runtime-autostart"] == hook_response.PROFILES
     for profile in hook_response.PROFILES:
         warned = hook_response.decide(

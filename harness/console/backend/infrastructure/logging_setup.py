@@ -247,7 +247,10 @@ class _ClefFileSink:
                 self._open_locked(today)
             if self._fd is None:
                 return
-            if self._active_size > 0 and self._active_size + len(payload) > self._max_size:
+            if (
+                self._active_size > 0
+                and self._active_size + len(payload) > self._max_size
+            ):
                 self._rotate_locked(today)
                 if self._fd is None:
                     return
@@ -336,9 +339,7 @@ class _ClefFileSink:
 class _SqliteTelemetrySink:
     """Dedicated ``telemetry.sqlite3`` sink (table ``telemetry_logs``, never ``audit``)."""
 
-    def __init__(
-        self, directory: Path, *, retention_days: int, max_rows: int
-    ) -> None:
+    def __init__(self, directory: Path, *, retention_days: int, max_rows: int) -> None:
         self._dir = directory
         self._path = directory / SQLITE_FILENAME
         self._retention_days = retention_days
@@ -432,8 +433,10 @@ class _SqliteTelemetrySink:
 
     def _prune_locked(self, conn: sqlite3.Connection) -> None:
         cutoff = (
-            datetime.now(timezone.utc) - timedelta(days=self._retention_days)
-        ).isoformat(timespec="microseconds").replace("+00:00", "Z")
+            (datetime.now(timezone.utc) - timedelta(days=self._retention_days))
+            .isoformat(timespec="microseconds")
+            .replace("+00:00", "Z")
+        )
         conn.execute("DELETE FROM telemetry_logs WHERE timestamp < ?", (cutoff,))
         conn.execute(
             """
@@ -502,7 +505,9 @@ class UnifiedLogHandler(logging.Handler):
         ctx_fields = current_log_context()
         enrich_values: dict[str, str | None] = {}
         for field_name in ENRICH_FIELDS:
-            allowed = field_name in self._config.enrich or field_name == "correlation_id"
+            allowed = (
+                field_name in self._config.enrich or field_name == "correlation_id"
+            )
             if not allowed:
                 enrich_values[field_name] = None
                 continue

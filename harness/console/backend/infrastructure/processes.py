@@ -123,8 +123,12 @@ async def run_command(
     )
     assert process.stdout is not None and process.stderr is not None
     job_object = _attach_windows_job(process)
-    stdout_task = asyncio.create_task(_drain_stream(process.stdout, "stdout", on_output))
-    stderr_task = asyncio.create_task(_drain_stream(process.stderr, "stderr", on_output))
+    stdout_task = asyncio.create_task(
+        _drain_stream(process.stdout, "stdout", on_output)
+    )
+    stderr_task = asyncio.create_task(
+        _drain_stream(process.stderr, "stderr", on_output)
+    )
     wait_task = asyncio.create_task(process.wait())
     completion = asyncio.gather(stdout_task, stderr_task, wait_task)
 
@@ -156,7 +160,9 @@ async def run_command(
         for task in (stdout_task, stderr_task, wait_task):
             if not task.done():
                 task.cancel()
-        await asyncio.gather(stdout_task, stderr_task, wait_task, return_exceptions=True)
+        await asyncio.gather(
+            stdout_task, stderr_task, wait_task, return_exceptions=True
+        )
         raise
     finally:
         if job_object is not None:

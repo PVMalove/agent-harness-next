@@ -218,7 +218,9 @@ def test_the_status_change_data_and_job_round_trip(
     jobs = composition.job_service(tmp_path, executor=executor)
     runtime = _runtime(tmp_path, tracker, jobs)
 
-    async def send(socket: AsgiWebSocket, request: dict[str, object]) -> dict[str, object]:
+    async def send(
+        socket: AsgiWebSocket, request: dict[str, object]
+    ) -> dict[str, object]:
         await socket.send_text(json.dumps(request))
         reply = json.loads(await socket.receive_text())
         assert isinstance(reply, dict)
@@ -226,9 +228,14 @@ def test_the_status_change_data_and_job_round_trip(
 
     async def scenario() -> None:
         async with AsgiWebSocket(create_app(runtime), PORT, TOKEN) as socket:
-            _, board = await _read(socket, {"type": "task_board.snapshot", "spec": "#862"})
+            _, board = await _read(
+                socket, {"type": "task_board.snapshot", "spec": "#862"}
+            )
             moves = {
-                ref: {move["to"]: move for move in cast(list[dict[str, object]], card["moves"])}
+                ref: {
+                    move["to"]: move
+                    for move in cast(list[dict[str, object]], card["moves"])
+                }
                 for ref, card in _cards(board).items()
             }
             assert moves["#903"]["progress"]["allowed"] is True
@@ -247,9 +254,14 @@ def test_the_status_change_data_and_job_round_trip(
             }
             refused = await send(socket, start)
             assert refused["ok"] is False
-            assert cast(dict[str, str], refused["error"])["code"] == "confirmation_required"
+            assert (
+                cast(dict[str, str], refused["error"])["code"]
+                == "confirmation_required"
+            )
             assert executed == []
-            started = await send(socket, {**start, "id": "confirmed", "confirmed": True})
+            started = await send(
+                socket, {**start, "id": "confirmed", "confirmed": True}
+            )
             assert started["ok"] is True
             job = cast(dict[str, object], started["job"])
             assert job["command_id"] == "board-status" and job["mutating"] is True
@@ -271,7 +283,10 @@ def test_the_status_change_data_and_job_round_trip(
                     job = cast(dict[str, object], reply["job"])
                     output.extend(cast(list[dict[str, str]], job["output"]))
             assert json.loads("".join(item["text"] for item in output)) == RESULT
-            holder = await send(socket, {"id": "hold", "type": "job.start", "command_id": "memory-build"})
+            holder = await send(
+                socket,
+                {"id": "hold", "type": "job.start", "command_id": "memory-build"},
+            )
             assert holder["ok"] is True
             busy = await send(socket, {**start, "id": "busy", "confirmed": True})
             error = cast(dict[str, str], busy["error"])

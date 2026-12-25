@@ -830,7 +830,7 @@ COORDINATOR_BLOCKED = [
         "&& sed -i s/a/b/ .harness/project.json"
     ),
     (
-        'python3 -c "open(\'.harness/project.json\',\'w\').write(\'{}\')" '
+        "python3 -c \"open('.harness/project.json','w').write('{}')\" "
         ".harness/orchestration/coordinator.py"
     ),
     "python3 -m json.tool .harness/project.json .harness/orchestration/coordinator.py",

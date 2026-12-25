@@ -72,10 +72,9 @@ def test_approval_auto_pilot_reuses_policy_auto_and_resume_policy() -> None:
     assert approval.auto_configured(cfg, batch) is True
     assert approval.is_auto_pilot(cfg, batch) is True
     assert approval.AUTO_APPROVER == "policy:auto"
-    assert (
-        approval.resume_evidence(argparse.Namespace(resume_auto=True), cfg, batch)
-        == {approval.RESUME_POLICY: approval.AUTO_POLICY}
-    )
+    assert approval.resume_evidence(
+        argparse.Namespace(resume_auto=True), cfg, batch
+    ) == {approval.RESUME_POLICY: approval.AUTO_POLICY}
     assert approval.auto_configured(_config("auto"), batch) is False
     assert approval.is_auto_pilot(_config("auto"), batch) is False
 
@@ -86,7 +85,11 @@ def test_decisions_auto_pilot_profiles_preserve_manual_gates() -> None:
     # dev allows configured risk trigger
     assert (
         decisions._auto_accept_policy(
-            _config("auto_pilot", profile="dev", auto_accept_risk_triggers=["authorization-security"]),
+            _config(
+                "auto_pilot",
+                profile="dev",
+                auto_accept_risk_triggers=["authorization-security"],
+            ),
             _batch("auto_pilot"),
             dispatch_entry,
             _clean_report(risk_triggers=["authorization-security"]),
@@ -96,7 +99,11 @@ def test_decisions_auto_pilot_profiles_preserve_manual_gates() -> None:
     # stage rejects authorization-security even if listed
     assert (
         decisions._auto_accept_policy(
-            _config("auto_pilot", profile="stage", auto_accept_risk_triggers=["authorization-security"]),
+            _config(
+                "auto_pilot",
+                profile="stage",
+                auto_accept_risk_triggers=["authorization-security"],
+            ),
             _batch("auto_pilot"),
             dispatch_entry,
             _clean_report(risk_triggers=["authorization-security"]),
@@ -106,7 +113,11 @@ def test_decisions_auto_pilot_profiles_preserve_manual_gates() -> None:
     # stage allows non-security configured trigger
     assert (
         decisions._auto_accept_policy(
-            _config("auto_pilot", profile="stage", auto_accept_risk_triggers=["concurrency-retry"]),
+            _config(
+                "auto_pilot",
+                profile="stage",
+                auto_accept_risk_triggers=["concurrency-retry"],
+            ),
             _batch("auto_pilot"),
             dispatch_entry,
             _clean_report(risk_triggers=["concurrency-retry"]),
@@ -116,7 +127,9 @@ def test_decisions_auto_pilot_profiles_preserve_manual_gates() -> None:
     # prod rejects transactions even if listed
     assert (
         decisions._auto_accept_policy(
-            _config("auto_pilot", profile="prod", auto_accept_risk_triggers=["transactions"]),
+            _config(
+                "auto_pilot", profile="prod", auto_accept_risk_triggers=["transactions"]
+            ),
             _batch("auto_pilot"),
             dispatch_entry,
             _clean_report(risk_triggers=["transactions"]),
@@ -156,11 +169,8 @@ def test_dispatch_approval_mode_supports_auto_pilot_without_altering_manual() ->
         )
         == approval.AUTO_APPROVER
     )
-    assert (
-        "qa"
-        not in dispatch._milestones(
-            _batch("auto_pilot"), "auto_pilot", "qa", "work", None, None
-        )
+    assert "qa" not in dispatch._milestones(
+        _batch("auto_pilot"), "auto_pilot", "qa", "work", None, None
     )
     with pytest.raises(CoordinatorError):
         dispatch._dispatch_approval_mode(

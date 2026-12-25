@@ -398,56 +398,174 @@
 .ds-orch-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 7px; flex: none; }
 .ds-orch-jobs { flex: none; background: none; }
 
-/* Logs tab (ADR 0056) */
-.ds-orch-logs { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
-.ds-orch-logs-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; flex: none; padding: 7px 12px; border-radius: 12px; background: var(--ds-surface); box-shadow: var(--ds-shadow); font-size: var(--ds-fs-1); }
-.ds-orch-logs-state,
-.ds-orch-logs-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.ds-orch-logs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
-.ds-orch-log-input { min-width: 112px; max-width: 170px; flex: 1 1 120px; min-height: 26px; padding: 3px 7px; font-size: var(--ds-fs-1); }
-.ds-orch-log-search { min-width: 180px; max-width: 280px; flex: 2 1 200px; }
-.ds-orch-stage-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: none; padding: 6px 11px; border-radius: 11px; background: var(--ds-surface); box-shadow: var(--ds-shadow); font-size: var(--ds-fs-1); }
-.ds-orch-stage-items { display: flex; flex-wrap: wrap; gap: 5px; }
-.ds-orch-stage-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--ds-raised); color: var(--ds-fg); font-size: var(--ds-fs-1); font-weight: 600; }
-.ds-orch-stage-chip[data-status="ok"] { background: var(--ds-ok-bg); color: var(--ds-ok); }
-.ds-orch-stage-chip[data-status="warn"] { background: var(--ds-warn-bg); color: var(--ds-warn); }
-.ds-orch-stage-chip[data-status="error"] { background: var(--ds-err-bg); color: var(--ds-err); }
-.ds-orch-stage-chip[data-status="running"] { background: var(--ds-info-bg); color: var(--ds-info); }
-.ds-orch-stage-unknown { display: inline-flex; align-items: center; gap: 6px; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; }
-.ds-orch-logs-grid { display: grid; grid-template-columns: minmax(210px, 260px) minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+/* Logs tab (ADR 0056 — fused «Сессия» compact rail + «События» key-event nodes from AgentActivity) */
+.ds-orch-logs { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.ds-orch-logs-grid { display: grid; grid-template-columns: 332px minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; }
 .ds-orch-saga-pane,
-.ds-orch-stream-pane { min-height: 0; }
-.ds-orch-saga-list { display: flex; flex-direction: column; gap: 5px; flex: 1 1 0; }
-.ds-orch-saga-node { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 9px; border: 1.5px solid transparent; border-radius: 9px; background: var(--ds-raised); color: var(--ds-fg); font: inherit; font-size: var(--ds-fs-1); text-align: left; cursor: pointer; }
-.ds-orch-saga-node:hover { border-color: var(--ds-line-strong); }
-.ds-orch-saga-node.ds-orch-on { border-color: var(--ds-fg); background: var(--ds-surface); }
+.ds-orch-stream-pane { min-height: 0; gap: 10px; }
+
+/* Left island: quick level chips, 2-col selects, search, collapsible secondary IDs */
+.ds-orch-lfilters { display: flex; flex-direction: column; gap: 7px; flex: none; }
+.ds-orch-lchips { display: flex; align-items: center; gap: 4px; }
+.ds-orch-lchip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--ds-line);
+  border-radius: 9px;
+  background: var(--ds-raised);
+  color: var(--ds-muted);
+  font: inherit;
+  font-size: var(--ds-fs-1);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ds-orch-lchip:hover { border-color: var(--ds-line-strong); background: var(--ds-hover); color: var(--ds-fg); }
+.ds-orch-lchip.ds-on { border-color: transparent; background: var(--ds-accent); color: var(--ds-on-accent); }
+.ds-orch-lchip em { font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-style: normal; opacity: 0.85; }
+.ds-orch-lselects { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ds-orch-lselect { width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--ds-control); border-radius: 9px; background: var(--ds-raised); color: var(--ds-fg); font-size: var(--ds-fs-1); font-weight: 500; }
+.ds-orch-lsearch { width: 100%; min-height: 28px; padding: 4px 9px; border-radius: 9px; font-size: var(--ds-fs-1); }
+.ds-orch-lmore { border-radius: 9px; background: var(--ds-raised); padding: 4px 8px; }
+.ds-orch-lmore-sum { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; cursor: pointer; list-style: none; user-select: none; }
+.ds-orch-lmore-sum::-webkit-details-marker { display: none; }
+.ds-orch-lmore-sum:hover { color: var(--ds-fg); }
+.ds-orch-lmore-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.ds-orch-linput { width: 100%; min-width: 0; min-height: 25px; padding: 3px 7px; font-size: var(--ds-fs-1); background: var(--ds-surface); }
+
+/* Left island: borderless Saga roster rows (AgentActivity ds-aa-row style) */
+.ds-orch-saga-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; }
+.ds-orch-saga-node {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ds-fg);
+  font: inherit;
+  font-size: var(--ds-fs-1);
+  text-align: left;
+  cursor: pointer;
+}
+.ds-orch-saga-node:hover { background: var(--ds-raised); }
+.ds-orch-saga-node.ds-orch-on { border-color: var(--ds-fg); background: var(--ds-raised); }
+.ds-orch-saga-dot { display: grid; place-items: center; width: 18px; height: 18px; font-size: var(--ds-fs-1); color: var(--ds-muted); }
+.ds-orch-saga-dot[data-status="ok"] { color: var(--ds-ok); }
+.ds-orch-saga-dot[data-status="warn"] { color: var(--ds-warn); }
+.ds-orch-saga-dot[data-status="error"] { color: var(--ds-err); }
+.ds-orch-saga-dot[data-status="running"] { color: var(--ds-dot-live); }
+.ds-orch-saga-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ds-orch-saga-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
 .ds-orch-saga-head > .ds-orch-faint { margin-left: auto; }
 .ds-orch-saga-steps { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-fs-1); }
-.ds-orch-log-list { display: flex; flex-direction: column; gap: 4px; flex: 1 1 0; }
-.ds-orch-log-row { display: flex; flex-direction: column; gap: 5px; padding: 6px 9px; border-radius: 8px; background: var(--ds-raised); font-size: var(--ds-fs-1); }
-.ds-orch-log-bold { background: var(--ds-err-bg); }
-.ds-orch-log-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
-.ds-orch-log-time { flex: none; }
-.ds-orch-log-lvl { flex: none; font-weight: 600; }
+
+/* Left island footer (AgentActivity ds-aa-roster-foot style) */
+.ds-orch-logs-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; flex: none; padding-top: 8px; border-top: 1px solid var(--ds-line); font-size: var(--ds-fs-1); }
+.ds-orch-logs-state,
+.ds-orch-logs-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+
+/* Right island: removable active filter chips + AgentActivity route bar */
+.ds-orch-active-chips { display: flex; flex-wrap: wrap; gap: 5px; flex: none; }
+.ds-orch-filter-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 9px; border-radius: 999px; background: var(--ds-accent-bg); color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+.ds-orch-filter-chip button { border: 0; border-radius: 999px; background: none; color: var(--ds-muted); cursor: pointer; font: inherit; line-height: 1; padding: 0 4px; }
+.ds-orch-filter-chip button:hover { color: var(--ds-fg); }
+
+.ds-orch-stage-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: none; padding: 8px 13px; border-radius: 14px; background: var(--ds-raised); font-size: var(--ds-fs-1); }
+.ds-orch-route { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; width: 100%; }
+.ds-orch-rnode { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 10px; color: var(--ds-muted); font-size: var(--ds-fs-s); font-weight: 500; }
+.ds-orch-rnode[data-status="running"],
+.ds-orch-rnode[data-status="error"],
+.ds-orch-rnode[data-status="warn"] { background: var(--ds-surface); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); color: var(--ds-fg); font-weight: 700; }
+.ds-orch-rcore { width: 7px; height: 7px; border-radius: 50%; background: var(--ds-dot-idle); flex: none; }
+.ds-orch-rcore[data-status="ok"] { background: var(--ds-dot-ok); }
+.ds-orch-rcore[data-status="warn"] { background: var(--ds-dot-warn); }
+.ds-orch-rcore[data-status="error"] { background: var(--ds-dot-err); }
+.ds-orch-rchevs { display: inline-flex; align-items: center; gap: 1px; color: var(--ds-faint-deco); font-family: var(--ds-mono); font-size: var(--ds-fs-s); user-select: none; }
+.ds-orch-rchevs i { font-style: normal; }
+.ds-orch-rchevs-done { color: var(--ds-dot-ok); opacity: 0.7; }
+.ds-orch-rchevs-live { color: var(--ds-dot-live); font-weight: 700; }
+.ds-orch-stage-unknown { display: inline-flex; align-items: center; gap: 6px; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; }
+
+/* Right island: hybrid vertical rail (Events 21px ringed nodes for key logs + Session compact indented rows for routine logs) */
+.ds-orch-log-rail { display: flex; flex-direction: column; gap: 0; flex: 1 1 0; padding: 4px 4px 6px 2px; }
+.ds-orch-log-row { position: relative; display: flex; flex-direction: column; min-width: 0; font-size: var(--ds-fs-s); }
+.ds-orch-log-row:not(:last-child)::before { content: ""; position: absolute; top: 14px; bottom: -10px; left: 10px; width: 1.5px; background: var(--ds-line-strong); }
+.ds-orch-log-key { padding: 2px 0 8px 30px; }
+.ds-orch-log-key .ds-orch-log-content { padding-bottom: 6px; border-bottom: 1px solid var(--ds-line); }
+.ds-orch-log-key .ds-orch-log-msg { color: var(--ds-fg); font-weight: 600; }
+.ds-orch-log-sub { padding: 1px 0 1px 36px; min-height: 25px; }
+.ds-orch-log-sub .ds-orch-log-main { padding: 2px 6px; border-radius: 6px; }
+.ds-orch-log-sub .ds-orch-log-main:hover { background: var(--ds-hover); }
+.ds-orch-log-sub .ds-orch-log-msg { color: var(--ds-muted); }
+.ds-orch-log-sub .ds-orch-log-main:hover .ds-orch-log-msg { color: var(--ds-fg); }
+.ds-orch-log-bold .ds-orch-log-content { padding: 5px 8px; border-radius: 9px; background: var(--ds-err-bg); border-bottom: 0; }
+
+.ds-orch-vnode {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 1.5px solid var(--ds-line-strong);
+  border-radius: 50%;
+  background: var(--ds-surface);
+  color: var(--ds-muted);
+  font-size: var(--ds-fs-1);
+  line-height: 1;
+}
+.ds-orch-vnode[data-tone="warn"] { border-color: var(--ds-dot-warn); color: var(--ds-warn); }
+.ds-orch-vnode[data-tone="err"] { border-color: var(--ds-dot-err); color: var(--ds-err); }
+.ds-orch-vnode[data-tone="info"] { border-color: var(--ds-dot-ok); color: var(--ds-ok); }
+
+.ds-orch-pin {
+  position: absolute;
+  top: 9px;
+  left: 6.75px;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--ds-faint-deco);
+  border-radius: 50%;
+  background: var(--ds-surface);
+}
+.ds-orch-pin[data-tone="info"] { border-color: var(--ds-info); }
+
+.ds-orch-log-content { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ds-orch-log-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; line-height: 1.38; }
+.ds-orch-log-time { flex: none; font-size: var(--ds-fs-1); }
+.ds-orch-log-lvl { flex: none; font-size: var(--ds-fs-1); font-weight: 600; }
 .ds-orch-log-lvl[data-tone="muted"] { color: var(--ds-muted); }
 .ds-orch-log-lvl[data-tone="info"] { color: var(--ds-info); }
 .ds-orch-log-lvl[data-tone="warn"] { color: var(--ds-warn); }
 .ds-orch-log-lvl[data-tone="err"] { color: var(--ds-err); }
 .ds-orch-log-lvl[data-bold="true"] { font-weight: 700; }
-.ds-orch-log-role { flex: none; font-weight: 600; color: var(--ds-muted); }
+.ds-orch-log-role { flex: none; font-size: var(--ds-fs-1); font-weight: 600; color: var(--ds-muted); }
 .ds-orch-log-role[data-role="architect"] { color: var(--ds-role-architect); }
 .ds-orch-log-role[data-role="developer"] { color: var(--ds-role-developer); }
 .ds-orch-log-role[data-role="code-review"] { color: var(--ds-role-code-review); }
 .ds-orch-log-role[data-role="qa"] { color: var(--ds-role-qa); }
 .ds-orch-log-role[data-role="publish"] { color: var(--ds-role-publish); }
 .ds-orch-log-role[data-role="verification"] { color: var(--ds-role-verification); }
-.ds-orch-log-src { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-orch-log-src { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-fs-1); }
 .ds-orch-log-msg { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .ds-orch-log-row-actions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
-.ds-orch-log-detail { display: flex; flex-direction: column; gap: 5px; padding-top: 5px; border-top: 1px solid var(--ds-line); }
-.ds-orch-log-pre { margin: 0; padding: 7px 9px; border-radius: 7px; background: var(--ds-surface); overflow-x: auto; font-size: var(--ds-fs-1); }
+.ds-orch-log-detail { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; border-radius: 8px; background: var(--ds-raised); }
+.ds-orch-log-pre { margin: 0; padding: 6px 8px; border-radius: 7px; background: var(--ds-surface); overflow-x: auto; font-size: var(--ds-fs-1); }
 .ds-orch-log-exc { color: var(--ds-err); background: var(--ds-err-bg); }
+
+.ds-orch-live-foot { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 10px; padding: 7px 11px; border-radius: 10px; background: var(--ds-raised); color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-orch-live-l { display: inline-flex; align-items: center; gap: 7px; }
 
 /* Narrow windows: the page scrolls, the grids stack */
 @media (max-width: 1180px) {

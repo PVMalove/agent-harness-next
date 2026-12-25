@@ -27,7 +27,10 @@ from harness.console.kernel.health_report import report_from_payload
 from harness.console.kernel.repo_map_settings import MemoryStatus
 from harness.console.kernel.repo_map_snapshot import RepoMapFacts
 from harness.console.kernel.reports import ledger_from_payload, timeline_from_payload
-from harness.console.kernel.screen_views import recovery_view_payload, route_view_payload
+from harness.console.kernel.screen_views import (
+    recovery_view_payload,
+    route_view_payload,
+)
 
 from ._asgi_ws import AsgiWebSocket, Rejected
 from ._screen_facts import (
@@ -108,7 +111,9 @@ def test_every_screen_request_round_trips_through_the_websocket_route(
     async def scenario() -> None:
         async with AsgiWebSocket(create_app(runtime), PORT, TOKEN) as socket:
             assert runtime.clients == 1
-            view = ledger_from_payload(await _read(socket, {"type": "reports.snapshot"}))
+            view = ledger_from_payload(
+                await _read(socket, {"type": "reports.snapshot"})
+            )
             assert view.reports[0].dispatch_id == "d-1"
             body = await _read(socket, {"type": "reports.report", "dispatch_id": "d-1"})
             assert body == {"output": BODY}
@@ -153,7 +158,9 @@ def test_every_screen_request_round_trips_through_the_websocket_route(
                 "",
             )
             assert facts.preflights[-2] == ("b-1", "qa", "")
-            await socket.send_text(json.dumps({"id": "l", "type": "orchestration.lock"}))
+            await socket.send_text(
+                json.dumps({"id": "l", "type": "orchestration.lock"})
+            )
             lock = json.loads(await socket.receive_text())
             assert lock == {
                 "v": 1,
@@ -176,7 +183,9 @@ def test_every_screen_request_round_trips_through_the_websocket_route(
                 await socket.send_text(json.dumps({"id": 10, **bad}))
                 refused = json.loads(await socket.receive_text())
                 assert refused["error"]["code"] == "bad_request", refused
-            await socket.send_text(json.dumps({"id": 11, "type": "container_route.view"}))
+            await socket.send_text(
+                json.dumps({"id": 11, "type": "container_route.view"})
+            )
             first = json.loads(await socket.receive_text())
             assert first["cached"] is False and first["age_seconds"] == 0
             assert REPLIES.validate_python(first).type == "container_route.view"
@@ -191,7 +200,9 @@ def test_the_diagnostics_and_harness_snapshots_round_trip_and_are_cached(
     facts = Facts()
     runtime = _runtime(tmp_path, facts)
 
-    async def ask(socket: AsgiWebSocket, request: dict[str, object]) -> dict[str, object]:
+    async def ask(
+        socket: AsgiWebSocket, request: dict[str, object]
+    ) -> dict[str, object]:
         await socket.send_text(json.dumps({"id": 1, **request}))
         reply = json.loads(await socket.receive_text())
         assert isinstance(reply, dict)
@@ -201,7 +212,9 @@ def test_the_diagnostics_and_harness_snapshots_round_trip_and_are_cached(
         async with AsgiWebSocket(create_app(runtime), PORT, TOKEN) as socket:
             offline = await _read(socket, {"type": "diagnostics.snapshot"})
             assert report_from_payload(offline) == health_report()
-            online = await _read(socket, {"type": "diagnostics.snapshot", "online": True})
+            online = await _read(
+                socket, {"type": "diagnostics.snapshot", "online": True}
+            )
             assert report_from_payload(online) == health_report(online=True)
             cached = await ask(socket, {"type": "diagnostics.snapshot"})
             assert cached["cached"] is True and cached["done"] is True
@@ -222,7 +235,10 @@ def test_the_diagnostics_and_harness_snapshots_round_trip_and_are_cached(
             overview = await ask(socket, {"type": "harness.overview"})
             assert REPLIES.validate_python(overview) is not None
             assert HarnessState.from_payload(overview["state"]) == HARNESS_STATE
-            assert (overview["package_version"], overview["drift"]) == ("1.0.1", "clean")
+            assert (overview["package_version"], overview["drift"]) == (
+                "1.0.1",
+                "clean",
+            )
             assert overview["drift_files"] == 0
             assert overview["store"] == {
                 "authority": "file-ledger",
@@ -234,7 +250,11 @@ def test_the_diagnostics_and_harness_snapshots_round_trip_and_are_cached(
                 "start_command": "",
             }
             assert overview["adapters"] == [
-                {"path": ".harness/adapters/a.json", "status": "current", "problem": None}
+                {
+                    "path": ".harness/adapters/a.json",
+                    "status": "current",
+                    "problem": None,
+                }
             ]
             # The same counts the TUI shows in its usage line for this ledger.
             assert overview["usage"] == {
@@ -267,7 +287,10 @@ def test_the_diagnostics_and_harness_snapshots_round_trip_and_are_cached(
                 assert isinstance(error, dict) and error["code"] == "bad_request"
             facts.collect_error = RuntimeError("secret /home/x")
             failed = await ask(socket, {"type": "diagnostics.snapshot", "force": True})
-            assert failed["error"] == {"code": "collect_failed", "message": "RuntimeError"}
+            assert failed["error"] == {
+                "code": "collect_failed",
+                "message": "RuntimeError",
+            }
 
     asyncio.run(scenario())
 
@@ -276,7 +299,9 @@ def test_the_repo_map_snapshot_round_trips_and_is_cached(tmp_path: Path) -> None
     facts = Facts()
     runtime = _runtime(tmp_path, facts)
 
-    async def ask(socket: AsgiWebSocket, request: dict[str, object]) -> dict[str, object]:
+    async def ask(
+        socket: AsgiWebSocket, request: dict[str, object]
+    ) -> dict[str, object]:
         await socket.send_text(json.dumps({"id": 1, **request}))
         reply = json.loads(await socket.receive_text())
         assert isinstance(reply, dict)
@@ -394,11 +419,18 @@ def test_without_a_map_for_head_the_facts_count_the_stale_map_by_the_same_policy
     payload = screen_facts.repo_map_facts(tmp_path)
     found = RepoMapFacts.from_payload(payload)
     assert counted == [stale.commit]
-    assert (found.view, found.stale, found.excluded, found.general) == (None, stale, 2, None)
+    assert (found.view, found.stale, found.excluded, found.general) == (
+        None,
+        stale,
+        2,
+        None,
+    )
     assert payload["derived_commit"] == stale.commit
 
 
-def test_the_job_service_builds_the_repo_map_of_the_given_commit(tmp_path: Path) -> None:
+def test_the_job_service_builds_the_repo_map_of_the_given_commit(
+    tmp_path: Path,
+) -> None:
     """The map is built by the server as the `repo-map-build` job for the commit the screen
     showed, with the Repo Map CLI of the harness package, so a project without an installed copy
     still builds, and `-B` keeps `__pycache__` out of the project."""
@@ -431,7 +463,11 @@ def test_the_job_service_builds_the_repo_map_of_the_given_commit(tmp_path: Path)
             now=lambda: "t",
         )
         job = jobs.start(
-            {"command_id": "repo-map-build", "values": {"commit": HEAD}, "client": "tui"}
+            {
+                "command_id": "repo-map-build",
+                "values": {"commit": HEAD},
+                "client": "tui",
+            }
         )
         while job.phase == "running":
             await job.next_change.wait()
@@ -499,9 +535,7 @@ def test_the_security_middleware_refuses_a_screen_client_without_the_session(
 
     async def scenario() -> None:
         with pytest.raises(Rejected) as refused:
-            async with AsgiWebSocket(
-                create_app(runtime), PORT, TOKEN, headers=headers
-            ):
+            async with AsgiWebSocket(create_app(runtime), PORT, TOKEN, headers=headers):
                 pass
         assert refused.value.status in (401, 403)
 
@@ -509,7 +543,9 @@ def test_the_security_middleware_refuses_a_screen_client_without_the_session(
     assert facts.calls == {} and runtime.clients == 0
 
 
-def test_the_job_service_runs_a_diagnostics_fix_only_as_confirmed(tmp_path: Path) -> None:
+def test_the_job_service_runs_a_diagnostics_fix_only_as_confirmed(
+    tmp_path: Path,
+) -> None:
     """An online fix changes the tracker: it starts only confirmed, then runs as a server job
     whose stdout is the `--json` report."""
     from harness.console.backend.domain.jobs import JobRejected
@@ -644,7 +680,9 @@ def test_the_configuration_snapshot_round_trips_and_is_cached(tmp_path: Path) ->
             assert ConfigurationFacts.from_payload(found) == CONFIGURATION_FACTS
             cached = await ask(socket, {"type": "configuration.snapshot"})
             assert cached["cached"] is True and facts.calls["configuration"] == 1
-            forced = await ask(socket, {"type": "configuration.snapshot", "force": True})
+            forced = await ask(
+                socket, {"type": "configuration.snapshot", "force": True}
+            )
             assert forced["cached"] is False and facts.calls["configuration"] == 2
             requests: list[dict[str, object]] = [
                 {"type": "configuration.snapshot", "recover": True},

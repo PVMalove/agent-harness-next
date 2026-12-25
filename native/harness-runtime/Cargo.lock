@@ -233,6 +233,7 @@ dependencies = [
  "sha2",
  "state",
  "supervisor",
+ "telemetry",
  "tracing",
 ]
 

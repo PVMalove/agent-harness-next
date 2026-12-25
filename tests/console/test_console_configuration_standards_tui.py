@@ -26,7 +26,13 @@ def test_validate_standards_draft_accepts_valid_and_rejects_bad_input() -> None:
         "languages": ["python"],
         "technologies": ["postgresql"],
         "context_package": {"max_tokens": 4000},
-        "rag": {"enabled": True, "vector": False, "top_k": 5, "min_similarity": 0.2, "max_tokens": 4000},
+        "rag": {
+            "enabled": True,
+            "vector": False,
+            "top_k": 5,
+            "min_similarity": 0.2,
+            "max_tokens": 4000,
+        },
     }
     doc, problems = validate_standards_draft(json.dumps(good))
     assert doc == good and problems == []
@@ -34,12 +40,17 @@ def test_validate_standards_draft_accepts_valid_and_rejects_bad_input() -> None:
     bad_json, problems = validate_standards_draft("{broken")
     assert bad_json is None and problems
 
-    bad_schema, problems = validate_standards_draft(json.dumps({**good, "scale_profile": "huge"}))
+    bad_schema, problems = validate_standards_draft(
+        json.dumps({**good, "scale_profile": "huge"})
+    )
     assert bad_schema is None and any("scale_profile" in p for p in problems)
 
     rag = good["rag"]
     assert isinstance(rag, dict)
-    secret_doc = {**good, "rag": {**rag, "model": "ghp_123456789012345678901234567890123456"}}
+    secret_doc = {
+        **good,
+        "rag": {**rag, "model": "ghp_123456789012345678901234567890123456"},
+    }
     bad_secret, problems = validate_standards_draft(json.dumps(secret_doc))
     assert bad_secret is None and problems
 
@@ -49,11 +60,18 @@ def test_standards_diff_and_rag_summary() -> None:
     after: dict[str, object] = {"scale_profile": "production", "languages": ["python"]}
     assert standards_diff(before, before) == "Изменений нет."
     diff = standards_diff(before, after)
-    assert "-  \"scale_profile\": \"core\"" in diff
-    assert "+  \"scale_profile\": \"production\"" in diff
+    assert '-  "scale_profile": "core"' in diff
+    assert '+  "scale_profile": "production"' in diff
 
     summary = standards_rag_summary(
-        {"standards_rag": {"enabled": True, "top_k": 8, "min_recall_at_5": 0.7, "max_noise_ratio": 0.3}}
+        {
+            "standards_rag": {
+                "enabled": True,
+                "top_k": 8,
+                "min_recall_at_5": 0.7,
+                "max_noise_ratio": 0.3,
+            }
+        }
     )
     assert "enabled=True" in summary and "top_k=8" in summary
     assert "0.7" in summary and "0.3" in summary
@@ -107,7 +125,9 @@ def test_configuration_standards_load_and_apply_run_io_before_call_from_worker(
         events.append("call_from_worker")
         captured_callbacks.append(callback)
 
-    monkeypatch.setattr(configuration_standards, "call_from_worker", fake_call_from_worker)
+    monkeypatch.setattr(
+        configuration_standards, "call_from_worker", fake_call_from_worker
+    )
 
     screen = ConfigurationStandardsScreen(tmp_path, gateway=FakeGateway())  # type: ignore[arg-type]
 

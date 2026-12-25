@@ -50,7 +50,11 @@ class Store:
                 "branch": "feature/issue-1417-x",
                 "worktree": f"/tmp/wt-{batch_id}",
                 "dispatches": [
-                    {"dispatch_id": f"d-{batch_id}", "role": "developer", "state": "reported"}
+                    {
+                        "dispatch_id": f"d-{batch_id}",
+                        "role": "developer",
+                        "state": "reported",
+                    }
                 ],
             }
             self.records[f"plans/{batch_id}.json"] = {"batch_id": batch_id}
@@ -60,7 +64,9 @@ class Store:
             }
         self.calls: list[tuple[list[str], list[str]]] = []
 
-    def __call__(self, collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+    def __call__(
+        self, collections: Sequence[str], paths: Sequence[str]
+    ) -> Mapping[str, object]:
         self.calls.append((list(collections), list(paths)))
         if "batches" in collections:
             raise _refused()
@@ -79,7 +85,8 @@ class Store:
     def assert_batches_read_by_path(self) -> None:
         assert not any("batches" in collections for collections, _ in self.calls)
         batch_reads = [
-            [path for path in paths if path.startswith("batches/")] for _, paths in self.calls
+            [path for path in paths if path.startswith("batches/")]
+            for _, paths in self.calls
         ]
         assert max(len(paths) for paths in batch_reads) == BATCH_PATH_CHUNK
 
@@ -97,7 +104,9 @@ def _store_epoch(repo: Path) -> None:
     )
 
 
-def test_the_ledger_view_reads_every_batch_by_path(store: Store, tmp_path: Path) -> None:
+def test_the_ledger_view_reads_every_batch_by_path(
+    store: Store, tmp_path: Path
+) -> None:
     _store_epoch(tmp_path)
 
     view = load_ledger_view(tmp_path, store_read=store)
@@ -107,7 +116,9 @@ def test_the_ledger_view_reads_every_batch_by_path(store: Store, tmp_path: Path)
     store.assert_batches_read_by_path()
 
 
-def test_the_event_reader_reads_every_batch_by_path(store: Store, tmp_path: Path) -> None:
+def test_the_event_reader_reads_every_batch_by_path(
+    store: Store, tmp_path: Path
+) -> None:
     def fetch(
         collections: Sequence[str], paths: Sequence[str]
     ) -> tuple[Mapping[str, object], int | None]:
@@ -127,7 +138,9 @@ def test_the_decisions_read_every_batch_by_path(
     monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     monkeypatch.setattr(ledger, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(ledger, "read_state", store.read_state)
-    monkeypatch.setattr(ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: [])
+    monkeypatch.setattr(
+        ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: []
+    )
 
     snapshot = ledger.collect_decisions(tmp_path)
 
@@ -166,7 +179,12 @@ def test_delivery_stats_materialize_every_batch_by_path(
 
     assert delivery_stats._materialize_store(tmp_path, tmp_path / "copy") is None
 
-    assert sorted(path.stem for path in (tmp_path / "copy" / "batches").glob("*.json")) == BATCH_IDS
-    assert len(list((tmp_path / "copy" / "dispatches").glob("*.json"))) == len(BATCH_IDS)
+    assert (
+        sorted(path.stem for path in (tmp_path / "copy" / "batches").glob("*.json"))
+        == BATCH_IDS
+    )
+    assert len(list((tmp_path / "copy" / "dispatches").glob("*.json"))) == len(
+        BATCH_IDS
+    )
     assert not (tmp_path / "copy" / "plans").exists()
     store.assert_batches_read_by_path()

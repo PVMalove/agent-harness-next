@@ -1780,7 +1780,7 @@ def scope_extension_paths(report: JsonObject) -> list[str]:
         or not _non_empty(extension.get("reason"))
     ):
         raise CoordinatorError(
-            "completion report scope_extension must be {\"paths\": [...], \"reason\": \"...\"} "
+            'completion report scope_extension must be {"paths": [...], "reason": "..."} '
             "with a non-empty reason",
             remedy="report scope_extension as an object with a list of repository-relative "
             "paths or globs and the reason the work needs them",
@@ -1806,9 +1806,7 @@ def _validate_context_seeds(
         return
 
     def refuse(message: str, hint: str) -> CoordinatorError:
-        return CoordinatorError(
-            f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID
-        )
+        return CoordinatorError(f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID)
 
     if dispatch.get("role") not in PLANNING_ROLES:
         raise refuse(
@@ -1822,7 +1820,7 @@ def _validate_context_seeds(
         or not _non_empty(seeds.get("reason"))
     ):
         raise refuse(
-            "completion report context_seeds must be {\"paths\": [...], \"reason\": \"...\"} "
+            'completion report context_seeds must be {"paths": [...], "reason": "..."} '
             "with a non-empty reason",
             "report context_seeds as an object with a list of tracked file paths and the "
             "reason the developer needs them",
@@ -2488,10 +2486,14 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
             )
         status = _load_dispatch_status(root, dispatch["dispatch_id"])
         entry = _dispatch_entry(batch, dispatch["dispatch_id"])
-        if report_relay is not None and path != Path(
-            dispatch.get("report_staging_path")
-            or _agent_inbox(repo) / f"{dispatch['dispatch_id']}.json"
-        ).resolve():
+        if (
+            report_relay is not None
+            and path
+            != Path(
+                dispatch.get("report_staging_path")
+                or _agent_inbox(repo) / f"{dispatch['dispatch_id']}.json"
+            ).resolve()
+        ):
             raise CoordinatorError(
                 "relay file does not match the worker staging path",
                 remedy="use the exact report_staging_path from the immutable brief",
@@ -2543,7 +2545,10 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
         with log_context(**extract_enrich_fields(dispatch)):
             _validate_report_in_batch(repo, root, batch, dispatch, report, role)
             for check in report.get("checks_run", ()):
-                if isinstance(check, dict) and parse_check_result(check.get("result")) == "fail":
+                if (
+                    isinstance(check, dict)
+                    and parse_check_result(check.get("result")) == "fail"
+                ):
                     log_guard_event(
                         _logger,
                         "report.check_failed",
@@ -2594,10 +2599,7 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
             }
         )
         return response
-    if (
-        dict(current_config) != dict(config)
-        or current_project != pinned["project"]
-    ):
+    if dict(current_config) != dict(config) or current_project != pinned["project"]:
         response.update(
             {
                 "transition_blocked": True,

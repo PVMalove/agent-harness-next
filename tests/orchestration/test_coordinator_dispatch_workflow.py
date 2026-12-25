@@ -432,7 +432,9 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
         brief = self._live_architect_brief()
         paths = [f"pkg/module_{index:02}.py" for index in range(31)]
 
-        with self.assertRaisesRegex(coordinator.CoordinatorError, "31 .*max_starting_files=30"):
+        with self.assertRaisesRegex(
+            coordinator.CoordinatorError, "31 .*max_starting_files=30"
+        ):
             self._submit(brief["dispatch_id"], self._context_seeds_report(brief, paths))
 
     def test_report_submit_refuses_an_untracked_context_seed(self) -> None:
@@ -472,7 +474,9 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
 
         self.assertEqual(receipt["dispatch_id"], brief["dispatch_id"])
 
-    def test_accepted_context_seeds_give_the_developer_a_package_of_its_own(self) -> None:
+    def test_accepted_context_seeds_give_the_developer_a_package_of_its_own(
+        self,
+    ) -> None:
         architect, developer = self._developer_after_accepted_plan(
             {"paths": ["README.md"], "reason": "the developer reads the readme"}
         )
@@ -481,7 +485,9 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
             developer["context_package_id"], architect["context_package_id"]
         )
         root = ledger_ops._state_root(self._args(), self.repo)
-        package = ledger_ops._load_context_package(root, developer["context_package_id"])
+        package = ledger_ops._load_context_package(
+            root, developer["context_package_id"]
+        )
         self.assertEqual(package["candidate_commit"], architect["snapshot_commit"])
         self.assertEqual(
             package["map_selection"]["seed_paths"][:2],
@@ -652,7 +658,15 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
         self._configure_specialist_writers(
             {"developer": ["services/**"], "database-migrations": ["migrations/**"]}
         )
-        _git(self.repo, "worktree", "add", "-b", self.branch, str(self.worktree), "master")
+        _git(
+            self.repo,
+            "worktree",
+            "add",
+            "-b",
+            self.branch,
+            str(self.worktree),
+            "master",
+        )
         owner = ("--writer-role", "database-migrations")
 
         code, _, err = self._batch_create_cli(*owner, allowed_path="services/**")
@@ -1062,7 +1076,10 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
                 release.set()
                 raise
 
-        with self._ledger_held(release), mock.patch.object(delivery, "_ledger_lock", release_after_busy):
+        with (
+            self._ledger_held(release),
+            mock.patch.object(delivery, "_ledger_lock", release_after_busy),
+        ):
             event = self._wait_busy(brief["dispatch_id"], timeout=10)
 
         self.assertTrue(busy_observed.is_set())
@@ -2049,10 +2066,14 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
         )
 
         self.assertEqual(submitted["state"], "reported")
-        stored = json.loads(self._stored(submitted["report"]).read_text(encoding="utf-8"))
+        stored = json.loads(
+            self._stored(submitted["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(stored["incomplete_items"], [item, tooled])
         markdown = (
-            self._stored(submitted["report"]).with_suffix(".md").read_text(encoding="utf-8")
+            self._stored(submitted["report"])
+            .with_suffix(".md")
+            .read_text(encoding="utf-8")
         )
         self.assertIn(f"[developer] {item['brief_item']}: {item['reason']}", markdown)
         self.assertIn("tooling blocker: safety-classifier", markdown)
@@ -2345,7 +2366,9 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
         inbox = ".harness/.sandboxes/scratch/inbox"
         self.assertIn(inbox, refused.exception.message.replace("\\", "/"))
         self.assertIn(inbox, refused.exception.remedy.replace("\\", "/"))
-        self.assertNotIn("decision", self._batch_record(self.batch_id)["dispatches"][-1])
+        self.assertNotIn(
+            "decision", self._batch_record(self.batch_id)["dispatches"][-1]
+        )
 
         session = (
             self.repo / ".harness/.sandboxes/scratch/sessions/s-1/scratchpad/plan.json"
@@ -2484,4 +2507,3 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
         stored = self._batch_record(self.batch_id)
         self.assertNotIn("auto_stop", stored)
         self.assertNotIn("decision", stored["dispatches"][-1])
-

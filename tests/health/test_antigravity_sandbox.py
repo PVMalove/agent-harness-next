@@ -36,7 +36,9 @@ def test_antigravity_sandbox_valid_with_enable_or_auto(
     monkeypatch.setenv("ANTIGRAVITY_CLI_HOME", str(home))
     monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/agy")
 
-    settings_path.write_text(json.dumps({"enableTerminalSandbox": False}), encoding="utf-8")
+    settings_path.write_text(
+        json.dumps({"enableTerminalSandbox": False}), encoding="utf-8"
+    )
     warn_res = runtime_sandbox.check_antigravity_sandbox(_ctx(tmp_path))
     assert warn_res.status == "warn"
     assert warn_res.fix is not None
@@ -45,7 +47,9 @@ def test_antigravity_sandbox_valid_with_enable_or_auto(
     auto_res = runtime_sandbox.check_antigravity_sandbox(_ctx(tmp_path))
     assert auto_res.status == "ok"
 
-    settings_path.write_text(json.dumps({"enableTerminalSandbox": True}), encoding="utf-8")
+    settings_path.write_text(
+        json.dumps({"enableTerminalSandbox": True}), encoding="utf-8"
+    )
     explicit_res = runtime_sandbox.check_antigravity_sandbox(_ctx(tmp_path))
     assert explicit_res.status == "ok"
 
@@ -85,7 +89,9 @@ def test_antigravity_uv_cache_checks_write_file_rule(
     assert ok_res.status == "ok"
 
 
-def _orchestration_ctx(repo: Path, *, runtime: str = "antigravity", transport: str = "external") -> HealthContext:
+def _orchestration_ctx(
+    repo: Path, *, runtime: str = "antigravity", transport: str = "external"
+) -> HealthContext:
     harness_dir = repo / ".harness"
     harness_dir.mkdir(parents=True, exist_ok=True)
     (harness_dir / "orchestration.json").write_text(
@@ -170,6 +176,7 @@ def test_antigravity_sandbox_warns_for_external_workers_when_sandbox_enabled_or_
 
     # Non-antigravity orchestration preserves the standard interactive sandbox check.
     claude_ctx = _orchestration_ctx(repo, runtime="claude", transport="external")
-    settings_path.write_text(json.dumps({"enableTerminalSandbox": True}), encoding="utf-8")
+    settings_path.write_text(
+        json.dumps({"enableTerminalSandbox": True}), encoding="utf-8"
+    )
     assert runtime_sandbox.check_antigravity_sandbox(claude_ctx).status == "ok"
-

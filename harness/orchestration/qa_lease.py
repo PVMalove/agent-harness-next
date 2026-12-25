@@ -33,7 +33,9 @@ LEASE_PATH = "qa-lane/lease.json"
 
 def active(ledger: LifecycleLedger) -> bool:
     """Whether the runtime store owns the lane of ``ledger``."""
-    return open_state_repository(ledger.root, ledger=ledger).capabilities.uses_runtime_qa_lease
+    return open_state_repository(
+        ledger.root, ledger=ledger
+    ).capabilities.uses_runtime_qa_lease
 
 
 def _owner_document(kind: str, identity: str) -> JsonObject:
@@ -240,11 +242,15 @@ def inspect(repo: Path) -> JsonObject | None:
     (``release_available``: an expired lease of a provably dead owner). ``None`` for a free lane."""
     from harness.orchestration.runtime_client import RuntimeClient
 
-    answer = RuntimeClient(repo).call(
-        "qa.lane.inspect",
-        operation_id=f"qa.lane.inspect-{uuid.uuid4().hex}",
-        timeout_seconds=30.0,
-    ).result
+    answer = (
+        RuntimeClient(repo)
+        .call(
+            "qa.lane.inspect",
+            operation_id=f"qa.lane.inspect-{uuid.uuid4().hex}",
+            timeout_seconds=30.0,
+        )
+        .result
+    )
     if not isinstance(answer.get("lease"), dict):
         return None
     stale = answer.get("stale_heartbeat") is True

@@ -949,7 +949,9 @@ def _structured_report_renderable(
 ) -> RenderableType:
     """Structured TUI summary of a role report for all 7 roles; raw output folds until ctrl+o."""
     en = language == "en"
-    norm_role = "code-review" if role == "review" else (role or str(report.get("role") or ""))
+    norm_role = (
+        "code-review" if role == "review" else (role or str(report.get("role") or ""))
+    )
     title = "Report" if en else "Отчёт"
     header = Text(style=brand.PALETTE["foreground"])
     header.append(title, style=f"bold {brand.PALETTE['success']}")
@@ -972,11 +974,32 @@ def _structured_report_renderable(
                     for path in paths:
                         body.append(f"      - {path}")
         section_names = (
-            ("Conclusion", "Options considered", "Chosen architecture and contracts", "Trade-offs and risks", "DoD coverage", "First TDD seams", "Architect checks", "Risks")
+            (
+                "Conclusion",
+                "Options considered",
+                "Chosen architecture and contracts",
+                "Trade-offs and risks",
+                "DoD coverage",
+                "First TDD seams",
+                "Architect checks",
+                "Risks",
+            )
             if en
-            else ("Вывод", "Рассмотренные варианты", "Выбранная архитектура и контракты", "Компромиссы и риски", "Покрытие DoD", "Первые швы TDD", "Проверки архитектора", "Риски")
+            else (
+                "Вывод",
+                "Рассмотренные варианты",
+                "Выбранная архитектура и контракты",
+                "Компромиссы и риски",
+                "Покрытие DoD",
+                "Первые швы TDD",
+                "Проверки архитектора",
+                "Риски",
+            )
         )
-        body.append(f"{'Sections' if en else 'Секции'} ({len(section_names)}): " + " · ".join(section_names))
+        body.append(
+            f"{'Sections' if en else 'Секции'} ({len(section_names)}): "
+            + " · ".join(section_names)
+        )
     elif norm_role == "diagnostician":
         rc = report.get("root_cause")
         if isinstance(rc, dict):
@@ -1023,11 +1046,21 @@ def _structured_report_renderable(
                     if not isinstance(item, dict):
                         continue
                     sev = str(item.get("severity") or "info").lower()
-                    summary = str(item.get("summary") or item.get("message") or "").strip()
+                    summary = str(
+                        item.get("summary") or item.get("message") or ""
+                    ).strip()
                     evidence = str(item.get("evidence") or "").strip()
-                    loc_match = _FINDING_LOC.search(evidence) or _FINDING_LOC.search(summary)
-                    loc = f"{item['file']}:{item['line']}" if item.get("file") and item.get("line") is not None else (loc_match.group(1) if loc_match else "")
-                    findings.append(" · ".join(part for part in (sev, axis, loc, summary) if part))
+                    loc_match = _FINDING_LOC.search(evidence) or _FINDING_LOC.search(
+                        summary
+                    )
+                    loc = (
+                        f"{item['file']}:{item['line']}"
+                        if item.get("file") and item.get("line") is not None
+                        else (loc_match.group(1) if loc_match else "")
+                    )
+                    findings.append(
+                        " · ".join(part for part in (sev, axis, loc, summary) if part)
+                    )
         if findings:
             body.append(f"{'Findings' if en else 'Находки'}: {len(findings)}")
             for line in findings:
@@ -1039,15 +1072,26 @@ def _structured_report_renderable(
             body.append(f"{'Conclusion' if en else 'Вывод'}: {rec}")
     elif norm_role == "qa":
         qa_stages = report.get("qa_stages")
-        raw_stages = qa_stages.get("stages") if isinstance(qa_stages, dict) and isinstance(qa_stages.get("stages"), list) else []
+        raw_stages = (
+            qa_stages.get("stages")
+            if isinstance(qa_stages, dict) and isinstance(qa_stages.get("stages"), list)
+            else []
+        )
         raw_checks_list = report.get("checks_run")
-        source_items = raw_stages or (raw_checks_list if isinstance(raw_checks_list, list) else [])
+        source_items = raw_stages or (
+            raw_checks_list if isinstance(raw_checks_list, list) else []
+        )
         passed = failed = skipped = 0
         stage_lines: list[str] = []
         for item in source_items:
             if not isinstance(item, dict):
                 continue
-            name = str(item.get("stage_id") or item.get("name") or item.get("command") or "stage")
+            name = str(
+                item.get("stage_id")
+                or item.get("name")
+                or item.get("command")
+                or "stage"
+            )
             res = str(item.get("result") or item.get("status") or "skip").lower()
             if res in {"pass", "passed", "ok"}:
                 passed += 1
@@ -1061,7 +1105,9 @@ def _structured_report_renderable(
             stage_lines.append(f"  • {name}: {tag}")
             if expanded and item.get("diagnostics"):
                 stage_lines.append(f"      {str(item['diagnostics']).splitlines()[0]}")
-        body.append(f"{'QA stages' if en else 'Стадии QA'}: pass {passed} · fail {failed} · skip {skipped}")
+        body.append(
+            f"{'QA stages' if en else 'Стадии QA'}: pass {passed} · fail {failed} · skip {skipped}"
+        )
         output_text = str(report.get("output") or fallback_text)
         sha_match = _QA_LOG_SHA.search(output_text) or _QA_SHA.search(output_text)
         if sha_match:
@@ -1071,7 +1117,9 @@ def _structured_report_renderable(
         sha = str(report.get("commit_sha") or "").strip()
         raw_v_checks = report.get("checks_run")
         checks = raw_v_checks if isinstance(raw_v_checks, list) else []
-        body.append(f"{'Pinned commit' if en else 'Закреплённый коммит'}: {sha[:8] if sha else '—'} · {'Checks' if en else 'Проверки'}: {len(checks)}")
+        body.append(
+            f"{'Pinned commit' if en else 'Закреплённый коммит'}: {sha[:8] if sha else '—'} · {'Checks' if en else 'Проверки'}: {len(checks)}"
+        )
         for item in checks:
             if isinstance(item, dict):
                 body.append(f"  • {item.get('command', '')}: {item.get('result', '')}")
@@ -1079,10 +1127,16 @@ def _structured_report_renderable(
         sha = str(report.get("commit_sha") or "").strip()
         raw_p_files = report.get("changed_files")
         files = raw_p_files if isinstance(raw_p_files, list) else []
-        body.append(f"{'Published commit' if en else 'Опубликованный коммит'}: {sha[:8] if sha else '—'} · {'Files' if en else 'Файлы'}: {len(files)}")
+        body.append(
+            f"{'Published commit' if en else 'Опубликованный коммит'}: {sha[:8] if sha else '—'} · {'Files' if en else 'Файлы'}: {len(files)}"
+        )
 
-    body.append(_format_status_line("Risks" if en else "Риски", report.get("risks"), en))
-    body.append(_format_status_line("Blockers" if en else "Блокеры", report.get("blockers"), en))
+    body.append(
+        _format_status_line("Risks" if en else "Риски", report.get("risks"), en)
+    )
+    body.append(
+        _format_status_line("Blockers" if en else "Блокеры", report.get("blockers"), en)
+    )
 
     raw = str(report.get("output") or fallback_text).strip()
     if raw:
@@ -2184,7 +2238,11 @@ class WorkerObservationScreen(ConsoleShell):
             current_stage is not None
             and _is_fast_implement_stage(self._view, current_stage)
         )
-        title = f"{ticket} · /fast-implement · {t('Наблюдение за работой')}" if is_fast else f"{ticket} · {t('Наблюдение за работой')}"
+        title = (
+            f"{ticket} · /fast-implement · {t('Наблюдение за работой')}"
+            if is_fast
+            else f"{ticket} · {t('Наблюдение за работой')}"
+        )
         self.query_one("#worker-title", Static).update(title)
         self.query_one("#worker-badge", Static).update(
             Text(icons.render_status(status, language), style=status.color)
@@ -2207,7 +2265,12 @@ class WorkerObservationScreen(ConsoleShell):
                 style=f"{brand.PALETTE['primary']} on {brand.SHELL_TOKENS['event-active-background']}",
             )
             pipeline.append(
-                " · " + ("no coordinator batch" if language == "en" else "без batch координатора"),
+                " · "
+                + (
+                    "no coordinator batch"
+                    if language == "en"
+                    else "без batch координатора"
+                ),
                 style=brand.PALETTE["muted"],
             )
         else:

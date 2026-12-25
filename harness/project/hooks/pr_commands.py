@@ -602,7 +602,11 @@ def creates_pr(command: str) -> bool:
     if "\\\n" in command or strict_commands(command) is None:
         return True
     parsed = parse(command)
-    if any(_create_argv(argv, start) for argv in parsed.commands for start in positions(argv)):
+    if any(
+        _create_argv(argv, start)
+        for argv in parsed.commands
+        for start in positions(argv)
+    ):
         return True
     # Text a shell may read from stdin can run, whatever program printed it: decide on all of it.
     if parsed.stdin_shells and CREATE_TEXT.search(command):

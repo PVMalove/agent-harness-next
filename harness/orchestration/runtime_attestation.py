@@ -25,8 +25,6 @@ class AttestationError(HarnessError):
     """The runtime did not start in the immutable dispatch's Git context."""
 
 
-
-
 def requires_attestation(dispatch: Mapping[str, object]) -> bool:
     """Writer/review startup proof is mandatory; projects may also require it for other roles."""
     return (
@@ -122,10 +120,7 @@ def attest(repo: Path, dispatch: Mapping[str, object], worktree: str) -> dict[st
             remedy="start the worker in the batch's registered issue worktree and report its canonical top-level path",
         )
     expected_path = dispatch.get("worker_worktree")
-    if (
-        expected_path is None
-        and dispatch.get("role") in ISSUE_WORKTREE_WRITER_ROLES
-    ):
+    if expected_path is None and dispatch.get("role") in ISSUE_WORKTREE_WRITER_ROLES:
         expected_path = dispatch.get("worktree")
     if isinstance(expected_path, str) and checkout != Path(expected_path).resolve():
         raise AttestationError(

@@ -749,7 +749,9 @@ def _logging_config(config: JsonObject) -> JsonObject:
             "override": override,
         },
         "enrich": list(
-            cast(list[str], enrich) if isinstance(enrich, list) else LOGGING_ENRICH_FIELDS
+            cast(list[str], enrich)
+            if isinstance(enrich, list)
+            else LOGGING_ENRICH_FIELDS
         ),
         "redact_secrets": authored.get("redact_secrets", True),
         "redirect_in_tui": authored.get("redirect_in_tui", True),

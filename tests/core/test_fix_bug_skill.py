@@ -51,10 +51,14 @@ def test_fix_bug_confirms_before_the_release_branch_and_the_tracker_actions() ->
     assert "`tracker_actions` empty" in apply
     text = _skill_text()
     assert text.index("4. Confirm") < text.index("batch release-branch --line")
-    assert text.index("batch release-branch --line") < text.index("batch create --kind bugfix")
+    assert text.index("batch release-branch --line") < text.index(
+        "batch create --kind bugfix"
+    )
 
 
-def test_fix_bug_writes_the_fragment_at_the_changelog_stage_and_never_opens_a_pr() -> None:
+def test_fix_bug_writes_the_fragment_at_the_changelog_stage_and_never_opens_a_pr() -> (
+    None
+):
     drive = _section(SKILL, "7. Drive the batch to publish")
     assert "batch changelog --batch <id> --entry-file <path>" in drive
     assert "Changelog entries" in drive
@@ -69,7 +73,12 @@ def test_fix_bug_writes_the_fragment_at_the_changelog_stage_and_never_opens_a_pr
 def test_engineering_suite_ships_and_registers_the_fix_bug_skill() -> None:
     files = package_files(["engineering-suite"])
     assert files[".harness/skills/fix-bug/SKILL.md"] == SKILL.read_bytes()
-    capabilities = json.loads((ROOT / "harness/CAPABILITIES.json").read_text(encoding="utf-8"))
-    assert "first-party/engineering/fix-bug" in capabilities["engineering-suite"]["additions"]
+    capabilities = json.loads(
+        (ROOT / "harness/CAPABILITIES.json").read_text(encoding="utf-8")
+    )
+    assert (
+        "first-party/engineering/fix-bug"
+        in capabilities["engineering-suite"]["additions"]
+    )
     registry = (ROOT / "skills/REGISTRY.md").read_text(encoding="utf-8")
     assert "| `fix-bug` | `skills/first-party/engineering/fix-bug` |" in registry

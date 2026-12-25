@@ -635,7 +635,9 @@ def test_disposable_data_reports_a_nonzero_size_as_information_with_a_cleanup_hi
     assert stale_file.exists()  # preview only; nothing was removed
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="symlinks need privileges on Windows"
+)
 def test_disposable_data_sizes_nested_trees_without_descending_into_linked_directories(
     tmp_path: Path,
 ) -> None:
@@ -839,7 +841,10 @@ def test_worker_binaries_skip_on_a_file_ledger_or_an_unavailable_runtime(
 ) -> None:
     def refuse(*_args: object, **_kwargs: object) -> RuntimeReply:
         raise RuntimeClientError(
-            "runtime_unavailable", "no answer", remedy="start it", domain="infrastructure"
+            "runtime_unavailable",
+            "no answer",
+            remedy="start it",
+            domain="infrastructure",
         )
 
     monkeypatch.setattr(RuntimeClient, "call", refuse)
@@ -903,7 +908,9 @@ def test_worker_binaries_need_no_host_agent_for_a_container_role(
 def test_worker_binaries_fail_for_a_container_role_without_its_engine_or_image(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    roles = {"code-review": {"container": {"engine": "docker", "worker_image": "review:1"}}}
+    roles = {
+        "code-review": {"container": {"engine": "docker", "worker_image": "review:1"}}
+    }
     context = _container_repo(tmp_path, roles)
     bin_dir = tmp_path / "serve-bin"
     _binary(bin_dir, "podman")
@@ -980,7 +987,9 @@ def test_rebaser_route_is_ok_with_zero_config(tmp_path: Path) -> None:
     assert "store harness-runtime" in result.message
 
 
-def test_rebaser_route_is_ok_when_the_project_assigns_the_rebaser(tmp_path: Path) -> None:
+def test_rebaser_route_is_ok_when_the_project_assigns_the_rebaser(
+    tmp_path: Path,
+) -> None:
     config: JsonObject = {"assignment_plans": {"developer": {}, "rebaser": {}}}
 
     result = checks.check_rebaser_route(_rebaser_project(tmp_path, config))
@@ -1006,7 +1015,9 @@ def test_rebaser_route_warns_when_explicit_assignments_leave_out_the_rebaser(
     assert "orchestration.example.json" in result.fix.text
 
 
-def test_rebaser_route_calls_a_shipped_but_missing_file_local_drift(tmp_path: Path) -> None:
+def test_rebaser_route_calls_a_shipped_but_missing_file_local_drift(
+    tmp_path: Path,
+) -> None:
     context = _rebaser_project(tmp_path, None, installed=_REBASER_FILES[1:])
 
     result = checks.check_rebaser_route(context)
@@ -1019,7 +1030,9 @@ def test_rebaser_route_calls_a_shipped_but_missing_file_local_drift(tmp_path: Pa
     assert result.fix.command == context.harness_command("update", str(tmp_path))
 
 
-def test_rebaser_route_names_a_version_that_does_not_ship_the_role(tmp_path: Path) -> None:
+def test_rebaser_route_names_a_version_that_does_not_ship_the_role(
+    tmp_path: Path,
+) -> None:
     context = _rebaser_project(tmp_path, None, installed=(), shipped=())
 
     result = checks.check_rebaser_route(context)
@@ -1040,12 +1053,16 @@ def test_rebaser_route_lists_pinned_batches_without_the_rebaser_and_leaves_them_
     context = _rebaser_project(repo, None)
     state_root = (repo / STATE_REL).resolve()
     old_pin, lost_pin = "a" * 64, "b" * 64
-    snapshot = workspace._pinned_runtime_dir(state_root, old_pin) / "harness" / "orchestration"
+    snapshot = (
+        workspace._pinned_runtime_dir(state_root, old_pin) / "harness" / "orchestration"
+    )
     (snapshot / "roles").mkdir(parents=True)
     (snapshot / "roles" / "developer.md").write_text("# developer\n", encoding="utf-8")
     (snapshot / "coordinator.py").write_text("# pinned\n", encoding="utf-8")
     before = {
-        path: path.read_bytes() for path in sorted(snapshot.rglob("*")) if path.is_file()
+        path: path.read_bytes()
+        for path in sorted(snapshot.rglob("*"))
+        if path.is_file()
     }
     _write_batch(ledger, "batch-old", "active", harness_runtime_sha256=old_pin)
     _write_batch(ledger, "batch-lost", "active", harness_runtime_sha256=lost_pin)
@@ -1060,6 +1077,8 @@ def test_rebaser_route_lists_pinned_batches_without_the_rebaser_and_leaves_them_
     assert "batch-done" not in result.message
     assert "snapshot не переписывается" in result.message
     after = {
-        path: path.read_bytes() for path in sorted(snapshot.rglob("*")) if path.is_file()
+        path: path.read_bytes()
+        for path in sorted(snapshot.rglob("*"))
+        if path.is_file()
     }
     assert after == before

@@ -129,7 +129,9 @@ def _tracked(repo: Path, view: RepoMapView, run: GitRun) -> set[str] | None:
     """The files tracked at the map's commit; None when Git cannot list them."""
     if not view.commit or view.commit.startswith("-"):
         return None
-    found = run(["git", "-C", str(repo), "ls-tree", "-r", "-z", "--name-only", view.commit])
+    found = run(
+        ["git", "-C", str(repo), "ls-tree", "-r", "-z", "--name-only", view.commit]
+    )
     if found is None or found[0] != 0:
         return None
     return {path for path in found[1].split("\0") if path}
@@ -139,7 +141,9 @@ def excluded_files(repo: Path, view: RepoMapView, run: GitRun = _run_git) -> int
     """The files tracked at the map's commit that the map does not list; None when Git cannot
     list them."""
     tracked = _tracked(repo, view, run)
-    return None if tracked is None else len(tracked - {item.path for item in view.files})
+    return (
+        None if tracked is None else len(tracked - {item.path for item in view.files})
+    )
 
 
 @dataclass(frozen=True)

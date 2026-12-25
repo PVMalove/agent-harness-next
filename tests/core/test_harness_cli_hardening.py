@@ -213,7 +213,9 @@ def test_validate_test_options() -> None:
         harness_cli._validate_test_options(invalid, parser)
 
 
-def test_main_help(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_help(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(sys, "argv", ["harness", "--help"])
     with pytest.raises(SystemExit) as exc:
         harness_cli.main()
@@ -224,9 +226,9 @@ def test_main_help(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixtur
 def test_build_project_json_escapes_backslashes_and_quotes() -> None:
     from harness.package_snapshot import build_project_json
 
-    template = (
-        harness_cli.PROJECT_TEMPLATE_DIR / "project.json.tmpl"
-    ).read_text(encoding="utf-8")
+    template = (harness_cli.PROJECT_TEMPLATE_DIR / "project.json.tmpl").read_text(
+        encoding="utf-8"
+    )
     rendered = build_project_json(
         template,
         language="ru",
@@ -270,4 +272,3 @@ def test_importing_harness_cli_has_no_stdio_reconfigure_side_effect(
     mod = importlib.import_module("harness.bin.harness")
     assert reconfigured == []
     assert mod.SeedInstall is seed_install.SeedInstall
-

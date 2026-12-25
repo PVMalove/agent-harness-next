@@ -87,7 +87,9 @@ class ScriptedAuthor:
     def call(self, handoff: dict[str, str]) -> dict[str, str]:
         forbidden = [key for key in FORBIDDEN_HANDOFF_KEYS if key in handoff]
         if forbidden:
-            raise AssertionError(f"the handoff carries {forbidden}: no expectation basis")
+            raise AssertionError(
+                f"the handoff carries {forbidden}: no expectation basis"
+            )
         if not self.steps:
             raise AssertionError("the author script is exhausted")
         self.handoffs.append(dict(handoff))
@@ -133,7 +135,8 @@ class DeveloperCycle:
         handoff: dict[str, str],
         *,
         write_skeleton: Callable[[], None],
-        clarify: Callable[[dict[str, str], dict[str, str]], dict[str, str]] | None = None,
+        clarify: Callable[[dict[str, str], dict[str, str]], dict[str, str]]
+        | None = None,
     ) -> str:
         """Call the author until a behavioral Red with a supported expectation is accepted."""
         failed = 0
@@ -148,10 +151,16 @@ class DeveloperCycle:
                 clarify = None
                 continue
             if status == "guard_denied":
-                problem = "guard_denied"  # no test ran; the denied call is not rephrased
+                problem = (
+                    "guard_denied"  # no test ran; the denied call is not rephrased
+                )
             else:
                 kind = classify(*self.execute(reply["test_id"]))
-                if status == "needs_skeleton" and kind == "non_behavioral" and not skeleton_done:
+                if (
+                    status == "needs_skeleton"
+                    and kind == "non_behavioral"
+                    and not skeleton_done
+                ):
                     write_skeleton()
                     skeleton_done = True
                     continue
@@ -178,7 +187,10 @@ class DeveloperCycle:
         if kind != "behavioral_red":
             return "not_behavioral_red"
         source = reply.get("expectation_source", "")
-        if handoff["requirement_id"] not in source or "implementation" in source.lower():
+        if (
+            handoff["requirement_id"] not in source
+            or "implementation" in source.lower()
+        ):
             return "unsupported_expectation"
         return None
 
@@ -263,7 +275,9 @@ def _full_cycle(scenario: Scenario) -> None:
     steps = [Step(_red(module), TEST_SOURCE.format(module=module))]
     author, cycle = scenario.case(steps)
     scenario.writer(module, SKELETON)()
-    test_id = cycle.request_test(_handoff(module), write_skeleton=scenario.writer(module, SKELETON))
+    test_id = cycle.request_test(
+        _handoff(module), write_skeleton=scenario.writer(module, SKELETON)
+    )
     if author.calls != 1 or cycle.failures:
         sys.exit("test-author cycle: the normal cycle needed more than one author call")
     cycle.implement(test_id, scenario.writer(module, IMPLEMENTATION))
@@ -278,10 +292,16 @@ def _skeleton(scenario: Scenario) -> None:
         Step(_red(module)),
     ]
     author, cycle = scenario.case(steps)
-    cycle.request_test(_handoff(module), write_skeleton=scenario.writer(module, SKELETON))
+    cycle.request_test(
+        _handoff(module), write_skeleton=scenario.writer(module, SKELETON)
+    )
     if author.calls != 2 or cycle.failures:
-        sys.exit("test-author cycle: needs_skeleton was not handled by one skeleton and a rerun")
-    if "sum(" in (scenario.project / "src" / f"{module}.py").read_text(encoding="utf-8"):
+        sys.exit(
+            "test-author cycle: needs_skeleton was not handled by one skeleton and a rerun"
+        )
+    if "sum(" in (scenario.project / "src" / f"{module}.py").read_text(
+        encoding="utf-8"
+    ):
         sys.exit("test-author cycle: the skeleton carries logic")
 
 
@@ -301,14 +321,20 @@ def _contract_gap(scenario: Scenario) -> None:
         return clarified
 
     cycle.request_test(
-        _handoff(module), write_skeleton=scenario.writer(module, SKELETON), clarify=clarify
+        _handoff(module),
+        write_skeleton=scenario.writer(module, SKELETON),
+        clarify=clarify,
     )
     if author.calls != 2 or author.handoffs[1]["seam"] == author.handoffs[0]["seam"]:
-        sys.exit("test-author cycle: the contract gap was not clarified before the rerun")
+        sys.exit(
+            "test-author cycle: the contract gap was not clarified before the rerun"
+        )
     unagreed = ScriptedAuthor(scenario.project, [Step(_red(module, "contract_gap"))])
     _expect_blocker(
         "contract_gap without a clarification",
-        lambda: DeveloperCycle(scenario.project, unagreed, scenario.execute).request_test(
+        lambda: DeveloperCycle(
+            scenario.project, unagreed, scenario.execute
+        ).request_test(
             _handoff(module), write_skeleton=scenario.writer(module, SKELETON)
         ),
     )
@@ -324,9 +350,13 @@ def _not_behavioral(scenario: Scenario) -> None:
     ]
     _, cycle = scenario.case(steps)
     scenario.writer(module, SKELETON)()
-    cycle.request_test(_handoff(module), write_skeleton=scenario.writer(module, SKELETON))
+    cycle.request_test(
+        _handoff(module), write_skeleton=scenario.writer(module, SKELETON)
+    )
     if cycle.failures != ["not_behavioral_red", "not_behavioral_red"]:
-        sys.exit(f"test-author cycle: a non-behavioral failure counted as Red: {cycle.failures}")
+        sys.exit(
+            f"test-author cycle: a non-behavioral failure counted as Red: {cycle.failures}"
+        )
     steps = [
         Step(
             _red(module, source="R1: copied from the implementation"),
@@ -335,9 +365,13 @@ def _not_behavioral(scenario: Scenario) -> None:
         Step(_red(module)),
     ]
     _, cycle = scenario.case(steps)
-    cycle.request_test(_handoff(module), write_skeleton=scenario.writer(module, SKELETON))
+    cycle.request_test(
+        _handoff(module), write_skeleton=scenario.writer(module, SKELETON)
+    )
     if cycle.failures != ["unsupported_expectation"]:
-        sys.exit(f"test-author cycle: an unsupported expectation was accepted: {cycle.failures}")
+        sys.exit(
+            f"test-author cycle: an unsupported expectation was accepted: {cycle.failures}"
+        )
 
 
 def _immediately_green(scenario: Scenario) -> None:
@@ -349,15 +383,21 @@ def _immediately_green(scenario: Scenario) -> None:
     ]
     scenario.writer(module, IMPLEMENTATION)()
     author, cycle = scenario.case(steps)
-    cycle.request_test(_handoff(module), write_skeleton=scenario.writer(module, SKELETON))
+    cycle.request_test(
+        _handoff(module), write_skeleton=scenario.writer(module, SKELETON)
+    )
     if cycle.failures != ["immediately_green"] or author.calls != 2:
-        sys.exit(f"test-author cycle: an immediately green test was accepted: {cycle.failures}")
+        sys.exit(
+            f"test-author cycle: an immediately green test was accepted: {cycle.failures}"
+        )
 
 
 def _attempt_limit(scenario: Scenario) -> None:
     """Three failed calls in a row end in the blocker path, with no dispatch and no ledger."""
     module = _module("limit")
-    steps = [Step(_red(module), SYNTAX_ERROR_SOURCE) for _ in range(MAX_FAILED_CALLS + 1)]
+    steps = [
+        Step(_red(module), SYNTAX_ERROR_SOURCE) for _ in range(MAX_FAILED_CALLS + 1)
+    ]
     author, cycle = scenario.case(steps)
     before = _digest(scenario.project / ".harness" / "project.json")
     _expect_blocker(
@@ -386,7 +426,9 @@ def _guard_denial(scenario: Scenario) -> None:
         ),
     )
     if cycle.failures != ["guard_denied"] * MAX_FAILED_CALLS:
-        sys.exit(f"test-author cycle: guard denials were not failed calls: {cycle.failures}")
+        sys.exit(
+            f"test-author cycle: guard denials were not failed calls: {cycle.failures}"
+        )
     if any(handoff != author.handoffs[0] for handoff in author.handoffs):
         sys.exit("test-author cycle: a denied call was rephrased")
 
@@ -429,14 +471,19 @@ def _weakening(scenario: Scenario) -> None:
         sys.exit("test-author cycle: a contract change needed no justification")
     cycle.change_contract(test_id, "R1 now defines a fee of 2")
     if test_id in cycle.accepted:
-        sys.exit("test-author cycle: a changed contract kept the old accepted expectation")
+        sys.exit(
+            "test-author cycle: a changed contract kept the old accepted expectation"
+        )
     cycle.request_test(
         _handoff(module, requirement=changed),
         write_skeleton=scenario.writer(module, SKELETON),
     )
     if cycle.accepted[test_id] == first_digest:
         sys.exit("test-author cycle: the changed contract was not verified again")
-    cycle.implement(test_id, scenario.writer(module, "def total(prices):\n    return sum(prices) + 2\n"))
+    cycle.implement(
+        test_id,
+        scenario.writer(module, "def total(prices):\n    return sum(prices) + 2\n"),
+    )
 
 
 def verify_cycle(project: Path, execute: Execute) -> None:

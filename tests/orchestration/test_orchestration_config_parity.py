@@ -19,7 +19,10 @@ from harness.orchestration.core.config import (
 from harness.orchestration.core.utils import CoordinatorError
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = ROOT / "native/harness-runtime/crates/state/tests/fixtures/orchestration_config_parity.json"
+FIXTURE = (
+    ROOT
+    / "native/harness-runtime/crates/state/tests/fixtures/orchestration_config_parity.json"
+)
 ROLES = ROOT / "harness/orchestration/roles"
 
 

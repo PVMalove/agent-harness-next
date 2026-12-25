@@ -41,7 +41,11 @@ def _version_reason(change: ChangedFile) -> str | None:
 
 def _is_fragment(path: str, fragments_dir: str) -> bool:
     pure = PurePosixPath(path)
-    return str(pure.parent) == fragments_dir and pure.suffix == ".md" and pure.name != README
+    return (
+        str(pure.parent) == fragments_dir
+        and pure.suffix == ".md"
+        and pure.name != README
+    )
 
 
 def check_pull_request(
@@ -58,12 +62,16 @@ def check_pull_request(
     has_fragment = False
     for change in diff:
         if change.path == config.changelog:
-            reasons.append(f"{change.path}: only a release cut edits the changelog; add a fragment instead")
+            reasons.append(
+                f"{change.path}: only a release cut edits the changelog; add a fragment instead"
+            )
         elif change.path in version_files:
             reason = _version_reason(change)
             if reason:
                 reasons.append(reason)
-        elif change.status in ("A", "M") and _is_fragment(change.path, config.fragments_dir):
+        elif change.status in ("A", "M") and _is_fragment(
+            change.path, config.fragments_dir
+        ):
             has_fragment = True
             if change.after is None:
                 reasons.append(f"{change.path}: fragment text is missing")
@@ -73,5 +81,7 @@ def check_pull_request(
             except FragmentError as exc:
                 reasons.append(str(exc))
     if not has_fragment:
-        reasons.append(f"{config.fragments_dir}: no changelog fragment <issue>.md in the pull request")
+        reasons.append(
+            f"{config.fragments_dir}: no changelog fragment <issue>.md in the pull request"
+        )
     return tuple(reasons)

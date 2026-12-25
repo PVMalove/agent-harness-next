@@ -200,9 +200,7 @@ def check_git_config(context: HealthContext) -> CheckResult:
     Проверка только читает файловую систему и ничего не создаёт.
     """
     check_id = "environment.git_config"
-    result = _git(
-        context, "rev-parse", "--path-format=absolute", "--git-common-dir"
-    )
+    result = _git(context, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if result is None or result.returncode != 0 or not result.stdout.strip():
         return CheckResult(
             id=check_id,
@@ -532,7 +530,9 @@ def check_dev_environment(context: HealthContext) -> CheckResult:
 # These checks only read the environment; no QA command is run.
 
 # Shell builtins are not files on PATH, so a command that starts with one is not checked.
-_SHELL_BUILTINS = frozenset({".", ":", "cd", "export", "set", "source", "test", "true", "["})
+_SHELL_BUILTINS = frozenset(
+    {".", ":", "cd", "export", "set", "source", "test", "true", "["}
+)
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -547,7 +547,9 @@ def _qa_gate_commands(repo: Path) -> list[str] | None:
     commands = data.get("qa_gate_commands")
     if not isinstance(commands, list):
         return []
-    return [command for command in commands if isinstance(command, str) and command.strip()]
+    return [
+        command for command in commands if isinstance(command, str) and command.strip()
+    ]
 
 
 def _executable(command: str) -> str | None:
@@ -593,7 +595,9 @@ def check_qa_executables(context: HealthContext) -> CheckResult:
     executables = list(
         dict.fromkeys(name for name in map(_executable, commands) if name is not None)
     )
-    missing = [name for name in executables if not _executable_found(context.repo, name)]
+    missing = [
+        name for name in executables if not _executable_found(context.repo, name)
+    ]
     if not missing:
         return CheckResult(
             id=check_id,

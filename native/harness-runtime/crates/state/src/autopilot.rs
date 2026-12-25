@@ -48,6 +48,14 @@ pub struct AutopilotLock {
     _file: File,
 }
 
+impl Drop for AutopilotLock {
+    fn drop(&mut self) {
+        // Explicit LOCK_UN releases the lock immediately even if a concurrently forked child
+        // process has not yet reached exec() to close CLOEXEC descriptors.
+        let _ = self._file.unlock();
+    }
+}
+
 impl AutopilotLock {
     /// Attempt to acquire `<state_dir>/autopilot.lock` without blocking.
     ///

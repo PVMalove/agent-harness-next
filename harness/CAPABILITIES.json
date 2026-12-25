@@ -95,6 +95,9 @@
   "backend-orchestration": {
     "description": "Optional portable backend orchestration role manifests. Extends engineering-suite without changing projects that do not explicitly select it.",
     "extends": "engineering-suite",
+    "additions": [
+      "first-party/engineering/pilot"
+    ],
     "resources": [
       "orchestration",
       "diagnostics.py",

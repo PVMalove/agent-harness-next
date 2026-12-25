@@ -133,7 +133,9 @@ class Job(TypedDict):
 
 def in_container() -> bool:
     """The container executor sets ``HARNESS_EXECUTOR=docker`` (ADR 0025)."""
-    return os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    return (
+        os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    )
 
 
 def supervised(brief: Brief) -> bool:
@@ -225,9 +227,7 @@ def check_directories(brief: Brief) -> list[Path]:
     return directories
 
 
-def native_write_probe(
-    brief: Brief, worktree: Path, directories: list[Path]
-) -> str:
+def native_write_probe(brief: Brief, worktree: Path, directories: list[Path]) -> str:
     """Build the native shell write probe command verified inside the ACP session."""
     writer = not is_read_only(brief)
     targets = worker_write_probe.write_targets(
@@ -365,7 +365,9 @@ def _select_permission_option(
 ) -> dict[str, object]:
     options = params.get("options")
     preferred = "proceed_once" if allow else "cancel"
-    fallback_kinds = ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    fallback_kinds = (
+        ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    )
     chosen = preferred
     if isinstance(options, list):
         ids = [
@@ -543,7 +545,9 @@ class AcpClient:
             line = self.messages.get(timeout=timeout)
         except queue.Empty as exc:
             detail = worker_write_probe.safe_detail("".join(list(self.stderr_tail)))
-            shown_timeout = original_timeout if original_timeout is not None else timeout
+            shown_timeout = (
+                original_timeout if original_timeout is not None else timeout
+            )
             label = method or "rpc"
             elapsed = f" after {shown_timeout:g}s" if shown_timeout is not None else ""
             message = f"native ACP runtime timed out waiting for {label}{elapsed}"
@@ -583,7 +587,8 @@ class AcpClient:
         *,
         timeout: float | None = STARTUP_CHECK_SECONDS,
         on_notification: Callable[[dict[str, object]], None] | None = None,
-        on_request: Callable[[dict[str, object]], dict[str, object] | None] | None = None,
+        on_request: Callable[[dict[str, object]], dict[str, object] | None]
+        | None = None,
     ) -> dict[str, object]:
         self.sequence += 1
         request_id = self.sequence
@@ -592,10 +597,14 @@ class AcpClient:
         )
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+            remaining = (
+                None if deadline is None else max(0.0, deadline - time.monotonic())
+            )
             message = self.receive(remaining, method=method, original_timeout=timeout)
             if "method" in message and "id" in message:
-                response_result = on_request(message) if on_request is not None else None
+                response_result = (
+                    on_request(message) if on_request is not None else None
+                )
                 if response_result is not None:
                     self.send(
                         {
@@ -713,7 +722,9 @@ def _run_probe_turn(
                 if line.startswith("write probe refused: "):
                     probe_refusal.append(line)
             if update.get("status") == "failed" and not probe_refusal:
-                detail = worker_write_probe.safe_detail(text) or "tool_call_update failed"
+                detail = (
+                    worker_write_probe.safe_detail(text) or "tool_call_update failed"
+                )
                 probe_refusal.append(detail)
 
     probe_prompt = (
@@ -892,7 +903,9 @@ def serve_turn(
             on_request=handle_task_request,
         )
         stop_reason = turn_result.get("stopReason")
-        stop_label = stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
+        stop_label = (
+            stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
+        )
         ok = stop_label in ("end_turn", "completed")
         if emit is not None:
             emit(
@@ -957,7 +970,13 @@ def run_worker(args: argparse.Namespace) -> int:
                 emit=None,
                 receipt=Path(str(job["receipt"])),
             )
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
         safe_error = worker_write_probe.safe_detail(str(exc)) or "worker startup failed"
         print(f"gemini worker could not start: {safe_error}", file=sys.stderr)
     finally:

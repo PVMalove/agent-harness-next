@@ -137,7 +137,9 @@ def run(ctx: SimpleNamespace) -> None:
             ),
         )
         try:
-            decision = json.loads(asked.stdout)["hookSpecificOutput"]["permissionDecision"]
+            decision = json.loads(asked.stdout)["hookSpecificOutput"][
+                "permissionDecision"
+            ]
         except (ValueError, KeyError):
             decision = None
         if asked.returncode != 0 or decision != "ask":
@@ -1159,9 +1161,7 @@ def run(ctx: SimpleNamespace) -> None:
         check=True,
     )
     if (
-        run_hook(
-            direct_hook, pv_project, "git push origin task/rel-1-test"
-        ).returncode
+        run_hook(direct_hook, pv_project, "git push origin task/rel-1-test").returncode
         != 0
     ):
         sys.exit("block-direct-master.sh rejected a push from an issue branch")
@@ -1774,7 +1774,9 @@ def run(ctx: SimpleNamespace) -> None:
         'grep -n "gh pr create" release.md',
     ):
         if run_hook(qa_gate_hook, pv_project, command).returncode != 0:
-            sys.exit(f"require-qa-gate.sh blocked a command that creates no PR/MR: {command!r}")
+            sys.exit(
+                f"require-qa-gate.sh blocked a command that creates no PR/MR: {command!r}"
+            )
 
     escaped_pr_create = json.dumps(
         {
@@ -2133,7 +2135,9 @@ def check_runtime_autostart_hook(project: Path) -> None:
         "allow",
         "",
     ):
-        sys.exit(f"runtime-autostart.sh did not stay silent on a plain command: {verdict}")
+        sys.exit(
+            f"runtime-autostart.sh did not stay silent on a plain command: {verdict}"
+        )
 
 
 def check_hooks_policy_health(project: Path) -> None:

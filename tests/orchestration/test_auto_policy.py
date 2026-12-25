@@ -856,7 +856,12 @@ class AutoDecisionTableTests(unittest.TestCase):
                 )
 
     def test_finish_spends_the_budget_only_on_a_proven_code_defect(self) -> None:
-        proven = {"domain": "code_test", "method": "structured", "matched": "m", "source": "s"}
+        proven = {
+            "domain": "code_test",
+            "method": "structured",
+            "matched": "m",
+            "source": "s",
+        }
         for domain, method in (
             ("infrastructure", "structured"),
             ("environment_preparation", "structured"),
@@ -956,7 +961,9 @@ class AutoDecisionTableTests(unittest.TestCase):
         return _clean(
             "qa",
             outcome="failed",
-            checks_run=[{"command": "make verify", "result": "fail", "evidence": "exit 2"}],
+            checks_run=[
+                {"command": "make verify", "result": "fail", "evidence": "exit 2"}
+            ],
             qa_stages={
                 "stages": [
                     {
@@ -980,7 +987,8 @@ class AutoDecisionTableTests(unittest.TestCase):
         stop = auto_policy.environment_stop("qa", report, Path("/work/repo"))
         assert stop is not None
         self.assertEqual(
-            (stop.category, stop.reason), ("no-automatic-route", "qa-environment-failure")
+            (stop.category, stop.reason),
+            ("no-automatic-route", "qa-environment-failure"),
         )
         self.assertEqual(stop.evidence["command"], "make verify")
         self.assertEqual(
@@ -988,17 +996,20 @@ class AutoDecisionTableTests(unittest.TestCase):
         )
         self.assertIn("batch rewind --to qa", stop.evidence["remedy"])
         # The same evidence from any other stage is no QA environment failure.
-        self.assertIsNone(auto_policy.environment_stop("developer", report, Path("/work/repo")))
+        self.assertIsNone(
+            auto_policy.environment_stop("developer", report, Path("/work/repo"))
+        )
 
     def test_a_qa_gate_without_a_linker_stops_with_the_toolchain_remedy(self) -> None:
         report = self._failed_gate(
             "error: linker `cc` not found\n"
-            "error: could not compile `harness-runtime` (bin \"harness-runtime\") due to 1 previous error"
+            'error: could not compile `harness-runtime` (bin "harness-runtime") due to 1 previous error'
         )
         stop = auto_policy.environment_stop("qa", report, Path("/work/repo"))
         assert stop is not None
         self.assertEqual(
-            (stop.category, stop.reason), ("no-automatic-route", "qa-environment-failure")
+            (stop.category, stop.reason),
+            ("no-automatic-route", "qa-environment-failure"),
         )
         self.assertEqual(stop.evidence["classification"]["category"], "missing-linker")
         self.assertIn("C toolchain", stop.evidence["remedy"])
@@ -1028,7 +1039,8 @@ class AutoDecisionTableTests(unittest.TestCase):
         stop = auto_policy.environment_stop("qa", report, Path("/work/repo"))
         assert stop is not None
         self.assertEqual(
-            (stop.category, stop.reason), ("no-automatic-route", "qa-environment-failure")
+            (stop.category, stop.reason),
+            ("no-automatic-route", "qa-environment-failure"),
         )
         self.assertEqual(stop.evidence["command"], "make verify")
         self.assertEqual(stop.evidence["failure"]["domain"], "tooling")
@@ -1040,7 +1052,9 @@ class AutoDecisionTableTests(unittest.TestCase):
         report = self._failed_gate(
             "FAILED tests/a.py::t - AssertionError: assert 1 == 2\n1 failed in 1.00s"
         )
-        self.assertIsNone(auto_policy.environment_stop("qa", report, Path("/work/repo")))
+        self.assertIsNone(
+            auto_policy.environment_stop("qa", report, Path("/work/repo"))
+        )
         self.assertEqual(self._category("qa", report).decision, "retry")
 
     def test_a_stop_outside_the_closed_list_cannot_exist(self) -> None:
@@ -1049,10 +1063,10 @@ class AutoDecisionTableTests(unittest.TestCase):
 
 
 TICKET_DIFF_TESTS = ["scripts/ticket-diff.sh", "tools/tests/test_ci_triggers.py"]
-OUTSIDE_ROOTS = (
-    "ticket-diff: путь теста вне сервисов и libs: tools/tests/test_ci_triggers.py\nexit 4"
+OUTSIDE_ROOTS = "ticket-diff: путь теста вне сервисов и libs: tools/tests/test_ci_triggers.py\nexit 4"
+ASSERTION_FAILED = (
+    "FAILED tools/tests/test_ci_triggers.py::test_x - assert 1 == 2\nexit 1"
 )
-ASSERTION_FAILED = "FAILED tools/tests/test_ci_triggers.py::test_x - assert 1 == 2\nexit 1"
 
 
 def _plan_dispatch(role: str, dispatch_id: str, **extra: object) -> JsonObject:
@@ -1077,7 +1091,11 @@ def _plan_report(role: str, evidence: str, **overrides: object) -> JsonObject:
         role,
         checks_run=[
             {"command": "make lint", "result": "pass", "evidence": "ok"},
-            {"command": " ".join(TICKET_DIFF_TESTS), "result": "fail", "evidence": evidence},
+            {
+                "command": " ".join(TICKET_DIFF_TESTS),
+                "result": "fail",
+                "evidence": evidence,
+            },
         ],
         **overrides,
     )
@@ -1260,7 +1278,8 @@ class AutoVerificationPlanStopTests(unittest.TestCase):
             ("no-automatic-route", "carried-items-not-closed"),
         )
         self.assertEqual(
-            stop.evidence["not_closed"], {"review-finding-2": "history below the snapshot"}
+            stop.evidence["not_closed"],
+            {"review-finding-2": "history below the snapshot"},
         )
         self.assertEqual(stop.evidence["repeated_stage_failures"], ["tests"])
         self.assertIsNone(self._stop("developer", report, self.RETRY))
@@ -1291,7 +1310,8 @@ class AutoVerificationPlanStopTests(unittest.TestCase):
 
                 assert stop is not None
                 self.assertEqual(
-                    (stop.category, stop.reason), ("no-automatic-route", "unknown-reason")
+                    (stop.category, stop.reason),
+                    ("no-automatic-route", "unknown-reason"),
                 )
                 self.assertEqual(stop.evidence["sign"], "read-only-check")
                 self.assertEqual(
@@ -1497,7 +1517,11 @@ class AutoNarrowedRetryRepeatTests(unittest.TestCase):
         self.assertIsNone(stop)
 
 
-WARNING = {"severity": "warning", "summary": "the seed races a swapped component", "evidence": "x"}
+WARNING = {
+    "severity": "warning",
+    "summary": "the seed races a swapped component",
+    "evidence": "x",
+}
 FIX_FORWARD = {"route": "fix-forward", "next_action": "developer-retry"}
 
 
@@ -1510,7 +1534,11 @@ def _reviewed(
 ) -> auto_policy.EarlierReport:
     """A decided code-review report with one warning finding on each axis."""
     return auto_policy.EarlierReport(
-        {"dispatch_id": dispatch_id, "role": "code-review", "candidate_commit": "c" * 40},
+        {
+            "dispatch_id": dispatch_id,
+            "role": "code-review",
+            "candidate_commit": "c" * 40,
+        },
         _clean(
             "code-review",
             review={"recommendation": "retry", **_axes("warning", [WARNING])},
@@ -1530,13 +1558,20 @@ def _developed(dispatch_id: str, role: str = "developer") -> auto_policy.Earlier
 class AutoReviewRetryRepeatTests(unittest.TestCase):
     """Issue #1438: code-review retries in a row with findings stop for a human."""
 
-    PENDING = {"dispatch_id": "r-3", "role": "code-review", "candidate_commit": "e" * 40}
+    PENDING = {
+        "dispatch_id": "r-3",
+        "role": "code-review",
+        "candidate_commit": "e" * 40,
+    }
 
     def _stop(
-        self, earlier: list[auto_policy.EarlierReport], routing: JsonObject = FIX_FORWARD
+        self,
+        earlier: list[auto_policy.EarlierReport],
+        routing: JsonObject = FIX_FORWARD,
     ) -> auto_policy.Stop | None:
         report = _clean(
-            "code-review", review={"recommendation": "retry", **_axes("warning", [WARNING])}
+            "code-review",
+            review={"recommendation": "retry", **_axes("warning", [WARNING])},
         )
         return auto_policy.review_repeat_stop(
             "code-review", routing, report, self.PENDING, earlier
@@ -1622,7 +1657,9 @@ class AutoLateReviewFindingTests(unittest.TestCase):
         )
 
     def test_findings_only_outside_the_fix_stop_for_a_human(self) -> None:
-        late = _located("seed.rs:468-477: the created directory is not removed; seed.rs:710")
+        late = _located(
+            "seed.rs:468-477: the created directory is not removed; seed.rs:710"
+        )
         stop = self._stop([late, _located("seed.rs:41", severity="info")])
 
         assert stop is not None
@@ -1632,10 +1669,14 @@ class AutoLateReviewFindingTests(unittest.TestCase):
         self.assertEqual(stop.evidence["findings"], [late])
         self.assertEqual(stop.evidence["delta_base"], "d" * 40)
         self.assertEqual(stop.evidence["candidate_commit"], "e" * 40)
-        self.assertEqual(stop.evidence["changed_lines"], {"crates/ipc/src/seed.rs": [[40, 45]]})
+        self.assertEqual(
+            stop.evidence["changed_lines"], {"crates/ipc/src/seed.rs": [[40, 45]]}
+        )
         self.assertIn("batch decide --decision retry", stop.evidence["remedy"])
 
-    def test_a_finding_in_the_fix_or_without_a_location_keeps_the_fix_forward(self) -> None:
+    def test_a_finding_in_the_fix_or_without_a_location_keeps_the_fix_forward(
+        self,
+    ) -> None:
         late = _located("crates/ipc/src/seed.rs:100")
         for name, findings in (
             ("a regression of the fix", [late, _located("seed.rs:44: a new race")]),
@@ -1651,7 +1692,10 @@ class AutoLateReviewFindingTests(unittest.TestCase):
         full = {**self.DELTA, "delta_review_scope": scope}
         for name, kwargs in (
             ("a full review", {"dispatch": full}),
-            ("no delta review", {"dispatch": {"dispatch_id": "r-2", "role": "code-review"}}),
+            (
+                "no delta review",
+                {"dispatch": {"dispatch_id": "r-2", "role": "code-review"}},
+            ),
             ("an unknown diff", {"changed": None}),
             ("a blocker", {"blockers": {"status": "present", "details": "x"}}),
         ):

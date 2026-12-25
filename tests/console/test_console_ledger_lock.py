@@ -92,7 +92,10 @@ def test_the_panel_state_is_free_held_or_not_read(tmp_path: Path) -> None:
     def broken(repo: Path) -> dict[str, object]:
         raise OSError("нет доступа")
 
-    assert ledger_lock.current_lock_view(tmp_path, lambda repo: {"locked": False})[0] == "ok"
+    assert (
+        ledger_lock.current_lock_view(tmp_path, lambda repo: {"locked": False})[0]
+        == "ok"
+    )
     assert ledger_lock.current_lock_view(tmp_path, lambda repo: _status())[0] == "warn"
     assert ledger_lock.current_lock_view(tmp_path, broken)[0] == "fail"
 
@@ -145,7 +148,9 @@ def test_a_console_server_failure_is_shown_as_the_unavailable_text() -> None:
     assert "нет сервера" in ledger_lock.current_lock_text(Path("."), down)
 
 
-def test_the_orchestration_screen_reads_its_lock_and_ledger_through_the_client() -> None:
+def test_the_orchestration_screen_reads_its_lock_and_ledger_through_the_client() -> (
+    None
+):
     import pytest
 
     from harness.console.tui.client import LockUnavailable
@@ -171,5 +176,8 @@ def test_the_orchestration_screen_reads_its_lock_and_ledger_through_the_client()
 
     client.orchestration = down  # type: ignore[method-assign,assignment]
     failed = orchestration.read_orchestration(client)
-    assert failed.ledger.unavailable is not None and "нет сервера" in failed.ledger.unavailable
+    assert (
+        failed.ledger.unavailable is not None
+        and "нет сервера" in failed.ledger.unavailable
+    )
     assert failed.lock is None and failed.lock_error == "нет сервера"

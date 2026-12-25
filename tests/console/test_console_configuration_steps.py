@@ -139,7 +139,9 @@ def test_project_facts_follow_a_changed_makefile_in_a_long_lived_server(
     makefile = tmp_path / "Makefile"
     makefile.write_text("test:\n\t@true\n", encoding="utf-8")
     assert project_facts(tmp_path).qa_commands == ("make test",)
-    assert project_facts(tmp_path) is project_facts(tmp_path)  # unchanged files: read once
+    assert project_facts(tmp_path) is project_facts(
+        tmp_path
+    )  # unchanged files: read once
     makefile.write_text("verify:\n\t@true\ntest:\n\t@true\n", encoding="utf-8")
     stamp = makefile.stat().st_mtime_ns + 1_000_000_000
     os.utime(makefile, ns=(stamp, stamp))

@@ -258,7 +258,9 @@ def ledger_lock_status(args: argparse.Namespace) -> JsonObject:
     repo = _repo(args)
     ledger = LifecycleLedger(_state_root(args, repo))
     shown = _file_lock_status(ledger)
-    if open_state_repository(ledger.root, ledger=ledger).capabilities.uses_runtime_qa_lease:
+    if open_state_repository(
+        ledger.root, ledger=ledger
+    ).capabilities.uses_runtime_qa_lease:
         shown["qa_lease"] = _store_qa_lease(repo)
     return shown
 
@@ -386,7 +388,9 @@ def release_ledger_lock(args: argparse.Namespace) -> JsonObject:
     ledger = LifecycleLedger(_state_root(args, repo))
     state = ledger.lock_state()
     if state is None:
-        if open_state_repository(ledger.root, ledger=ledger).capabilities.uses_runtime_qa_lease:
+        if open_state_repository(
+            ledger.root, ledger=ledger
+        ).capabilities.uses_runtime_qa_lease:
             return _release_store_lease(args, repo, ledger)
         return {"released": False, "lock": None}
     if getattr(args, "force", False):

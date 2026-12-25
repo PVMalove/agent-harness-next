@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-RELEASE_PATH_PATTERN = r"^(?!/)(?!.*[:\\])(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*//)(?!.*\/$).+$"
+RELEASE_PATH_PATTERN = (
+    r"^(?!/)(?!.*[:\\])(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*//)(?!.*\/$).+$"
+)
 VERSION_FILE_PATTERN = (
     r"^(?!/)(?!.*[:\\])(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*//)(?:[^/\r\n]+/)*"
     r"(?:VERSION|pyproject\.toml|package\.json|Cargo\.toml|gradle\.properties|[^/\r\n]+\.csproj)$"
@@ -39,7 +41,9 @@ def _version_files(release: dict[str, object]) -> tuple[str, ...] | None:
         raise ValueError("release.version_files must be a non-empty list")
     for index, item in enumerate(value):
         if not isinstance(item, str) or not re.fullmatch(VERSION_FILE_PATTERN, item):
-            raise ValueError(f"release.version_files[{index}] must be a relative path to a supported version file")
+            raise ValueError(
+                f"release.version_files[{index}] must be a relative path to a supported version file"
+            )
     if len(set(value)) != len(value):
         raise ValueError("release.version_files must not repeat a file")
     return tuple(value)
@@ -53,7 +57,9 @@ def parse_release(config: dict[str, object]) -> ReleaseConfig:
     if not isinstance(release, dict):
         raise ValueError("release must be an object")
     if set(release) - RELEASE_FIELDS:
-        raise ValueError("release must contain only version_files, changelog and fragments_dir")
+        raise ValueError(
+            "release must contain only version_files, changelog and fragments_dir"
+        )
     return ReleaseConfig(
         version_files=_version_files(release),
         changelog=_path(release, "changelog", ReleaseConfig.changelog),

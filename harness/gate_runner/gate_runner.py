@@ -246,7 +246,14 @@ class CleanRoomPolicy:
             )
         self._require(found, "cat-file", self.repository)
         common_dir = _run_git(
-            ["git", "-C", repository, "rev-parse", "--path-format=absolute", "--git-common-dir"]
+            [
+                "git",
+                "-C",
+                repository,
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ]
         )
         self._require(common_dir, "rev-parse", self.repository)
         common = Path(common_dir.stdout.strip())
@@ -265,7 +272,11 @@ class CleanRoomPolicy:
                 shutil.copyfile(common / "shallow", checkout / ".git" / "shallow")
         except OSError as exc:
             raise _checkout_failure(
-                "alternates", sanitise(str(exc)), alternates.parent, self.candidate_commit, refused=True
+                "alternates",
+                sanitise(str(exc)),
+                alternates.parent,
+                self.candidate_commit,
+                refused=True,
             ) from exc
         self._require(
             _run_git(
@@ -308,7 +319,9 @@ class CleanRoomPolicy:
     ) -> None:
         """Raise a classified gate error when one Git step of the clean checkout failed."""
         if completed.returncode != 0:
-            raise _checkout_failure(step, _git_detail(completed), path, self.candidate_commit)
+            raise _checkout_failure(
+                step, _git_detail(completed), path, self.candidate_commit
+            )
 
 
 def _remove_read_only(
@@ -353,7 +366,9 @@ def _checkout_failure(
     step: str, detail: str, path: Path, candidate: str, *, refused: bool = False
 ) -> GateRunnerError:
     """Classify a failed clean-checkout step as an environment refusal or a repository problem."""
-    message = f"could not create clean QA checkout ({step}): {detail or 'unknown error'}"
+    message = (
+        f"could not create clean QA checkout ({step}): {detail or 'unknown error'}"
+    )
     if refused or _is_environment_refusal(detail):
         return GateRunnerError(
             f"{message}; refused path: {path}", fmea=FmeaId.QA_ENVIRONMENT_REFUSAL
@@ -892,14 +907,18 @@ def _execute_commands(
                     stdout=sanitise(result.stdout or ""),
                     stderr=sanitise(result.stderr or ""),
                     duration_ms=duration_ms,
-                    failed_nodeids=junit_failures(command_env.get(STAGE_ENV_JUNIT), checkout)
+                    failed_nodeids=junit_failures(
+                        command_env.get(STAGE_ENV_JUNIT), checkout
+                    )
                     if result.returncode != 0
                     else (),
                 )
             )
         if result.returncode != 0 and stop_on_failure:
             if unreached is not None:
-                unreached.extend(approved_command_text(item) for item in commands[index + 1 :])
+                unreached.extend(
+                    approved_command_text(item) for item in commands[index + 1 :]
+                )
             break
 
 
@@ -1384,7 +1403,9 @@ def run_qa_stages(
             checkout,
             GroupContext(outputs, started, policy.is_cold),
         )
-        stages.extend(_stage_record(QA_STAGE_PREPARATION, item) for item in prepared.ran)
+        stages.extend(
+            _stage_record(QA_STAGE_PREPARATION, item) for item in prepared.ran
+        )
         entries.extend(
             _gate_entries(QA_STAGE_PREPARATION, prepared.ran, prepared.unreached)
         )
@@ -1399,7 +1420,9 @@ def run_qa_stages(
                 _stage_record(QA_STAGE_PROJECT_FILE_CHECK, i) for i in checked.ran
             )
             entries.extend(
-                _gate_entries(QA_STAGE_GATE, (), [approved_command_text(c) for c in gate])
+                _gate_entries(
+                    QA_STAGE_GATE, (), [approved_command_text(c) for c in gate]
+                )
             )
             return QAStagesResult(
                 stages=stages,

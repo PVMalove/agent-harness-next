@@ -18,7 +18,8 @@ def _skill(repo: Path, name: str, body: str = "Body.") -> None:
     root = repo / ".harness/skills" / name
     root.mkdir(parents=True)
     (root / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: Skill {name}.\n---\n{body}\n", encoding="utf-8"
+        f"---\nname: {name}\ndescription: Skill {name}.\n---\n{body}\n",
+        encoding="utf-8",
     )
 
 
@@ -57,12 +58,18 @@ def _tree(repo: Path) -> dict[str, tuple[str, str | bytes]]:
     return state
 
 
-def test_build_writes_profile_links_registries_and_the_resolved_file(repo: Path) -> None:
+def test_build_writes_profile_links_registries_and_the_resolved_file(
+    repo: Path,
+) -> None:
     result = skill_profiles.build(repo, orchestration_enabled=False)
 
     assert result.interactive == "core"
     core = repo / PROFILES / "core"
-    assert sorted(path.name for path in core.iterdir()) == ["REGISTRY.md", "alpha", "beta"]
+    assert sorted(path.name for path in core.iterdir()) == [
+        "REGISTRY.md",
+        "alpha",
+        "beta",
+    ]
     assert os.readlink(core / "alpha") == os.path.join("..", "..", "skills", "alpha")
     assert (core / "alpha" / "SKILL.md").read_text(encoding="utf-8").startswith("---")
     # A hard reference `../beta/` from inside the profile resolves to the profile's own link.
@@ -82,22 +89,28 @@ def test_the_resolved_file_equals_the_resolver_output(repo: Path) -> None:
     expected = skill_profiles.check(repo, orchestration_enabled=False)
     assert expected is not None
     assert resolved == expected.resolved
-    assert list(resolved) == ["schema", "config_sha256", "profiles", "interactive", "worker"]
+    assert list(resolved) == [
+        "schema",
+        "config_sha256",
+        "profiles",
+        "interactive",
+        "worker",
+    ]
     assert set(resolved["profiles"]["core"]) == {"skills", "skill_profile_sha256"}
     assert resolved["profiles"]["core"]["skills"][0] == {
         "name": "alpha",
         "path": ".harness/skills/alpha",
         "sha256": expected.resolved["profiles"]["core"]["skills"][0]["sha256"],
     }
-    assert (repo / LOCK).read_bytes() == skill_profiles.resolved_bytes(expected.resolved)
+    assert (repo / LOCK).read_bytes() == skill_profiles.resolved_bytes(
+        expected.resolved
+    )
 
 
 def test_a_repeated_build_changes_nothing(repo: Path) -> None:
     first = skill_profiles.build(repo, orchestration_enabled=False)
     before = _tree(repo)
-    stamps = {
-        path: path.lstat().st_mtime_ns for path in (repo / ".harness").rglob("*")
-    }
+    stamps = {path: path.lstat().st_mtime_ns for path in (repo / ".harness").rglob("*")}
 
     second = skill_profiles.build(repo, orchestration_enabled=False)
 
@@ -143,7 +156,9 @@ def test_without_a_config_or_artifacts_the_build_is_a_no_op(tmp_path: Path) -> N
     assert not (tmp_path / LOCK).exists()
 
 
-def test_an_invalid_config_raises_and_leaves_the_built_state_unchanged(repo: Path) -> None:
+def test_an_invalid_config_raises_and_leaves_the_built_state_unchanged(
+    repo: Path,
+) -> None:
     skill_profiles.build(repo, orchestration_enabled=False)
     before = _tree(repo)
     _config(repo, {"profiles": {"core": {"skills": ["ghost"]}}})

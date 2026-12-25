@@ -171,7 +171,9 @@ def select_within_budget(
             ]
         )
         if (
-            converged_estimate_for_counts(base_ascii + extra[0], base_non_ascii + extra[1])
+            converged_estimate_for_counts(
+                base_ascii + extra[0], base_non_ascii + extra[1]
+            )
             <= max_tokens
         ):
             selected.add(path)

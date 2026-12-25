@@ -39,7 +39,12 @@ def test_the_57_check_fixture_is_a_health_report_of_registry_checks() -> None:
     ids = [check.id for check in report.checks]
     assert len(set(ids)) == 57
     assert set(ids) <= set(RATIONALES)
-    assert {check.status for check in report.checks} == {"ok", "warn", "fail", "skipped"}
+    assert {check.status for check in report.checks} == {
+        "ok",
+        "warn",
+        "fail",
+        "skipped",
+    }
 
 
 def test_the_maintenance_fixture_decodes_with_its_digests_and_totals() -> None:
@@ -65,4 +70,8 @@ def test_the_overview_fixture_is_a_harness_overview_reply() -> None:
     }
     assert isinstance(REPLIES.validate_python(reply), HarnessOverviewReply)
     # The e2e Adapters block reads the wire's integrations, not a "no data" placeholder.
-    assert [item["name"] for item in payload["integrations"]] == ["Claude Code", "Codex", "GitHub"]
+    assert [item["name"] for item in payload["integrations"]] == [
+        "Claude Code",
+        "Codex",
+        "GitHub",
+    ]

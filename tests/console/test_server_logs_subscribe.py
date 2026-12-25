@@ -195,10 +195,18 @@ def test_five_existing_subscriptions_plus_sixth_logs_subscribe_and_seventh_busy(
 
             # Emit mixed events while paused: non-matching and matching.
             logs.publish(
-                _event("ignored info", level="Information", source_context="harness.console.target")
+                _event(
+                    "ignored info",
+                    level="Information",
+                    source_context="harness.console.target",
+                )
             )
             logs.publish(
-                _event("ignored wrong ctx", level="Error", source_context="harness.console.other")
+                _event(
+                    "ignored wrong ctx",
+                    level="Error",
+                    source_context="harness.console.other",
+                )
             )
             logs.publish(
                 _event(
@@ -304,9 +312,7 @@ def test_logs_subscribe_redacts_secrets_from_python_logger_end_to_end(
         async def scenario() -> None:
             async with AsgiWebSocket(create_app(runtime), PORT, TOKEN) as socket:
                 await socket.send_text(
-                    json.dumps(
-                        {"id": "stream", "type": "logs.subscribe", "backlog": 0}
-                    )
+                    json.dumps({"id": "stream", "type": "logs.subscribe", "backlog": 0})
                 )
                 assert json.loads(await socket.receive_text())["kind"] == "state"
                 logging.getLogger("harness.console.e2e").warning(

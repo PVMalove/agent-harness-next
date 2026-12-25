@@ -78,7 +78,9 @@ CONFIGURATION_FACTS = ConfigurationFacts(
     transaction_pending=False,
     store_root="/work/project/.harness/config_versions",
     files={
-        "project.json": ConfigFile(True, "d" * 64, {"tracker": {"token": "••••••"}}, ""),
+        "project.json": ConfigFile(
+            True, "d" * 64, {"tracker": {"token": "••••••"}}, ""
+        ),
         "orchestration.json": ConfigFile(False, "", {"roles": {}}, ""),
     },
     adapters=AdapterFacts(None, "Сначала установите харнесс проекта"),
@@ -108,10 +110,26 @@ def repo_map_facts() -> RepoMapFacts:
             documents=tuple(
                 MemoryDocument("adr", title, "accepted", path, digest * 64)
                 for title, path, digest in (
-                    ("ADR 0001 · Переносимая поставка capability", "docs/adr/0001-portable-capability-delivery.md", "1"),
-                    ("ADR 0008 · Repo Map и проверенный parser bundle", "docs/adr/0008-repo-map.md", "8"),
-                    ("ADR 0009 · Harness Console", "docs/adr/0009-harness-console.md", "9"),
-                    ("ADR 0010 · Память проекта", "docs/adr/0010-project-memory.md", "a"),
+                    (
+                        "ADR 0001 · Переносимая поставка capability",
+                        "docs/adr/0001-portable-capability-delivery.md",
+                        "1",
+                    ),
+                    (
+                        "ADR 0008 · Repo Map и проверенный parser bundle",
+                        "docs/adr/0008-repo-map.md",
+                        "8",
+                    ),
+                    (
+                        "ADR 0009 · Harness Console",
+                        "docs/adr/0009-harness-console.md",
+                        "9",
+                    ),
+                    (
+                        "ADR 0010 · Память проекта",
+                        "docs/adr/0010-project-memory.md",
+                        "a",
+                    ),
                 )
             ),
             by_source=(("adr", 4),),
@@ -187,7 +205,6 @@ class Facts:
         self.preflights.append((batch, role, runtime))
         return ApiResult(Outcome.REFUSED, ("preflight",), ({"verified": False},), 2)
 
-
     def health(self, repo: Path, online: bool, /) -> JsonObject:
         self._count("health_online" if online else "health")
         if self.collect_error is not None:
@@ -211,7 +228,11 @@ class Facts:
                 "start_command": "",
             },
             "adapters": [
-                {"path": ".harness/adapters/a.json", "status": "current", "problem": None}
+                {
+                    "path": ".harness/adapters/a.json",
+                    "status": "current",
+                    "problem": None,
+                }
             ],
         }
 

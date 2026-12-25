@@ -39,7 +39,11 @@ class ContainerGuideTests(unittest.TestCase):
         text = SOURCE.read_text(encoding="utf-8")
 
         for engine in ("docker", "podman"):
-            for dockerfile in ("Dockerfile.sandbox", "Dockerfile.proxy", "Dockerfile.qa"):
+            for dockerfile in (
+                "Dockerfile.sandbox",
+                "Dockerfile.proxy",
+                "Dockerfile.qa",
+            ):
                 with self.subTest(engine=engine, dockerfile=dockerfile):
                     self.assertIn(
                         f"{engine} build -f .harness/container/{dockerfile}", text
@@ -85,7 +89,9 @@ class ContainerGuideTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, text)
 
-    def test_the_container_adapter_streams_the_events_the_host_attests_from(self) -> None:
+    def test_the_container_adapter_streams_the_events_the_host_attests_from(
+        self,
+    ) -> None:
         """#1014: the host reads the model from the stream-json init event of the worker."""
         section = _section(
             SOURCE.read_text(encoding="utf-8"), "Agent adapter in a container"

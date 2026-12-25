@@ -130,7 +130,11 @@ class ConfigurationFacts:
         found = _object(payload, _FIELDS)
         flags = [
             found[name]
-            for name in ("schema_installed", "orchestration_installed", "transaction_pending")
+            for name in (
+                "schema_installed",
+                "orchestration_installed",
+                "transaction_pending",
+            )
         ]
         if not all(isinstance(flag, bool) for flag in flags):
             raise ValueError("configuration snapshot flags")
@@ -205,7 +209,9 @@ def _pending(repo: Path) -> bool:
     """Whether the journal holds a prepared transaction; read only, never recovered. An
     unreadable journal is pending too: the next write must stop on it."""
     try:
-        journal = read_journal(inside_project(repo, repo / STORE_DIR / ".transaction.json"))
+        journal = read_journal(
+            inside_project(repo, repo / STORE_DIR / ".transaction.json")
+        )
     except (ValueError, OSError):
         return True
     return journal is not None and journal["state"] == "prepared"
@@ -295,7 +301,9 @@ def read_hook_policy(repo: Path) -> dict[str, object]:
     )
     return {
         **facts,
-        "schema": schema if isinstance(schema, int) and not isinstance(schema, bool) else None,
+        "schema": schema
+        if isinstance(schema, int) and not isinstance(schema, bool)
+        else None,
         "profile": profile if isinstance(profile, str) else None,
         "escalations": _count(policy.get("escalations")),
         "critical_guards": _count(document.get("critical_guards")),

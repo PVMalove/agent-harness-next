@@ -65,10 +65,14 @@ async def _http_get(
     query: bytes = b"",
     headers: list[tuple[bytes, bytes]] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
-    req_headers = headers if headers is not None else [
-        (b"host", f"127.0.0.1:{PORT}".encode()),
-        (b"authorization", f"Bearer {TOKEN}".encode()),
-    ]
+    req_headers = (
+        headers
+        if headers is not None
+        else [
+            (b"host", f"127.0.0.1:{PORT}".encode()),
+            (b"authorization", f"Bearer {TOKEN}".encode()),
+        ]
+    )
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -97,12 +101,16 @@ async def _http_get(
         nonlocal status, raw_headers
         if message["type"] == "http.response.start":
             status = int(cast(int, message["status"]))
-            raw_headers = list(cast(list[tuple[bytes, bytes]], message.get("headers", [])))
+            raw_headers = list(
+                cast(list[tuple[bytes, bytes]], message.get("headers", []))
+            )
         elif message["type"] == "http.response.body":
             body.extend(cast(bytes, message.get("body", b"")))
 
     await app(scope, receive, send)  # type: ignore[operator]
-    decoded_headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in raw_headers}
+    decoded_headers = {
+        k.decode("latin-1").lower(): v.decode("latin-1") for k, v in raw_headers
+    }
     return status, decoded_headers, bytes(body)
 
 
@@ -241,16 +249,19 @@ def test_redact_line_preserves_length_past_8192_and_scrubs_secrets() -> None:
     assert redacted.endswith("\n")
 
 
-def test_batch_logs_zip_active_batch_manifest_redaction_and_headers(tmp_path: Path) -> None:
+def test_batch_logs_zip_active_batch_manifest_redaction_and_headers(
+    tmp_path: Path,
+) -> None:
     _seed_batch(tmp_path, state="active")
     app = create_app(_runtime(tmp_path))
 
-    status, headers, body = asyncio.run(
-        _http_get(app, "/api/batches/batch-1/logs.zip")
-    )
+    status, headers, body = asyncio.run(_http_get(app, "/api/batches/batch-1/logs.zip"))
     assert status == 200
     assert headers["content-type"] == "application/zip"
-    assert headers["content-disposition"] == 'attachment; filename="batch-batch-1-logs.zip"'
+    assert (
+        headers["content-disposition"]
+        == 'attachment; filename="batch-batch-1-logs.zip"'
+    )
     assert headers["cache-control"] == "no-store"
     assert headers["x-content-type-options"] == "nosniff"
 
@@ -283,7 +294,9 @@ def test_batch_logs_zip_active_batch_manifest_redaction_and_headers(tmp_path: Pa
         assert "<redacted>" in plain
 
         for name in names:
-            assert "MUST_NOT_LEAK" not in zf.read(name).decode("utf-8", errors="replace")
+            assert "MUST_NOT_LEAK" not in zf.read(name).decode(
+                "utf-8", errors="replace"
+            )
 
 
 def test_batch_logs_zip_accepts_same_origin_cookie_without_origin_header(

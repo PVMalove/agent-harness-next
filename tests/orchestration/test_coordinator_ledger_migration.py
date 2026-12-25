@@ -1019,7 +1019,9 @@ class CoordinatorLedgerMigrationTests(CoordinatorLedgerMigrationBase):
         batch = self._create_batch()
         self._approve_batch(batch["batch_id"])
 
-        with self.assertLogs("harness.orchestration.core.config", level="WARNING") as logs:
+        with self.assertLogs(
+            "harness.orchestration.core.config", level="WARNING"
+        ) as logs:
             dispatch = self._create_architect_dispatch(batch["batch_id"])
 
         warning_output = "\n".join(logs.output)
@@ -2010,4 +2012,3 @@ class PinnedRuntimeSnapshotTests(unittest.TestCase):
         approved = self._approve(batch_id)
         self.assertEqual(approved.returncode, 0, approved.stderr or approved.stdout)
         self.assertEqual(json.loads(approved.stdout)["batch_id"], batch_id)
-

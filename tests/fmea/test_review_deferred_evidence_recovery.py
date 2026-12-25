@@ -58,7 +58,9 @@ def _review_report(
 
 
 @pytest.fixture
-def auto_review_ready() -> Iterator[tuple[coordinator_tests.CoordinatorRetryRoutingTests, str, str]]:
+def auto_review_ready() -> (
+    Iterator[tuple[coordinator_tests.CoordinatorRetryRoutingTests, str, str]]
+):
     fixture = coordinator_tests.CoordinatorRetryRoutingTests()
     fixture.file_ledger = True
     fixture.setUp()
@@ -140,11 +142,15 @@ def test_review_unverifiable_criterion_pauses_before_developer_retry_and_recover
     entry = find_entry(FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY)
     assert entry is not None
     evidence = cast(JsonObject, stop["evidence"])
-    assert evidence["fmea"] == FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY.value
+    assert (
+        evidence["fmea"] == FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY.value
+    )
     assert evidence["remedy"] == entry.recovery
     batch_after_stop = fixture._batch_record(batch_id)
     assert batch_after_stop["next_action"] != "developer-retry"
-    assert sum(1 for d in batch_after_stop["dispatches"] if d["role"] == "developer") == 1
+    assert (
+        sum(1 for d in batch_after_stop["dispatches"] if d["role"] == "developer") == 1
+    )
 
     # Human resumes the paused batch, plain accept is refused, and override-warning advances to QA.
     coordinator.resume_stopped_batch(
@@ -155,7 +161,9 @@ def test_review_unverifiable_criterion_pauses_before_developer_retry_and_recover
             **fixture._approval(),
         )
     )
-    with pytest.raises(CoordinatorError, match="deferred to an unavailable environment"):
+    with pytest.raises(
+        CoordinatorError, match="deferred to an unavailable environment"
+    ):
         fixture._decide(batch_id, "accept")
 
     decided = fixture._decide(
@@ -178,7 +186,11 @@ def test_warning_deferred_evidence_with_info_standards_pauses_before_retry(
         candidate,
         standards_severity="clean",
         standards_findings=[
-            {"severity": "info", "summary": f"style note {i}", "evidence": "services/x.py:1"}
+            {
+                "severity": "info",
+                "summary": f"style note {i}",
+                "evidence": "services/x.py:1",
+            }
             for i in range(3)
         ],
         spec_severity="warning",
@@ -207,7 +219,14 @@ def test_warning_deferred_evidence_with_info_standards_pauses_before_retry(
         "no-automatic-route",
         "review-deferred-evidence",
     )
-    assert sum(1 for d in fixture._batch_record(batch_id)["dispatches"] if d["role"] == "developer") == 1
+    assert (
+        sum(
+            1
+            for d in fixture._batch_record(batch_id)["dispatches"]
+            if d["role"] == "developer"
+        )
+        == 1
+    )
 
 
 def test_carried_items_filter_review_findings_by_auto_retry_min_severity(
@@ -223,12 +242,24 @@ def test_carried_items_filter_review_findings_by_auto_retry_min_severity(
         candidate,
         standards_severity="warning",
         standards_findings=[
-            {"severity": "info", "summary": "minor naming note", "evidence": "services/x.py:1"},
-            {"severity": "warning", "summary": "missing bounds check", "evidence": "services/x.py:1"},
+            {
+                "severity": "info",
+                "summary": "minor naming note",
+                "evidence": "services/x.py:1",
+            },
+            {
+                "severity": "warning",
+                "summary": "missing bounds check",
+                "evidence": "services/x.py:1",
+            },
         ],
         spec_severity="clean",
         spec_findings=[
-            {"severity": "info", "summary": "extra context note", "evidence": "services/x.py:1"},
+            {
+                "severity": "info",
+                "summary": "extra context note",
+                "evidence": "services/x.py:1",
+            },
         ],
         criteria=[
             {"criterion": DOD_ITEM, "status": "met", "evidence": "all checks passed"},
@@ -258,7 +289,9 @@ def test_missing_or_non_environment_unverified_still_requires_warning_and_retrie
     brief = _pending_review_brief(fixture, batch_id)
 
     # (d) missing with only info finding is rejected.
-    with pytest.raises(CoordinatorError, match="unresolved criteria without actionable findings"):
+    with pytest.raises(
+        CoordinatorError, match="unresolved criteria without actionable findings"
+    ):
         fixture._submit(
             brief["dispatch_id"],
             _review_report(
@@ -267,17 +300,27 @@ def test_missing_or_non_environment_unverified_still_requires_warning_and_retrie
                 candidate,
                 spec_severity="clean",
                 spec_findings=[
-                    {"severity": "info", "summary": f"note: {DOD_ITEM}", "evidence": "missing"}
+                    {
+                        "severity": "info",
+                        "summary": f"note: {DOD_ITEM}",
+                        "evidence": "missing",
+                    }
                 ],
                 criteria=[
-                    {"criterion": DOD_ITEM, "status": "missing", "evidence": "not implemented"}
+                    {
+                        "criterion": DOD_ITEM,
+                        "status": "missing",
+                        "evidence": "not implemented",
+                    }
                 ],
                 recommendation="retry",
             ),
         )
 
     # unverified with unverified_reason="evidence-missing" and only info finding is rejected.
-    with pytest.raises(CoordinatorError, match="unresolved criteria without actionable findings"):
+    with pytest.raises(
+        CoordinatorError, match="unresolved criteria without actionable findings"
+    ):
         fixture._submit(
             brief["dispatch_id"],
             _review_report(
@@ -286,7 +329,11 @@ def test_missing_or_non_environment_unverified_still_requires_warning_and_retrie
                 candidate,
                 spec_severity="clean",
                 spec_findings=[
-                    {"severity": "info", "summary": f"note: {DOD_ITEM}", "evidence": "no test"}
+                    {
+                        "severity": "info",
+                        "summary": f"note: {DOD_ITEM}",
+                        "evidence": "no test",
+                    }
                 ],
                 criteria=[
                     {
@@ -330,10 +377,18 @@ def test_missing_or_non_environment_unverified_still_requires_warning_and_retrie
             candidate,
             spec_severity="warning",
             spec_findings=[
-                {"severity": "warning", "summary": f"Missing: {DOD_ITEM}", "evidence": "not built"}
+                {
+                    "severity": "warning",
+                    "summary": f"Missing: {DOD_ITEM}",
+                    "evidence": "not built",
+                }
             ],
             criteria=[
-                {"criterion": DOD_ITEM, "status": "missing", "evidence": "not implemented"}
+                {
+                    "criterion": DOD_ITEM,
+                    "status": "missing",
+                    "evidence": "not implemented",
+                }
             ],
             recommendation="accept",
         ),

@@ -146,7 +146,9 @@ def stage_gate(
         return None
     if role_name == writer_role:
         needed = (
-            BugfixStage.PUBLISH.value if purpose == "publish" else BugfixStage.DEVELOPER.value
+            BugfixStage.PUBLISH.value
+            if purpose == "publish"
+            else BugfixStage.DEVELOPER.value
         )
     else:
         needed = _STAGE_OF_DISPATCH.get((role_name, purpose), stage)
@@ -159,7 +161,8 @@ def stage_gate(
     if stage == BugfixStage.DEVELOPER.value:
         return CoordinatorError(message, fmea=FmeaId.BUGFIX_STAGE_BEHIND_ROUTE)
     return CoordinatorError(
-        message, remedy=_NEXT_STEP.get(stage, "finish the current stage of the batch first")
+        message,
+        remedy=_NEXT_STEP.get(stage, "finish the current stage of the batch first"),
     )
 
 
@@ -178,7 +181,9 @@ def move_bugfix_stage(
     ledger = LifecycleLedger(root)
     with _ledger_lock(ledger):
         batch = _load_batch(root, batch_id)
-        return move_stage_locked(ledger, batch, to_stage, approver=approver, reason=reason)
+        return move_stage_locked(
+            ledger, batch, to_stage, approver=approver, reason=reason
+        )
 
 
 def move_stage_locked(

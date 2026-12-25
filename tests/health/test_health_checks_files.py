@@ -104,7 +104,9 @@ def test_check_agents_md_warns_without_codex_rules_pointer(tmp_path: Path) -> No
     assert str(tmp_path) in result.fix.command
 
 
-def test_check_agents_md_ok_names_both_runtimes_with_rules_pointer(tmp_path: Path) -> None:
+def test_check_agents_md_ok_names_both_runtimes_with_rules_pointer(
+    tmp_path: Path,
+) -> None:
     """With the pointer the ok message separates automatic and explicit rule loading."""
     (tmp_path / "AGENTS.md").write_text(
         "# My Project\n\nRead each file in [.claude/rules/](.claude/rules/).\n",
@@ -146,7 +148,9 @@ def test_check_seed_baseline_fails_on_missing_rule_file(tmp_path: Path) -> None:
     assert result.fix.command is not None and "update" in result.fix.command
 
 
-def test_check_seed_baseline_ok_reports_rule_loading_per_runtime(tmp_path: Path) -> None:
+def test_check_seed_baseline_ok_reports_rule_loading_per_runtime(
+    tmp_path: Path,
+) -> None:
     """All recorded rules are present: the message separates Claude Code and Codex loading."""
     _install_rules(tmp_path, "git-delivery.md", "karpathy-guidelines.md")
 
@@ -174,7 +178,9 @@ def _discovery(repo: Path, target: str) -> None:
     for relative in project_files.DISCOVERY_LINKS:
         path = repo / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.symlink_to(project_files.native_link_target(target), target_is_directory=True)
+        path.symlink_to(
+            project_files.native_link_target(target), target_is_directory=True
+        )
 
 
 @pytest.mark.parametrize("interactive", [None, "core"])
@@ -743,7 +749,9 @@ def test_check_verification_routing_warns_without_developer_commands(
     assert result.fix is not None
 
 
-def test_validate_project_data_rejects_empty_qa_command_and_non_finite_story_point_hours() -> None:
+def test_validate_project_data_rejects_empty_qa_command_and_non_finite_story_point_hours() -> (
+    None
+):
     base = {
         "language": "ru",
         "base_branch": "main",
@@ -751,7 +759,9 @@ def test_validate_project_data_rejects_empty_qa_command_and_non_finite_story_poi
         "qa_gate_commands": ["pytest -q"],
     }
     problems: list[str] = []
-    project_files.validate_project_data({**base, "qa_gate_commands": ["pytest -q", ""]}, problems)
+    project_files.validate_project_data(
+        {**base, "qa_gate_commands": ["pytest -q", ""]}, problems
+    )
     assert any("qa_gate_commands" in p for p in problems)
 
     for bad_hours in (float("nan"), float("inf"), float("-inf")):

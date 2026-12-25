@@ -312,7 +312,14 @@ class FileAndSqliteRuntimeTelemetrySource:
                 )
                 if c in cols
             ]
-            select_cols = ["id", "timestamp", "level", "source_context", "message", *opt_cols]
+            select_cols = [
+                "id",
+                "timestamp",
+                "level",
+                "source_context",
+                "message",
+                *opt_cols,
+            ]
             sql = (
                 f"SELECT {', '.join(select_cols)} FROM telemetry_logs "
                 "WHERE id > ? ORDER BY id ASC LIMIT ?"

@@ -101,7 +101,9 @@ def batch_paths(records: Mapping[str, object]) -> list[str]:
     )
 
 
-def read_with_batches(read: StoreRead, collections: Sequence[str] = ()) -> dict[str, object]:
+def read_with_batches(
+    read: StoreRead, collections: Sequence[str] = ()
+) -> dict[str, object]:
     """The records of ``collections`` and every batch, never the whole ``batches`` in one answer.
 
     One read asks for ``collections`` with the plans, then the batches named by the plans are read
@@ -221,7 +223,9 @@ class StateView:
         self._collections: set[str] = set()
         # The answer of every filtered collection read, by ``(collection, filter)``: a command that
         # asks twice for the same filter reads it once.
-        self._filtered: dict[tuple[str, str | None, str | None], dict[str, JsonObject]] = {}
+        self._filtered: dict[
+            tuple[str, str | None, str | None], dict[str, JsonObject]
+        ] = {}
         self._asked: set[str] = set()
         self._point_reads: dict[str, int] = {}
         self._too_large: set[str] = set()
@@ -276,7 +280,9 @@ class StateView:
         paths: Sequence[str],
         filter_: Filter | None = None,
     ) -> dict[str, JsonObject]:
-        records, revision, revisions = self._fetch(collections, paths, self.revision, filter_)
+        records, revision, revisions = self._fetch(
+            collections, paths, self.revision, filter_
+        )
         if revision is not None:
             self.revision = revision
         self._records.update(records)
@@ -323,7 +329,9 @@ class StateView:
             records = self._load([name], [], Filter(batch_id, dispatch_id))
             prefix = f"{name}/"
             self._filtered[key] = {
-                path: record for path, record in records.items() if path.startswith(prefix)
+                path: record
+                for path, record in records.items()
+                if path.startswith(prefix)
             }
         return dict(self._filtered[key])
 
@@ -365,7 +373,9 @@ class StateView:
             self._asked.update(chunk)
         found: dict[str, JsonObject] = {}
         for path in paths:
-            record = self._staged[path] if path in self._staged else self._records.get(path)
+            record = (
+                self._staged[path] if path in self._staged else self._records.get(path)
+            )
             if record is not None:
                 found[path] = record
         return found
@@ -373,7 +383,9 @@ class StateView:
     def _paths(self) -> set[str]:
         """The paths of the records the command can see: the fetched ones with its own staging."""
         paths = {path for path in self._records if path not in self._staged}
-        paths.update(path for path, record in self._staged.items() if record is not None)
+        paths.update(
+            path for path, record in self._staged.items() if record is not None
+        )
         paths.update(self._staged_text)
         return paths
 
@@ -436,7 +448,9 @@ class StoreUnit:
         # Set once a decision of the unit read every batch (``depend_on_shared``).
         self.guard: Guard | None = None
         # The staged QA lease operations that wait for the lease the runtime answers.
-        self._lease_answers: list[tuple[JsonObject, Callable[[JsonObject | None], None]]] = []
+        self._lease_answers: list[
+            tuple[JsonObject, Callable[[JsonObject | None], None]]
+        ] = []
 
     def lease(
         self,
@@ -463,7 +477,8 @@ class StoreUnit:
             return (
                 mutation.get("op") == "lease_acquire"
                 and isinstance(lease, dict)
-                and (lease.get("owner_kind"), lease.get("owner_id")) == (owner_kind, owner_id)
+                and (lease.get("owner_kind"), lease.get("owner_id"))
+                == (owner_kind, owner_id)
             )
 
         before = len(self._mutations)
@@ -628,7 +643,9 @@ class StoreUnit:
             ]
             answers: list[JsonObject] = []
             if self.guard is None and not waiting:
-                revisions = self._commit(batch, self._guard(batch, mutations), mutations)
+                revisions = self._commit(
+                    batch, self._guard(batch, mutations), mutations
+                )
             else:
                 revisions = self._commit(
                     batch,

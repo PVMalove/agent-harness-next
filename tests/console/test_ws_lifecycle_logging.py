@@ -68,9 +68,7 @@ class _FakeRuntime:
         return None
 
 
-def _build_app(
-    runtime: _FakeRuntime, *, slow_send_seconds: float = 1.0
-) -> FastAPI:
+def _build_app(runtime: _FakeRuntime, *, slow_send_seconds: float = 1.0) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     register_websocket(app, runtime, slow_send_seconds=slow_send_seconds)
     app.add_middleware(SecurityMiddleware, runtime=runtime)
@@ -190,9 +188,7 @@ def test_ws_non_text_frame_closes_1003_and_logs_warning(tmp_path: Path) -> None:
     assert close_frames[0]["reason"] == "No application protocol"
 
     refused = [
-        e
-        for e in sink.events
-        if e.properties.get("event") == "ws.refused_non_text"
+        e for e in sink.events if e.properties.get("event") == "ws.refused_non_text"
     ]
     assert len(refused) == 1
     assert refused[0].level == "Warning"

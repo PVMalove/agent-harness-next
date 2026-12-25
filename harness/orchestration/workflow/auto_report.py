@@ -542,7 +542,9 @@ def build_autopilot_report(
     return {
         "batch_id": batch.get("batch_id"),
         "saga_id": resolved_saga_id if isinstance(resolved_saga_id, str) else None,
-        "correlation_id": resolved_corr_id if isinstance(resolved_corr_id, str) else None,
+        "correlation_id": resolved_corr_id
+        if isinstance(resolved_corr_id, str)
+        else None,
         "stage_strip": strip,
         "autopilot_audit": autopilot_audit,
     }

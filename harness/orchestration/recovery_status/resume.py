@@ -114,7 +114,9 @@ def _hold_unreadable(
         or survey.checks["store"].status == "refused"
     ):
         return
-    held = operational_hold.hold(root, survey.batch_id, survey.hold_reason, refusal.message)
+    held = operational_hold.hold(
+        root, survey.batch_id, survey.hold_reason, refusal.message
+    )
     if held is not None:
         run.step(
             "hold",
@@ -153,7 +155,10 @@ def _reconcile(repo: Path, root: Path, survey: Survey, run: _Run) -> None:
                 )
             )
             return
-        if state is not None and state not in execution_reaction.UNSETTLED_EXECUTION_STATES:
+        if (
+            state is not None
+            and state not in execution_reaction.UNSETTLED_EXECUTION_STATES
+        ):
             run.step(
                 "reconcile",
                 f"the {state} execution of {entry['dispatch_id']} got its reaction",

@@ -125,9 +125,7 @@ AUTO_ATTESTATION_PROBLEM = (
     "orchestration approval_policy 'auto' requires worker_attestation_required true"
 )
 AUTO_PILOT_TTY_PROBLEM = "orchestration approval_policy 'auto_pilot' cannot be combined with human_approval_gate 'tty'"
-AUTO_PILOT_ATTESTATION_PROBLEM = (
-    "orchestration approval_policy 'auto_pilot' requires worker_attestation_required true"
-)
+AUTO_PILOT_ATTESTATION_PROBLEM = "orchestration approval_policy 'auto_pilot' requires worker_attestation_required true"
 HUMAN_APPROVAL_GATES = {"trusted", "tty"}
 AUTOPILOT_PROFILES = ("dev", "stage", "prod")
 AUTOPILOT_ON_TICKET_FAILURE = ("stop", "defer", "skip")
@@ -1473,9 +1471,7 @@ def autopilot_policy_problems(value: object) -> list[str]:
     enum_fields = {"profile", "on_ticket_failure", "final_pr_mode"}
     for key, item in value.items():
         if key in AUTOPILOT_POLICY_FIELDS and key not in enum_fields and item is None:
-            problems.append(
-                f"orchestration autopilot_policy.{key} must not be null"
-            )
+            problems.append(f"orchestration autopilot_policy.{key} must not be null")
     if "profile" in value:
         if problem := enum_problem(
             "orchestration autopilot_policy.profile",
@@ -1655,9 +1651,7 @@ def logging_problems(value: object) -> list[str]:
     for bool_field in ("redact_secrets", "redirect_in_tui"):
         if bool_field in value and value[bool_field] is not None:
             if not isinstance(value[bool_field], bool):
-                problems.append(
-                    f"orchestration logging.{bool_field} must be a boolean"
-                )
+                problems.append(f"orchestration logging.{bool_field} must be a boolean")
     if "write_to" in value and value["write_to"] is not None:
         write_to = value["write_to"]
         if not isinstance(write_to, dict):
@@ -1816,7 +1810,11 @@ def context_limit_warnings(config: Mapping[str, object]) -> list[str]:
         if "reserved_prompt_tokens" not in package
         else package.get("reserved_prompt_tokens")
     )
-    if not (_is_int(window) and _is_int(reserve)) or reserve >= window or max_tokens > window - reserve:
+    if (
+        not (_is_int(window) and _is_int(reserve))
+        or reserve >= window
+        or max_tokens > window - reserve
+    ):
         return []
     if limit < max_tokens:
         return [

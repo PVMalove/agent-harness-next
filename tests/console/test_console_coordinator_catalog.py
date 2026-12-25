@@ -266,7 +266,9 @@ def test_dispatch_propose_renders_the_transition_without_an_approval() -> None:
     assert args.role == "developer"
 
 
-def test_the_recovery_fix_preview_never_carries_apply_and_the_apply_entry_always_does() -> None:
+def test_the_recovery_fix_preview_never_carries_apply_and_the_apply_entry_always_does() -> (
+    None
+):
     preview, apply = ENTRIES["recovery-fix"], ENTRIES["recovery-fix-apply"]
     assert "apply" not in {field.dest for field in preview.fields}
     assert not preview.accepts({"batch": "batch-1", "apply": "1"})
@@ -283,7 +285,9 @@ def test_the_mark_delete_entry_asks_for_confirmation_and_never_offers_the_policy
 ):
     """The console approves a deletion as a human only: ``policy:after-merge`` stays a CLI path."""
     entry = ENTRIES["batch-mark-delete"]
-    assert {"after_merge", "merge_commit"}.isdisjoint(field.dest for field in entry.fields)
+    assert {"after_merge", "merge_commit"}.isdisjoint(
+        field.dest for field in entry.fields
+    )
     assert not entry.accepts({"batch": "batch-1", "merge_commit": "a" * 40})
     assert entry.needs_confirmation
 

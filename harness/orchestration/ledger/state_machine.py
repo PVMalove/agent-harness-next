@@ -83,7 +83,9 @@ def _build_allowed_transitions() -> Mapping[BatchState, frozenset[BatchState]]:
         BatchState.PLANNED,
         BatchState.ABANDONED,
     }
-    allowed[BatchState.FAILED].update({BatchState.AWAITING_APPROVAL, BatchState.PLANNED})
+    allowed[BatchState.FAILED].update(
+        {BatchState.AWAITING_APPROVAL, BatchState.PLANNED}
+    )
     allowed[BatchState.ACTIVE].add(BatchState.PLANNED)
     allowed[BatchState.BLOCKED].add(BatchState.PLANNED)
     for state in (

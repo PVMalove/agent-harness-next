@@ -45,23 +45,29 @@ def _disabled(result_stdout: str, reason: str, fmea: FmeaId) -> None:
 
 
 @pytest.mark.fmea
-def test_project_dir_mismatch_recovers_in_a_session_of_the_worktree(tmp_path: Path) -> None:
+def test_project_dir_mismatch_recovers_in_a_session_of_the_worktree(
+    tmp_path: Path,
+) -> None:
     project = _project(tmp_path)
     _runner(project, '{"status":"ok"}')
     main_checkout = tmp_path / "main-checkout"
     main_checkout.mkdir()
 
     refused = _run(project, env_overrides={"CLAUDE_PROJECT_DIR": str(main_checkout)})
-    _disabled(refused.stdout, "project_dir_mismatch", FmeaId.TEST_AUTHOR_PROJECT_DIR_MISMATCH)
+    _disabled(
+        refused.stdout, "project_dir_mismatch", FmeaId.TEST_AUTHOR_PROJECT_DIR_MISMATCH
+    )
 
     # A session started in the worktree (the adapter sets CLAUDE_PROJECT_DIR to it).
-    assert _run(project, env_overrides={"CLAUDE_PROJECT_DIR": str(project)}).stdout.strip() == (
-        '{"status":"ok"}'
-    )
+    assert _run(
+        project, env_overrides={"CLAUDE_PROJECT_DIR": str(project)}
+    ).stdout.strip() == ('{"status":"ok"}')
 
 
 @pytest.mark.fmea
-def test_checkout_mismatch_recovers_with_the_preflight_of_the_worktree(tmp_path: Path) -> None:
+def test_checkout_mismatch_recovers_with_the_preflight_of_the_worktree(
+    tmp_path: Path,
+) -> None:
     main_checkout = _project(tmp_path, name="main")
     worktree = _project(tmp_path, name="worktree")
     for checkout in (main_checkout, worktree):
@@ -70,7 +76,10 @@ def test_checkout_mismatch_recovers_with_the_preflight_of_the_worktree(tmp_path:
     refused = _run(main_checkout, args=("--worktree", str(worktree)))
     _disabled(refused.stdout, "checkout_mismatch", FmeaId.TEST_AUTHOR_CHECKOUT_MISMATCH)
 
-    assert _run(worktree, args=("--worktree", str(worktree))).stdout.strip() == '{"status":"ok"}'
+    assert (
+        _run(worktree, args=("--worktree", str(worktree))).stdout.strip()
+        == '{"status":"ok"}'
+    )
 
 
 @pytest.mark.fmea

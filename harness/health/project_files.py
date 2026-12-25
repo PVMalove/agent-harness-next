@@ -163,7 +163,9 @@ def seed_baseline_problems(value: object) -> list[str]:
         if item is not None and not (
             isinstance(item, str) and _SEED_HASH.fullmatch(item)
         ):
-            problems.append(f"{key!r}: value is neither a lowercase sha256 hex nor null")
+            problems.append(
+                f"{key!r}: value is neither a lowercase sha256 hex nor null"
+            )
     return problems
 
 
@@ -1099,7 +1101,9 @@ def _load_shipped_project_schema() -> JsonObject | None:
     if _PROJECT_SCHEMA_LOADED:
         return _PROJECT_SCHEMA_CACHE
     _PROJECT_SCHEMA_LOADED = True
-    schema_path = Path(__file__).resolve().parents[1] / "project" / "project.schema.json"
+    schema_path = (
+        Path(__file__).resolve().parents[1] / "project" / "project.schema.json"
+    )
     if not schema_path.is_file():
         return None
     try:
@@ -1123,7 +1127,9 @@ def _schema_structural_problems(data: JsonObject) -> list[str]:
     try:
         return [
             diag.message
-            for diag in _check(data, schema, schema, "project.json", 0, (), "project.json")
+            for diag in _check(
+                data, schema, schema, "project.json", 0, (), "project.json"
+            )
         ]
     except (KeyError, TypeError, RecursionError):
         return []

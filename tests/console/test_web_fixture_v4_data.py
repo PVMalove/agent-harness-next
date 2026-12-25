@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from harness.console.backend.infrastructure.batch_git import read_batch_commits, read_context_map
+from harness.console.backend.infrastructure.batch_git import (
+    read_batch_commits,
+    read_context_map,
+)
 from harness.console.kernel.fmea_snapshot import collect_fmea
 from harness.console.kernel.skill_profiles_snapshot import collect_skill_profiles
 
@@ -25,7 +28,10 @@ DATA_KEYED = frozenset({"document", "tokens", "hidden", "by_kind", "base", "seed
 def _shape(value: object) -> object:
     """The keys of every object, the shape of the first item of every non-empty list."""
     if isinstance(value, dict):
-        return {key: None if key in DATA_KEYED else _shape(item) for key, item in value.items()}
+        return {
+            key: None if key in DATA_KEYED else _shape(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [_shape(value[0])] if value else []
     return None
@@ -39,7 +45,9 @@ def test_the_fmea_fixture_has_the_shape_of_the_collector(tmp_path: Path) -> None
     assert _shape(_fixture("fmea-snapshot.json")) == _shape(collect_fmea(tmp_path))
 
 
-def test_the_skill_profiles_fixture_has_the_shape_of_the_collector(tmp_path: Path) -> None:
+def test_the_skill_profiles_fixture_has_the_shape_of_the_collector(
+    tmp_path: Path,
+) -> None:
     served = collect_skill_profiles(skill_profiles._project(tmp_path))
 
     assert _shape(_fixture("skill-profiles.json")) == _shape(served)

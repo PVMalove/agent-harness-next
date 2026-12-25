@@ -12,7 +12,9 @@ from pathlib import Path
 
 SUCCESS = "Harness write probe passed"
 DETAIL_CHARACTERS = 600
-_SECRET_KEY = re.compile(r"token|secret|password|credential|api.?key|authorization", re.I)
+_SECRET_KEY = re.compile(
+    r"token|secret|password|credential|api.?key|authorization", re.I
+)
 _SECRET_ASSIGNMENT = re.compile(
     r"(?i)([\w-]*(?:api[_-]?key|token|secret|password|authorization)[\w-]*[\"']?\s*[:=]\s*[\"']?)"
     r"([^\s,;\"'}]+)"
@@ -27,10 +29,14 @@ def prepare_directories(directories: Iterable[Path]) -> None:
     """Create the worker's check directories; an existing symlink on the way is refused."""
     for directory in directories:
         if not directory.is_absolute() or directory.resolve() != directory:
-            raise ValueError(f"check directory must be canonical, without a symlink: {directory}")
+            raise ValueError(
+                f"check directory must be canonical, without a symlink: {directory}"
+            )
         directory.mkdir(parents=True, exist_ok=True)
         if directory.resolve() != directory or not directory.is_dir():
-            raise ValueError(f"check directory must be canonical, without a symlink: {directory}")
+            raise ValueError(
+                f"check directory must be canonical, without a symlink: {directory}"
+            )
 
 
 def safe_detail(
@@ -53,15 +59,22 @@ def write_targets(
     if writer:
         git_dir, common = subprocess.check_output(
             [
-                "git", "-C", str(worktree), "rev-parse", "--path-format=absolute",
-                "--absolute-git-dir", "--git-common-dir",
+                "git",
+                "-C",
+                str(worktree),
+                "rev-parse",
+                "--path-format=absolute",
+                "--absolute-git-dir",
+                "--git-common-dir",
             ],
             text=True,
         ).splitlines()
         # A linked worktree's own administration is not where a commit lands: objects and
         # refs live in the common directory shared by every checkout.
         shared = Path(common).resolve()
-        directories.extend((worktree, Path(git_dir), shared / "objects", shared / "refs"))
+        directories.extend(
+            (worktree, Path(git_dir), shared / "objects", shared / "refs")
+        )
     return list(dict.fromkeys(str(directory) for directory in directories))
 
 

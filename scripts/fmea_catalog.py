@@ -80,7 +80,9 @@ def render_hook_module(entries: Sequence[FmeaEntry], modes: Mapping[str, str]) -
                 f"hook reason {reason!r} names FMEA id {guid}, which is not in the catalog",
                 remedy="point harness/fmea/hooks.py at an FmeaId member of the catalog",
             )
-        values = ", ".join(json.dumps(value) for value in (item.id, item.title, item.recovery))
+        values = ", ".join(
+            json.dumps(value) for value in (item.id, item.title, item.recovery)
+        )
         lines.append(f"    {json.dumps(reason)}: ({values}),")
     lines.append("}")
     return "\n".join(lines) + "\n"
@@ -112,7 +114,9 @@ def check_hook_module(catalog: Path, module: Path) -> bool:
 
 def write_module(catalog: Path, module: Path) -> None:
     """Перегенерировать модуль `FmeaId` из каталога."""
-    module.write_text(render_module(load_catalog(catalog)), encoding="utf-8", newline="\n")
+    module.write_text(
+        render_module(load_catalog(catalog)), encoding="utf-8", newline="\n"
+    )
 
 
 def check_module(catalog: Path, module: Path) -> bool:
@@ -135,13 +139,17 @@ def append_entry(catalog: Path, title: str) -> FmeaEntry:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="scripts/fmea_catalog.py", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="scripts/fmea_catalog.py", description=__doc__
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="regenerate harness/fmea/ids.py")
     generate.add_argument(
         "--check", action="store_true", help="fail when ids.py drifts from the catalog"
     )
-    new = commands.add_parser("new", help="append an entry skeleton with a fresh uuid4 id")
+    new = commands.add_parser(
+        "new", help="append an entry skeleton with a fresh uuid4 id"
+    )
     new.add_argument("title", help="slug of the failure mode, for example git-timeout")
     for command in (generate, new):
         command.add_argument("--module", type=Path, default=MODULE_PATH)
@@ -152,7 +160,9 @@ def _parser() -> argparse.ArgumentParser:
             help="hook module path; defaults to harness/project/hooks/hook_fmea.py "
             "for the shipped catalog only",
         )
-    db = commands.add_parser("db", help="build the read-only SQLite file .harness/fmea.db")
+    db = commands.add_parser(
+        "db", help="build the read-only SQLite file .harness/fmea.db"
+    )
     db.add_argument("--db", type=Path, default=DB_PATH)
     for command in (generate, new, db):
         command.add_argument("--catalog", type=Path, default=CATALOG_PATH)
@@ -176,7 +186,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             write_module(catalog, module)
             if hook_module is not None:
                 write_hook_module(catalog, hook_module)
-            print(f"added {added.title} with id {added.id}; fill in its fields in {catalog}")
+            print(
+                f"added {added.title} with id {added.id}; fill in its fields in {catalog}"
+            )
         elif args.check:
             drifted = [] if check_module(catalog, module) else [module]
             if hook_module is not None and not check_hook_module(catalog, hook_module):

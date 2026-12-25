@@ -283,7 +283,12 @@ class ContainerRouteScreen(ConsoleShell):
                 fields = (
                     ("Batch", selection.batch, "batch", "route-batch"),
                     ("Роль", selection.role, "role", "route-role"),
-                    ("Runtime, необязательно", selection.runtime, "runtime", "route-runtime"),
+                    (
+                        "Runtime, необязательно",
+                        selection.runtime,
+                        "runtime",
+                        "route-runtime",
+                    ),
                 )
                 for label, value, placeholder, field_id in fields:
                     with Vertical(classes="route-field"):
@@ -299,7 +304,9 @@ class ContainerRouteScreen(ConsoleShell):
                 # A fixed pool: a stage shows at most MAX_ACTIONS buttons, the rest stay hidden.
                 for slot in range(MAX_ACTIONS):
                     yield Button("", id=f"act-{slot}", classes="no-i18n")
-            yield Input(placeholder="Кто подтверждает (approved-by)", id="route-approver")
+            yield Input(
+                placeholder="Кто подтверждает (approved-by)", id="route-approver"
+            )
             yield Static("", id="route-status", classes="no-i18n", markup=False)
 
     def on_mount(self) -> None:

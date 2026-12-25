@@ -219,9 +219,7 @@ def test_a_zero_counter_keeps_its_symbol_and_is_muted() -> None:
     from harness.console.tui.screens.diagnostics import _styled_report
 
     shown = _styled_report(_fake_report())
-    assert (
-        shown.plain.split("\n")[0] == "Итого: ● ok=1 ▲ warn=0 ■ fail=1 ○ skipped=0"
-    )
+    assert shown.plain.split("\n")[0] == "Итого: ● ok=1 ▲ warn=0 ■ fail=1 ○ skipped=0"
     muted = brand.PALETTE["muted"]
     styled = {
         shown.plain[span.start : span.end]: str(span.style) for span in shown.spans

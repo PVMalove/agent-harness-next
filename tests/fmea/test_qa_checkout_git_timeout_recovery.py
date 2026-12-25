@@ -28,6 +28,8 @@ def test_qa_checkout_git_timeout_recovers_after_the_lock_is_released() -> None:
     assert caught.value.fmea is FmeaId.QA_CHECKOUT_GIT_TIMEOUT
     assert caught.value.remedy == entry.recovery
 
-    released = subprocess.CompletedProcess(args=COMMAND, returncode=0, stdout="ok\n", stderr="")
+    released = subprocess.CompletedProcess(
+        args=COMMAND, returncode=0, stdout="ok\n", stderr=""
+    )
     with patch(RUN, return_value=released):
         assert _run_git(COMMAND).stdout == "ok\n"

@@ -60,7 +60,9 @@ def test_epic_reconcile_soft_defer_preserves_veto_breaker() -> None:
     assert veto2.breaker == "veto_breaker"
 
 
-def test_platform_breaker_correlates_cross_batch_infra_and_ignores_code_defects() -> None:
+def test_platform_breaker_correlates_cross_batch_infra_and_ignores_code_defects() -> (
+    None
+):
     assert (
         qa_integration.qa_failure_observation(
             batch_id="b1",
@@ -83,8 +85,14 @@ def test_platform_breaker_correlates_cross_batch_infra_and_ignores_code_defects(
         timestamp_secs=150,
     )
     assert obs1 is not None and obs2 is not None
-    assert failure_classifier.is_platform_infrastructure_failure("503 Service Unavailable") is True
-    assert failure_classifier.is_platform_infrastructure_failure("test failed: assert x") is False
+    assert (
+        failure_classifier.is_platform_infrastructure_failure("503 Service Unavailable")
+        is True
+    )
+    assert (
+        failure_classifier.is_platform_infrastructure_failure("test failed: assert x")
+        is False
+    )
 
     # Same batch twice does not reach threshold 2
     same_batch = auto_policy.evaluate_platform_breaker(
@@ -103,10 +111,18 @@ def test_platform_breaker_correlates_cross_batch_infra_and_ignores_code_defects(
     tripped = auto_policy.evaluate_platform_breaker(
         [
             auto_policy.PlatformFailureObservation(
-                obs1["batch_id"], obs1["ticket_id"], obs1["reason"], True, obs1["timestamp_secs"]
+                obs1["batch_id"],
+                obs1["ticket_id"],
+                obs1["reason"],
+                True,
+                obs1["timestamp_secs"],
             ),
             auto_policy.PlatformFailureObservation(
-                obs2["batch_id"], obs2["ticket_id"], obs2["reason"], True, obs2["timestamp_secs"]
+                obs2["batch_id"],
+                obs2["ticket_id"],
+                obs2["reason"],
+                True,
+                obs2["timestamp_secs"],
             ),
         ],
         enabled=True,

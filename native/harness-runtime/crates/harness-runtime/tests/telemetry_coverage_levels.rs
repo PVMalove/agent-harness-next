@@ -130,6 +130,7 @@ fn ipc_supervisor_and_autopilot_denials_log_warn_without_leaking_secrets() {
         snapshots: Default::default(),
         supervisor: Arc::new(Supervisor::new(Some(state_dir.clone()))),
         lifetime: Arc::new(Lifetime::manual()),
+        autopilot: Default::default(),
     };
 
     tracing::subscriber::with_default(subscriber, || {

@@ -174,10 +174,14 @@ def of_record(batch_id: str, record: JsonObject, revision: int | None) -> Hold |
     if not isinstance(failure, dict) or not all(
         isinstance(failure.get(key), str) for key in ("code", "step", "message")
     ):
-        raise UnreadableHold(f"the hold of {batch_id} names no failure code, step and message")
+        raise UnreadableHold(
+            f"the hold of {batch_id} names no failure code, step and message"
+        )
     reason = reason_of(failure["step"])
     if reason is None:
-        raise UnreadableHold(f"the hold of {batch_id} names no hold reason: {failure['step']!r}")
+        raise UnreadableHold(
+            f"the hold of {batch_id} names no hold reason: {failure['step']!r}"
+        )
     return Hold(
         batch_id,
         reason,

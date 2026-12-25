@@ -11,7 +11,12 @@ from harness.fmea.ids import FmeaId
 from harness.memory.eval import MemoryEvalError, evaluate_memory, load_golden_dataset
 from tests.fmea._helpers import assert_fmea as _assert_fmea
 
-VALID_ROW = {"id": 1, "title": "Title", "query": "query", "expected_sources": ["pkg/a.py"]}
+VALID_ROW = {
+    "id": 1,
+    "title": "Title",
+    "query": "query",
+    "expected_sources": ["pkg/a.py"],
+}
 INVALID_DATASETS = {
     "not_json": "{not json",
     "empty_list": "[]",
@@ -20,7 +25,9 @@ INVALID_DATASETS = {
     "empty_query": json.dumps([{**VALID_ROW, "query": " "}]),
     "no_sources": json.dumps([{**VALID_ROW, "expected_sources": []}]),
     "absolute_source": json.dumps([{**VALID_ROW, "expected_sources": ["/etc/passwd"]}]),
-    "duplicate_source": json.dumps([{**VALID_ROW, "expected_sources": ["a.py", "a.py"]}]),
+    "duplicate_source": json.dumps(
+        [{**VALID_ROW, "expected_sources": ["a.py", "a.py"]}]
+    ),
 }
 
 
@@ -41,7 +48,9 @@ def test_memory_eval_dataset_invalid_recovers_after_the_dataset_is_fixed(
 
 
 @pytest.mark.fmea
-def test_memory_eval_dataset_missing_recovers_after_the_path_exists(tmp_path: Path) -> None:
+def test_memory_eval_dataset_missing_recovers_after_the_path_exists(
+    tmp_path: Path,
+) -> None:
     dataset = tmp_path / "missing.json"
 
     with pytest.raises(MemoryEvalError) as caught:
@@ -62,9 +71,14 @@ def test_memory_eval_threshold_invalid_recovers_with_thresholds_in_range(
 ) -> None:
     with pytest.raises(MemoryEvalError) as caught:
         evaluate_memory(
-            tmp_path, dataset=[VALID_ROW], min_recall_at_5=min_recall, max_noise_ratio=max_noise
+            tmp_path,
+            dataset=[VALID_ROW],
+            min_recall_at_5=min_recall,
+            max_noise_ratio=max_noise,
         )
     _assert_fmea(caught.value, FmeaId.MEMORY_EVAL_THRESHOLD_INVALID)
 
-    report = evaluate_memory(tmp_path, dataset=[VALID_ROW], min_recall_at_5=0.6, max_noise_ratio=0.7)
+    report = evaluate_memory(
+        tmp_path, dataset=[VALID_ROW], min_recall_at_5=0.6, max_noise_ratio=0.7
+    )
     assert report.total_queries == 1

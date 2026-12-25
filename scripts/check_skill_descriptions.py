@@ -35,8 +35,8 @@ MODEL_INVOKED_BUDGET = 1515
 # 38789a0f, 5566 after the epic #846 description rewrites; #1249 adds the 225 characters of the
 # first-party setup-matt-pocock-skills override, whose vendor row was not counted; #1541 adds the
 # 351 characters of the release row; #1542 adds the 417 characters of the fix-bug row; #1465 adds
-# the standards router skill (+69).
-REGISTRY_BUDGET = 6628
+# the standards router skill (+69); #1654 adds the pilot skill (+141 over 6628).
+REGISTRY_BUDGET = 6769
 
 INVOCATION_START = re.compile(
     r"^(?:Use|Run)(?:\s+(?:it|this skill))?\s+"

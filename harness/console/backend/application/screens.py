@@ -156,7 +156,9 @@ class _Source(Generic[T]):
 
 def snapshot_text(payload: object) -> str:
     """The canonical JSON text of a snapshot payload, as the pages carry it."""
-    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+    return json.dumps(
+        payload, separators=(",", ":"), ensure_ascii=False, sort_keys=True
+    )
 
 
 def _ledger(view: LedgerView, git: GitFacts) -> _Ledger:
@@ -419,9 +421,7 @@ class ScreenService:
         )
 
         def build_payload() -> dict[str, object]:
-            status = (
-                self._recovery.status(self._repo, batch, skip) if batch else None
-            )
+            status = self._recovery.status(self._repo, batch, skip) if batch else None
             return recovery_view_payload(history, status, batch, skip)
 
         payload = await asyncio.to_thread(build_payload)
@@ -578,9 +578,7 @@ class ScreenService:
         """The console guide of «Справка» in `language`, split into its sections."""
         return await self._paged(help_sections(language).to_payload())
 
-    async def _update_facts(
-        self, force: bool
-    ) -> tuple[dict[str, object], bool, float]:
+    async def _update_facts(self, force: bool) -> tuple[dict[str, object], bool, float]:
         collect = self._collect_update_harness
         if collect is None:
             raise NotFound("update_harness")
@@ -634,7 +632,9 @@ class ScreenService:
         collect = self._collect_fmea
         if collect is None:
             raise NotFound("fmea")
-        facts, cached, age = await self._fmea.get(lambda: collect(self._repo), force=force)
+        facts, cached, age = await self._fmea.get(
+            lambda: collect(self._repo), force=force
+        )
         return await self._paged(facts, cached, age)
 
     async def skill_profiles(self, *, force: bool = False) -> Paged:
@@ -676,14 +676,18 @@ class ScreenService:
         if self._board is None:
             raise NotFound("task_board")
         served = await self._board.specs(force)
-        return await self._paged(served.payload, served.cached, served.age_seconds or 0.0)
+        return await self._paged(
+            served.payload, served.cached, served.age_seconds or 0.0
+        )
 
     async def task_board(self, spec: str, *, force: bool = False) -> Paged:
         """The task board of one spec; `SpecNotFound` when the tracker has no such spec."""
         if self._board is None:
             raise NotFound("task_board")
         served = await self._board.board(spec, force)
-        return await self._paged(served.payload, served.cached, served.age_seconds or 0.0)
+        return await self._paged(
+            served.payload, served.cached, served.age_seconds or 0.0
+        )
 
     def page(self, snapshot_id: int, offset: int) -> tuple[str, int, bool]:
         """A further page of a kept snapshot; `LookupError` when it is no longer kept,

@@ -112,7 +112,9 @@ def batch_dispatch_entries(batch: JsonObject) -> list[DispatchHistoryEntry]:
     raw = batch.get("dispatches")
     if not isinstance(raw, list):
         return []
-    return [DispatchHistoryEntry.from_dict(item) for item in raw if isinstance(item, dict)]
+    return [
+        DispatchHistoryEntry.from_dict(item) for item in raw if isinstance(item, dict)
+    ]
 
 
 def _validate_risk(root: Path, batch: JsonObject, risk: JsonObject) -> None:
@@ -743,9 +745,7 @@ def _retry_handoff(
     }
 
 
-def _retry_artifact_reference(
-    entry: JsonObject, report: JsonObject
-) -> str | None:
+def _retry_artifact_reference(entry: JsonObject, report: JsonObject) -> str | None:
     """Return the qa-artifacts/<sha>.log reference of a retried non-review stage, if any."""
     direct = entry.get("artifact")
     if isinstance(direct, str) and direct.strip():

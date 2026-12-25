@@ -91,7 +91,9 @@ def test_a_record_round_trips_revision_by_revision(store: Store) -> None:
         seen.append(store.revisions(store.status_path)[store.status_path])
 
     assert seen == [seen[0], seen[0] + 1, seen[0] + 2]
-    record = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
+    record = store_records(store.repo, store.runtime, store.status_path)[
+        store.status_path
+    ]
     assert record["dispatch_id"] == store.dispatch
 
 
@@ -170,7 +172,11 @@ def test_a_write_for_a_linked_worktree_does_not_touch_the_store_of_the_main_chec
     assert store.audit_records() == chain
     assert store.revisions(store.batch_path, store.status_path) == revisions
     status = subprocess.run(
-        ["git", "status", "--porcelain"], cwd=linked, capture_output=True, text=True, check=True
+        ["git", "status", "--porcelain"],
+        cwd=linked,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     assert status.stdout == ""
 
@@ -195,7 +201,9 @@ def test_a_write_with_another_state_dir_is_refused_and_writes_nothing(
     not hasattr(os, "geteuid") or os.geteuid() == 0,
     reason="a file mode does not keep the superuser from reading",
 )
-def test_an_unreadable_store_file_is_a_refusal_that_writes_nothing(store: Store) -> None:
+def test_an_unreadable_store_file_is_a_refusal_that_writes_nothing(
+    store: Store,
+) -> None:
     chain = store.audit_records()
     revisions = store.revisions(store.batch_path, store.status_path)
     store.database.chmod(0o000)
@@ -226,7 +234,9 @@ def test_a_report_and_its_transitions_are_one_commit_with_one_audit_record_each(
     assert report in store_records(store.repo, store.runtime, report)
     assert store.audit_records() - chain >= 3
     assert store.validate()["valid"] is True
-    status = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
+    status = store_records(store.repo, store.runtime, store.status_path)[
+        store.status_path
+    ]
     assert status["state"] == "reported"
 
 
@@ -284,7 +294,9 @@ def test_without_a_runtime_a_write_is_runtime_unavailable_and_touches_no_file(
     assert not (store.repo / STATE_REL / ".coordinator.lock").exists()
 
 
-def test_a_stale_revision_and_a_missing_runtime_have_different_remedies(store: Store) -> None:
+def test_a_stale_revision_and_a_missing_runtime_have_different_remedies(
+    store: Store,
+) -> None:
     with pytest.raises(RuntimeClientError) as conflict:
         store_call(
             store.repo,
@@ -324,7 +336,9 @@ def test_no_module_of_the_coordinator_opens_sqlite() -> None:
 class _FakeStore:
     """What a ``StateView`` fetches, and what a ``StoreUnit`` commits."""
 
-    def __init__(self, records: dict[str, JsonObject], revisions: dict[str, int]) -> None:
+    def __init__(
+        self, records: dict[str, JsonObject], revisions: dict[str, int]
+    ) -> None:
         self.records = records
         self.revisions = revisions
         self.commits: list[tuple[str | None, int | None, list[JsonObject]]] = []
@@ -341,7 +355,11 @@ class _FakeStore:
             for path, record in self.records.items()
             if path in paths or path.split("/")[0] in collections
         }
-        return found, 5, {path: self.revisions[path] for path in found if path in self.revisions}
+        return (
+            found,
+            5,
+            {path: self.revisions[path] for path in found if path in self.revisions},
+        )
 
     def commit(
         self,
@@ -353,7 +371,9 @@ class _FakeStore:
         guard: state_view.Guard | None = None,
         answer: list[JsonObject] | None = None,
     ) -> dict[str, int]:
-        self.commits.append((batch_id, expected, [dict(mutation) for mutation in mutations]))
+        self.commits.append(
+            (batch_id, expected, [dict(mutation) for mutation in mutations])
+        )
         return {
             str(m["path"]): self.revisions.get(str(m["path"]), 0) + 1
             for m in mutations
@@ -380,13 +400,19 @@ def test_staged_writes_are_read_back_and_reach_the_runtime_only_at_the_flush(
     assert store.commits == []
     unit.flush()
     assert store.commits == [
-        (None, None, [{"op": "create", "path": "reports/a.json", "content": '{"a": 1}\n'}])
+        (
+            None,
+            None,
+            [{"op": "create", "path": "reports/a.json", "content": '{"a": 1}\n'}],
+        )
     ]
     assert unit.view.read("reports/a.json") == {"a": 1}
     assert unit.view.revisions["reports/a.json"] == 1
 
 
-def test_the_first_touch_of_a_row_carries_the_revision_the_command_read(tmp_path: Path) -> None:
+def test_the_first_touch_of_a_row_carries_the_revision_the_command_read(
+    tmp_path: Path,
+) -> None:
     path = "qa-lane/sequence.json"
     store = _FakeStore({path: {"n": 1}}, {path: 4})
     unit = _unit(tmp_path, store)
@@ -396,13 +422,15 @@ def test_the_first_touch_of_a_row_carries_the_revision_the_command_read(tmp_path
     unit.replace(path, {"n": 3}, '{"n": 3}\n', decision={"kind": "x"})
     unit.flush()
 
-    (_, _, mutations), = store.commits
+    ((_, _, mutations),) = store.commits
     assert mutations[0]["expected_revision"] == 4
     assert "expected_revision" not in mutations[1]
     assert mutations[1]["decision"] == {"kind": "x"}
 
 
-def test_a_row_the_command_created_and_deleted_never_reaches_the_runtime(tmp_path: Path) -> None:
+def test_a_row_the_command_created_and_deleted_never_reaches_the_runtime(
+    tmp_path: Path,
+) -> None:
     store = _FakeStore({}, {})
     unit = _unit(tmp_path, store)
     unit.create("reports/a.json", {"a": 1}, '{"a": 1}\n')
@@ -446,7 +474,10 @@ def test_the_mutations_are_cut_where_the_batch_changes_with_the_revision_each_re
         ("batch-b", 0),
     ]
     # A row of no batch goes with the batch that is open.
-    assert [m["path"] for m in store.commits[1][2]] == ["batches/batch-b.json", "reports/r.json"]
+    assert [m["path"] for m in store.commits[1][2]] == [
+        "batches/batch-b.json",
+        "reports/r.json",
+    ]
 
 
 class _FakeClient:
@@ -469,17 +500,21 @@ def test_the_operation_id_is_the_digest_of_batch_revision_operation_and_payload(
     monkeypatch.setattr(runtime_client, "RuntimeClient", _FakeClient)
     _FakeClient.calls.clear()
     commit = ledger_ops._runtime_commit(tmp_path)
-    mutations: list[JsonObject] = [{"op": "create", "path": "reports/a.json", "content": "{}\n"}]
+    mutations: list[JsonObject] = [
+        {"op": "create", "path": "reports/a.json", "content": "{}\n"}
+    ]
 
     commit("batch-a", 3, mutations)
     commit("batch-a", 3, mutations)
     commit("batch-a", 4, mutations)
-    commit("batch-a", 3, [{**mutations[0], "content": "{\"a\": 1}\n"}])
+    commit("batch-a", 3, [{**mutations[0], "content": '{"a": 1}\n'}])
 
     first, repeat, other_revision, other_payload = (
         str(call["operation_id"]) for call in _FakeClient.calls
     )
-    assert first == _digest(["batch-a", 3, "state.write", _digest({"mutations": mutations})])
+    assert first == _digest(
+        ["batch-a", 3, "state.write", _digest({"mutations": mutations})]
+    )
     assert repeat == first
     assert len({first, other_revision, other_payload}) == 3
     assert _FakeClient.calls[0]["batch_id"] == "batch-a"
@@ -495,7 +530,10 @@ def test_a_busy_store_is_the_ledger_busy_marker_and_a_stale_revision_is_its_own_
         class Refusing(_FakeClient):
             def call(self, operation: str, **arguments: object) -> object:
                 raise RuntimeClientError(
-                    code, f"{code} happened", remedy=f"fix {code}", domain="infrastructure"
+                    code,
+                    f"{code} happened",
+                    remedy=f"fix {code}",
+                    domain="infrastructure",
                 )
 
         return Refusing
@@ -517,7 +555,9 @@ def test_a_busy_store_is_the_ledger_busy_marker_and_a_stale_revision_is_its_own_
 # -- one fresh snapshot for each block of a command, writes that outlive a refusal ---------------------
 
 
-def test_a_refreshed_view_reads_the_store_again_with_its_new_revisions(tmp_path: Path) -> None:
+def test_a_refreshed_view_reads_the_store_again_with_its_new_revisions(
+    tmp_path: Path,
+) -> None:
     path = "dispatch-status/d.json"
     store = _FakeStore({path: {"n": 1}}, {path: 1})
     view = state_view.StateView(tmp_path, store.fetch)
@@ -554,7 +594,9 @@ def test_a_row_written_by_two_requests_of_one_flush_carries_the_revision_the_fir
     assert store.commits[2][2][0]["expected_revision"] == 4
 
 
-def test_persisted_writes_outlive_a_later_abort_and_the_unit_stays_open(tmp_path: Path) -> None:
+def test_persisted_writes_outlive_a_later_abort_and_the_unit_stays_open(
+    tmp_path: Path,
+) -> None:
     store = _FakeStore({}, {})
     unit = _unit(tmp_path, store)
     unit.create("reports/a.json", {"a": 1}, '{"a": 1}\n')
@@ -572,7 +614,13 @@ def test_persisted_writes_outlive_a_later_abort_and_the_unit_stays_open(tmp_path
 
 def _wait(store: Store, *options: str) -> subprocess.Popen[str]:
     return store.start(
-        "dispatch", "wait", "--dispatch", store.dispatch, "--poll-interval", "1", *options
+        "dispatch",
+        "wait",
+        "--dispatch",
+        store.dispatch,
+        "--poll-interval",
+        "1",
+        *options,
     )
 
 
@@ -625,10 +673,15 @@ def test_a_qa_access_refusal_keeps_its_attempt_record(
     monkeypatch.setattr(operation_access, "require", refuse)
     ops = SimpleNamespace(_config=lambda repo: {})
 
-    with pytest.raises(operation_access.OperationAccessError), ledger_ops._ledger_lock(ledger):
+    with (
+        pytest.raises(operation_access.OperationAccessError),
+        ledger_ops._ledger_lock(ledger),
+    ):
         qa_lane._verify_access(ledger, store.repo, {"dispatch_id": store.dispatch}, ops)
 
-    answer = store_call(store.repo, store.runtime, "state.read", {"collections": ["qa-lane"]})
+    answer = store_call(
+        store.repo, store.runtime, "state.read", {"collections": ["qa-lane"]}
+    )
     records = answer["records"]
     assert isinstance(records, dict)
     attempts = [
@@ -636,7 +689,9 @@ def test_a_qa_access_refusal_keeps_its_attempt_record(
         for path, record in records.items()
         if path.startswith("qa-lane/attempts/") and isinstance(record, dict)
     ]
-    assert [(a["stage"], a["dispatch_id"]) for a in attempts] == [("access", store.dispatch)]
+    assert [(a["stage"], a["dispatch_id"]) for a in attempts] == [
+        ("access", store.dispatch)
+    ]
 
 
 def test_a_batch_flagged_for_attention_keeps_the_flag_when_the_dispatch_is_refused(
@@ -646,22 +701,29 @@ def test_a_batch_flagged_for_attention_keeps_the_flag_when_the_dispatch_is_refus
     root = store.repo / STATE_REL
     ledger = LifecycleLedger(root)
 
-    def flag(config: JsonObject, batch: JsonObject, findings: object, moment: str) -> bool:
+    def flag(
+        config: JsonObject, batch: JsonObject, findings: object, moment: str
+    ) -> bool:
         batch.update(
-            needs_attention=True, attention_reason="test", recommended_human_action="look"
+            needs_attention=True,
+            attention_reason="test",
+            recommended_human_action="look",
         )
         return True
 
     monkeypatch.setattr(attention, "_apply_attention", flag)
     monkeypatch.setattr(attention, "_attention_findings", lambda *args: [])
 
-    with pytest.raises(CoordinatorError, match="needs human attention"), ledger_ops._ledger_lock(
-        ledger
+    with (
+        pytest.raises(CoordinatorError, match="needs human attention"),
+        ledger_ops._ledger_lock(ledger),
     ):
         batch = ledger_ops._load_batch(root, store.batch)
         attention._require_no_attention(ledger, store.repo, root, {}, batch)
 
-    stored = store_records(store.repo, store.runtime, store.batch_path)[store.batch_path]
+    stored = store_records(store.repo, store.runtime, store.batch_path)[
+        store.batch_path
+    ]
     assert stored["needs_attention"] is True
 
 
@@ -689,7 +751,9 @@ class _SnapshotStore(_FakeStore):
     """A fake store that answers from snapshots: each one is opened by a read and ended by
     ``close``, with the generation revision of the moment it was opened."""
 
-    def __init__(self, records: dict[str, JsonObject], revisions: dict[str, int]) -> None:
+    def __init__(
+        self, records: dict[str, JsonObject], revisions: dict[str, int]
+    ) -> None:
         super().__init__(records, revisions)
         self.generation = 4
         self.opened = 0

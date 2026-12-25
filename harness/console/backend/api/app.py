@@ -65,6 +65,7 @@ def create_app(runtime: Runtime) -> FastAPI:
         summary="Liveness of the console server",
         operation_id="health_live",
     )
+
     async def batch_logs_zip(request: Request, batch_id: str) -> Response:
         if not download_authenticated(request.headers.raw, runtime.port, runtime.token):
             return PlainTextResponse(REJECTED.decode(), status_code=401)

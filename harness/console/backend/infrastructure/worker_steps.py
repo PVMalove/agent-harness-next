@@ -62,7 +62,9 @@ def read_worker_facts(repo: Path, dispatch_id: str) -> WorkerFacts | None:
     )
 
 
-def read_worker_checkpoints(repo: Path, facts: WorkerFacts) -> list[Mapping[str, object]]:
+def read_worker_checkpoints(
+    repo: Path, facts: WorkerFacts
+) -> list[Mapping[str, object]]:
     batch_id = facts.dispatch.get("batch_id")
     if not isinstance(batch_id, str) or not valid_dispatch_id(batch_id):
         return []
@@ -101,7 +103,6 @@ def read_worker_log(
     if path is None:
         return unavailable_page(source, reason or "no_log", offset)
     return reader(path, offset, budget)
-
 
 
 def read_execution_summary(repo: Path, facts: WorkerFacts) -> ExecutionSummary | None:

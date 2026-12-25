@@ -137,7 +137,11 @@ def _parse_filter(
     cursor: int | None
     if cursor_raw is None:
         cursor = None
-    elif isinstance(cursor_raw, int) and not isinstance(cursor_raw, bool) and cursor_raw >= 0:
+    elif (
+        isinstance(cursor_raw, int)
+        and not isinstance(cursor_raw, bool)
+        and cursor_raw >= 0
+    ):
         cursor = cursor_raw
     else:
         return None

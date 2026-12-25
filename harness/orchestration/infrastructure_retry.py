@@ -276,7 +276,9 @@ def authorize(
                 FailureDomain.ENVIRONMENT_PREPARATION,
                 "readiness check failed: "
                 + ", ".join(
-                    check["command"] for check in ready.checks if check["result"] != "pass"
+                    check["command"]
+                    for check in ready.checks
+                    if check["result"] != "pass"
                 ),
                 "readiness gate",
             ),

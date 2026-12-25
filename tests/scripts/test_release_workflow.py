@@ -25,8 +25,12 @@ def _text() -> str:
 
 def _latest_step_script() -> str:
     lines = _text().splitlines()
-    start = next(index for index, line in enumerate(lines) if line.strip() == "id: latest")
-    run = next(index for index in range(start, len(lines)) if lines[index].strip() == "run: |")
+    start = next(
+        index for index, line in enumerate(lines) if line.strip() == "id: latest"
+    )
+    run = next(
+        index for index in range(start, len(lines)) if lines[index].strip() == "run: |"
+    )
     indent = len(lines[run]) - len(lines[run].lstrip()) + 2
     body: list[str] = []
     for line in lines[run + 1 :]:
@@ -75,7 +79,9 @@ def _latest(clone: Path, tag: str) -> str:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    values = dict(
+        line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines()
+    )
     return values["latest"]
 
 

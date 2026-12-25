@@ -814,7 +814,9 @@ def proxy_policy() -> JsonObject:
     """A plan that reaches one host through the egress proxy of the worker."""
     return policy(
         container={
-            "engine": "podman", "worker_image": WORKER_TAG, "proxy_image": PROXY_TAG,
+            "engine": "podman",
+            "worker_image": WORKER_TAG,
+            "proxy_image": PROXY_TAG,
         },
         network={"hosts": ["api.example.com"]},
     )
@@ -825,7 +827,10 @@ def test_a_runtime_killed_at_container_launch_adopts_the_worker_and_its_egress_p
     podman: Podman,
 ) -> None:
     repo, engine = podman(access_policy=proxy_policy(), env=PAUSE_AT_LAUNCHED)
-    assert repo.brief["runtime_images"] == {"worker": WORKER_ID, "proxy": PROXY_IMAGE_ID}
+    assert repo.brief["runtime_images"] == {
+        "worker": WORKER_ID,
+        "proxy": PROXY_IMAGE_ID,
+    }
 
     sent = killed_at_launch(repo, engine)
 
@@ -858,12 +863,17 @@ def test_a_worker_that_exited_before_its_receipt_keeps_its_logs_and_its_launch_i
     [worker_name, proxy_name] = created
     assert proxy_name == f"{worker_name}-proxy", created
     roles = {
-        worker_name: "worker", WORKER_CONTAINER: "worker",
-        proxy_name: "proxy", PROXY_ID: "proxy",
+        worker_name: "worker",
+        WORKER_CONTAINER: "worker",
+        proxy_name: "proxy",
+        PROXY_ID: "proxy",
     }
     removals = engine.removals()
     assert [roles.get(call[-1], "network") for call in removals] == [
-        "worker", "proxy", "network", "network",
+        "worker",
+        "proxy",
+        "network",
+        "network",
     ], removals
     assert all(call[1] == "network" for call in removals[2:]), removals
     assert calls.index(["podman", "logs", WORKER_CONTAINER]) < calls.index(removals[0])

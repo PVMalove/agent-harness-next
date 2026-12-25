@@ -146,8 +146,12 @@ def test_a_browser_lists_starts_confirms_and_resumes_a_job_over_the_websocket(
             (b"origin", f"http://127.0.0.1:{PORT}".encode()),
             (b"cookie", cookie_name(PORT) + b"=" + TOKEN.encode()),
         ]
-        async with AsgiWebSocket(create_app(runtime), PORT, TOKEN, headers=headers) as ws:
-            listed = await _ask(ws, {"id": 1, "type": "job.catalog", "section": "harness"})
+        async with AsgiWebSocket(
+            create_app(runtime), PORT, TOKEN, headers=headers
+        ) as ws:
+            listed = await _ask(
+                ws, {"id": 1, "type": "job.catalog", "section": "harness"}
+            )
             assert listed["ok"] is True
             commands = cast(list[dict[str, object]], listed["commands"])
             by_key = {command["command_id"]: command for command in commands}
@@ -232,7 +236,9 @@ def test_a_browser_lists_starts_confirms_and_resumes_a_job_over_the_websocket(
 def test_every_listed_command_class_and_refusal_has_its_ru_and_en_labels(
     tmp_path: Path,
 ) -> None:
-    async def idle(argv: object, *, cwd: Path, on_output: object, cancel_event: object) -> int:
+    async def idle(
+        argv: object, *, cwd: Path, on_output: object, cancel_event: object
+    ) -> int:
         return 0
 
     served = composition.job_service(tmp_path, executor=idle)
@@ -247,8 +253,11 @@ def test_every_listed_command_class_and_refusal_has_its_ru_and_en_labels(
         _english(label)
     for label in PANEL_LABELS:
         _english(label)
-    assert _english(
-        "Отмена останавливает команду; уже внесённые изменения не откатываются."
-    ) == CANCEL_KEEPS_CHANGES
+    assert (
+        _english(
+            "Отмена останавливает команду; уже внесённые изменения не откатываются."
+        )
+        == CANCEL_KEEPS_CHANGES
+    )
     assert "{word}" in _english("Введите {word}, чтобы подтвердить")
     assert "{command}" in _english("Занято: {command}")

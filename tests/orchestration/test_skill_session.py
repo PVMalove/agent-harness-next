@@ -27,7 +27,9 @@ IGNORED = ".agents/skills"
 WINDOWS_PREFIX = "\\\\?\\"
 DISPATCH = "dispatch-test"
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks without Developer Mode")
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="POSIX symlinks without Developer Mode"
+)
 
 
 def git(checkout: Path, *args: str) -> str:
@@ -91,7 +93,10 @@ def brief(main: Path) -> dict[str, object]:
     skill(main, "beta")
     return {
         "dispatch_id": DISPATCH,
-        "skill_profile": {"name": "dev", "skills": [{"name": "alpha", "sha256": alpha}]},
+        "skill_profile": {
+            "name": "dev",
+            "skills": [{"name": "alpha", "sha256": alpha}],
+        },
         "skill_profile_sha256": "0" * 64,
     }
 
@@ -118,7 +123,11 @@ def test_apply_points_both_links_at_the_session_and_keeps_git_status_clean(
     assert saved["worktree"] == str(worktree)
     assert saved["links"] == {
         IGNORED: {"target": None, "tracked": False, "skip_worktree": False},
-        TRACKED: {"target": "../.harness/skills", "tracked": True, "skip_worktree": False},
+        TRACKED: {
+            "target": "../.harness/skills",
+            "tracked": True,
+            "skip_worktree": False,
+        },
     }
 
 
@@ -204,7 +213,10 @@ def windows_readlink(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_repeated_apply_on_windows_rewrites_no_link(
-    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    main: Path,
+    worktree: Path,
+    brief: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     windows_readlink(monkeypatch)
     state = skill_session.apply(main, worktree, brief)
@@ -218,7 +230,10 @@ def test_a_repeated_apply_on_windows_rewrites_no_link(
 
 
 def test_a_worktree_held_by_another_session_is_refused_on_windows(
-    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    main: Path,
+    worktree: Path,
+    brief: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     windows_readlink(monkeypatch)
     skill_session.apply(main, worktree, brief)
@@ -257,7 +272,10 @@ def test_a_link_git_neither_tracks_nor_ignores_is_refused(
     ids=["plain", "rebase", "no-rebase-target", "container"],
 )
 def test_skip_reason_names_a_rebase_or_a_container(
-    brief: dict[str, object], changes: dict[str, object], environ: dict[str, str], applies: bool
+    brief: dict[str, object],
+    changes: dict[str, object],
+    environ: dict[str, str],
+    applies: bool,
 ) -> None:
     reason = skill_session.skip_reason({**brief, **changes}, environ)
 
@@ -354,7 +372,10 @@ def test_a_link_replaced_during_the_session_names_cancel_or_recovery(
 
 
 def test_a_failed_link_switch_restores_what_apply_changed(
-    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    main: Path,
+    worktree: Path,
+    brief: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     before = link_state(worktree)
     set_link = skill_session._set_link
@@ -374,7 +395,10 @@ def test_a_failed_link_switch_restores_what_apply_changed(
 
 
 def test_a_failure_before_the_state_is_saved_leaves_no_session_directory(
-    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    main: Path,
+    worktree: Path,
+    brief: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     before = link_state(worktree)
 
@@ -391,7 +415,10 @@ def test_a_failure_before_the_state_is_saved_leaves_no_session_directory(
 
 
 def test_release_reports_a_failed_restore_instead_of_raising(
-    main: Path, worktree: Path, brief: dict[str, object], capsys: pytest.CaptureFixture[str]
+    main: Path,
+    worktree: Path,
+    brief: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     state = skill_session.apply(main, worktree, brief)
     assert state is not None
@@ -482,8 +509,17 @@ def test_an_installed_adapter_runs_under_isolated_python_without_the_harness_pac
 
     result = subprocess.run(
         [
-            sys.executable, "-I", "-c", ISOLATED_RUN, str(installed / f"{runtime}_worker.py"),
-            "dispatch", "--repo", str(main), "--brief", str(path), "--dry-run",
+            sys.executable,
+            "-I",
+            "-c",
+            ISOLATED_RUN,
+            str(installed / f"{runtime}_worker.py"),
+            "dispatch",
+            "--repo",
+            str(main),
+            "--brief",
+            str(path),
+            "--dry-run",
         ],
         cwd=worktree,
         capture_output=True,
@@ -525,7 +561,9 @@ def run_adapter(
     environ: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the adapter from the worker checkout in its own group, as the runtime does."""
-    process = start_adapter(main, worktree, brief, runtime, *args, changes=changes, environ=environ)
+    process = start_adapter(
+        main, worktree, brief, runtime, *args, changes=changes, environ=environ
+    )
     stdout, stderr = process.communicate(timeout=60)
     return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
 
@@ -543,8 +581,14 @@ def start_adapter(
     path = worker_brief(main, worktree, {**brief, **(changes or {})})
     return subprocess.Popen(
         [
-            sys.executable, str(ROOT / f"harness/adapters/{runtime}_worker.py"), "dispatch",
-            "--repo", str(main), "--brief", str(path), *args,
+            sys.executable,
+            str(ROOT / f"harness/adapters/{runtime}_worker.py"),
+            "dispatch",
+            "--repo",
+            str(main),
+            "--brief",
+            str(path),
+            *args,
         ],
         cwd=worktree,
         stdin=subprocess.DEVNULL,
@@ -560,7 +604,9 @@ def claude_runtime(main: Path, tail: str) -> Path:
     from tests.orchestration.test_runtime_adapters import CLAUDE_PROBE, fake_runtime
 
     evidence = main.parent / "seen.json"
-    return fake_runtime(main.parent, CLAUDE_PROBE + RECORD_LINKS.format(evidence=str(evidence)) + tail)
+    return fake_runtime(
+        main.parent, CLAUDE_PROBE + RECORD_LINKS.format(evidence=str(evidence)) + tail
+    )
 
 
 def codex_runtime(main: Path, worktree: Path, tail: str = "") -> Path:
@@ -568,26 +614,40 @@ def codex_runtime(main: Path, worktree: Path, tail: str = "") -> Path:
 
     evidence = main.parent / "seen.json"
     record = "".join(
-        "        " + line + "\n" for line in RECORD_LINKS.format(evidence=str(evidence)).splitlines()
+        "        " + line + "\n"
+        for line in RECORD_LINKS.format(evidence=str(evidence)).splitlines()
     )
     return fake_app_server(
         main.parent,
         worktree,
-        after_turn=record + tail + "        note('turn/completed', {'turn': {'status': 'completed'}})\n",
+        after_turn=record
+        + tail
+        + "        note('turn/completed', {'turn': {'status': 'completed'}})\n",
     )
 
 
-def runtime_binary(main: Path, worktree: Path, runtime: str, *, linger: int = 0) -> list[str]:
+def runtime_binary(
+    main: Path, worktree: Path, runtime: str, *, linger: int = 0
+) -> list[str]:
     """The adapter flag of a fake runtime that works `linger` seconds after it records the links."""
     if runtime == "claude":
         tail = f"time.sleep({linger})\n" if linger else ""
-        return ["--claude-bin", str(claude_runtime(main, tail + "print(json.dumps({'type': 'result'}), flush=True)\n"))]
+        return [
+            "--claude-bin",
+            str(
+                claude_runtime(
+                    main, tail + "print(json.dumps({'type': 'result'}), flush=True)\n"
+                )
+            ),
+        ]
     tail = f"        time.sleep({linger})\n" if linger else ""
     return ["--codex-bin", str(codex_runtime(main, worktree, tail))]
 
 
 def seen(main: Path) -> dict[str, str | None]:
-    data: dict[str, str | None] = json.loads((main.parent / "seen.json").read_text(encoding="utf-8"))
+    data: dict[str, str | None] = json.loads(
+        (main.parent / "seen.json").read_text(encoding="utf-8")
+    )
     return data
 
 
@@ -604,7 +664,12 @@ def test_a_supervised_worker_sees_the_profile_and_the_links_return_after_it_exit
     before = link_state(worktree)
 
     result = run_adapter(
-        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime), changes=SUPERVISED
+        main,
+        worktree,
+        brief,
+        runtime,
+        *runtime_binary(main, worktree, runtime),
+        changes=SUPERVISED,
     )
 
     assert result.returncode == 0, result.stderr
@@ -622,7 +687,11 @@ def test_a_supervised_worker_stopped_with_sigterm_gets_its_links_back(
 ) -> None:
     before = link_state(worktree)
     process = start_adapter(
-        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime, linger=60),
+        main,
+        worktree,
+        brief,
+        runtime,
+        *runtime_binary(main, worktree, runtime, linger=60),
         changes=SUPERVISED,
     )
     try:
@@ -654,7 +723,11 @@ def test_a_detached_worker_restores_the_links_when_it_exits(
 
     result = run_adapter(
         # The fake runtime outlives the post-readiness check, so the start detaches.
-        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime, linger=4)
+        main,
+        worktree,
+        brief,
+        runtime,
+        *runtime_binary(main, worktree, runtime, linger=4),
     )
 
     assert result.returncode == 0, result.stderr
@@ -673,7 +746,12 @@ def test_a_changed_skill_refuses_the_worker_before_it_starts(
         handle.write(b"edited\n")
 
     result = run_adapter(
-        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime), changes=SUPERVISED
+        main,
+        worktree,
+        brief,
+        runtime,
+        *runtime_binary(main, worktree, runtime),
+        changes=SUPERVISED,
     )
 
     assert result.returncode == 1
@@ -710,7 +788,9 @@ def test_a_worker_that_fails_before_readiness_gets_its_links_back(
     before = link_state(worktree)
     binary = fake_runtime(main.parent, "import sys\nsys.exit(3)\n")
 
-    result = run_adapter(main, worktree, brief, runtime, f"--{runtime}-bin", str(binary))
+    result = run_adapter(
+        main, worktree, brief, runtime, f"--{runtime}-bin", str(binary)
+    )
 
     assert result.returncode != 0
     wait_for_restore(main)
@@ -738,7 +818,10 @@ def test_a_rebasing_worker_runs_without_the_profile(
     )
 
     assert result.returncode == 0, result.stderr
-    assert f"{runtime} worker: skill profile not applied: the brief rebases" in result.stderr
+    assert (
+        f"{runtime} worker: skill profile not applied: the brief rebases"
+        in result.stderr
+    )
     during = seen(main)
     assert during["claude"] == "../.harness/skills"
     assert during["agents"] is None
@@ -755,9 +838,17 @@ def test_the_container_executor_runs_without_the_profile(
     profile["skills"] = [{"name": "alpha", "sha256": "f" * 64}]
 
     result = run_adapter(
-        main, worktree, brief, runtime, "--dry-run", environ={"HARNESS_EXECUTOR": "docker"}
+        main,
+        worktree,
+        brief,
+        runtime,
+        "--dry-run",
+        environ={"HARNESS_EXECUTOR": "docker"},
     )
 
     assert result.returncode == 0, result.stderr
-    assert f"{runtime} worker: skill profile not applied: the container executor" in result.stderr
+    assert (
+        f"{runtime} worker: skill profile not applied: the container executor"
+        in result.stderr
+    )
     assert not (main / skill_session.SESSIONS_REL).exists()

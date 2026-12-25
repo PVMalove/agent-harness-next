@@ -697,7 +697,9 @@ def _retry_evidence(
         return (
             RetryReason.CODE,
             "the review confirms a carried item is still open",
-            failure_domains.structured(FailureDomain.CODE_TEST, "carried item still open"),
+            failure_domains.structured(
+                FailureDomain.CODE_TEST, "carried item still open"
+            ),
         )
     checks = report.get("checks_run")
     runtime_ended = _runtime_domain_commands(report)
@@ -720,7 +722,9 @@ def _retry_evidence(
         return (
             RetryReason.CODE,
             "the conflict resolver found a defect in the ticket's own change",
-            failure_domains.structured(FailureDomain.CODE_TEST, "resolver.cause=task-defect"),
+            failure_domains.structured(
+                FailureDomain.CODE_TEST, "resolver.cause=task-defect"
+            ),
         )
     preparation = _qa_preparation_failure(report)
     if preparation is not None and preparation.domain == FailureDomain.CODE_TEST:
@@ -1627,7 +1631,9 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         # A report that names a scope extension (issue #1330): the approval policy appends it
         # inside the writer's ceiling; a manual accept waits for 'batch extend-scope'.
         requested = scope_extension.requested_paths(batch, report)
-        by_policy = auto_inputs is not None or getattr(args, "_policy_auto_accept", False)
+        by_policy = auto_inputs is not None or getattr(
+            args, "_policy_auto_accept", False
+        )
         if requested and by_policy and approvals.auto_active(config, batch):
             try:
                 scope_extension.check_ceiling(repo, config, batch, requested)
@@ -1770,7 +1776,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         remedy="pass --note (other than 'none') explaining why the carried items "
                         "the review did not close may be accepted",
                     )
-                if args.decision == "override-warning" and deferred_env and (_blank_note(args)):
+                if (
+                    args.decision == "override-warning"
+                    and deferred_env
+                    and (_blank_note(args))
+                ):
                     raise CoordinatorError(
                         "overriding deferred environment criteria requires a recorded note",
                         remedy="pass --note (other than 'none') naming the deferred environment evidence",
@@ -2247,7 +2257,10 @@ def _move_bugfix_stage_after(
             ),
         )
         return
-    if report.get("role") != red_test.ROLE or batch.get("bugfix_stage") != "confirm-cause":
+    if (
+        report.get("role") != red_test.ROLE
+        or batch.get("bugfix_stage") != "confirm-cause"
+    ):
         return
     if "cause_confirmation" in decision:
         move_stage_locked(ledger, batch, "developer", approver=None, reason=None)

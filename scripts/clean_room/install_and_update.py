@@ -80,7 +80,9 @@ def run(ctx: SimpleNamespace) -> None:
     old_lock = json.loads(old_lock_path.read_text(encoding="utf-8"))
     old_contract = foundation / ".harness/instructions/technical-english.md"
     old_contract.parent.mkdir(parents=True, exist_ok=True)
-    old_contract.write_text("# Technical English for agent coordination\n", encoding="utf-8")
+    old_contract.write_text(
+        "# Technical English for agent coordination\n", encoding="utf-8"
+    )
     old_lock["files"][".harness/instructions/technical-english.md"] = hashlib.sha256(
         old_contract.read_bytes()
     ).hexdigest()
@@ -130,7 +132,9 @@ def run(ctx: SimpleNamespace) -> None:
     )
     proposals = cast(
         list[dict[str, str]],
-        capture_json(HARNESS + ["diff", str(foundation), "--json"])["seed_link_proposals"],
+        capture_json(HARNESS + ["diff", str(foundation), "--json"])[
+            "seed_link_proposals"
+        ],
     )
     if [item["path"] for item in proposals] != ["AGENTS.md"]:
         sys.exit("a fenced example suppressed the Codex rules pointer")
@@ -285,9 +289,12 @@ def run(ctx: SimpleNamespace) -> None:
     payload = harness_cli.package_files(selected)
     language_rules = {f".claude/rules/{name}" for name in LANGUAGE_RULES}
     if any(
-        not path.startswith(".harness/") and path not in language_rules for path in payload
+        not path.startswith(".harness/") and path not in language_rules
+        for path in payload
     ):
-        sys.exit("package_files emitted a path outside .harness/ and the language rules")
+        sys.exit(
+            "package_files emitted a path outside .harness/ and the language rules"
+        )
     for destination, expected in payload.items():
         if (pv_project / destination).read_bytes() != expected:
             sys.exit(f"installed package differs from selected source: {destination}")
@@ -298,12 +305,16 @@ def run(ctx: SimpleNamespace) -> None:
     )
     installed_guides = pv_project / ".harness" / "instructions"
     managed_guides = {
-        path.split("/")[-1] for path in payload if path.startswith(".harness/instructions/")
+        path.split("/")[-1]
+        for path in payload
+        if path.startswith(".harness/instructions/")
     }
     if {path.name for path in installed_guides.glob("*.md")} - managed_guides != {
         path.name for path in seed_guides
     }:
-        sys.exit("target .harness/instructions did not come only from project templates")
+        sys.exit(
+            "target .harness/instructions did not come only from project templates"
+        )
     for source in seed_guides:
         if (installed_guides / source.name).read_bytes() != source.read_bytes():
             sys.exit(f"installed guide differs from project template: {source.name}")
@@ -324,7 +335,8 @@ def run(ctx: SimpleNamespace) -> None:
     untouched = pv_project / "docs/local-agent-notes.md"
     untouched.parent.mkdir(exist_ok=True)
     untouched.write_text(
-        "Local notes are not a harness entry point: docs/agents/x.md\n", encoding="utf-8"
+        "Local notes are not a harness entry point: docs/agents/x.md\n",
+        encoding="utf-8",
     )
     seed_snapshot = {
         path: path.read_bytes()
@@ -340,10 +352,14 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("pvmalove update modified an unapproved seed")
     proposal = cast(
         list[dict[str, str]],
-        capture_json(HARNESS + ["diff", str(pv_project), "--json"])["seed_link_proposals"],
+        capture_json(HARNESS + ["diff", str(pv_project), "--json"])[
+            "seed_link_proposals"
+        ],
     )
     if [item["path"] for item in proposal] != [".claude/agents/pr-composer.md"]:
-        sys.exit("update proposed links for already connected or unrelated entry points")
+        sys.exit(
+            "update proposed links for already connected or unrelated entry points"
+        )
     patch = output[output.index("diff --git ") :]
     expected_patch = "".join(item["diff"] for item in proposal)
     if patch != expected_patch:
@@ -380,10 +396,7 @@ def run(ctx: SimpleNamespace) -> None:
     repo_map_message = str(repo_map_health["message"])
     if not repo_map_message.startswith("Repo Map: tier=minimal"):
         sys.exit("health did not report the degraded Repo Map tier")
-    if (
-        "provenance: offline parser bundle unavailable"
-        not in repo_map_message
-    ):
+    if "provenance: offline parser bundle unavailable" not in repo_map_message:
         sys.exit("health did not report missing Repo Map bundle provenance")
     repo_map_fix_entry = cast(dict[str, str] | None, repo_map_health["fix"])
     repo_map_fix = repo_map_fix_entry["text"] if repo_map_fix_entry else ""
@@ -563,7 +576,9 @@ def run(ctx: SimpleNamespace) -> None:
             pv_project / ".harness" / "skills" / name / "SKILL.md",
             shallow=False,
         ):
-            sys.exit(f"engineering-suite override did not install the first-party {name}")
+            sys.exit(
+                f"engineering-suite override did not install the first-party {name}"
+            )
     # Issue 1156: both runtime discovery links resolve the installed developer skill.
     for discovery in (".claude", ".agents"):
         if not (pv_project / discovery / "skills" / "developer" / "SKILL.md").is_file():
@@ -785,7 +800,9 @@ def check_hook_settings_merge(pv_project: Path) -> None:
             for hook in group["hooks"]
             if "block-pr-merge.sh" not in hook["command"]
         ]
-    second_settings.write_text(json.dumps(second_document, indent=2) + "\n", encoding="utf-8")
+    second_settings.write_text(
+        json.dumps(second_document, indent=2) + "\n", encoding="utf-8"
+    )
     output = capture(HARNESS + ["update", str(pv_project)])
     restored = second_settings.read_text(encoding="utf-8")
     if restored.count("block-pr-merge.sh") != 1:
@@ -849,9 +866,10 @@ def check_tracker_field(pv_project: Path) -> None:
     invalid = find_check(
         fail_json(HARNESS + ["health", str(pv_project), "--json"]), "files.project_json"
     )
-    if (
-        invalid["status"] != "fail"
-        or "tracker has unknown field(s): unexpected" not in str(invalid["message"])
+    if invalid[
+        "status"
+    ] != "fail" or "tracker has unknown field(s): unexpected" not in str(
+        invalid["message"]
     ):
         sys.exit("health accepted an unknown key inside the tracker field")
     project_json.write_bytes(original)
@@ -1022,15 +1040,23 @@ def check_runtime_rules(test_root: Path) -> None:
         ".claude/rules" in item["diff"]
         for item in cast(
             list[dict[str, str]],
-            capture_json(HARNESS + ["diff", str(project), "--json"])["seed_link_proposals"],
+            capture_json(HARNESS + ["diff", str(project), "--json"])[
+                "seed_link_proposals"
+            ],
         )
     ):
         sys.exit("diff proposed a rules pointer for a fresh AGENTS.md")
 
     # A pinned batch snapshot under the coordinator state is never touched by update.
-    pinned = project / STATE_REL / "batches/batch-pinned/snapshot/docs/agents/git-workflow.md"
+    pinned = (
+        project
+        / STATE_REL
+        / "batches/batch-pinned/snapshot/docs/agents/git-workflow.md"
+    )
     pinned.parent.mkdir(parents=True)
-    pinned_bytes = b"### 1. Fundamental Constraints & Tooling\n* **Zero Direct Commits:** pinned\n"
+    pinned_bytes = (
+        b"### 1. Fundamental Constraints & Tooling\n* **Zero Direct Commits:** pinned\n"
+    )
     pinned.write_bytes(pinned_bytes)
 
     # An older release: the old section 1 in the guide, no rule files yet.
@@ -1042,13 +1068,18 @@ def check_runtime_rules(test_root: Path) -> None:
         b"* **Zero Direct Commits:** old release text\n"
     )
     guide.write_bytes(old_guide)
-    lock["seed_files"][".harness/instructions/git-workflow.md"] = hashlib.sha256(old_guide).hexdigest()
+    lock["seed_files"][".harness/instructions/git-workflow.md"] = hashlib.sha256(
+        old_guide
+    ).hexdigest()
     for name in ("git-delivery.md", "worktree-conventions.md"):
         (project / ".claude/rules" / name).unlink()
         lock["seed_files"].pop(f".claude/rules/{name}")
     lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     output = capture(HARNESS + ["update", str(project)])
-    if guide.read_bytes() != (ROOT / "harness/project/instructions/git-workflow.md").read_bytes():
+    if (
+        guide.read_bytes()
+        != (ROOT / "harness/project/instructions/git-workflow.md").read_bytes()
+    ):
         sys.exit("update did not replace the unedited old git-workflow.md")
     if ".harness/instructions/git-workflow.md (устарел по версии)" not in output:
         sys.exit("update did not report the backed-up old git-workflow.md")
@@ -1057,14 +1088,16 @@ def check_runtime_rules(test_root: Path) -> None:
         rule = project / ".claude/rules" / name
         if rule.read_bytes() != (rules_source / name).read_bytes():
             sys.exit(f"update did not install the new rule {name}")
-        if lock["seed_files"].get(f".claude/rules/{name}") != hashlib.sha256(
-            rule.read_bytes()
-        ).hexdigest():
+        if (
+            lock["seed_files"].get(f".claude/rules/{name}")
+            != hashlib.sha256(rule.read_bytes()).hexdigest()
+        ):
             sys.exit(f"update recorded no baseline for the new rule {name}")
 
     # Project-edited guide and rule stay byte for byte; the warning names the move.
     edited = {
-        ".harness/instructions/git-workflow.md": guide.read_bytes() + b"\n* **Local rule:** keep.\n",
+        ".harness/instructions/git-workflow.md": guide.read_bytes()
+        + b"\n* **Local rule:** keep.\n",
         ".claude/rules/karpathy-guidelines.md": b"# Local karpathy edit\n",
     }
     for relative, data in edited.items():
@@ -1073,7 +1106,10 @@ def check_runtime_rules(test_root: Path) -> None:
     for relative, data in edited.items():
         if (project / relative).read_bytes() != data:
             sys.exit(f"update overwrote the project-edited {relative}")
-    if "Источник правил переехал" not in output or ".claude/rules/git-delivery.md" not in output:
+    if (
+        "Источник правил переехал" not in output
+        or ".claude/rules/git-delivery.md" not in output
+    ):
         sys.exit("update did not say that the rule source of the edited guide moved")
 
     # An existing AGENTS.md without the pointer: same patch from update and diff, file intact.
@@ -1099,11 +1135,12 @@ def check_runtime_rules(test_root: Path) -> None:
 
 
 WORKFLOW_SKILLS = ("implement", "fast-implement", "to-guide", "to-pull-requests")
-INSTALLED_TARGET = re.compile(
-    r"`(\.harness/[A-Za-z0-9_./-]+\.(?:md|py|json|sh))`"
-)
+INSTALLED_TARGET = re.compile(r"`(\.harness/[A-Za-z0-9_./-]+\.(?:md|py|json|sh))`")
 ISSUE_WORKTREE = ".harness/skills/implement/references/issue-worktree.md"
-PROCEDURE_GUIDES = (".harness/instructions/worktrees.md", ".harness/instructions/test-author.md")
+PROCEDURE_GUIDES = (
+    ".harness/instructions/worktrees.md",
+    ".harness/instructions/test-author.md",
+)
 
 
 def check_workflow_procedures(test_root: Path) -> None:
@@ -1126,7 +1163,10 @@ def check_workflow_procedures(test_root: Path) -> None:
                 sys.exit(f"{source.relative_to(project)} names a missing {target}")
     for guide, target in (
         (".harness/instructions/worktrees.md", ISSUE_WORKTREE),
-        (".harness/instructions/test-author.md", ".harness/skills/fast-implement/SKILL.md"),
+        (
+            ".harness/instructions/test-author.md",
+            ".harness/skills/fast-implement/SKILL.md",
+        ),
         (
             ".harness/instructions/test-author.md",
             ".harness/orchestration/roles/references/developer-test-author.md",
@@ -1136,7 +1176,9 @@ def check_workflow_procedures(test_root: Path) -> None:
             sys.exit(f"{guide} does not point to {target}")
 
     # Claude Code: the runtime rule names the procedure and the native skill route resolves it.
-    rule = (project / ".claude/rules/worktree-conventions.md").read_text(encoding="utf-8")
+    rule = (project / ".claude/rules/worktree-conventions.md").read_text(
+        encoding="utf-8"
+    )
     if ISSUE_WORKTREE not in rule:
         sys.exit("worktree-conventions.md does not name the coordinator procedure")
     claude_route = project / ".claude/skills/implement/references/issue-worktree.md"

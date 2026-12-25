@@ -51,16 +51,22 @@ class Project:
                 script = self.tools / f"{name}.py"
                 script.write_text(FAKE_TOOL, encoding="utf-8", newline="\n")
                 tool.with_suffix(".cmd").write_text(
-                    f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8", newline=""
+                    f'@"{sys.executable}" "{script}" %*\r\n',
+                    encoding="utf-8",
+                    newline="",
                 )
                 continue
             tool.write_text(f"#!{sys.executable}\n{FAKE_TOOL}", encoding="utf-8")
             tool.chmod(0o755)
         self.rules: list[dict[str, object]] = []
 
-    def answer(self, *match: str, stdout: object = "", code: int = 0, stderr: str = "") -> None:
+    def answer(
+        self, *match: str, stdout: object = "", code: int = 0, stderr: str = ""
+    ) -> None:
         text = stdout if isinstance(stdout, str) else json.dumps(stdout)
-        self.rules.append({"match": list(match), "stdout": text, "code": code, "stderr": stderr})
+        self.rules.append(
+            {"match": list(match), "stdout": text, "code": code, "stderr": stderr}
+        )
 
     def batch(self, ticket: str, state: str = "active") -> None:
         batches = self.repo / ".harness" / "orchestration" / "state" / "batches"
@@ -78,7 +84,9 @@ class Project:
         )
 
     def run(self, spec: str, ticket: str, to: str) -> tuple[int, dict[str, object]]:
-        (self.tools / "fixture.json").write_text(json.dumps(self.rules), encoding="utf-8")
+        (self.tools / "fixture.json").write_text(
+            json.dumps(self.rules), encoding="utf-8"
+        )
         env = {
             **os.environ,
             "PATH": f"{self.tools}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -95,7 +103,10 @@ class Project:
         return done.returncode, json.loads(lines[-1])
 
     def calls(self) -> list[list[str]]:
-        return [json.loads(log.read_text(encoding="utf-8")) for log in self.tools.glob("call-*.json")]
+        return [
+            json.loads(log.read_text(encoding="utf-8"))
+            for log in self.tools.glob("call-*.json")
+        ]
 
     def writes(self) -> list[list[str]]:
         return [
@@ -139,7 +150,10 @@ def _gh_board(*nodes: dict[str, object]) -> dict[str, object]:
                     "title": "Spec",
                     "url": "https://github.com/o/r/issues/1",
                     "body": "",
-                    "subIssues": {"pageInfo": {"hasNextPage": False}, "nodes": list(nodes)},
+                    "subIssues": {
+                        "pageInfo": {"hasNextPage": False},
+                        "nodes": list(nodes),
+                    },
                 }
             }
         }
@@ -148,12 +162,16 @@ def _gh_board(*nodes: dict[str, object]) -> dict[str, object]:
 
 @pytest.fixture
 def github(tmp_path: Path) -> Project:
-    project = Project(tmp_path, {"type": "github", "host": "github.com", "project": "o/r"})
+    project = Project(
+        tmp_path, {"type": "github", "host": "github.com", "project": "o/r"}
+    )
     project.answer("gh pr list", stdout=[])
     return project
 
 
-def test_github_move_removes_every_old_status_label_in_one_edit(github: Project) -> None:
+def test_github_move_removes_every_old_status_label_in_one_edit(
+    github: Project,
+) -> None:
     github.answer(
         "gh api", "graphql",
         stdout=_gh_board(_gh_node(5, ["status::ready", "status::blocked", "type::feature"])),
@@ -164,7 +182,11 @@ def test_github_move_removes_every_old_status_label_in_one_edit(github: Project)
 
     assert code == 0
     assert result["result"] == "changed"
-    assert (result["ticket"], result["from"], result["to"]) == ("#5", "ready", "progress")
+    assert (result["ticket"], result["from"], result["to"]) == (
+        "#5",
+        "ready",
+        "progress",
+    )
     assert github.writes() == [
         [
             "gh", "issue", "edit", "5", "--repo", "github.com/o/r",
@@ -207,9 +229,16 @@ def test_a_blocker_outside_the_spec_is_read_and_a_closed_one_allows_the_move(
     code, result = github.run("1", "#5", "ready")
 
     assert code == 0, result
-    assert ["gh", "issue", "view", "77", "--repo", "github.com/o/r", "--json", "state"] in (
-        github.calls()
-    )
+    assert [
+        "gh",
+        "issue",
+        "view",
+        "77",
+        "--repo",
+        "github.com/o/r",
+        "--json",
+        "state",
+    ] in (github.calls())
     assert github.writes()[0][-2:] == ["--add-label", "status::ready"]
 
 
@@ -291,7 +320,9 @@ def test_progress_to_ready_is_refused_while_the_ticket_has_an_active_batch(
 def test_every_other_transition_is_refused_when_called_directly(
     github: Project, labels: list[str], state: str, to: str, reason: str
 ) -> None:
-    github.answer("gh api", "graphql", stdout=_gh_board(_gh_node(5, labels, state=state)))
+    github.answer(
+        "gh api", "graphql", stdout=_gh_board(_gh_node(5, labels, state=state))
+    )
 
     code, result = github.run("1", "#5", to)
 
@@ -315,16 +346,26 @@ def test_a_failed_tracker_write_is_a_write_error(github: Project) -> None:
 
     code, result = github.run("1", "#5", "progress")
 
-    assert (code, result["result"], result["reason"]) == (1, "write_error", "write_failed")
+    assert (code, result["result"], result["reason"]) == (
+        1,
+        "write_error",
+        "write_failed",
+    )
     assert "label not found" in str(result["message"])
 
 
-def test_an_unreadable_tracker_is_a_write_error_without_a_write(github: Project) -> None:
+def test_an_unreadable_tracker_is_a_write_error_without_a_write(
+    github: Project,
+) -> None:
     github.answer("gh api", "graphql", code=1, stderr="gh: authentication required")
 
     code, result = github.run("1", "#5", "progress")
 
-    assert (code, result["result"], result["reason"]) == (1, "write_error", "tracker_unavailable")
+    assert (code, result["result"], result["reason"]) == (
+        1,
+        "write_error",
+        "tracker_unavailable",
+    )
     assert github.writes() == []
 
 
@@ -385,11 +426,16 @@ def test_local_move_rewrites_the_workflow_line(tmp_path: Path) -> None:
     assert project.calls() == []
 
 
-def test_local_move_inserts_a_missing_workflow_line_after_the_title(tmp_path: Path) -> None:
+def test_local_move_inserts_a_missing_workflow_line_after_the_title(
+    tmp_path: Path,
+) -> None:
     project = Project(tmp_path, {"type": "local"})
     ticket = _local_ticket(project.repo, "03-x.md", "# X\n\nbody\n")
 
     code, _ = project.run("feature", ".scratch/feature/issues/03-x.md", "ready")
 
     assert code == 0
-    assert ticket.read_text(encoding="utf-8") == "# X\n**Workflow:** status::ready\n\nbody\n"
+    assert (
+        ticket.read_text(encoding="utf-8")
+        == "# X\n**Workflow:** status::ready\n\nbody\n"
+    )

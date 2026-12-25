@@ -110,7 +110,12 @@ def test_a_new_batch_gives_its_auto_decisions_and_stop() -> None:
 
 def test_only_new_auto_decisions_and_a_new_stop_are_events() -> None:
     before = compact(_observed(AUTO_DECISION))
-    later: JsonObject = {**AUTO_DECISION, "sequence": 2, "kind": "dispatch", "evidence": {}}
+    later: JsonObject = {
+        **AUTO_DECISION,
+        "sequence": 2,
+        "kind": "dispatch",
+        "evidence": {},
+    }
 
     events = _auto_events(diff(before, _observed(AUTO_DECISION, later, stop=AUTO_STOP)))
 
@@ -118,7 +123,15 @@ def test_only_new_auto_decisions_and_a_new_stop_are_events() -> None:
         ("auto.decision", "dispatch"),
         ("auto.stop", None),
     ]
-    assert _auto_events(diff(compact(_observed(AUTO_DECISION, stop=AUTO_STOP)), _observed(AUTO_DECISION, stop=AUTO_STOP))) == []
+    assert (
+        _auto_events(
+            diff(
+                compact(_observed(AUTO_DECISION, stop=AUTO_STOP)),
+                _observed(AUTO_DECISION, stop=AUTO_STOP),
+            )
+        )
+        == []
+    )
 
 
 def test_a_view_from_before_the_auto_fields_replays_no_history() -> None:
@@ -154,7 +167,9 @@ def test_the_reader_takes_auto_decisions_and_the_stop_from_the_batch_record() ->
     assert batch.auto_stop == AUTO_STOP
 
 
-def test_an_abandoned_batch_with_a_stale_working_status_reaches_the_roster_as_abandoned() -> None:
+def test_an_abandoned_batch_with_a_stale_working_status_reaches_the_roster_as_abandoned() -> (
+    None
+):
     """The batch creation time and the closed batch state travel from the ledger records through
     the compact journal view to the roster (#1349)."""
     observation = _observation(
@@ -166,11 +181,20 @@ def test_an_abandoned_batch_with_a_stale_working_status_reaches_the_roster_as_ab
                 "state": "abandoned",
                 "created_at": "2026-12-01T09:00:00+00:00",
                 "dispatches": [
-                    {"dispatch_id": "dispatch-x", "role": "developer", "state": "abandoned"}
+                    {
+                        "dispatch_id": "dispatch-x",
+                        "role": "developer",
+                        "state": "abandoned",
+                    }
                 ],
             }
         },
-        {"dispatch-status/dispatch-x.json": {"dispatch_id": "dispatch-x", "state": "working"}},
+        {
+            "dispatch-status/dispatch-x.json": {
+                "dispatch_id": "dispatch-x",
+                "state": "working",
+            }
+        },
         {},
         lambda _dispatch: None,
     )
@@ -179,9 +203,9 @@ def test_an_abandoned_batch_with_a_stale_working_status_reaches_the_roster_as_ab
     [entry] = roster_from_view(view)
 
     assert observation.batches["batch-1"].created_at == "2026-12-01T09:00:00+00:00"
-    assert cast(dict[str, dict[str, object]], view["batches"])["batch-1"]["created_at"] == (
-        "2026-12-01T09:00:00+00:00"
-    )
+    assert cast(dict[str, dict[str, object]], view["batches"])["batch-1"][
+        "created_at"
+    ] == ("2026-12-01T09:00:00+00:00")
     assert entry.state == "abandoned"
     assert entry.batch_created_at == "2026-12-01T09:00:00+00:00"
 
@@ -197,7 +221,11 @@ def test_a_dispatch_marked_for_deletion_leaves_the_roster_of_its_closed_batch() 
                 "ticket": "#1355",
                 "state": "completed",
                 "dispatches": [
-                    {"dispatch_id": "dispatch-x", "role": "developer", "state": "reported"},
+                    {
+                        "dispatch_id": "dispatch-x",
+                        "role": "developer",
+                        "state": "reported",
+                    },
                     {"dispatch_id": "dispatch-y", "role": "qa", "state": "reported"},
                 ],
             },
@@ -206,11 +234,20 @@ def test_a_dispatch_marked_for_deletion_leaves_the_roster_of_its_closed_batch() 
                 "ticket": "#1355",
                 "state": "active",
                 "dispatches": [
-                    {"dispatch_id": "dispatch-z", "role": "developer", "state": "working"}
+                    {
+                        "dispatch_id": "dispatch-z",
+                        "role": "developer",
+                        "state": "working",
+                    }
                 ],
             },
         },
-        {"dispatch-status/dispatch-x.json": {"dispatch_id": "dispatch-x", "state": "deleting"}},
+        {
+            "dispatch-status/dispatch-x.json": {
+                "dispatch_id": "dispatch-x",
+                "state": "deleting",
+            }
+        },
         {},
         lambda _dispatch: None,
     )
@@ -247,7 +284,9 @@ def test_an_auto_step_carries_its_approver_and_a_stop_its_category() -> None:
 # -- the stages of a container QA run --------------------------------------------------------
 
 
-def _record(directory: Path, index: int, stage: str, code: int, **extra: object) -> None:
+def _record(
+    directory: Path, index: int, stage: str, code: int, **extra: object
+) -> None:
     record = {
         "index": index,
         "stage_id": stage,
@@ -265,7 +304,9 @@ def _kinds(page: dict[str, object]) -> list[tuple[str, str]]:
     return [(step["kind"], step["text"]) for step in steps]
 
 
-def test_a_running_qa_run_shows_finished_stages_and_the_running_ones_tail(tmp_path: Path) -> None:
+def test_a_running_qa_run_shows_finished_stages_and_the_running_ones_tail(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "lint.stdout.log").write_text("ruff: ok\n", encoding="utf-8")
     _record(tmp_path, 0, "lint", 0)
     (tmp_path / "tests.stdout.log").write_text(
@@ -299,7 +340,10 @@ def test_a_running_qa_run_shows_finished_stages_and_the_running_ones_tail(tmp_pa
         ("stage-result", "tests: fail · exit 1 · 1.5 s · code_test"),
     ]
     assert second["offset"] == 2 * QA_STAGE_STRIDE
-    assert _kinds(read_qa_stage_steps(tmp_path, cast(int, second["offset"]), 48 * 1024)) == []
+    assert (
+        _kinds(read_qa_stage_steps(tmp_path, cast(int, second["offset"]), 48 * 1024))
+        == []
+    )
 
 
 def test_a_stage_shows_only_the_tail_of_its_output(tmp_path: Path) -> None:
@@ -312,7 +356,9 @@ def test_a_stage_shows_only_the_tail_of_its_output(tmp_path: Path) -> None:
     assert output == [f"line {index}" for index in range(100 - QA_TAIL_LINES, 100)]
 
 
-def test_before_the_run_starts_the_page_waits_and_fewer_records_reset_it(tmp_path: Path) -> None:
+def test_before_the_run_starts_the_page_waits_and_fewer_records_reset_it(
+    tmp_path: Path,
+) -> None:
     waiting = read_qa_stage_steps(tmp_path / "commands", 0, 48 * 1024)
     assert (waiting["state"], waiting["steps"]) == ("waiting", [])
 
@@ -323,8 +369,12 @@ def test_before_the_run_starts_the_page_waits_and_fewer_records_reset_it(tmp_pat
 
 
 def test_a_container_qa_run_has_stages_and_a_host_run_says_why_it_has_none() -> None:
-    container = WorkerFacts("dispatch-q", {"role": "qa", "qa_execution": {"x": 1}}, None)
-    host = WorkerFacts("dispatch-q", {"role": "qa", "resolved_transport": "external"}, None)
+    container = WorkerFacts(
+        "dispatch-q", {"role": "qa", "qa_execution": {"x": 1}}, None
+    )
+    host = WorkerFacts(
+        "dispatch-q", {"role": "qa", "resolved_transport": "external"}, None
+    )
 
     assert select_source(container) == "stages"
     assert select_source(host) == "none"
@@ -488,7 +538,9 @@ def test_an_execution_summary_keeps_the_facts_a_screen_shows() -> None:
 
 
 def test_the_file_ledger_has_no_execution_to_observe(tmp_path: Path) -> None:
-    facts = WorkerFacts("dispatch-d", {"execution": {"supervisor": "harness-runtime"}}, None)
+    facts = WorkerFacts(
+        "dispatch-d", {"execution": {"supervisor": "harness-runtime"}}, None
+    )
 
     assert read_execution_summary(tmp_path, facts) is None
 
@@ -564,7 +616,9 @@ def _timeline_view() -> object:
         ],
     }
     return reports.LedgerView(
-        batches=[reports.BatchSummary("batch-1", "#885", "paused", "2026-11-26T09:00:00Z")],
+        batches=[
+            reports.BatchSummary("batch-1", "#885", "paused", "2026-11-26T09:00:00Z")
+        ],
         _batch_records={"batch-1": batch},
     )
 

@@ -269,7 +269,10 @@ def test_github_strings_are_raw_fields_and_numbers_typed(tmp_path: Path) -> None
             return _github(argv, env)
         page = json.loads(json.dumps(GITHUB_SPECS))["data"]["repository"]["issues"]
         first = "cursor" not in _variables(argv)
-        page["pageInfo"] = {"hasNextPage": first, "endCursor": "@abc" if first else None}
+        page["pageInfo"] = {
+            "hasNextPage": first,
+            "endCursor": "@abc" if first else None,
+        }
         return 0, json.dumps({"data": {"repository": {"issues": page}}}), ""
 
     tracker = ProjectTracker("github", "github.com", "123/true", "config")
@@ -497,9 +500,7 @@ def _local_tree(root: Path) -> None:
         "# x\n**Workflow:** done\n",
     )
     _write(root / "outside" / "issues" / "01-y.md", "# y\n")
-    os.symlink(
-        root / "outside", root / ".scratch" / "escape", target_is_directory=True
-    )
+    os.symlink(root / "outside", root / ".scratch" / "escape", target_is_directory=True)
 
 
 def _tree_state(root: Path) -> list[tuple[str, int, int]]:
@@ -708,7 +709,9 @@ def test_gitlab_titles_come_from_one_issue_page(tmp_path: Path) -> None:
     assert "iids[]=11" in runner.calls[0][0][2] and read_only(runner.calls[0][0])
 
 
-def test_local_titles_are_read_from_the_ticket_files_inside_scratch(tmp_path: Path) -> None:
+def test_local_titles_are_read_from_the_ticket_files_inside_scratch(
+    tmp_path: Path,
+) -> None:
     _local_tree(tmp_path)
     reader, runner = _reader(LOCAL, lambda argv, env: None)
 

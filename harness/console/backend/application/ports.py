@@ -374,7 +374,9 @@ class ExecutionReader(Protocol):
     """What the runtime observes of the execution of the dispatch of ``facts``; ``None`` when it
     has none or the runtime does not answer. Asks the runtime only, never writes the ledger."""
 
-    def __call__(self, repo: Path, facts: WorkerFacts, /) -> ExecutionSummary | None: ...
+    def __call__(
+        self, repo: Path, facts: WorkerFacts, /
+    ) -> ExecutionSummary | None: ...
 
 
 class StepsLogReader(Protocol):

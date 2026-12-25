@@ -58,7 +58,15 @@ def extract_release(target: Path) -> Path:
             "fetch the whole history (fetch-depth: 0)"
         )
     archive = subprocess.run(
-        ["git", "-C", str(ROOT), "archive", "--format=tar", RELEASE_1X_COMMIT, "harness"],
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "archive",
+            "--format=tar",
+            RELEASE_1X_COMMIT,
+            "harness",
+        ],
         capture_output=True,
         check=True,
     )
@@ -96,14 +104,18 @@ def cli_1x(tree: Path, repo: Path, *args: str) -> subprocess.CompletedProcess[st
 
 
 def _git(repo: Path, *arguments: str) -> None:
-    subprocess.run(["git", *arguments], cwd=repo, capture_output=True, text=True, check=True)
+    subprocess.run(
+        ["git", *arguments], cwd=repo, capture_output=True, text=True, check=True
+    )
 
 
 def repository_1x(tree: Path, tmp: Path) -> Path:
     """A git repository with an origin, the role manifests of the release and one worktree per
     batch the driver creates through the coordinator."""
     origin = tmp / "origin.git"
-    subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(origin)], check=True, capture_output=True
+    )
     repo = tmp / "work"
     repo.mkdir()
     _git(repo, "init")

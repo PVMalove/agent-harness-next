@@ -107,11 +107,14 @@ class LogSubscriptionControl:
 
 
 def _estimate_entry_bytes(event: LogEvent) -> int:
-    return len(
-        json.dumps(event.to_wire(), separators=(",", ":"), ensure_ascii=False).encode(
-            "utf-8", errors="replace"
+    return (
+        len(
+            json.dumps(
+                event.to_wire(), separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8", errors="replace")
         )
-    ) + 2
+        + 2
+    )
 
 
 def _chunk_entries(
@@ -281,9 +284,7 @@ class LogStreamService:
                     dropped = 0
 
             timeout = (
-                self._runtime_poll_seconds
-                if self._runtime_source is not None
-                else None
+                self._runtime_poll_seconds if self._runtime_source is not None else None
             )
             while True:
                 floor, head, snapshot = self._snapshot()

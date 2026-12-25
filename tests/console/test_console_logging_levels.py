@@ -77,9 +77,9 @@ def _assert_warn_or_error(events: list[LogEvent], expected_event: str) -> None:
     matched = [e for e in events if e.properties.get("event") == expected_event]
     assert matched, f"Expected event={expected_event!r}, got {[e.properties.get('event') for e in events]}"
     for entry in matched:
-        assert LEVEL_TO_STDLIB[entry.level] >= 30, (
-            f"Event {expected_event!r} logged at {entry.level}, expected Warning/Error"
-        )
+        assert (
+            LEVEL_TO_STDLIB[entry.level] >= 30
+        ), f"Event {expected_event!r} logged at {entry.level}, expected Warning/Error"
 
 
 def test_router_slot_refusals_log_warning_not_debug(tmp_path: Path) -> None:
@@ -283,6 +283,7 @@ def test_security_middleware_rejections_log_warning_without_leaking_secrets(
         },
     )
     try:
+
         async def noop_app(scope: object, receive: object, send: object) -> None:
             return None
 

@@ -856,7 +856,9 @@ def restore_skill_session_links(repo: Path, dispatch_ids: list[str]) -> None:
 def _installed_skill_session(repo: Path, dispatch_id: str) -> ModuleType:
     """Load the installed adapter module `skill_session.py` by path, writing no bytecode."""
     path = repo / SKILL_SESSION_MODULE_REL
-    spec = importlib.util.spec_from_file_location("harness_installed_skill_session", path)
+    spec = importlib.util.spec_from_file_location(
+        "harness_installed_skill_session", path
+    )
     if not path.is_file() or spec is None or spec.loader is None:
         raise CoordinatorError(
             f"{dispatch_id} left a skill session, but '{path}' is missing",
@@ -1332,7 +1334,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         # A writer's scope is the batch's explicit scope; a batch planned before scopes existed
         # was bounded by the role's write ceiling alone.
         write_paths = (
-            (effective_allowed_paths(batch) or ceiling) if role["mode"] == "write" else []
+            (effective_allowed_paths(batch) or ceiling)
+            if role["mode"] == "write"
+            else []
         )
         if role_name == "diagnostician":
             write_paths = _diagnostician_write_paths(repo, config)

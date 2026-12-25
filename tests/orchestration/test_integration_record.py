@@ -1164,7 +1164,8 @@ class IntegrationGuidanceTests(unittest.TestCase):
 
     def test_the_skills_never_dispatch_or_rewrite_on_stale(self) -> None:
         text = (
-            REPO / "skills/first-party/engineering/to-pull-requests/references/integration-route.md"
+            REPO
+            / "skills/first-party/engineering/to-pull-requests/references/integration-route.md"
         ).read_text(encoding="utf-8")
         self.assertIn("do not create a dispatch", text)
 

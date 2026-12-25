@@ -42,7 +42,9 @@ def test_worktree_not_registered_recovers_after_worktree_create(tmp_path: Path) 
 
 
 @pytest.mark.fmea
-def test_worktree_lost_recovers_after_the_worktree_is_added_again(tmp_path: Path) -> None:
+def test_worktree_lost_recovers_after_the_worktree_is_added_again(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path)
     worktree = tmp_path / "issue-1-x"
     _git(repo, "worktree", "add", "-q", "-b", "feature/issue-1-x", str(worktree))
@@ -59,7 +61,9 @@ def test_worktree_lost_recovers_after_the_worktree_is_added_again(tmp_path: Path
     with pytest.raises(HarnessError) as caught:
         attest(repo, dispatch, str(worktree))
     _assert_fmea(caught.value, FmeaId.WORKTREE_LOST)
-    assert f"worktree add {worktree.resolve()} feature/issue-1-x" in caught.value.message
+    assert (
+        f"worktree add {worktree.resolve()} feature/issue-1-x" in caught.value.message
+    )
 
     _git(repo, "worktree", "add", "-q", str(worktree), "feature/issue-1-x")
     assert attest(repo, dispatch, str(worktree))["head_commit"] == head

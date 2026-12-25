@@ -22,7 +22,12 @@ STORE: dict[str, object] = {
         "state": "running",
         "dispatches": [
             {"dispatch_id": "d-rep", "role": "developer", "state": "reported"},
-            {"dispatch_id": "d-ok", "role": "qa", "state": "reported", "decision": "accept"},
+            {
+                "dispatch_id": "d-ok",
+                "role": "qa",
+                "state": "reported",
+                "decision": "accept",
+            },
         ],
     },
     "plans/b-1.json": {"batch_id": "b-1"},
@@ -44,12 +49,17 @@ STORE: dict[str, object] = {
 def requests(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, list[str]]]:
     seen: list[dict[str, list[str]]] = []
 
-    def read_state(_client: object, payload: dict[str, list[str]], **_: object) -> StateRead:
+    def read_state(
+        _client: object, payload: dict[str, list[str]], **_: object
+    ) -> StateRead:
         seen.append(payload)
         collections = payload.get("collections", [])
         if {"batches", "dispatches", "reports"} & set(collections):
             raise RuntimeClientError(
-                "malformed_request", "the answer would not fit one frame", remedy="-", domain="tooling"
+                "malformed_request",
+                "the answer would not fit one frame",
+                remedy="-",
+                domain="tooling",
             )
         paths = set(payload.get("paths", []))
         records = {
@@ -64,7 +74,9 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, list[str]]]:
     monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     monkeypatch.setattr(ledger, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(ledger, "read_state", read_state)
-    monkeypatch.setattr(ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: [])
+    monkeypatch.setattr(
+        ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: []
+    )
     return seen
 
 
@@ -75,7 +87,8 @@ def test_the_store_read_never_asks_for_the_whole_reports_or_dispatches(
 
     assert not snapshot.unavailable
     assert not any(
-        {"dispatches", "reports"} & set(request.get("collections", [])) for request in requests
+        {"dispatches", "reports"} & set(request.get("collections", []))
+        for request in requests
     )
     assert [item.dispatch_id for item in snapshot.items] == ["d-rep"]
 
@@ -93,7 +106,9 @@ def test_only_the_dispatches_of_live_statuses_with_a_receipt_are_read(
 
 
 def test_the_reports_are_read_in_bounded_chunks(
-    requests: list[dict[str, list[str]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    requests: list[dict[str, list[str]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A batch with many reported dispatches never asks for all their reports in one read."""
     ids = [f"d-{index:03}" for index in range(PATH_CHUNK + 1)]

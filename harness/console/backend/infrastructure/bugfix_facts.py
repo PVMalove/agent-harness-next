@@ -60,7 +60,9 @@ def _last_accepted_qa(batch: JsonObject) -> JsonObject | None:
 
 
 def _target_sha(batch: JsonObject) -> str:
-    return _text(batch.get("integration_base_commit")) or _text(batch.get("base_commit"))
+    return _text(batch.get("integration_base_commit")) or _text(
+        batch.get("base_commit")
+    )
 
 
 def _dispatch_path(dispatch_id: str) -> str:
@@ -132,7 +134,8 @@ def _selects(plan: object, test_file: str) -> bool:
             return True
         nodeids = stage.get("nodeids")
         if isinstance(nodeids, list) and any(
-            isinstance(node, str) and node.split("::")[0] == test_file for node in nodeids
+            isinstance(node, str) and node.split("::")[0] == test_file
+            for node in nodeids
         ):
             return True
     return False
@@ -213,7 +216,9 @@ def bugfix_batch(
         gate = "not-applicable"
     elif stage != BugfixStage.RELEASE_GATE.value:
         gate = "waiting"
-    elif recorded is not None and selection_confirms(str(recorded["selection"]), required):
+    elif recorded is not None and selection_confirms(
+        str(recorded["selection"]), required
+    ):
         gate = "pair-recorded"
     else:
         gate = "awaiting-pair"
