@@ -175,13 +175,20 @@ def _failure(result: JobResult) -> str:
     return (result.error or result.stderr or result.phase).strip() or result.phase
 
 
-def apply_health_fixes(client: ScreenClient, *, online: bool) -> Report:
-    """Run `harness health --fix --json` (with `--online` when asked) as a confirmed server job
-    and read its report, with the fixes it applied, back from the job's stdout. Exit code 1 means
-    a check still fails, not that the fixes failed; a job without an exit code or a report is
-    `JobFailed`, and a refused start the client's `ServerError`."""
-    key = "diagnostics-online-fix" if online else "diagnostics-fix"
-    result = client.run_job(key, {}, confirmed=True)
+def apply_health_fixes(
+    client: ScreenClient, *, online: bool, check_id: str | None = None
+) -> Report:
+    """Run `harness health --fix --json` (with `--online` and/or `--check <id>` when asked) as a
+    confirmed server job and read its report, with the fixes it applied, back from the job's
+    stdout. Exit code 1 means a check still fails, not that the fixes failed; a job without an exit
+    code or a report is `JobFailed`, and a refused start the client's `ServerError`."""
+    if check_id is not None:
+        key = "diagnostics-online-fix-check" if online else "diagnostics-fix-check"
+        values = {"check_id": check_id}
+    else:
+        key = "diagnostics-online-fix" if online else "diagnostics-fix"
+        values = {}
+    result = client.run_job(key, values, confirmed=True)
     if result.phase != "completed" or result.returncode is None:
         raise JobFailed(_failure(result))
     try:

@@ -25,8 +25,10 @@ def to_json(report: Report) -> JsonObject:
                 "fix": None
                 if check.fix is None
                 else {"text": check.fix.text, "command": check.fix.command},
+                "auto_fixable": check.auto_fixable,
             }
             for check in report.checks
         ],
         "fixes_applied": list(report.fixes_applied),
+        "fix_errors": list(report.fix_errors),
     }

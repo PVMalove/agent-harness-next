@@ -50,6 +50,9 @@ from .export import EXPORT_BINDING_KEY, export_document
 _STATUS_MARKERS = {"ok": "[OK]", "warn": "[WARN]", "fail": "[FAIL]", "skipped": "-"}
 _APPLY_LABEL = "Исправить"
 _CONFIRM_LABEL = "Подтвердить фиксы"
+_FIX_CHECK_LABEL = "Исправить проверку"
+_CONFIRM_FIX_CHECK_LABEL = "Подтвердить фикс"
+_MANUAL_ONLY_NOTE = "Автофикс недоступен: выполните рекомендацию из блока «Как исправить»."
 _MANUAL_NOTE = "Команды «Как исправить» консоль не выполняет — запустите их вручную."
 _SUBTITLE = "Отчёт harness health. " + _MANUAL_NOTE
 _RUNNING = icons.loading("health выполняется…")
@@ -236,6 +239,8 @@ class DiagnosticsScreen(ConsoleShell):
         self._client = client
         self._report: Report | None = None
         self._confirming_apply = False
+        self._confirming_check_id: str | None = None
+        self._fix_ran = False
         self._generation = 0
         self._cancel = threading.Event()
         self._disposed = False
@@ -294,9 +299,13 @@ class DiagnosticsScreen(ConsoleShell):
                     yield Static("", id="check-command", classes="no-i18n", markup=False)
                     with Horizontal(classes="check-links"):
                         yield Button(
+                            _FIX_CHECK_LABEL, id="fix-selected-check", compact=True
+                        )
+                        yield Button(
                             "Копировать команду", id="copy-check-command", compact=True
                         )
                         yield JumpLink("Diagnostics", id="check-jump")
+                    yield Static("", id="check-fix-status", classes="no-i18n", markup=False)
 
     def on_mount(self) -> None:
         """Запускает первичное построение отчёта проверок при монтировании экрана."""
@@ -305,9 +314,13 @@ class DiagnosticsScreen(ConsoleShell):
         self._run_health(lambda: self._client.diagnostics())
 
     def _observe_input(self, message: Message) -> None:
-        if not self._confirming_apply:
+        if not self._confirming_apply and self._confirming_check_id is None:
             return
-        button = self._apply_button()
+        button = (
+            self._fix_check_button()
+            if self._confirming_check_id is not None
+            else self._apply_button()
+        )
         if isinstance(message, events.Key):
             if message.key in ("enter", "space") and button.has_focus:
                 return
@@ -321,7 +334,7 @@ class DiagnosticsScreen(ConsoleShell):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Обрабатывает нажатия кнопок экрана (онлайн-проверки, применение фиксов, экспорт)."""
-        if event.button.id != "apply-fixes":
+        if event.button.id not in ("apply-fixes", "fix-selected-check"):
             self._reset_apply()
         button_id = event.button.id or ""
         if button_id.startswith("filter-"):
@@ -340,6 +353,8 @@ class DiagnosticsScreen(ConsoleShell):
             self.action_checks_online()
         elif event.button.id == "apply-fixes":
             self._on_apply_fixes_pressed()
+        elif event.button.id == "fix-selected-check":
+            self._on_fix_selected_pressed()
         elif event.button.id == "export":
             self.action_export()
         else:
@@ -384,6 +399,10 @@ class DiagnosticsScreen(ConsoleShell):
             return
         export_document(self, self.repo, health_document(self._report, self._language))
 
+    @staticmethod
+    def _is_fixable(check: CheckResult) -> bool:
+        return check.auto_fixable and check.status in ("fail", "warn")
+
     def _on_apply_fixes_pressed(self) -> None:
         """Обрабатывает нажатие кнопки применения фиксов с запросом подтверждения."""
         if self._report is None:
@@ -396,27 +415,70 @@ class DiagnosticsScreen(ConsoleShell):
                 i18n.tr(getattr(self.app, "language", "ru"), text), severity="warning"
             )
             return
+        if not any(self._is_fixable(c) for c in self._report.checks):
+            self.notify(
+                i18n.tr(self._language, "Нет автоисправимых проблемных проверок"),
+                severity="warning",
+            )
+            return
         if not self._confirming_apply:
+            self._confirming_check_id = None
             self._confirming_apply = True
             self._apply_button().label = i18n.tr(
                 getattr(self.app, "language", "ru"), _CONFIRM_LABEL
             )
+            self._fix_check_button().label = i18n.tr(self._language, _FIX_CHECK_LABEL)
             self._render_state()
             return
         self._reset_apply()
         online = self._report.online
         self._run_health(
-            lambda: apply_health_fixes(self._client, online=online), online=online
+            lambda: apply_health_fixes(self._client, online=online),
+            online=online,
+            fix_run=True,
+        )
+
+    def _on_fix_selected_pressed(self) -> None:
+        """Two-step confirmed targeted fix for the currently selected check."""
+        check = self._selected
+        if self._report is None or check is None:
+            return
+        if not self._is_fixable(check):
+            self.notify(i18n.tr(self._language, _MANUAL_ONLY_NOTE), severity="warning")
+            return
+        if self._confirming_check_id != check.id:
+            self._confirming_apply = False
+            self._confirming_check_id = check.id
+            self._apply_button().label = i18n.tr(self._language, _APPLY_LABEL)
+            self._fix_check_button().label = i18n.tr(
+                self._language, _CONFIRM_FIX_CHECK_LABEL
+            )
+            self._render_state()
+            return
+        target_id = check.id
+        online = self._report.online
+        self._reset_apply()
+        self._run_health(
+            lambda: apply_health_fixes(
+                self._client, online=online, check_id=target_id
+            ),
+            online=online,
+            fix_run=True,
         )
 
     def _reset_apply(self) -> None:
-        """Сбрасывает состояние подтверждения кнопки применения фиксов к исходному."""
+        """Сбрасывает состояние подтверждения кнопок применения фиксов к исходному."""
         self._confirming_apply = False
+        self._confirming_check_id = None
         if self.query("#diagnostics-report"):
             self._render_state()
         self._apply_button().label = i18n.tr(
             getattr(self.app, "language", "ru"), _APPLY_LABEL
         )
+        if self.query("#fix-selected-check"):
+            self._fix_check_button().label = i18n.tr(
+                getattr(self.app, "language", "ru"), _FIX_CHECK_LABEL
+            )
 
     def sync_language(self) -> None:
         """Show the finished report in the current language."""
@@ -437,7 +499,9 @@ class DiagnosticsScreen(ConsoleShell):
         self.app.message_signal.unsubscribe(self)
         self.workers.cancel_node(self)
 
-    def _run_health(self, run: Callable[[], Report], *, online: bool = False) -> None:
+    def _run_health(
+        self, run: Callable[[], Report], *, online: bool = False, fix_run: bool = False
+    ) -> None:
         """Ждёт ответа сервера консоли в фоновом потоке worker. Новая проверка или уход с экрана
         только отбрасывают ответ: job фикса на сервере продолжается и не отменяется."""
         self._cancel.set()
@@ -446,6 +510,7 @@ class DiagnosticsScreen(ConsoleShell):
         generation = self._generation
         self._state = "running"
         self._requested_online = online
+        self._fix_ran = fix_run
         self._report = None
         self._built_at = None
         self._reset_apply()
@@ -527,18 +592,49 @@ class DiagnosticsScreen(ConsoleShell):
                     style=brand.PALETTE["muted"],
                 )
             )
-        elif self._report and self._report.fixes_applied:
-            text = (
-                _icon("ok")
-                + Text(tr("Применённые фиксы:") + "\n")
-                + Text("\n".join(self._report.fixes_applied))
-            )
+        elif self._report is not None:
+            parts: list[Text] = []
+            if self._report.fixes_applied:
+                parts.append(
+                    _icon("ok")
+                    + Text(tr("Применённые фиксы:") + "\n")
+                    + Text("\n".join(self._report.fixes_applied))
+                )
+            if self._report.fix_errors:
+                parts.append(
+                    _icon("fail")
+                    + Text(
+                        tr("Ошибки при применении фиксов:") + "\n",
+                        style=brand.STATUS_COLORS["fail"],
+                    )
+                    + Text("\n".join(self._report.fix_errors))
+                )
+            if (
+                self._fix_ran
+                and not self._report.fixes_applied
+                and not self._report.fix_errors
+            ):
+                parts.append(
+                    Text(
+                        tr("Автофикс завершился без изменений"),
+                        style=brand.PALETTE["muted"],
+                    )
+                )
+            for idx, part in enumerate(parts):
+                if idx:
+                    text.append("\n")
+                text.append_text(part)
         confirmation = Text()
         if self._confirming_apply:
             confirmation = _icon("warn") + Text(
                 tr(
                     "Применяются только внутренние фиксы. Команды «Как исправить» остаются ручными."
                 )
+            )
+        elif self._confirming_check_id is not None:
+            flags = "--online --fix" if (self._report and self._report.online) else "--fix"
+            confirmation = _icon("warn") + Text(
+                f"harness health {flags} --check {self._confirming_check_id}"
             )
         self.query_one("#diagnostics-confirmation", Static).update(confirmation)
         self.query_one("#diagnostics-confirmation").display = bool(confirmation)
@@ -623,6 +719,9 @@ class DiagnosticsScreen(ConsoleShell):
         self.query_one("#diagnostics-summary", Static).update(summary)
         self.query_one("#diagnostics-summary").display = report is not None
         self.query_one("#diagnostics-cli", Static).update(self._cli_line())
+        self._apply_button().disabled = report is None or not any(
+            self._is_fixable(c) for c in report.checks
+        )
         self.query_one("#checks-list-card", SectionCard).set_note(
             f"{total} · {tr('групп:')} {group_count}" if report is not None else ""
         )
@@ -735,6 +834,21 @@ class DiagnosticsScreen(ConsoleShell):
         self.query_one("#check-command").display = check is not None
         has_command = bool(check and check.fix and check.fix.command)
         self.query_one("#copy-check-command", Button).display = has_command
+        fix_btn = self._fix_check_button()
+        fix_note = self.query_one("#check-fix-status", Static)
+        if check is None:
+            fix_btn.display = False
+            fix_note.update("")
+            fix_note.display = False
+        else:
+            fix_btn.display = True
+            fix_btn.disabled = not self._is_fixable(check)
+            if not check.auto_fixable and check.status in ("fail", "warn"):
+                fix_note.update(i18n.tr(language, _MANUAL_ONLY_NOTE))
+                fix_note.display = True
+            else:
+                fix_note.update("")
+                fix_note.display = False
         jump = self.query_one("#check-jump", JumpLink)
         jump.display = check is not None
         if check is not None:
@@ -760,3 +874,7 @@ class DiagnosticsScreen(ConsoleShell):
     def _apply_button(self) -> Button:
         """Возвращает кнопку применения фиксов экрана."""
         return self.query_one("#apply-fixes", Button)
+
+    def _fix_check_button(self) -> Button:
+        """Returns the targeted per-check fix button."""
+        return self.query_one("#fix-selected-check", Button)

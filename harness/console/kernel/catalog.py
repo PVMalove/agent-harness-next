@@ -449,9 +449,53 @@ HARNESS_MENU_HIDDEN = frozenset(
     {"init", "update", "update-force-managed", "update-force-seed", "adopt"}
 )
 
+@dataclass(frozen=True)
+class DiagnosticsCheckFixCommand:
+    """Targeted `harness health --fix --check <id> --json` for one auto-fixable check."""
+
+    key: str
+    title: str
+    reversibility: Reversibility
+    online: bool = False
+    read_only: bool = False
+    inputs: tuple[str, ...] = ("check_id",)
+
+    @property
+    def needs_confirmation(self) -> bool:
+        return self.reversibility is not Reversibility.REVERSIBLE
+
+    def available(self, repo: Path) -> bool:
+        return True
+
+    def accepts(self, values: Mapping[str, str]) -> bool:
+        """Accept exactly one whitelisted auto-fixable `check_id` (no flags, no manual checks)."""
+        from ...health.registry import FIXERS, ONLINE_FIXERS
+
+        if set(values) != {"check_id"}:
+            return False
+        check_id = values["check_id"]
+        if not check_id or check_id != check_id.strip() or check_id.startswith("-"):
+            return False
+        if check_id not in FIXERS:
+            return False
+        return self.online or check_id not in ONLINE_FIXERS
+
+    def cli_argv(
+        self, repo: Path, values: Mapping[str, str] | None = None
+    ) -> list[str]:
+        check_id = (values or {}).get("check_id", "<check_id>")
+        flags = ("--online", "--fix") if self.online else ("--fix",)
+        return ["harness", "health", str(repo), *flags, "--check", check_id, "--json"]
+
+    def cli_line(
+        self, repo: Path, values: Mapping[str, str] | None = None
+    ) -> str:
+        return shlex.join(self.cli_argv(repo, values))
+
+
 # The Diagnostics screen's fixes: `harness health --fix` that prints the `--json` report, so the
 # screen reads back which fixes were applied. They are not listed in the Harness menu.
-DIAGNOSTICS_COMMANDS: tuple[CatalogEntry, ...] = (
+DIAGNOSTICS_COMMANDS: tuple[CatalogEntry | DiagnosticsCheckFixCommand, ...] = (
     CatalogEntry(
         "diagnostics-fix",
         "Применить локальные фиксы Диагностики",
@@ -465,6 +509,18 @@ DIAGNOSTICS_COMMANDS: tuple[CatalogEntry, ...] = (
         ("harness", "health", "{repo}", "--online", "--fix", "--json"),
         Reversibility.EXTERNAL_CHANGE,
         f"{_HARNESS_CLI}:cmd_health",
+    ),
+    DiagnosticsCheckFixCommand(
+        "diagnostics-fix-check",
+        "Применить локальный фикс одной проверки Диагностики",
+        Reversibility.REVERSIBLE,
+        online=False,
+    ),
+    DiagnosticsCheckFixCommand(
+        "diagnostics-online-fix-check",
+        "Применить онлайн-фикс одной проверки Диагностики",
+        Reversibility.EXTERNAL_CHANGE,
+        online=True,
     ),
 )
 

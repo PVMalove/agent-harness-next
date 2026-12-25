@@ -511,11 +511,14 @@ class ScreenService:
         }
 
     def job_finished(self, command_id: str) -> None:
-        """Drop the sources that a finished configuration job made stale: Settings and
-        Diagnostics both serve the configuration digests a write is checked against."""
+        """Drop the sources that a finished job made stale: Settings and Diagnostics both serve
+        the configuration digests a write is checked against, and health fixes change reports."""
         if command_id.startswith("configuration-"):
             self._configuration.drop()
             self._features.drop()
+        elif command_id.startswith("diagnostics-"):
+            self._health[False].drop()
+            self._health[True].drop()
 
     async def features(self, *, force: bool = False) -> dict[str, object]:
         """The Harness feature registry of Diagnostics with the configuration digests a toggle

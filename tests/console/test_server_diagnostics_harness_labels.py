@@ -284,10 +284,22 @@ def test_the_pages_read_their_data_over_the_websocket_route(tmp_path: Path) -> N
         }
         for section in ("diagnostics", "harness")
     }
-    assert set(commands["diagnostics"]) == {"diagnostics-fix", "diagnostics-online-fix"}
+    assert set(commands["diagnostics"]) == {
+        "diagnostics-fix",
+        "diagnostics-online-fix",
+        "diagnostics-fix-check",
+        "diagnostics-online-fix-check",
+    }
     assert commands["diagnostics"]["diagnostics-fix"]["needs_confirmation"] is False
     assert (
         commands["diagnostics"]["diagnostics-online-fix"]["needs_confirmation"] is True
+    )
+    assert (
+        commands["diagnostics"]["diagnostics-fix-check"]["needs_confirmation"] is False
+    )
+    assert (
+        commands["diagnostics"]["diagnostics-online-fix-check"]["needs_confirmation"]
+        is True
     )
     # The commands the Harness page asks for exist, bound to a plan where it sends a digest.
     assert commands["harness"]["cleanup-apply"]["plan_required"] is True

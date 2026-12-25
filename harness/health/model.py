@@ -38,6 +38,7 @@ class CheckResult:
     status: Status
     message: str
     fix: Fix | None = None
+    auto_fixable: bool = False
 
 
 @dataclass

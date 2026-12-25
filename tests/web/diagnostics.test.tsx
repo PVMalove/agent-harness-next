@@ -25,6 +25,12 @@ const FIX = {
   plan_required: false,
   available: true,
 };
+const FIX_CHECK = {
+  ...FIX,
+  command_id: "diagnostics-fix-check",
+  title: "Применить локальный фикс одной проверки Диагностики",
+  inputs: ["check_id"],
+};
 
 /** Answers the last features.snapshot request with `snapshot`. */
 function replyFeatures(socket: FakeSocket, snapshot: unknown = FEATURES) {
@@ -54,7 +60,7 @@ function renderDiagnostics(report: unknown = HEALTH_REPORT, language = "") {
   // The diagnostics command panel lives in the check detail; the configuration one asks too.
   const catalog = [...socket.sent].reverse().find((body) => body.type === "job.catalog" && body.section === "diagnostics")!;
   act(() =>
-    socket.reply({ v: 1, id: catalog.id, type: "job.catalog", ok: true, commands: [FIX], cancel_reason: CANCEL_REASON }),
+    socket.reply({ v: 1, id: catalog.id, type: "job.catalog", ok: true, commands: [FIX, FIX_CHECK], cancel_reason: CANCEL_REASON }),
   );
   return { socket, client };
 }
@@ -131,20 +137,77 @@ describe("the Diagnostics route", () => {
     expect(socket.request("diagnostics.snapshot")).toMatchObject({ online: true, force: true });
   });
 
-  test("a finished fix job's report replaces the shown one with the fixes it applied", () => {
+  test("manual-only check disables #diag-fix and #diag-fix-all when no auto-fixable problem exists", () => {
     const { socket } = renderDiagnostics();
-    act(() => fireEvent.click(within(detail()).getByRole("button", { name: /Исправить/ })));
+    const fixButton = document.querySelector("#diag-fix") as HTMLButtonElement;
+    expect(fixButton.disabled).toBe(true);
+    expect(fixButton.textContent).toBe("Только вручную");
+    expect(document.querySelector("#diag-manual-note")?.textContent).toContain("Автофикс недоступен");
+    const fixAllButton = document.querySelector("#diag-fix-all") as HTMLButtonElement;
+    expect(fixAllButton.disabled).toBe(true);
+    expect(socket.sent.filter((body) => body.type === "job.start")).toEqual([]);
+  });
+
+  test("targeted fix runs diagnostics-fix-check and shows fixes_applied and fix_errors", () => {
+    const report = {
+      ...HEALTH_REPORT,
+      summary: { ok: 1, warn: 1, fail: 2, skipped: 1 },
+      checks: HEALTH_REPORT.checks.map((check) =>
+        check.id === "directories.sandboxes" ? { ...check, status: "fail", auto_fixable: true } : check,
+      ),
+    };
+    const { socket } = renderDiagnostics(report);
+    act(() => fireEvent.click(document.querySelector('[data-check="directories.sandboxes"]')!));
+    const fixButton = within(detail()).getByRole("button", { name: /^Исправить$/ }) as HTMLButtonElement;
+    expect(fixButton.disabled).toBe(false);
+    act(() => fireEvent.click(fixButton));
+    const start = socket.request("job.start");
+    expect(start).toMatchObject({
+      command_id: "diagnostics-fix-check",
+      values: { check_id: "directories.sandboxes" },
+      confirmed: false,
+    });
+    const fixed = {
+      ...report,
+      summary: { ok: 2, warn: 1, fail: 1, skipped: 1 },
+      checks: report.checks.map((check) =>
+        check.id === "directories.sandboxes" ? { ...check, status: "ok", fix: null } : check,
+      ),
+      fixes_applied: ["Создан каталог .harness/.sandboxes"],
+      fix_errors: ["files.skill_registry: OSError: read-only"],
+    };
+    act(() =>
+      socket.reply(
+        jobReply(start.id, "job.start", {
+          command_id: "diagnostics-fix-check",
+          mutating: true,
+          phase: "completed",
+          done: true,
+          returncode: 1,
+          cursor: 1,
+          output: [{ channel: "stdout", text: JSON.stringify(fixed) }],
+        }),
+      ),
+    );
+    expect(document.querySelector("#diag-fail")?.textContent).toBe("1");
+    expect(within(document.querySelector("#diag-fixes") as HTMLElement).getByText("Создан каталог .harness/.sandboxes")).toBeTruthy();
+    expect(within(document.querySelector("#diag-fix-errors") as HTMLElement).getByText("files.skill_registry: OSError: read-only")).toBeTruthy();
+  });
+
+  test("Fix all runs diagnostics-fix and shows neutral status when nothing changed", () => {
+    const report = {
+      ...HEALTH_REPORT,
+      checks: HEALTH_REPORT.checks.map((check) =>
+        check.id === "directories.sandboxes" ? { ...check, status: "fail", auto_fixable: true } : check,
+      ),
+      summary: { ok: 1, warn: 1, fail: 2, skipped: 1 },
+    };
+    const { socket } = renderDiagnostics(report);
+    const fixAllButton = document.querySelector("#diag-fix-all") as HTMLButtonElement;
+    expect(fixAllButton.disabled).toBe(false);
+    act(() => fireEvent.click(fixAllButton));
     const start = socket.request("job.start");
     expect(start).toMatchObject({ command_id: "diagnostics-fix", confirmed: false });
-    const fixed = {
-      ...HEALTH_REPORT,
-      summary: { ok: 3, warn: 1, fail: 0, skipped: 1 },
-      checks: HEALTH_REPORT.checks.map((check) =>
-        check.id === "hooks.policy" ? { ...check, status: "ok", fix: null } : check,
-      ),
-      fixes_applied: ["Записана .harness/hook-policy.json"],
-    };
-    const text = JSON.stringify(fixed);
     act(() =>
       socket.reply(
         jobReply(start.id, "job.start", {
@@ -152,14 +215,13 @@ describe("the Diagnostics route", () => {
           mutating: true,
           phase: "completed",
           done: true,
-          returncode: 0,
+          returncode: 1,
           cursor: 1,
-          output: [{ channel: "stdout", text }],
+          output: [{ channel: "stdout", text: JSON.stringify({ ...report, fixes_applied: [], fix_errors: [] }) }],
         }),
       ),
     );
-    expect(document.querySelector("#diag-fail")?.textContent).toBe("0");
-    expect(within(document.querySelector("#diag-fixes") as HTMLElement).getByText("Записана .harness/hook-policy.json")).toBeTruthy();
+    expect(document.querySelector("#diag-fix-none")?.textContent).toBe("Автофикс завершился без изменений");
   });
 
   test("a fix job without a report is a failure, never a report", () => {

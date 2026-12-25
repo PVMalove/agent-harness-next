@@ -14,7 +14,8 @@
       "group": "files",
       "status": "ok",
       "message": "harness.lock на месте и читается",
-      "fix": null
+      "fix": null,
+      "auto_fixable": false
     },
     {
       "id": "files.managed",
@@ -24,7 +25,8 @@
       "fix": {
         "text": "Посмотрите diff и примените обновление",
         "command": "harness update ."
-      }
+      },
+      "auto_fixable": false
     },
     {
       "id": "hooks.policy",
@@ -34,7 +36,8 @@
       "fix": {
         "text": "Запишите policy обновлением после review",
         "command": "harness update ."
-      }
+      },
+      "auto_fixable": false
     },
     {
       "id": "hooks.codex",
@@ -44,28 +47,32 @@
       "fix": {
         "text": "Проверьте профиль hooks Codex вручную",
         "command": null
-      }
+      },
+      "auto_fixable": false
     },
     {
       "id": "environment.python",
       "group": "environment",
       "status": "ok",
       "message": "Python 3.14 · uv 0.12 · .venv синхронизирован с uv.lock",
-      "fix": null
+      "fix": null,
+      "auto_fixable": false
     },
     {
       "id": "environment.git",
       "group": "environment",
       "status": "ok",
       "message": "Git 2.56, рабочее дерево доступно",
-      "fix": null
+      "fix": null,
+      "auto_fixable": false
     },
     {
       "id": "directories.sandboxes",
       "group": "directories",
       "status": "ok",
       "message": "Каталоги .harness/.sandboxes на месте",
-      "fix": null
+      "fix": null,
+      "auto_fixable": true
     },
     {
       "id": "repo_map.cache",
@@ -75,36 +82,42 @@
       "fix": {
         "text": "Постройте карту на экране Repo Map",
         "command": "harness repo-map build ."
-      }
+      },
+      "auto_fixable": false
     },
     {
       "id": "memory.index",
       "group": "memory",
       "status": "ok",
       "message": "Индекс памяти проекта актуален",
-      "fix": null
+      "fix": null,
+      "auto_fixable": false
     },
     {
       "id": "orchestration.coordinator",
       "group": "orchestration",
       "status": "ok",
       "message": "coordinator.py подключён, ledger читается",
-      "fix": null
+      "fix": null,
+      "auto_fixable": false
     },
     {
       "id": "tracker.auth",
       "group": "tracker",
       "status": "skipped",
       "message": "Онлайн-проверки трекера пропущены: gh auth не проверялся",
-      "fix": null
+      "fix": null,
+      "auto_fixable": false
     },
     {
       "id": "tracker.labels",
       "group": "tracker",
       "status": "skipped",
       "message": "Метки трекера не проверялись без --online",
-      "fix": null
+      "fix": null,
+      "auto_fixable": true
     }
   ],
-  "fixes_applied": []
+  "fixes_applied": [],
+  "fix_errors": []
 }

@@ -240,24 +240,61 @@ def test_repo_map_commands_dispatch_to_their_cli_functions() -> None:
 
 def test_diagnostics_fixes_print_the_json_report_through_cmd_health() -> None:
     """The Diagnostics fixes are their own commands, kept out of the Harness menu: the same
-    `harness health --fix` with `--json`, so the screen reads the applied fixes back."""
+    `harness health --fix` with `--json`, plus targeted per-check commands validated against
+    FIXERS."""
     from harness.console.kernel.catalog import DIAGNOSTICS_COMMANDS
     from harness.console.kernel.i18n_strings import EN
 
     by_key = {entry.key: entry for entry in DIAGNOSTICS_COMMANDS}
-    assert set(by_key) == {"diagnostics-fix", "diagnostics-online-fix"}
+    assert set(by_key) == {
+        "diagnostics-fix",
+        "diagnostics-online-fix",
+        "diagnostics-fix-check",
+        "diagnostics-online-fix-check",
+    }
     assert not set(by_key) & set(ENTRIES)
     cli = runpy.run_path(str(BIN_HARNESS_PATH))
-    for entry in DIAGNOSTICS_COMMANDS:
+    for key in ("diagnostics-fix", "diagnostics-online-fix"):
+        entry = by_key[key]
         args = cli["parser"]().parse_args(entry.cli_argv(REPO)[1:])
-        assert args.func.__name__ == entry.function.split(":")[1] == "cmd_health"
+        assert args.func.__name__ == "cmd_health"
         assert (args.repo, args.fix, args.json) == (str(REPO), True, True)
-        assert args.online is (entry.key == "diagnostics-online-fix")
+        assert args.online is (key == "diagnostics-online-fix")
         assert not entry.read_only and not entry.inputs and entry.title in EN
     assert by_key["diagnostics-fix"].reversibility is Reversibility.REVERSIBLE
     online = by_key["diagnostics-online-fix"]
     assert online.reversibility is ENTRIES["health-online-fix"].reversibility
     assert online.needs_confirmation and online.typed_confirmation is None
+
+    fix_check = by_key["diagnostics-fix-check"]
+    online_fix_check = by_key["diagnostics-online-fix-check"]
+    assert fix_check.inputs == ("check_id",) and fix_check.title in EN
+    assert online_fix_check.inputs == ("check_id",) and online_fix_check.title in EN
+    assert fix_check.reversibility is Reversibility.REVERSIBLE
+    assert online_fix_check.reversibility is Reversibility.EXTERNAL_CHANGE
+    assert online_fix_check.needs_confirmation and not fix_check.needs_confirmation
+    assert fix_check.accepts({"check_id": "files.skill_registry"})
+    assert not fix_check.accepts({"check_id": "hooks.policy"})
+    assert not fix_check.accepts({"check_id": "tracker.labels"})
+    assert not fix_check.accepts({"check_id": "--online"})
+    assert not fix_check.accepts({"check_id": "files.skill_registry", "extra": "x"})
+    assert online_fix_check.accepts({"check_id": "tracker.labels"})
+    assert not online_fix_check.accepts({"check_id": "hooks.policy"})
+    check_args = cli["parser"]().parse_args(
+        fix_check.cli_argv(REPO, {"check_id": "files.skill_registry"})[1:]
+    )
+    assert check_args.func.__name__ == "cmd_health"
+    assert (check_args.repo, check_args.fix, check_args.json, check_args.online) == (
+        str(REPO),
+        True,
+        True,
+        False,
+    )
+    assert check_args.checks == ["files.skill_registry"]
+    online_args = cli["parser"]().parse_args(
+        online_fix_check.cli_argv(REPO, {"check_id": "tracker.labels"})[1:]
+    )
+    assert online_args.online is True and online_args.checks == ["tracker.labels"]
 
 
 @pytest.mark.parametrize(

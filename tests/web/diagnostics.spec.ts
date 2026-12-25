@@ -52,11 +52,27 @@ const ONLINE_FIX = {
   needs_confirmation: true,
   confirmation_reason: "Команда меняет внешнюю систему: это видят другие люди или это расходует токены.",
 };
+const FIX_CHECK = {
+  ...FIX_COMMAND,
+  command_id: "diagnostics-fix-check",
+  title: "Применить локальный фикс одной проверки Диагностики",
+  inputs: ["check_id"],
+};
+const ONLINE_FIX_CHECK = {
+  ...ONLINE_FIX,
+  command_id: "diagnostics-online-fix-check",
+  title: "Применить онлайн-фикс одной проверки Диагностики",
+  inputs: ["check_id"],
+};
 
 const send = (ws: WebSocketRoute, body: Body) => ws.send(JSON.stringify({ v: 1, ok: true, ...body }));
 
 /** Serves `report` as diagnostics.snapshot in three pages; `onStart` answers job.start. */
-async function mockSocket(page: Page, onStart: (ws: WebSocketRoute, request: Body) => void = () => {}) {
+async function mockSocket(
+  page: Page,
+  onStart: (ws: WebSocketRoute, request: Body) => void = () => {},
+  report: Body = REPORT,
+) {
   const requests: Body[] = [];
   await page.routeWebSocket("**/ws", (ws) => {
     let text = "";
@@ -67,7 +83,7 @@ async function mockSocket(page: Page, onStart: (ws: WebSocketRoute, request: Bod
       if (request.type === "home.snapshot") {
         send(ws, { id, type: "home.snapshot", cached: true, age_seconds: 3, snapshot: HOME });
       } else if (request.type === "diagnostics.snapshot") {
-        text = JSON.stringify({ ...REPORT, online: request.online === true });
+        text = JSON.stringify({ ...report, online: request.online === true });
         const next = Math.floor(text.length / 3);
         send(ws, { id, type: "diagnostics.snapshot", snapshot_id: 4, text: text.slice(0, next), next, done: false, cached: true, age_seconds: 3 });
       } else if (request.type === "snapshot.page") {
@@ -77,7 +93,7 @@ async function mockSocket(page: Page, onStart: (ws: WebSocketRoute, request: Bod
       } else if (request.type === "features.snapshot") {
         send(ws, { id, type: "features.snapshot", ...FEATURES });
       } else if (request.type === "job.catalog") {
-        send(ws, { id, type: "job.catalog", commands: [FIX_COMMAND, ONLINE_FIX], cancel_reason: "Отмена останавливает команду; уже внесённые изменения не откатываются." });
+        send(ws, { id, type: "job.catalog", commands: [FIX_COMMAND, ONLINE_FIX, FIX_CHECK, ONLINE_FIX_CHECK], cancel_reason: "Отмена останавливает команду; уже внесённые изменения не откатываются." });
       } else if (request.type === "job.list") {
         send(ws, { id, type: "job.list", jobs: [] });
       } else if (request.type === "job.start") {
@@ -137,37 +153,46 @@ test("the export downloads the visible checks as JSON under the real CSP", async
   expect(errors.filter((text) => text.includes("Content Security Policy"))).toEqual([]);
 });
 
-test("a finished fix job's report replaces the shown one", async ({ page }) => {
+test("a finished targeted fix job's report replaces the shown one", async ({ page }) => {
+  const fixableReport = {
+    ...REPORT,
+    summary: { ok: 5, warn: 2, fail: 3, skipped: 2 },
+    checks: (REPORT.checks as Body[]).map((check) =>
+      check.id === "directories.sandboxes" ? { ...check, status: "fail", auto_fixable: true } : check,
+    ),
+  };
   const fixed = {
     ...REPORT,
-    summary: { ok: 7, warn: 2, fail: 1, skipped: 2 },
-    checks: (REPORT.checks as Body[]).map((check) =>
-      check.id === "hooks.policy" ? { ...check, status: "ok", fix: null } : check,
-    ),
-    fixes_applied: ["Записана .harness/hook-policy.json"],
+    summary: { ok: 6, warn: 2, fail: 2, skipped: 2 },
+    fixes_applied: ["Создан каталог .harness/.sandboxes"],
   };
-  await mockSocket(page, (ws, request) => {
-    send(ws, {
-      id: request.id,
-      type: "job.start",
-      job: {
-        id: "job-1",
-        command_id: "diagnostics-fix",
-        mutating: true,
-        phase: "completed",
-        cursor: 1,
-        done: true,
-        truncated: false,
-        returncode: 1,
-        error: "",
-        output: [{ channel: "stdout", text: JSON.stringify(fixed) }],
-      },
-    });
-  });
+  await mockSocket(
+    page,
+    (ws, request) => {
+      send(ws, {
+        id: request.id,
+        type: "job.start",
+        job: {
+          id: "job-1",
+          command_id: "diagnostics-fix-check",
+          mutating: true,
+          phase: "completed",
+          cursor: 1,
+          done: true,
+          truncated: false,
+          returncode: 1,
+          error: "",
+          output: [{ channel: "stdout", text: JSON.stringify(fixed) }],
+        },
+      });
+    },
+    fixableReport,
+  );
   await open(page, 1440);
+  await page.locator('#diag-list [data-check="directories.sandboxes"]').click();
   await page.locator("#diag-detail").getByRole("button", { name: "Исправить" }).click();
-  await expect(page.locator("#diag-fail")).toHaveText("1");
-  await expect(page.locator("#diag-fixes")).toContainText("Записана .harness/hook-policy.json");
+  await expect(page.locator("#diag-fail")).toHaveText("2");
+  await expect(page.locator("#diag-fixes")).toContainText("Создан каталог .harness/.sandboxes");
 });
 
 for (const width of [1440, 390]) {
