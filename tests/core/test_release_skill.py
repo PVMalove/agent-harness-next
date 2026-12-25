@@ -13,7 +13,13 @@ from pathlib import Path
 import pytest
 
 from harness.bin.harness import package_files
-from harness.release import ReleaseConfig, ReleaseError, load_release_config
+from harness.release import (
+    ReleaseConfig,
+    ReleaseError,
+    VersionFileError,
+    load_release_config,
+    sync_uv_lock_version,
+)
 from tests.core.test_developer_skill import _frontmatter, _section
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -358,6 +364,108 @@ def test_load_release_config_fails_closed_on_invalid_primary(tmp_path: Path) -> 
 
 def test_load_release_config_returns_defaults_without_either_file(tmp_path: Path) -> None:
     assert load_release_config(tmp_path) == ReleaseConfig()
+
+
+def test_sync_uv_lock_version_returns_none_without_lock_file(tmp_path: Path) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "demo"\nversion = "1.0.0"\n', encoding="utf-8")
+
+    assert sync_uv_lock_version(pyproject, "1.0.1") is None
+
+
+@pytest.mark.parametrize("source_expr", ['{ virtual = "." }', '{ editable = "." }', '{ directory = "." }'])
+def test_sync_uv_lock_version_normalizes_name_and_preserves_other_packages(
+    tmp_path: Path,
+    source_expr: str,
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "My_Demo.App"\nversion = "1.2.4"\n', encoding="utf-8")
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        "version = 1\n\n"
+        "[[package]]\n"
+        'name = "other-pkg"\n'
+        'version = "1.2.3"\n'
+        'source = { registry = "https://pypi.org/simple" }\n\n'
+        "[[package]]\n"
+        'name = "my-demo-app"\n'
+        'version = "1.2.3"\n'
+        f"source = {source_expr}\n",
+        encoding="utf-8",
+    )
+
+    assert sync_uv_lock_version(pyproject, "1.2.4") == lock
+    parsed = tomllib.loads(lock.read_text(encoding="utf-8"))
+    assert parsed["package"][0]["version"] == "1.2.3"
+    assert parsed["package"][1]["version"] == "1.2.4"
+
+
+def test_sync_uv_lock_version_rejects_missing_or_duplicate_local_package(tmp_path: Path) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "demo"\nversion = "1.0.1"\n', encoding="utf-8")
+    lock = tmp_path / "uv.lock"
+    original_missing = (
+        "version = 1\n\n"
+        "[[package]]\n"
+        'name = "demo"\n'
+        'version = "1.0.0"\n'
+        'source = { registry = "https://pypi.org/simple" }\n'
+    )
+    lock.write_text(original_missing, encoding="utf-8")
+
+    with pytest.raises(VersionFileError, match="expected 1 local root package"):
+        sync_uv_lock_version(pyproject, "1.0.1")
+    assert lock.read_text(encoding="utf-8") == original_missing
+
+    original_duplicate = (
+        "version = 1\n\n"
+        "[[package]]\n"
+        'name = "demo"\n'
+        'version = "1.0.0"\n'
+        'source = { virtual = "." }\n\n'
+        "[[package]]\n"
+        'name = "demo"\n'
+        'version = "1.0.0"\n'
+        'source = { editable = "." }\n'
+    )
+    lock.write_text(original_duplicate, encoding="utf-8")
+
+    with pytest.raises(VersionFileError, match="expected 1 local root package"):
+        sync_uv_lock_version(pyproject, "1.0.1")
+    assert lock.read_text(encoding="utf-8") == original_duplicate
+
+
+def test_sync_uv_lock_version_rejects_corrupted_lock_file(tmp_path: Path) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "demo"\nversion = "1.0.1"\n', encoding="utf-8")
+    lock = tmp_path / "uv.lock"
+    lock.write_text("[[package]\nbroken", encoding="utf-8")
+
+    with pytest.raises(VersionFileError, match="cannot parse TOML"):
+        sync_uv_lock_version(pyproject, "1.0.1")
+
+
+def test_sync_uv_lock_version_skips_registry_package_with_same_name(tmp_path: Path) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "demo"\nversion = "2.0.1"\n', encoding="utf-8")
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        "version = 1\n\n"
+        "[[package]]\n"
+        'name = "demo"\n'
+        'version = "2.0.0"\n'
+        'source = { registry = "https://pypi.org/simple" }\n\n'
+        "[[package]]\n"
+        'name = "demo"\n'
+        'version = "2.0.0"\n'
+        'source = { virtual = "." }\n',
+        encoding="utf-8",
+    )
+
+    assert sync_uv_lock_version(pyproject, "2.0.1") == lock
+    parsed = tomllib.loads(lock.read_text(encoding="utf-8"))
+    assert parsed["package"][0]["version"] == "2.0.0"
+    assert parsed["package"][1]["version"] == "2.0.1"
 
 
 SKILL = SKILL_DIR / "SKILL.md"

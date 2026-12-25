@@ -87,9 +87,19 @@ def _apply(release: ModuleType, repo: Path, version: str, date: datetime.date) -
     files = list(plan["version_files"])
     for name in files:
         release.provider_for(repo / name).write(repo / name, assembled.version)
+    synced_locks: list[str] = []
+    for name in files:
+        target = repo / name
+        if target.name != "pyproject.toml":
+            continue
+        lock_path = release.sync_uv_lock_version(target, assembled.version)
+        if lock_path is not None:
+            relative = lock_path.relative_to(repo).as_posix()
+            if relative not in synced_locks:
+                synced_locks.append(relative)
     return {
         "version": assembled.version,
-        "changed": [plan["changelog"], *files],
+        "changed": [plan["changelog"], *files, *synced_locks],
         "removed": list(assembled.removed),
     }
 

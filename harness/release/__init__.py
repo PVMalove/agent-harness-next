@@ -39,6 +39,7 @@ from .versions import (
     detect_version_files,
     provider_for,
     resolve_version_files,
+    sync_uv_lock_version,
 )
 
 __all__ = [
@@ -77,6 +78,7 @@ __all__ = [
     "provider_for",
     "read_fragments",
     "resolve_version_files",
+    "sync_uv_lock_version",
     "validate_fragment",
     "write_fragment",
 ]
