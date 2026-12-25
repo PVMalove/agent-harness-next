@@ -99,7 +99,7 @@ describe("the Orchestration route", () => {
     expect(cards[0]!.querySelector(".ds-orch-kpi-value")?.textContent).toBe("3");
     expect(cards[2]!.querySelector(".ds-orch-kpi-value")?.textContent).toBe("2");
     const labels = [...document.querySelectorAll("#orch-tabs .ds-pipe-label")].map((label) => label.textContent);
-    expect(labels).toEqual(["Конвейер", "Поток и качество", "Runtime", "Контейнеры и маршрут", "Решения и recovery"]);
+    expect(labels).toEqual(["Конвейер", "Поток и качество", "Runtime", "Контейнеры и маршрут", "Решения и recovery", "Логи"]);
     const badges = [...document.querySelectorAll("#orch-tabs .ds-pipe-badge")].map((badge) => badge.textContent);
     expect(badges).toEqual(["2", "0"]);
     // No legacy orchestration class is left on the page.
@@ -358,6 +358,7 @@ describe("the Orchestration route", () => {
       "Runtime",
       "Containers and route",
       "Decisions and recovery",
+      "Logs",
     ]);
     openTab("Runtime");
     expect(content()).toContain("Ledger lock held: report submit");

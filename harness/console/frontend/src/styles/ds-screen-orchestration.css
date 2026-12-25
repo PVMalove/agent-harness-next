@@ -397,6 +397,57 @@
 .ds-orch-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 7px; flex: none; }
 .ds-orch-jobs { flex: none; background: none; }
 
+/* Logs tab (ADR 0056) */
+.ds-orch-logs { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.ds-orch-logs-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; flex: none; padding: 7px 12px; border-radius: 12px; background: var(--ds-surface); box-shadow: var(--ds-shadow); font-size: var(--ds-fs-1); }
+.ds-orch-logs-state,
+.ds-orch-logs-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ds-orch-logs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
+.ds-orch-log-input { min-width: 112px; max-width: 170px; flex: 1 1 120px; min-height: 26px; padding: 3px 7px; font-size: var(--ds-fs-1); }
+.ds-orch-log-search { min-width: 180px; max-width: 280px; flex: 2 1 200px; }
+.ds-orch-stage-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: none; padding: 6px 11px; border-radius: 11px; background: var(--ds-surface); box-shadow: var(--ds-shadow); font-size: var(--ds-fs-1); }
+.ds-orch-stage-items { display: flex; flex-wrap: wrap; gap: 5px; }
+.ds-orch-stage-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--ds-raised); color: var(--ds-fg); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-orch-stage-chip[data-status="ok"] { background: var(--ds-ok-bg); color: var(--ds-ok); }
+.ds-orch-stage-chip[data-status="warn"] { background: var(--ds-warn-bg); color: var(--ds-warn); }
+.ds-orch-stage-chip[data-status="error"] { background: var(--ds-err-bg); color: var(--ds-err); }
+.ds-orch-stage-chip[data-status="running"] { background: var(--ds-info-bg); color: var(--ds-info); }
+.ds-orch-stage-unknown { display: inline-flex; align-items: center; gap: 6px; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-orch-logs-grid { display: grid; grid-template-columns: minmax(210px, 260px) minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.ds-orch-saga-pane,
+.ds-orch-stream-pane { min-height: 0; }
+.ds-orch-saga-list { display: flex; flex-direction: column; gap: 5px; flex: 1 1 0; }
+.ds-orch-saga-node { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 9px; border: 1.5px solid transparent; border-radius: 9px; background: var(--ds-raised); color: var(--ds-fg); font: inherit; font-size: var(--ds-fs-1); text-align: left; cursor: pointer; }
+.ds-orch-saga-node:hover { border-color: var(--ds-line-strong); }
+.ds-orch-saga-node.ds-orch-on { border-color: var(--ds-fg); background: var(--ds-surface); }
+.ds-orch-saga-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.ds-orch-saga-head > .ds-orch-faint { margin-left: auto; }
+.ds-orch-saga-steps { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-fs-1); }
+.ds-orch-log-list { display: flex; flex-direction: column; gap: 4px; flex: 1 1 0; }
+.ds-orch-log-row { display: flex; flex-direction: column; gap: 5px; padding: 6px 9px; border-radius: 8px; background: var(--ds-raised); font-size: var(--ds-fs-1); }
+.ds-orch-log-bold { background: var(--ds-err-bg); }
+.ds-orch-log-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.ds-orch-log-time { flex: none; }
+.ds-orch-log-lvl { flex: none; font-weight: 600; }
+.ds-orch-log-lvl[data-tone="muted"] { color: var(--ds-muted); }
+.ds-orch-log-lvl[data-tone="info"] { color: var(--ds-info); }
+.ds-orch-log-lvl[data-tone="warn"] { color: var(--ds-warn); }
+.ds-orch-log-lvl[data-tone="err"] { color: var(--ds-err); }
+.ds-orch-log-lvl[data-bold="true"] { font-weight: 700; }
+.ds-orch-log-role { flex: none; font-weight: 600; color: var(--ds-muted); }
+.ds-orch-log-role[data-role="architect"] { color: var(--ds-role-architect); }
+.ds-orch-log-role[data-role="developer"] { color: var(--ds-role-developer); }
+.ds-orch-log-role[data-role="code-review"] { color: var(--ds-role-code-review); }
+.ds-orch-log-role[data-role="qa"] { color: var(--ds-role-qa); }
+.ds-orch-log-role[data-role="publish"] { color: var(--ds-role-publish); }
+.ds-orch-log-role[data-role="verification"] { color: var(--ds-role-verification); }
+.ds-orch-log-src { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-orch-log-msg { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.ds-orch-log-row-actions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+.ds-orch-log-detail { display: flex; flex-direction: column; gap: 5px; padding-top: 5px; border-top: 1px solid var(--ds-line); }
+.ds-orch-log-pre { margin: 0; padding: 7px 9px; border-radius: 7px; background: var(--ds-surface); overflow-x: auto; font-size: var(--ds-fs-1); }
+.ds-orch-log-exc { color: var(--ds-err); background: var(--ds-err-bg); }
+
 /* Narrow windows: the page scrolls, the grids stack */
 @media (max-width: 1180px) {
   .ds-orch-kpis,
@@ -408,7 +459,8 @@
 }
 @media (max-width: 900px) {
   .ds-orch-main,
-  .ds-orch-even { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .ds-orch-even,
+  .ds-orch-logs-grid { grid-template-columns: minmax(0, 1fr); flex: none; }
   .ds-orch-flow { flex: none; }
   .ds-orch-topo { min-height: 0; overflow-x: auto; }
   .ds-orch-topo-svg { min-width: 760px; height: auto; }

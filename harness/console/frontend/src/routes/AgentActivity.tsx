@@ -15,6 +15,7 @@ import type { RunRequest } from "../commands/CommandPanel";
 import { DecisionPanel } from "../decisions/DecisionPanel";
 import { Loading, PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
+import { href } from "../navigation";
 import { useScreen } from "../screens/useScreen";
 import { ActivityStats, ActivityTimeline } from "../steps/ActivityViews";
 import type { DeleteTarget, SessionStatus } from "../steps/ActivityViews";
@@ -97,6 +98,22 @@ export function AgentActivity() {
     ledger.refresh(true);
   };
   const prState = session ? (ledger.data?.ledger.batches.find((item) => item.batch_id === session.batch_id)?.pr_state ?? null) : null;
+  const correlationFromQuery = params.get("correlation_id");
+  const correlationFromSteps = (() => {
+    if (correlationFromQuery) return correlationFromQuery;
+    for (const { step } of steps) {
+      if (step.origin !== "agent") continue;
+      const match = /\b(?:correlation_id|corr)=([A-Za-z0-9._:-]+)/.exec(step.text);
+      if (match?.[1]) return match[1];
+    }
+    return null;
+  })();
+  const logsQuery = new URLSearchParams({ tab: "logs" });
+  const logsBatch = batch ?? session?.batch_id ?? null;
+  if (logsBatch) logsQuery.set("batch", logsBatch);
+  if (session?.dispatch_id) logsQuery.set("dispatch_id", session.dispatch_id);
+  if (correlationFromSteps) logsQuery.set("correlation_id", correlationFromSteps);
+  const logsHref = `${href("orchestration")}?${logsQuery.toString()}`;
   const tabs = [
     { id: "overview", label: tabLabel("Обзор") },
     { id: "timeline", label: t("Таймлайн") },
@@ -110,6 +127,9 @@ export function AgentActivity() {
         actions={
           <>
             <PipeTabs id="work" label={section("Ход работы")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
+            <a className="ds-btn" id="work-open-logs" href={logsHref}>
+              {t("Логи")}
+            </a>
             <RefreshButton className="ds-btn" id="work-refresh" onClick={refresh}>
               {" "}{t("Обновить")}
             </RefreshButton>
