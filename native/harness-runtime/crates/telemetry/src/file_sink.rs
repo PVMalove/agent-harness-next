@@ -56,13 +56,14 @@ pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<bool> {
     }
 
     let meta = fs::symlink_metadata(dir)?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return Ok(false);
-    }
+    let is_safe_dir = !meta.file_type().is_symlink() && meta.file_type().is_dir();
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if !is_safe_dir {
+            return Ok(false);
+        }
         let euid = nix::unistd::geteuid().as_raw();
         if meta.uid() != euid {
             return Ok(false);
@@ -70,9 +71,13 @@ pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<bool> {
         if meta.mode() & 0o777 != 0o700 {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
         }
+        Ok(true)
     }
 
-    Ok(true)
+    #[cfg(not(unix))]
+    {
+        Ok(is_safe_dir)
+    }
 }
 
 /// True when `path` does not exist or is a regular non-symlink file owned by the current user.
@@ -82,17 +87,16 @@ pub(crate) fn is_safe_regular_target(path: &Path) -> io::Result<bool> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(true),
         Err(err) => return Err(err),
     };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Ok(false);
-    }
+    let is_regular = !meta.file_type().is_symlink() && meta.file_type().is_file();
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if meta.uid() != nix::unistd::geteuid().as_raw() {
-            return Ok(false);
-        }
+        Ok(is_regular && meta.uid() == nix::unistd::geteuid().as_raw())
     }
-    Ok(true)
+    #[cfg(not(unix))]
+    {
+        Ok(is_regular)
+    }
 }
 
 /// Open a regular file safely with `O_NOFOLLOW` and mode `0o600` on Unix.
