@@ -198,3 +198,16 @@ def classify_runtime_failure(failure: Mapping[str, object] | None) -> JsonObject
     return classify(
         failure.get("error"), failure.get("message"), failure.get("details")
     )
+
+
+def is_platform_infrastructure_failure(*texts: object) -> bool:
+    """Return True only when ``texts`` indicate an infrastructure failure, never a code defect."""
+    return classify(*texts) is not None
+
+
+def classify_for_platform_breaker(*texts: object) -> JsonObject | None:
+    """Return structured infrastructure classification for ``platform_breaker``, or ``None``."""
+    classified = classify(*texts)
+    if classified is None:
+        return None
+    return {**classified, "is_infrastructure": True}

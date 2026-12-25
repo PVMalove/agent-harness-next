@@ -49,6 +49,7 @@
 //! has no live member) or 1 (not delivered; the reason on stderr). Other platforms refuse it with
 //! 2.
 
+mod autopilot;
 #[cfg(unix)]
 mod autostart;
 
@@ -585,6 +586,12 @@ fn serve(args: &Args) -> Result<(), Failure> {
         "startup reconciliation of executions and saga_steps completed"
     );
     server.supervisor().start(Arc::clone(&stop));
+    let mut autopilot_daemon =
+        autopilot::AutopilotDaemon::maybe_start(&args.repo, &state_dir, Arc::clone(&stop))
+            .map_err(|err| {
+                stop.store(true, Ordering::Relaxed);
+                Failure::Refused(Report::new(err.code, err.message, err.remedy))
+            })?;
     let ready = json!({
         "status": "ready",
         "socket": server.paths().socket,
@@ -592,6 +599,10 @@ fn serve(args: &Args) -> Result<(), Failure> {
         "repo_id": server.paths().repo_id,
     });
     write_stdout_line(ready).map_err(|err| {
+        stop.store(true, Ordering::Relaxed);
+        if let Some(daemon) = autopilot_daemon.as_mut() {
+            daemon.join();
+        }
         Failure::Refused(Report::new(
             ErrorCode::Internal,
             format!("cannot report readiness: {err}"),
@@ -599,9 +610,12 @@ fn serve(args: &Args) -> Result<(), Failure> {
         ))
     })?;
     let served = server.serve_until(&stop);
-    // The periodic reconcile ends with the accept loop, also when a `shutdown` or the lifetime of
-    // an owned runtime ended it without the signal.
+    // The periodic reconcile and autopilot daemon end with the accept loop, also when a `shutdown`
+    // or the lifetime of an owned runtime ended it without the signal.
     stop.store(true, Ordering::Relaxed);
+    if let Some(daemon) = autopilot_daemon.as_mut() {
+        daemon.join();
+    }
     served.map_err(|err| {
         Failure::Failed(Report::new(
             ErrorCode::Internal,

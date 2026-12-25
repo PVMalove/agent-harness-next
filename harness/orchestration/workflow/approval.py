@@ -34,20 +34,28 @@ from harness.orchestration.core.utils import (
 from harness.orchestration.core.utils import sealed as sealed
 
 AUTO_POLICY = "auto"
+AUTO_PILOT_POLICY = "auto_pilot"
+AUTO_POLICIES = frozenset({AUTO_POLICY, AUTO_PILOT_POLICY})
 AUTO_APPROVER = f"policy:{AUTO_POLICY}"
 # The approver of `batch mark-delete --after-merge`: the merge into the base branch (ADR 0048).
 AFTER_MERGE_APPROVER = "policy:after-merge"
 
 
 def auto_configured(config: JsonObject, batch: JsonObject) -> bool:
-    """Whether both the project config and the batch plan chose ``approval_policy: auto``.
+    """Whether both the project config and the batch plan chose ``auto`` or ``auto_pilot``.
 
-    A batch planned under another policy keeps it, and a project that left ``auto`` stops
-    approving by policy, so both must agree (issue #643).
+    A batch planned under another policy keeps it, and a project that left the policy stops
+    approving by policy, so both must agree (issue #643, #1596).
     """
+    policy = config.get("approval_policy")
+    return policy in AUTO_POLICIES and batch.get("approval_policy") == policy
+
+
+def is_auto_pilot(config: JsonObject, batch: JsonObject) -> bool:
+    """Whether both the project config and the batch plan chose ``approval_policy: auto_pilot``."""
     return (
-        config.get("approval_policy") == AUTO_POLICY
-        and batch.get("approval_policy") == AUTO_POLICY
+        config.get("approval_policy") == AUTO_PILOT_POLICY
+        and batch.get("approval_policy") == AUTO_PILOT_POLICY
     )
 
 

@@ -127,7 +127,7 @@ def run_qa(args: argparse.Namespace) -> JsonObject:
         return result
     if _auto_accept_policy(current, batch, dispatch, report) not in {
         "low_risk",
-        "auto",
+        *approval.AUTO_POLICIES,
     }:
         return result
     decided = decide_batch(
@@ -154,3 +154,26 @@ def qa_status(args: argparse.Namespace) -> JsonObject:
 
 def clear_qa_lease(args: argparse.Namespace) -> JsonObject:
     return qa_lane.clear_stale_lease(args, _ops())
+
+
+def qa_failure_observation(
+    *,
+    batch_id: str,
+    ticket_id: str,
+    output: str,
+    timestamp_secs: float = 0.0,
+) -> JsonObject | None:
+    """Classify a QA failure for the cross-batch ``platform_breaker``, ignoring code defects."""
+    from harness.orchestration.workflow import failure_classifier
+
+    classified = failure_classifier.classify_for_platform_breaker(output)
+    if classified is None:
+        return None
+    return {
+        "batch_id": batch_id,
+        "ticket_id": ticket_id,
+        "category": classified["category"],
+        "reason": classified["matched"],
+        "is_infrastructure": True,
+        "timestamp_secs": timestamp_secs,
+    }
