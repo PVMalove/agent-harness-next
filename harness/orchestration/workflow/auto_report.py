@@ -484,7 +484,15 @@ def auto_report(args: argparse.Namespace) -> JsonObject:
 def build_stage_strip(stage_events: Iterable[JsonObject]) -> JsonObject:
     """Summarize stage events; returns ``known: False`` when no stage events exist."""
     buckets: dict[str, dict[str, object]] = {}
-    rank = {"failed": 3, "compensating": 2, "compensated": 2, "running": 1, "pending": 1}
+    rank = {
+        "failed": 4,
+        "compensating": 3,
+        "compensated": 3,
+        "completed": 2,
+        "skipped": 2,
+        "running": 1,
+        "pending": 1,
+    }
     for event in stage_events:
         if not isinstance(event, dict):
             continue
