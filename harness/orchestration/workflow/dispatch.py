@@ -367,7 +367,7 @@ def _milestones(
     route = routing.get("route") if isinstance(routing, dict) else None
     crossed = {
         "publish": purpose == "publish",
-        "qa": role == "qa" and policy not in {"low_risk", "auto"},
+        "qa": role == "qa" and policy not in {"low_risk", *approvals.AUTO_POLICIES},
         "risk-trigger": bool(risk and risk.get("matched_triggers")),
         "risk-reassessment-required": bool(batch.get("risk_reassessment_required")),
         "bypass-rerun": route == "bypass-rerun",
@@ -431,11 +431,12 @@ def _dispatch_approval_mode(
         if batch.get("manual_recovery") and not resumed
         else batch.get("approval_policy", _approval_policy(config))
     )
-    if policy == approvals.AUTO_POLICY:
+    if policy in approvals.AUTO_POLICIES:
         if not resumed:
+            stop = batch.get("auto_stop") or {}
             raise CoordinatorError(
                 "the automatic path of this batch stopped "
-                f"({batch['auto_stop']['category']}: {batch['auto_stop']['reason']}), so this "
+                f"({stop.get('category', 'unknown')}: {stop.get('reason', 'unknown')}), so this "
                 "transition requires --approved-by and --approved-at",
                 remedy="show the final auto report (batch auto-report) to a human; every later "
                 "step of this batch needs --approved-by and --approved-at",

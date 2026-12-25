@@ -424,10 +424,10 @@ def auto_report(args: argparse.Namespace) -> JsonObject:
             }
         if (
             "auto_report" not in batch
-            and batch.get("approval_policy") != approvals.AUTO_POLICY
+            and batch.get("approval_policy") not in approvals.AUTO_POLICIES
         ):
             raise CoordinatorError(
-                "batch auto-report applies only to a batch planned under approval_policy auto",
+                "batch auto-report applies only to a batch planned under approval_policy auto or auto_pilot",
                 remedy="render this batch's evidence with batch decision-packet",
             )
         found = (
@@ -453,7 +453,7 @@ def auto_report(args: argparse.Namespace) -> JsonObject:
             == batch.get("auto_report", {}).get("stop")
         )
         if "auto_report" in batch and (not events or current_pause):
-            return {
+            envelope: JsonObject = {
                 "batch_id": batch["batch_id"],
                 "recorded": True,
                 "report": batch["auto_report"],
@@ -462,8 +462,11 @@ def auto_report(args: argparse.Namespace) -> JsonObject:
                 "state": batch["state"],
                 "abandoned": batch.get("abandoned"),
             }
+            if batch.get("approval_policy") == approvals.AUTO_PILOT_POLICY:
+                envelope.update(_autopilot_envelope(batch))
+            return envelope
         report = live(repo, root, config, batch, None)
-    return {
+    envelope = {
         "batch_id": batch["batch_id"],
         "recorded": False,
         "report": report,
@@ -472,4 +475,93 @@ def auto_report(args: argparse.Namespace) -> JsonObject:
         "historical_report": batch.get("auto_report"),
         "state": batch["state"],
         "abandoned": batch.get("abandoned"),
+    }
+    if batch.get("approval_policy") == approvals.AUTO_PILOT_POLICY:
+        envelope.update(_autopilot_envelope(batch))
+    return envelope
+
+
+def build_stage_strip(stage_events: Iterable[JsonObject]) -> JsonObject:
+    """Summarize stage events; returns ``known: False`` when no stage events exist."""
+    buckets: dict[str, dict[str, object]] = {}
+    rank = {
+        "failed": 4,
+        "compensating": 3,
+        "compensated": 3,
+        "completed": 2,
+        "skipped": 2,
+        "running": 1,
+        "pending": 1,
+    }
+    for event in stage_events:
+        if not isinstance(event, dict):
+            continue
+        stage = event.get("stage") or event.get("step_name")
+        if not isinstance(stage, str) or not stage.strip():
+            continue
+        status = str(event.get("status") or event.get("state") or "unknown")
+        ts = event.get("timestamp") or event.get("updated_at")
+        bucket = buckets.get(stage)
+        if bucket is None:
+            buckets[stage] = {
+                "stage": stage,
+                "status": status,
+                "count": 1,
+                "last_timestamp": ts if isinstance(ts, str) else None,
+            }
+        else:
+            if rank.get(status, 0) > rank.get(str(bucket["status"]), 0):
+                bucket["status"] = status
+            raw_count = bucket["count"]
+            bucket["count"] = (raw_count if isinstance(raw_count, int) else 0) + 1
+            if isinstance(ts, str) and ts:
+                bucket["last_timestamp"] = ts
+    if not buckets:
+        return {"known": False, "stages": [], "reason": "no_stage_events"}
+    return {"known": True, "stages": list(buckets.values())}
+
+
+def build_autopilot_report(
+    batch: JsonObject,
+    *,
+    saga_id: str | None = None,
+    correlation_id: str | None = None,
+    stage_events: Iterable[JsonObject] = (),
+    audit_events: Iterable[JsonObject] = (),
+) -> JsonObject:
+    """Build the ``auto_pilot`` observability envelope without altering ``AUTO_REPORT_FIELDS``."""
+    resolved_saga_id = saga_id or batch.get("saga_id")
+    resolved_corr_id = correlation_id or batch.get("correlation_id")
+    strip = build_stage_strip(stage_events)
+    autopilot_audit = [
+        event
+        for event in audit_events
+        if isinstance(event, dict)
+        and event.get("action") in {"autopilot-stop", "autopilot-breaker", "saga-pivot"}
+    ]
+    return {
+        "batch_id": batch.get("batch_id"),
+        "saga_id": resolved_saga_id if isinstance(resolved_saga_id, str) else None,
+        "correlation_id": resolved_corr_id if isinstance(resolved_corr_id, str) else None,
+        "stage_strip": strip,
+        "autopilot_audit": autopilot_audit,
+    }
+
+
+def _autopilot_envelope(batch: JsonObject) -> JsonObject:
+    events = batch.get("stage_events")
+    stage_events = events if isinstance(events, list) else []
+    audit_records = batch.get("autopilot_audit")
+    audit_events = audit_records if isinstance(audit_records, list) else []
+    return {
+        "saga_id": batch.get("saga_id"),
+        "correlation_id": batch.get("correlation_id"),
+        "stage_strip": build_stage_strip(stage_events),
+        "autopilot_audit": [
+            item
+            for item in audit_events
+            if isinstance(item, dict)
+            and item.get("action")
+            in {"autopilot-stop", "autopilot-breaker", "saga-pivot"}
+        ],
     }
