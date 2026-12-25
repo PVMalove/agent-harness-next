@@ -515,3 +515,137 @@ def test_unenforced_restrictions_binding_report_history_and_legacy_auto_report()
     )
     history_entries = cast(list[JsonObject], flow_batch["flow_state"]["history"])
     assert history_entries[-1]["unenforced_restrictions"] == warnings
+
+
+@pytest.mark.parametrize("runtime", ["codex", "gemini", "antigravity"])
+def test_unqualified_agent_dependency_stops_non_discovering_runtimes(runtime: str) -> None:
+    tools = ["Read", "Bash"]
+    result = role_compatibility.evaluate(
+        role_name="auditor",
+        role_manifest={
+            "name": "auditor",
+            "mode": "read-only",
+            "tools": tools,
+            "required_resources": ["a1"],
+        },
+        role_source="project",
+        runtime=runtime,
+        transport="external",
+        allowed_tools=tools,
+        profile_resources=[("agent", "a1"), ("agent", "opt")],
+    )
+    assert any("does not discover .claude/agents" in err for err in result.hard_errors)
+    agent_warnings = [
+        item["restriction"]
+        for item in result.unenforced_restrictions
+        if item["code"] == "resource-kind-not-discovered"
+    ]
+    assert agent_warnings == ["agents:opt"]
+
+
+def test_unqualified_agent_dependency_allowed_on_claude_and_kind_mismatch_still_fails() -> None:
+    tools = ["Read", "Bash"]
+    claude_result = role_compatibility.evaluate(
+        role_name="auditor",
+        role_manifest={
+            "name": "auditor",
+            "mode": "read-only",
+            "tools": tools,
+            "required_resources": ["a1"],
+        },
+        role_source="project",
+        runtime="claude",
+        transport="external",
+        allowed_tools=tools,
+        profile_resources=[("agent", "a1")],
+    )
+    assert claude_result.hard_errors == ()
+    assert "resource-kind-not-discovered" not in _codes(claude_result)
+
+    mismatch = role_compatibility.evaluate(
+        role_name="auditor",
+        role_manifest={
+            "name": "auditor",
+            "mode": "read-only",
+            "tools": tools,
+            "required_resources": ["skill:a1"],
+        },
+        role_source="project",
+        runtime="codex",
+        transport="external",
+        allowed_tools=tools,
+        profile_resources=[("agent", "a1")],
+    )
+    assert any("has kind 'agent'" in err for err in mismatch.hard_errors)
+
+
+def test_preflight_dispatch_converts_contract_error_from_resolve_allowed_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+    from contextlib import nullcontext
+
+    from harness.orchestration.workflow import dispatch
+
+    manifest: JsonObject = {"name": "auditor", "mode": "read-only", "tools": ["Read", "Bash"]}
+    config: JsonObject = {
+        "provider_profiles": {
+            "p": {"capabilities": ["backend-development"], "fallback": [], "known_limitations": []}
+        },
+        "assignment_plans": {
+            "auditor": {"runtimes": {"claude": {"profiles": ["p"], "model": "m", "effort": "high"}}}
+        },
+        "tool_policy": {"roles": {"auditor": ["Read", "Bash", "Edit"]}},
+        "concurrency_budget": 1,
+        "verification_commands": ["make lint"],
+    }
+    batch: JsonObject = {
+        "batch_id": "batch-1",
+        "ticket": "#1170",
+        "branch": "feature/issue-1170-x",
+        "worktree": str(tmp_path),
+        "base_commit": "a" * 40,
+        "state": "awaiting-approval",
+        "dispatches": [],
+    }
+
+    class _Prepared:
+        def to_dict(self) -> JsonObject:
+            return {"ok": True}
+
+    monkeypatch.setattr(dispatch, "_repo", lambda _args: tmp_path)
+    monkeypatch.setattr(dispatch, "_state_root", lambda _args, _repo: tmp_path)
+    monkeypatch.setattr(core_config, "_config", lambda _repo: config)
+    monkeypatch.setattr(dispatch, "_configured", lambda _repo: True)
+    monkeypatch.setattr(dispatch, "_ledger_lock", lambda _ledger: nullcontext())
+    monkeypatch.setattr(dispatch, "_load_batch", lambda _root, _batch: batch)
+    monkeypatch.setattr(dispatch, "_validate_batch_integrity", lambda _root, _batch: None)
+    monkeypatch.setattr(dispatch, "_current_developer_candidate", lambda _r, _rt, _b: None)
+    monkeypatch.setattr(dispatch, "_integration_ref", lambda _r, _b: "main")
+    monkeypatch.setattr(dispatch, "_latest_context_package", lambda _root, _batch: None)
+    monkeypatch.setattr(
+        dispatch, "_dispatch_verification_commands", lambda *_a, **_kw: ["make lint"]
+    )
+    monkeypatch.setattr(dispatch, "require_accepted_verification_commands", lambda *_a, **_kw: None)
+    monkeypatch.setattr(dispatch, "prepare_dispatch", lambda *_a, **_kw: _Prepared())
+    monkeypatch.setattr(core_config, "_role_with_source", lambda _r, _n: (manifest, "project"))
+    monkeypatch.setattr(
+        dispatch,
+        "_resolve_assignment",
+        lambda *_a, **_kw: (None, None, None, None, None, "external", "claude"),
+    )
+
+    args = argparse.Namespace(
+        repo=str(tmp_path),
+        batch="batch-1",
+        role="auditor",
+        purpose="work",
+        runtime="claude",
+        model=None,
+        effort=None,
+        candidate_commit=None,
+        worktree=None,
+    )
+    with pytest.raises(CoordinatorError, match="exceeds manifest tools") as exc_info:
+        dispatch.preflight_dispatch(args)
+    assert exc_info.value.remedy
