@@ -1630,9 +1630,11 @@ def assess_retry_safety(
             evidence=dict(ev),
         )
 
-    st = status if isinstance(status, Mapping) else {}
-    rf = st.get("runtime_failure") if isinstance(st.get("runtime_failure"), Mapping) else {}
-    exec_obj = st.get("execution") if isinstance(st.get("execution"), Mapping) else {}
+    st: Mapping[str, object] = status if isinstance(status, Mapping) else {}
+    raw_rf = st.get("runtime_failure")
+    rf: Mapping[str, object] = raw_rf if isinstance(raw_rf, Mapping) else {}
+    raw_exec = st.get("execution")
+    exec_obj: Mapping[str, object] = raw_exec if isinstance(raw_exec, Mapping) else {}
 
     # 1. Live/unknown worker or unfinished/lost execution.
     if st.get("state") in LIVE_DISPATCH_STATES:
@@ -1682,8 +1684,10 @@ def assess_retry_safety(
 
     # 4. QA stages / failure domain ambiguity.
     rep = report if isinstance(report, Mapping) else None
-    qa_stages = rep.get("qa_stages") if rep and isinstance(rep.get("qa_stages"), Mapping) else {}
-    diagnosis = qa_stages.get("diagnosis") if isinstance(qa_stages.get("diagnosis"), Mapping) else {}
+    raw_qa = rep.get("qa_stages") if rep is not None else None
+    qa_stages: Mapping[str, object] = raw_qa if isinstance(raw_qa, Mapping) else {}
+    raw_diag = qa_stages.get("diagnosis")
+    diagnosis: Mapping[str, object] = raw_diag if isinstance(raw_diag, Mapping) else {}
     diag_category = diagnosis.get("category") or qa_stages.get("diagnosis_category")
     if qa_stages.get("code_checks_started") == "unknown":
         return deny(
@@ -1697,7 +1701,10 @@ def assess_retry_safety(
             "qa_stages diagnosis category is 'unknown'",
             diagnosis_category="unknown",
         )
-    rep_failure = rep.get("failure") if rep and isinstance(rep.get("failure"), Mapping) else {}
+    raw_rep_failure = rep.get("failure") if rep is not None else None
+    rep_failure: Mapping[str, object] = (
+        raw_rep_failure if isinstance(raw_rep_failure, Mapping) else {}
+    )
     failure_domain = rep_failure.get("domain") or st.get("failure_domain")
     if failure_domain in _AMBIGUOUS_FAILURE_DOMAINS:
         return deny(
@@ -1744,9 +1751,12 @@ def assess_retry_safety(
             return deny("dirty-worktree", exc.message, ambiguous=True)
 
     # 8. Budget limits.
-    contract = batch.get("flow_contract") if isinstance(batch.get("flow_contract"), Mapping) else {}
-    state = batch.get("flow_state") if isinstance(batch.get("flow_state"), Mapping) else {}
-    stages = contract.get("stages") if isinstance(contract.get("stages"), Mapping) else {}
+    raw_contract = batch.get("flow_contract")
+    contract: Mapping[str, object] = raw_contract if isinstance(raw_contract, Mapping) else {}
+    raw_state = batch.get("flow_state")
+    state: Mapping[str, object] = raw_state if isinstance(raw_state, Mapping) else {}
+    raw_stages = contract.get("stages")
+    stages: Mapping[str, object] = raw_stages if isinstance(raw_stages, Mapping) else {}
     stage_id = target_stage or current_stage_id(batch)
     max_infra = (
         core_config._attention_policy(cast(JsonObject, config))["max_infrastructure_retries"]
@@ -1795,14 +1805,20 @@ def assess_retry_safety(
     # Safe 2: Explicit graph transition on['changes_requested'] on clean completed report.
     if report_outcome == "completed" and isinstance(stage_id, str) and stage_id in stages:
         stage_def = stages[stage_id]
-        on_map = stage_def.get("on") if isinstance(stage_def, Mapping) else {}
-        next_target = on_map.get("changes_requested") if isinstance(on_map, Mapping) else None
+        raw_on = stage_def.get("on") if isinstance(stage_def, Mapping) else None
+        on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}
+        next_target = on_map.get("changes_requested")
         if isinstance(next_target, str) and next_target in stages:
-            visits = state.get("visits") if isinstance(state.get("visits"), Mapping) else {}
-            used = int(visits.get(next_target, 0))
+            raw_visits = state.get("visits")
+            visits: Mapping[str, object] = raw_visits if isinstance(raw_visits, Mapping) else {}
+            raw_used = visits.get(next_target, 0)
+            used = raw_used if isinstance(raw_used, int) and not isinstance(raw_used, bool) else 0
             limit = effective_limit(cast(Mapping[str, object], stages[next_target]))
-            total = int(state.get("total_transitions", 0))
-            budget = total_transition_budget(cast(Mapping[str, object], contract))
+            raw_total = state.get("total_transitions", 0)
+            total = (
+                raw_total if isinstance(raw_total, int) and not isinstance(raw_total, bool) else 0
+            )
+            budget = total_transition_budget(contract)
             if used + 1 <= limit and total + 1 <= budget:
                 return RetrySafetyVerdict(
                     safe=True,

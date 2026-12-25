@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.orchestration.core.utils import CoordinatorError
+from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger import (
     BatchRecord,
     DispatchStatusRecord,
@@ -169,7 +169,7 @@ def _seed_state(repo: Path) -> Path:
     return root
 
 
-def _create_flow_batch(repo: Path, wt: Path, flow: str = "implicit_block") -> dict[str, object]:
+def _create_flow_batch(repo: Path, wt: Path, flow: str = "implicit_block") -> JsonObject:
     created = batch_workflow.create_batch(
         argparse.Namespace(
             repo=str(repo),
@@ -214,7 +214,7 @@ def _create_flow_batch(repo: Path, wt: Path, flow: str = "implicit_block") -> di
     return created
 
 
-def _dispatch_role(repo: Path, batch_id: str, role: str) -> dict[str, object]:
+def _dispatch_role(repo: Path, batch_id: str, role: str) -> JsonObject:
     proposal = dispatch_workflow.create_dispatch(
         argparse.Namespace(
             repo=str(repo),

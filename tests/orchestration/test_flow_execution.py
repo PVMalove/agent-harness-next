@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 
 from harness.orchestration.core import config as core_config
-from harness.orchestration.core.utils import CoordinatorError
+from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger import (
     BatchRecord,
     LifecycleLedger,
@@ -845,9 +845,9 @@ def test_crlf_skill_frontmatter_is_accepted_on_pin() -> None:
     assert (name, description) == ("alpha", "Windows CRLF skill.")
 
 
-def _latest_audit_decision(root: Path, batch_id: str, decision_name: str) -> dict[str, object]:
+def _latest_audit_decision(root: Path, batch_id: str, decision_name: str) -> JsonObject:
     audit_dir = ledger_ops._records_root(root) / "audit"
-    matches: list[dict[str, object]] = []
+    matches: list[JsonObject] = []
     for path in sorted(audit_dir.glob("*.json")):
         rec = json.loads(path.read_text(encoding="utf-8"))
         details = rec.get("details")

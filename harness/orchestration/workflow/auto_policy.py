@@ -1621,7 +1621,7 @@ def resolve(
     from harness.orchestration.workflow import flow_execution
 
     if flow_execution.has_flow(batch):
-        verdict = flow_execution.assess_retry_safety(
+        retry_verdict = flow_execution.assess_retry_safety(
             repo,
             root,
             batch,
@@ -1630,10 +1630,10 @@ def resolve(
             report=report,
             config=config,
         )
-        if not verdict.safe:
+        if not retry_verdict.safe:
             stop_reason = (
                 "flow.retry-unsafe"
-                if verdict.ambiguous_external_action or report.get("outcome") != "blocked"
+                if retry_verdict.ambiguous_external_action or report.get("outcome") != "blocked"
                 else "flow.blocked"
             )
             return Resolution(
@@ -1642,7 +1642,7 @@ def resolve(
                     stop_reason,
                     {
                         "dispatch_id": dispatch["dispatch_id"],
-                        "verdict": verdict.to_dict(),
+                        "verdict": retry_verdict.to_dict(),
                     },
                 )
             )
