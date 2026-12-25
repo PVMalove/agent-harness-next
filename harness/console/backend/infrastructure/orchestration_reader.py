@@ -64,6 +64,21 @@ def _observation(
         decisions = record.get("coordinator_decisions")
         auto = record.get("auto_decisions")
         stop = record.get("auto_stop")
+        dispatch_decisions: dict[str, str] = {}
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            dispatch_id = text(entry.get("dispatch_id"))
+            if not dispatch_id:
+                continue
+            raw_decision = entry.get("decision")
+            value = (
+                text(raw_decision.get("decision"))
+                if isinstance(raw_decision, dict)
+                else text(raw_decision)
+            )
+            if value:
+                dispatch_decisions[dispatch_id] = value
         facts[batch_id] = BatchFacts(
             ticket=text(record.get("ticket")),
             state=text(record.get("state")),
@@ -89,6 +104,7 @@ def _observation(
                 if isinstance(entry, dict)
             ),
             auto_stop=stop if isinstance(stop, dict) else None,
+            dispatch_decisions=dispatch_decisions,
         )
     dispatch_states = {
         text(record.get("dispatch_id")): text(record.get("state"))

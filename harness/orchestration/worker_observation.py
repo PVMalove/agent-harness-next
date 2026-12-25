@@ -504,12 +504,22 @@ def _stage_result(record: Mapping[str, object]) -> str:
 def _stage_tail(path: Path, start: int) -> tuple[list[str], int]:
     """The newest complete output lines of a stage log after byte ``start``, redacted, and the
     position after the last complete line; a missing log has none."""
+    start = max(0, start)
     try:
         with path.open("rb") as stream:
             size = stream.seek(0, 2)
+            # A shorter log (truncated or switched to a newer running stage before the previous
+            # command record landed) restarts from byte 0 instead of reading a negative length.
+            if start > size:
+                start = 0
+            if start == size:
+                return [], size
             begin = max(start, size - QA_TAIL_READ_BYTES)
+            length = size - begin
+            if length <= 0:
+                return [], size
             stream.seek(begin)
-            data = stream.read(size - begin)
+            data = stream.read(length)
     except OSError:
         return [], start
     end = data.rfind(b"\n")

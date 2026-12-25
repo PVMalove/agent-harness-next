@@ -765,3 +765,17 @@ def test_an_unanswering_runtime_is_an_unavailable_ledger_never_an_unknown_dispat
     facts = _facts({"dispatch_id": "dispatch-a", "batch_id": "batch-1"})
     with pytest.raises(WorkerLedgerUnavailable):
         read_worker_checkpoints(tmp_path, facts)
+
+
+def test_qa_stage_tail_clamps_offset_past_smaller_stage_log(tmp_path: Path) -> None:
+    from harness.orchestration.worker_observation import _stage_tail
+
+    log = tmp_path / "002.stdout.log"
+    log.write_text("line-1\nline-2\n", encoding="utf-8")
+    size = log.stat().st_size
+    lines, end = _stage_tail(log, start=size + 500)
+    assert end == size
+    assert lines == ["line-1", "line-2"]
+    same_lines, same_end = _stage_tail(log, start=size)
+    assert same_lines == []
+    assert same_end == size

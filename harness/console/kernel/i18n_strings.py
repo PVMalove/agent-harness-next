@@ -3291,5 +3291,10 @@ EN.update(
             "The runtime does not observe this execution: the dispatch is neither in-process"
             " nor supervised by the runtime."
         ),
+        "batch на другом этапе": "batch at another stage",
+        "batch на другом этапе: новый writer dispatch сейчас не ожидается": (
+            "batch at another stage: a new writer dispatch is not expected right now"
+        ),
+        "время: {value}": "duration: {value}",
     }
 )

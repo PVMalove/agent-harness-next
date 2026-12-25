@@ -7454,6 +7454,18 @@
           ],
           "title": "Commits"
         },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decision"
+        },
         "dispatch_id": {
           "title": "Dispatch Id",
           "type": "string"

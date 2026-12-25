@@ -18,6 +18,7 @@ import {
   batchTarget,
   dispatchRole,
   formatMinutes,
+  isCompletedDispatch,
   isFastImplement,
   isLive,
   ranMinutes,
@@ -248,7 +249,15 @@ export function StepFilters({
                     const on = filter.dispatch === entry.dispatch_id;
                     const shownHere = on || current === entry.dispatch_id;
                     const state = sessionStatus(entry);
-                    const label = deleting ? stateText("deleting") : state === "other" ? stateText(entry.state) : t(STATUS_LABEL[state]);
+                    const completed = !deleting && state === "other" && isCompletedDispatch(entry);
+                    const label = deleting
+                      ? stateText("deleting")
+                      : completed
+                        ? t("Выполнено")
+                        : state === "other"
+                          ? stateText(entry.state)
+                          : t(STATUS_LABEL[state]);
+                    const tone = deleting ? "err" : completed ? "ok" : STATUS_TONE[state] || "idle";
                     const source = runtimeSource(entry.runtime);
                     const made = commits[entry.dispatch_id] ?? entry.commits;
                     return (
@@ -262,7 +271,7 @@ export function StepFilters({
                         title={`${label} · ${entry.branch || entry.batch_id}`}
                         onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
                       >
-                        <span className={`ds-aa-st ds-aa-tone-${deleting ? "err" : STATUS_TONE[state] || "idle"}`} data-state={entry.state}>
+                        <span className={`ds-aa-st ds-aa-tone-${tone}`} data-state={entry.state}>
                           <Icon name={deleting ? "trash" : STATUS_ICON[state]} />
                           <span className="ds-sr">{label}</span>
                         </span>

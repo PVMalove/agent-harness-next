@@ -706,6 +706,7 @@ export type BatchId11 = string;
 export type BatchState = string;
 export type Branch4 = string;
 export type Commits = number | null;
+export type Decision = string | null;
 export type DispatchId12 = string;
 export type ContainerId = string;
 export type Deadline = string;
@@ -751,7 +752,7 @@ export type Ok22 = true;
 export type ApprovedBy = string | null;
 export type BatchId12 = string | null;
 export type Category1 = string | null;
-export type Decision = string | null;
+export type Decision1 = string | null;
 export type DispatchId13 = string | null;
 export type Event =
   | "batch.transition"
@@ -2453,6 +2454,7 @@ export interface RosterDispatch {
   batch_state: BatchState;
   branch: Branch4;
   commits: Commits;
+  decision?: Decision;
   dispatch_id: DispatchId12;
   execution: ExecutionSummary | null;
   last_event_at: LastEventAt;
@@ -2542,7 +2544,7 @@ export interface OrchestrationStep {
   approved_by: ApprovedBy;
   batch_id: BatchId12;
   category: Category1;
-  decision: Decision;
+  decision: Decision1;
   dispatch_id: DispatchId13;
   event: Event;
   from_state: FromState;

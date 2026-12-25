@@ -483,11 +483,48 @@ describe("the agent activity route", () => {
       output: "## Вывод\nГотово.",
     });
     expect(step.querySelector('[data-report-section="summary"]')).not.toBeNull();
-    expect((step.querySelector('details[data-commit-plan="true"]') as HTMLDetailsElement).open).toBe(true);
+    expect((step.querySelector('details[data-commit-plan="true"]') as HTMLDetailsElement).open).toBe(false);
     expect(step.querySelector('details[data-report-section="boundaries"]')).not.toBeNull();
     expect(step.querySelector('details[data-report-section="risks"]')).not.toBeNull();
     expect(step.querySelector('details[data-report-section="checks"]')).not.toBeNull();
     expect(step.textContent).not.toContain("Raw summary");
+  });
+
+  test("refreshes the report and switches status icon to Выполнено over WebSocket when a role finishes and is decided", () => {
+    const working = { ...ROSTER[0], dispatch_id: "dispatch-dev-live", role: "developer", state: "working", decision: null };
+    const { socket, id } = renderActivity([working]);
+    answerSteps(socket, [{ kind: "tool", text: "read_file: src/a.ts" }]);
+    answerContext(socket);
+    failScreen(socket, "batch.commits", "not_found");
+    failScreen(socket, "context_package.map", "not_found");
+    failScreen(socket, "reports.timeline", "not_found");
+    failScreen(socket, "reports.report", "not_found");
+    expect(row("dispatch-dev-live").querySelector(".ds-aa-st [data-icon]")!.getAttribute("data-icon")).toBe("play");
+
+    // Role finishes and receives an accepted decision over the steps.subscribe roster.
+    const decided = { ...working, state: "reported", decision: "accept" };
+    act(() => socket.reply(rosterReply(id, false, [decided])));
+    expect(sessionStatus(decided)).toBe("other");
+    const statusBadge = row("dispatch-dev-live").querySelector(".ds-aa-st") as HTMLElement;
+    expect(statusBadge.className).toContain("ds-aa-tone-ok");
+    expect(statusBadge.querySelector("[data-icon]")!.getAttribute("data-icon")).toBe("completed");
+    expect(statusBadge.textContent?.trim()).toBe("Выполнено");
+
+    // The session automatically re-runs commits -> map -> timeline -> report without manual Refresh.
+    failScreen(socket, "batch.commits", "not_found");
+    failScreen(socket, "context_package.map", "not_found");
+    failScreen(socket, "reports.timeline", "not_found");
+    answerScreen(socket, "reports.report", {
+      role: "developer",
+      outcome: "completed",
+      checks_run: [{ command: "make lint", result: "pass", evidence: "ok", duration_seconds: 2.5 }],
+      risks: { status: "none", details: "" },
+      blockers: { status: "none", details: "" },
+      next_coordinator_action: "Hand to Review.",
+    });
+    const step = document.querySelector('#work-chat .ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(step).not.toBeNull();
+    expect(step.querySelector('[data-report-section="summary"]')!.textContent).toContain("Hand to Review.");
   });
 
   test("renders structured QA report even when worker.steps has no result step (e.g. qa_on_host)", () => {

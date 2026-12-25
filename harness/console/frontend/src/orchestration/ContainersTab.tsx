@@ -61,7 +61,12 @@ export function ContainersTab({ containers, batch, onBatch }: { containers: Cont
   const [stage, setStage] = useState<Stage>("preflight");
   const current: DispatchContainer | undefined =
     list.find((item) => item.dispatch_id === chosen) ?? list.find((item) => item.batch_id === batch) ?? list[0];
-  const role = current?.kind === "worker" ? current.role : "developer";
+  const role =
+    current?.kind === "worker"
+      ? current.role
+      : current?.kind === "qa" && (current.state === "running" || chosen === current.dispatch_id)
+        ? current.role
+        : "developer";
   const screen = useScreen({ type: "container_route.view", params: { batch, role, runtime: "" } }, parseRouteView);
   const view = screen.data;
   const tab = view?.tabs.find((item) => item.stage === stage);

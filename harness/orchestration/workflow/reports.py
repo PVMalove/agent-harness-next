@@ -1617,6 +1617,17 @@ def _validate_qa_stages(report: JsonObject, dispatch: JsonObject) -> None:
             or entry.get("domain", QA_STAGE_DOMAINS[0]) not in QA_STAGE_DOMAINS
         ):
             raise refuse("has an invalid stage entry")
+        if "duration_seconds" in entry and entry["duration_seconds"] is not None:
+            duration = entry["duration_seconds"]
+            if (
+                isinstance(duration, bool)
+                or not isinstance(duration, (int, float))
+                or not math.isfinite(duration)
+                or duration < 0
+            ):
+                raise refuse(
+                    "stage duration_seconds must be a non-negative finite number or null"
+                )
         diagnostics = entry.get("diagnostics")
         if (diagnostics is not None) != (entry["exit_code"] != 0) or (
             diagnostics is not None

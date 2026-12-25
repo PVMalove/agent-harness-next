@@ -168,6 +168,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "execution": None,
             "runtime": "",
             "commits": None,
+            "decision": None,
         },
         {
             "dispatch_id": "dispatch-d",
@@ -187,6 +188,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "execution": None,
             "runtime": "",
             "commits": None,
+            "decision": None,
         },
         {
             "dispatch_id": "dispatch-q",
@@ -206,6 +208,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "execution": None,
             "runtime": "",
             "commits": None,
+            "decision": None,
         },
     ]
     assert roster_from_view(None) == ()
@@ -1002,3 +1005,26 @@ def test_direct_runs_merge_without_ledger_enrichment() -> None:
     assert entry.batch_state == ""
     assert entry.batch_deletable is False
     assert enriched == []
+
+
+def test_roster_from_view_carries_recorded_dispatch_decisions() -> None:
+    view = {
+        "batches": {
+            "batch-1": {
+                "ticket": "#1615",
+                "state": "active",
+                "dispatches": [
+                    ["d-arch", "architect", "reported"],
+                    ["d-dev", "developer", "reported"],
+                ],
+                "dispatch_decisions": {"d-arch": "accept"},
+                "decisions": 1,
+            }
+        },
+        "dispatch_states": {},
+    }
+    roster = roster_from_view(view)
+    assert [(entry.dispatch_id, entry.decision) for entry in roster] == [
+        ("d-arch", "accept"),
+        ("d-dev", None),
+    ]

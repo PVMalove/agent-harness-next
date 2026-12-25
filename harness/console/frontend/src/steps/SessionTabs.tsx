@@ -717,21 +717,60 @@ export function SessionPanel({
   const { t, language } = useI18n();
   const [tab, setTab] = useState<Tab>("session");
   const [filter, setFilter] = useState("all");
+  const [liveReload, setLiveReload] = useState(0);
+  const [reportRetry, setReportRetry] = useState(0);
   const steps = useWorkerSteps(session);
+  const hasResultStep = steps.steps.some((step) => step.kind === "result" || step.kind === "report-submit");
+  const liveSessionKey = `${session.state}|${session.decision ?? ""}|${session.batch_state}|${hasResultStep ? "1" : "0"}`;
+  const prevSessionRef = useRef<{ dispatchId: string; key: string } | null>(null);
+  const reportRetriesRef = useRef(0);
+  useEffect(() => {
+    const prev = prevSessionRef.current;
+    if (!prev || prev.dispatchId !== session.dispatch_id) {
+      prevSessionRef.current = { dispatchId: session.dispatch_id, key: liveSessionKey };
+      reportRetriesRef.current = 0;
+      return;
+    }
+    if (prev.key !== liveSessionKey) {
+      prevSessionRef.current = { dispatchId: session.dispatch_id, key: liveSessionKey };
+      reportRetriesRef.current = 0;
+      setLiveReload((value) => value + 1);
+    }
+  }, [session.dispatch_id, liveSessionKey]);
+  const sessionReload = reload + liveReload;
   // One read after another: the server answers a request beyond its slots `busy` (useLazyScreen).
   const direct = isFastImplement(session);
   const stepsRead = steps.page !== null || steps.error !== null;
   const { context, error: contextError } = useWorkerContext(session.dispatch_id, stepsRead);
   const contextRead = context !== null || contextError !== null;
-  const commits = useLazyScreen({ type: "batch.commits", params: { batch: session.batch_id } }, parseBatchCommits, contextRead && !direct, reload);
+  const commits = useLazyScreen({ type: "batch.commits", params: { batch: session.batch_id } }, parseBatchCommits, contextRead && !direct, sessionReload);
   const map = useLazyScreen(
     { type: "context_package.map", params: { batch: session.batch_id, dispatch_id: session.dispatch_id } },
     parseContextMap,
     commits.settled && !direct,
     reload,
   );
-  const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled && !direct, reload);
-  const report = useLazyScreen({ type: "reports.report", params: { dispatch_id: session.dispatch_id } }, parseReport, timeline.settled && !direct, reload);
+  const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled && !direct, sessionReload);
+  const report = useLazyScreen(
+    { type: "reports.report", params: { dispatch_id: session.dispatch_id } },
+    parseReport,
+    timeline.settled && !direct,
+    sessionReload + reportRetry,
+  );
+  useEffect(() => {
+    if (report.data !== null) {
+      reportRetriesRef.current = 0;
+      return;
+    }
+    if (direct || !timeline.settled || !report.settled || report.error?.code !== "not_found") return;
+    if (!hasResultStep && session.state !== "reported") return;
+    if (reportRetriesRef.current >= 3) return;
+    const timer = setTimeout(() => {
+      reportRetriesRef.current += 1;
+      setReportRetry((value) => value + 1);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [direct, hasResultStep, report.data, report.error?.code, report.settled, session.state, timeline.settled]);
   useEffect(() => {
     if (commits.data && onCommits) onCommits(commits.data);
   }, [commits.data, onCommits]);

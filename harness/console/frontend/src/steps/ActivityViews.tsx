@@ -21,11 +21,21 @@ export const isFastImplement = (entry: { purpose?: string | null }): boolean => 
 /** Whether the dispatch is running now. */
 export const isLive = (entry: RosterDispatch): boolean => LIVE_STATES.has(entry.state);
 
-/** The mockup's status of one roster entry; a dispatch of a closed batch waits for nothing (#1388). */
+/** Decisions that accept a reported dispatch as completed. */
+const ACCEPTED_DECISIONS: ReadonlySet<string> = new Set(["accept", "accept-conditional", "override-warning"]);
+
+/** Whether a reported dispatch finished with an accepted decision (or in a completed batch). */
+export const isCompletedDispatch = (entry: RosterDispatch): boolean =>
+  entry.state === "reported" &&
+  (ACCEPTED_DECISIONS.has(entry.decision ?? "") || entry.batch_state === "completed" || entry.batch_state === "not-required");
+
+/** The mockup's status of one roster entry; a dispatch of a closed batch or one that already has
+    a recorded coordinator decision waits for nothing (#1388). */
 export function sessionStatus(entry: RosterDispatch): SessionStatus {
   if (CLOSED_BATCH_STATES.has(entry.batch_state)) return "other";
   if (entry.state === "failed" || entry.state === "blocked" || entry.batch_state === "blocked") return "blocked";
   if (isLive(entry)) return "running";
+  if (entry.decision) return "other";
   if (entry.batch_state === "awaiting-approval" || entry.state === "reported" || entry.state === "approved") {
     return "awaiting";
   }

@@ -316,10 +316,15 @@ class ScreenService:
 
     async def report(self, dispatch_id: str) -> Paged:
         """The whole body of one completion report; `NotFound` when the ledger has none."""
-        ledger, _, _ = await self._cached_ledger(False)
+        ledger, cached, _ = await self._cached_ledger(False)
         for entry in ledger.view.reports:
             if entry.dispatch_id == dispatch_id:
                 return await self._paged(entry.report)
+        if cached:
+            ledger, _, _ = await self._cached_ledger(True)
+            for entry in ledger.view.reports:
+                if entry.dispatch_id == dispatch_id:
+                    return await self._paged(entry.report)
         raise NotFound(dispatch_id)
 
     async def brief(self, dispatch_id: str) -> Paged:

@@ -14,7 +14,7 @@ import { useI18n } from "../i18n";
 import type { BatchCommits } from "../ws/batchCommits";
 import type { ReportBody } from "../ws/ledger";
 import type { RosterDispatch } from "../ws/steps";
-import { formatDurationSeconds, parseUnifiedReport, relativeToWorktree, shortRelativePath } from "./reportModel";
+import { formatDurationSeconds, parseUnifiedReport, relativeToWorktree, shortRelativePath, sumCheckDurations } from "./reportModel";
 import type {
   CarriedClosureItem,
   CheckItem,
@@ -114,16 +114,15 @@ function StatusRow({
       {present.length > 0 ? (
         <div className="ds-aa-rstatus-details">
           {present.map(({ key, label, detail }) => (
-            <div
-              className={`ds-aa-rcard ds-aa-status-open ${key === "risks" ? "ds-aa-status-risks" : "ds-aa-status-blockers"}`}
+            <Fold
               key={key}
+              summary={label}
+              meta={t("есть")}
+              className={`ds-aa-status-open ${key === "risks" ? "ds-aa-status-risks" : "ds-aa-status-blockers"}`}
               data-status-expanded={key}
             >
-              <div className="ds-aa-rcard-head">
-                <b>{label}</b>
-              </div>
               <p className="ds-aa-rcard-text">{detail.details || t("нет данных")}</p>
-            </div>
+            </Fold>
           ))}
         </div>
       ) : null}
@@ -207,7 +206,7 @@ function sumCommitDelta(files: readonly DeveloperCommitEntry["files"][number][])
   return { added, deleted, hasDelta };
 }
 
-function DeveloperCommitsFold({ commits, worktree, defaultOpen = true }: { commits: readonly DeveloperCommitEntry[] | null; worktree: string; defaultOpen?: boolean }) {
+function DeveloperCommitsFold({ commits, worktree, defaultOpen = false }: { commits: readonly DeveloperCommitEntry[] | null; worktree: string; defaultOpen?: boolean }) {
   const { t } = useI18n();
   let meta = t("нет данных");
   if (commits !== null) {
@@ -327,12 +326,10 @@ function DodCoverageFold({ items, label }: { items: readonly DodCoverageItem[] |
 function CarriedClosuresFold({ items }: { items: readonly CarriedClosureItem[] | null }) {
   const { t } = useI18n();
   if (items === null) return null;
-  const hasOpen = items.some((i) => i.commits.length === 0);
   return (
     <Fold
       summary={t("Исправления после возврата")}
       meta={String(items.length)}
-      defaultOpen={hasOpen}
       data-report-section="carried-closures"
     >
       {items.length === 0 ? (
@@ -418,7 +415,7 @@ function TermOutput({ text, check }: { text: string; check: CheckItem }) {
   );
 }
 
-function CheckLine({ check, worktree, autoOpenFailed = true }: { check: CheckItem; worktree: string; autoOpenFailed?: boolean }) {
+function CheckLine({ check, worktree, autoOpenFailed = false }: { check: CheckItem; worktree: string; autoOpenFailed?: boolean }) {
   const { t } = useI18n();
   const displayCmd = relativeToWorktree(check.command, worktree);
   const symbol = check.result === "pass" ? "✓" : check.result === "fail" ? "✕" : "";
@@ -494,11 +491,13 @@ function ChecksFold({
 }) {
   const { t } = useI18n();
   const hasFail = checks?.some((c) => c.result === "fail") ?? false;
+  const duration = sumCheckDurations(checks);
+  const summaryMeta = checksMetaSummary(checks, t);
+  const meta = duration !== null && checks && checks.length > 0 ? `${summaryMeta} · ${formatDurationSeconds(duration)}` : summaryMeta;
   return (
     <Fold
       summary={title ?? t("Проверки")}
-      meta={checksMetaSummary(checks, t)}
-      defaultOpen={hasFail}
+      meta={meta}
       className={hasFail ? "ds-aa-fold-err" : ""}
       data-report-section={dataSection}
     >
@@ -539,7 +538,6 @@ function CheckedItemsFold({ items, title }: { items: readonly CheckedItem[] | nu
     <Fold
       summary={title ?? t("Что проверено")}
       meta={checkedMetaSummary(items, t)}
-      defaultOpen={hasUnmet}
       className={hasUnmet ? "ds-aa-fold-err" : ""}
       data-report-section="checked"
     >
@@ -559,7 +557,7 @@ function CheckedItemsFold({ items, title }: { items: readonly CheckedItem[] | nu
             const mark = isMet ? "✓" : isFailed ? "✕" : item.status || "";
             const cls = isMet ? "ds-aa-rln-good" : isFailed ? "ds-aa-rln-bad" : "";
             return (
-              <details className="ds-aa-rln-fold" key={`${item.title}-${idx}`} open={isFailed || undefined} data-checked-status={item.status || "none"}>
+              <details className="ds-aa-rln-fold" key={`${item.title}-${idx}`} data-checked-status={item.status || "none"}>
                 <summary className="ds-aa-rln">
                   <span className="ds-aa-chev" aria-hidden="true">
                     ▸
@@ -606,7 +604,6 @@ function FindingsFold({ findings, worktree }: { findings: readonly ReviewFinding
     <Fold
       summary={t("Находки")}
       meta={findingsMetaSummary(findings, t)}
-      defaultOpen={hasBlocker}
       className={hasBlocker ? "ds-aa-fold-err" : ""}
       data-report-section="findings"
     >
@@ -726,7 +723,7 @@ function ArchitectView({ model, worktree }: { model: UnifiedReportModel; worktre
           </>
         }
       />
-      <CommitPlanFold entries={model.commitPlan} worktree={worktree} defaultOpen />
+      <CommitPlanFold entries={model.commitPlan} worktree={worktree} />
       <CheckedItemsFold items={model.checkedItems} title={t("Критерии готовности (DoD)")} />
       <Fold summary={t("Границы изменений")} meta="allowed / prohibited" data-report-section="boundaries">
         <div className="ds-aa-rlns">
@@ -755,7 +752,6 @@ function ArchitectView({ model, worktree }: { model: UnifiedReportModel; worktre
       <Fold
         summary={t("Риски")}
         meta={model.risks.status === "missing" ? t("нет данных") : model.risks.status === "none" ? t("нет") : "1"}
-        defaultOpen={model.risks.status === "present"}
         data-report-section="risks"
       >
         <span className={model.risks.status === "present" ? "ds-aa-ftext" : "ds-aa-meta"}>
@@ -808,7 +804,7 @@ function DeveloperView({ model, worktree }: { model: UnifiedReportModel; worktre
           </>
         }
       />
-      <DeveloperCommitsFold commits={model.developerCommits} worktree={worktree} defaultOpen />
+      <DeveloperCommitsFold commits={model.developerCommits} worktree={worktree} />
       <ChecksFold checks={model.checks} worktree={worktree} title={t("Локальные проверки")} />
       <DodCoverageFold items={model.dodCoverage} label={t("Критерии готовности (DoD)")} />
       {model.divergenceJustification ? (
@@ -826,6 +822,16 @@ function QaView({ model, worktree }: { model: UnifiedReportModel; worktree: stri
   const failed = model.checks ? model.checks.filter((c) => c.result === "fail") : null;
   const passed = model.checks ? model.checks.filter((c) => c.result === "pass") : null;
   const notRun = model.checks ? model.checks.filter((c) => c.result === "not_run") : null;
+  const failedDur = sumCheckDurations(failed);
+  const passedDur = sumCheckDurations(passed);
+  const passedMeta =
+    passed === null
+      ? t("нет данных")
+      : passedDur !== null
+        ? `${passed.length} · ${formatDurationSeconds(passedDur)}`
+        : String(passed.length);
+  const failedMeta =
+    failed && failedDur !== null ? `${failed.length} · ${formatDurationSeconds(failedDur)}` : String(failed?.length ?? 0);
   return (
     <>
       <SummaryCard
@@ -838,6 +844,11 @@ function QaView({ model, worktree }: { model: UnifiedReportModel; worktree: stri
             <span className="ds-aa-rbadge" data-report-badge="checks-total">
               {t("проверок: {value}", { value: model.checks === null ? t("нет данных") : String(model.checks.length) })}
             </span>
+            {model.totalDurationSeconds !== null ? (
+              <span className="ds-aa-rbadge" data-report-badge="duration">
+                {t("время: {value}", { value: formatDurationSeconds(model.totalDurationSeconds) })}
+              </span>
+            ) : null}
             {failed && failed.length > 0 ? (
               <span className="ds-aa-rbadge ds-aa-tone-err" data-report-badge="checks-failed">
                 {t("провалено: {count}", { count: failed.length })}
@@ -870,17 +881,17 @@ function QaView({ model, worktree }: { model: UnifiedReportModel; worktree: stri
         ) : null}
       </SummaryCard>
       {failed && failed.length > 0 ? (
-        <Fold summary={t("Провалено")} meta={String(failed.length)} defaultOpen className="ds-aa-fold-err" data-report-section="failed-checks">
+        <Fold summary={t("Провалено")} meta={failedMeta} className="ds-aa-fold-err" data-report-section="failed-checks">
           <div className="ds-aa-rlns">
             {failed.map((check, idx) => (
-              <CheckLine key={`${check.command}-${idx}`} check={check} worktree={worktree} autoOpenFailed />
+              <CheckLine key={`${check.command}-${idx}`} check={check} worktree={worktree} />
             ))}
           </div>
         </Fold>
       ) : null}
       <Fold
         summary={t("Пройдено")}
-        meta={passed === null ? t("нет данных") : String(passed.length)}
+        meta={passedMeta}
         data-report-section="checks"
       >
         {passed === null ? (
@@ -984,7 +995,7 @@ function ReviewOrGenericView({ model, worktree }: { model: UnifiedReportModel; w
           </div>
         ) : null}
       </SummaryCard>
-      {model.role === "diagnostician" ? <CommitPlanFold entries={model.commitPlan} worktree={worktree} defaultOpen /> : null}
+      {model.role === "diagnostician" ? <CommitPlanFold entries={model.commitPlan} worktree={worktree} /> : null}
       {(model.role === "publish" || model.role === "verification") && model.developerCommits !== null ? (
         <DeveloperCommitsFold commits={model.developerCommits} worktree={worktree} defaultOpen={false} />
       ) : null}
@@ -1009,7 +1020,7 @@ export function ReportBlock({
   purpose?: string | null;
   report: ReportBody | null;
   commits?: BatchCommits | null;
-  session?: Pick<RosterDispatch, "dispatch_id" | "branch"> | null;
+  session?: (Pick<RosterDispatch, "dispatch_id" | "branch"> & Partial<Pick<RosterDispatch, "started_at" | "last_event_at">>) | null;
   prState?: string | null;
   prUrl?: string;
   worktree?: string;
