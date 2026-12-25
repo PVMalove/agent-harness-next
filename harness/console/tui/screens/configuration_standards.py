@@ -61,7 +61,7 @@ def standards_rag_summary(project_document: dict[str, object] | None) -> str:
     """Compact summary of `project.json -> standards_rag` for the standards screen."""
     raw = project_document.get("standards_rag") if isinstance(project_document, dict) else None
     if not isinstance(raw, dict):
-        return "project.json -> standards_rag: используются значения по умолчанию"
+        return "используются значения по умолчанию"
     return (
         f"enabled={raw.get('enabled', False)} · top_k={raw.get('top_k', 5)} · "
         f"min_recall_at_5={raw.get('min_recall_at_5', 0.0)} · "
@@ -128,14 +128,19 @@ class ConfigurationStandardsScreen(ConsoleShell):
         self._load(force=False)
 
     def _load(self, *, force: bool) -> None:
-        def work() -> tuple[dict[str, object] | None, str, str]:
+        def work() -> None:
             try:
                 facts = self._gateway.standards_snapshot(force=force)
                 config = self._gateway.snapshot(force=force)
                 doc = config.files["project.json"].document if "project.json" in config.files else None
-                return facts, standards_rag_summary(doc if isinstance(doc, dict) else None), ""
+                result: tuple[dict[str, object] | None, str, str] = (
+                    facts,
+                    standards_rag_summary(doc if isinstance(doc, dict) else None),
+                    "",
+                )
             except Exception as exc:
-                return None, "", str(exc) or type(exc).__name__
+                result = (None, "", str(exc) or type(exc).__name__)
+            call_from_worker(self, lambda: apply(result))
 
         def apply(result: tuple[dict[str, object] | None, str, str]) -> None:
             facts, rag_text, error = result
@@ -171,12 +176,7 @@ class ConfigurationStandardsScreen(ConsoleShell):
             )
             self.query_one("#standards-diff", Static).update("Изменений нет.")
 
-        self.run_worker(
-            lambda: call_from_worker(self, lambda: apply(work())),
-            thread=True,
-            exclusive=True,
-            group="standards-load",
-        )
+        self.run_worker(work, thread=True, exclusive=True, group="standards-load")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
@@ -230,13 +230,14 @@ class ConfigurationStandardsScreen(ConsoleShell):
     def _apply(self, document: dict[str, object], expected: str) -> None:
         self._busy = True
 
-        def work() -> str:
+        def work() -> None:
             try:
-                return self._gateway.apply_standards(document, expected)
+                message = self._gateway.apply_standards(document, expected)
             except StaleConfiguration as exc:
-                return f"Конфликт версии: {exc}"
+                message = f"Конфликт версии: {exc}"
             except Exception as exc:
-                return f"Ошибка записи: {exc}"
+                message = f"Ошибка записи: {exc}"
+            call_from_worker(self, lambda: done(message))
 
         def done(message: str) -> None:
             self._busy = False
@@ -244,9 +245,4 @@ class ConfigurationStandardsScreen(ConsoleShell):
             if message.endswith("записан"):
                 self._load(force=True)
 
-        self.run_worker(
-            lambda: call_from_worker(self, lambda: done(work())),
-            thread=True,
-            exclusive=True,
-            group="standards-save",
-        )
+        self.run_worker(work, thread=True, exclusive=True, group="standards-save")
