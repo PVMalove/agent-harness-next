@@ -211,7 +211,7 @@
           "additionalProperties": {
             "$ref": "#/definitions/target"
           },
-          "description": "Outcome to target; an outcome without a transition means halt."
+          "description": "Outcome to target; omitted 'blocked' preserves the blocker reason and waits for resolution before retry, while other omitted outcomes halt."
         },
         "max_visits": {
           "$ref": "#/definitions/maxVisits"

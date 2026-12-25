@@ -730,8 +730,14 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
             before = batch["state"]
             moment = utils._now()
             next_action = flow_execution.prepare_rewind(
-                batch, target, moment=moment, approver=approver["approved_by"]
+                batch,
+                target,
+                moment=moment,
+                approver=approver["approved_by"],
+                note=note,
+                reason=note,
             )
+            flow_decision = flow_execution.last_decision_context(batch)
             retired = _abandon_open_dispatches(ledger, root, batch, moment)
             batch["state"] = (
                 "awaiting-approval" if batch.get("coordinator_approval") else "planned"
@@ -746,6 +752,8 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 "retired_dispatches": retired,
                 "target": target,
             }
+            if flow_decision is not None:
+                flow_evidence["flow_decision"] = flow_decision
             flow_evidence.update(
                 approval.resume_evidence(args, core_config._config(repo), batch)
             )
@@ -760,23 +768,30 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 note=note,
                 evidence=flow_evidence,
             )
+            rewind_decision: JsonObject = {
+                "decision": "rewind",
+                **approver,
+                "note": note,
+                "next_role": next_action,
+                "routing": {
+                    "route": "rewind",
+                    "candidate_commit": None,
+                    "recovery_event_sha256": event["record_sha256"],
+                },
+            }
+            if flow_decision is not None:
+                rewind_decision["gate"] = flow_decision["gate"]
+                rewind_decision["timestamp"] = flow_decision["timestamp"]
+                rewind_decision["identity"] = flow_decision["identity"]
+                rewind_decision["run_context"] = flow_decision["run_context"]
+                rewind_decision["reason"] = flow_decision["reason"]
             _record_recovery(
                 ledger,
                 repo,
                 batch,
                 event,
                 retired,
-                {
-                    "decision": "rewind",
-                    **approver,
-                    "note": note,
-                    "next_role": next_action,
-                    "routing": {
-                        "route": "rewind",
-                        "candidate_commit": None,
-                        "recovery_event_sha256": event["record_sha256"],
-                    },
-                },
+                rewind_decision,
             )
             return {**_recovery_result(batch, event), "next_action": next_action}
         if target not in REWIND_STAGES:

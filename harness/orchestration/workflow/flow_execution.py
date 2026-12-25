@@ -630,8 +630,156 @@ def total_transition_budget(contract: Mapping[str, object]) -> int:
     return sum(effective_limit(stage) for stage in stages.values())
 
 
+def _identity_kind(name: str, explicit: str | None = None) -> str:
+    if explicit in {"human", "policy"}:
+        return explicit
+    return "policy" if name.startswith("policy:") else "human"
+
+
+def _stage_visit(state: Mapping[str, object], stage_id: str | None) -> int:
+    if stage_id is None:
+        return 0
+    visits = state.get("visits")
+    if not isinstance(visits, dict):
+        return 0
+    raw = visits.get(stage_id, 0)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+
+
+def _stage_retry_count(state: Mapping[str, object], stage_id: str | None) -> int:
+    if stage_id is None:
+        return 0
+    retries = state.get("stage_retries")
+    if not isinstance(retries, dict):
+        return 0
+    raw = retries.get(stage_id, 0)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+
+
+def build_decision_context(
+    batch: Mapping[str, object],
+    *,
+    decision: str,
+    gate_kind: str,
+    gate_name: str,
+    stage_id: str | None,
+    visit: int,
+    outcome: str,
+    timestamp: str,
+    identity_kind: str,
+    identity_name: str,
+    dispatch_id: str | None = None,
+    to_stage: str | None = None,
+    stage_retry: int = 0,
+    candidate_commit: str | None = None,
+    reason: str | None = None,
+    note: str | None = None,
+) -> JsonObject:
+    """Build the canonical audit context recorded for flow gate, report, and recovery decisions."""
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    resolved_candidate = (
+        candidate_commit
+        if candidate_commit is not None
+        else cast(str | None, state.get("candidate_commit"))
+    )
+    return {
+        "decision": decision,
+        "gate": {
+            "kind": gate_kind,
+            "name": gate_name,
+            "stage_id": stage_id,
+            "visit": visit,
+        },
+        "outcome": outcome,
+        "timestamp": timestamp,
+        "identity": {
+            "kind": _identity_kind(identity_name, identity_kind),
+            "name": identity_name,
+            "dispatch_id": dispatch_id,
+        },
+        "run_context": {
+            "batch_id": batch.get("batch_id"),
+            "ticket": batch.get("ticket"),
+            "branch": batch.get("branch"),
+            "flow_name": contract.get("flow_name"),
+            "contract_sha256": contract.get("contract_sha256"),
+            "from_stage": stage_id,
+            "to_stage": to_stage,
+            "visit": visit,
+            "stage_retry": stage_retry,
+            "candidate_commit": resolved_candidate,
+        },
+        "reason": reason,
+        "note": note,
+    }
+
+
+def last_decision_context(batch: Mapping[str, object]) -> JsonObject | None:
+    """Extract the structured decision context from the latest `flow_state.history` entry."""
+    state = batch.get("flow_state")
+    if not isinstance(state, dict):
+        return None
+    history = state.get("history")
+    if not isinstance(history, list) or not history:
+        return None
+    entry = history[-1]
+    if not isinstance(entry, dict) or "gate" not in entry or "run_context" not in entry:
+        return None
+    return {
+        "decision": entry.get("decision"),
+        "gate": copy.deepcopy(entry.get("gate")),
+        "outcome": entry.get("outcome"),
+        "timestamp": entry.get("timestamp", entry.get("at")),
+        "identity": copy.deepcopy(entry.get("identity")),
+        "run_context": copy.deepcopy(entry.get("run_context")),
+        "reason": entry.get("reason"),
+        "note": entry.get("note"),
+    }
+
+
+def extract_blocker_reason(
+    report: Mapping[str, object] | None,
+    *,
+    note: str | None = None,
+    fallback: str = "unspecified blocker",
+) -> str:
+    """Extract a non-empty blocker reason from a structured report or coordinator note."""
+    if isinstance(report, Mapping):
+        blockers = report.get("blockers")
+        if isinstance(blockers, Mapping):
+            details = blockers.get("details")
+            if isinstance(details, str) and details.strip():
+                return details.strip()
+    if isinstance(note, str) and note.strip() and note.strip().lower() != "none":
+        return note.strip()
+    return fallback
+
+
 def decision_to_outcome(decision: str) -> str | None:
     """Map a coordinator `batch decide` decision to a fixed flow role outcome."""
+    return _DECISION_OUTCOME_MAP.get(decision)
+
+
+def resolve_role_report_outcome(
+    batch: Mapping[str, object],
+    dispatch: Mapping[str, object] | None,
+    report: Mapping[str, object] | None,
+    decision: str,
+) -> str | None:
+    """Resolve the flow transition outcome from a structured role report and coordinator decision."""
+    del batch, dispatch
+    if decision in {"accept", "override-warning", "accept-conditional"}:
+        return "completed"
+    if decision == "block":
+        return "blocked"
+    if decision == "fail":
+        return "failed"
+    if decision == "retry":
+        report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
+        if report_outcome in {"blocked", "failed"}:
+            return "stage_retry"
+        return "changes_requested"
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
@@ -656,6 +804,12 @@ def advance(
     dispatch_id: str | None = None,
     moment: str,
     approver: str | None = None,
+    reason: str | None = None,
+    note: str | None = None,
+    gate: JsonObject | None = None,
+    decision: str | None = None,
+    candidate_commit: str | None = None,
+    identity_kind: str | None = None,
 ) -> JsonObject:
     """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -665,6 +819,32 @@ def advance(
     stage = stages[stage_id]
     transitions = cast(dict[str, object], stage.get("on", {}))
     target = transitions.get(outcome)
+    visit = _stage_visit(state, stage_id)
+    stage_retry = _stage_retry_count(state, stage_id)
+    default_kind = "human-approval" if stage.get("kind") == "gate" else "role-report"
+    default_name = str(
+        stage.get("gate") if stage.get("kind") == "gate" else stage.get("role", stage_id)
+    )
+    resolved_gate = gate if isinstance(gate, dict) else {"kind": default_kind, "name": default_name}
+    actor_name = approver if approver is not None else "policy:flow"
+    ctx = build_decision_context(
+        batch,
+        decision=decision or (FLOW_GATE_ACTION if stage.get("kind") == "gate" else outcome),
+        gate_kind=str(resolved_gate.get("kind", default_kind)),
+        gate_name=str(resolved_gate.get("name", default_name)),
+        stage_id=stage_id,
+        visit=visit,
+        outcome=outcome,
+        timestamp=moment,
+        identity_kind=_identity_kind(actor_name, identity_kind),
+        identity_name=actor_name,
+        dispatch_id=dispatch_id,
+        to_stage=target if isinstance(target, str) else None,
+        stage_retry=stage_retry,
+        candidate_commit=candidate_commit,
+        reason=reason,
+        note=note,
+    )
     history = cast(list[JsonObject], state.setdefault("history", []))
     entry: JsonObject = {
         "from_stage": stage_id,
@@ -672,6 +852,7 @@ def advance(
         "target": target,
         "dispatch_id": dispatch_id,
         "at": moment,
+        **ctx,
     }
     if approver is not None:
         entry["approved_by"] = approver
@@ -733,6 +914,7 @@ def advance(
         "halt_reason": state["halt_reason"],
         "halt_details": state["halt_details"],
         "next_action": batch.get("next_action"),
+        "flow_decision": ctx,
     }
 
 
@@ -760,6 +942,67 @@ def auto_stop_for_flow(
                 "flow.human-approval",
                 {"stage_id": state.get("current_stage"), "gate": stage.get("gate")},
             )
+    return None
+
+
+def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
+    """Return a structured decision packet when a flow batch waits at a gate or resolution halt."""
+    if not has_flow(batch):
+        return None
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    stage_id = current_stage_id(batch)
+    stage = current_stage(batch)
+    status = state.get("status")
+    candidate = state.get("candidate_commit")
+    batch_id = batch.get("batch_id")
+    visit = _stage_visit(state, stage_id)
+    stage_retry = _stage_retry_count(state, stage_id)
+    run_context: JsonObject = {
+        "batch_id": batch_id,
+        "ticket": batch.get("ticket"),
+        "branch": batch.get("branch"),
+        "flow_name": contract.get("flow_name"),
+        "contract_sha256": contract.get("contract_sha256"),
+        "from_stage": stage_id,
+        "to_stage": None,
+        "visit": visit,
+        "stage_retry": stage_retry,
+        "candidate_commit": candidate,
+    }
+    if status == "running" and stage is not None and stage.get("kind") == "gate":
+        gate_name = str(stage.get("gate", "human-approval"))
+        return {
+            "batch_id": batch_id,
+            "ticket": batch.get("ticket"),
+            "action": FLOW_GATE_ACTION,
+            "flow_name": contract.get("flow_name"),
+            "stage_id": stage_id,
+            "visit": visit,
+            "gate": {
+                "kind": "human-approval",
+                "name": gate_name,
+                "stage_id": stage_id,
+                "visit": visit,
+            },
+            "branch": batch.get("branch"),
+            "worktree": batch.get("worktree"),
+            "base_sha": batch.get("base_commit"),
+            "snapshot_sha": candidate or batch.get("base_commit"),
+            "candidate_sha": candidate,
+            "changed_files": [],
+            "checks": [],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {"status": "none", "details": ""},
+            "run_context": run_context,
+            "needs_attention": bool(batch.get("needs_attention", False)),
+            "approval_reason": f"human-approval flow gate '{stage_id}' requires a human decision",
+            "next_command": (
+                f"coordinator.py batch gate --batch {batch_id} "
+                "--outcome approved|rejected --approved-by <human> --approved-at <ISO-8601>"
+            ),
+            "options": list(flows.GATE_OUTCOMES),
+        }
     return None
 
 
@@ -819,6 +1062,18 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 f"batch state {batch.get('state')!r} cannot resolve a flow gate",
                 remedy="move the batch to awaiting-approval or paused before resolving the gate",
             )
+        gate_name = str(stage.get("gate", "human-approval"))
+        adv = advance(
+            batch,
+            outcome=str(outcome),
+            moment=approval["approved_at"],
+            approver=approval["approved_by"],
+            decision=FLOW_GATE_ACTION,
+            gate={"kind": "human-approval", "name": gate_name},
+            note=note,
+            identity_kind="human",
+        )
+        ctx = cast(JsonObject, adv["flow_decision"])
         batch.setdefault("coordinator_decisions", []).append(
             {
                 "decision": FLOW_GATE_ACTION,
@@ -827,13 +1082,12 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 "approved_by": approval["approved_by"],
                 "approved_at": approval["approved_at"],
                 "note": note,
+                "gate": ctx["gate"],
+                "timestamp": ctx["timestamp"],
+                "identity": ctx["identity"],
+                "run_context": ctx["run_context"],
+                "reason": ctx["reason"],
             }
-        )
-        advance(
-            batch,
-            outcome=str(outcome),
-            moment=approval["approved_at"],
-            approver=approval["approved_by"],
         )
         _safe_id(batch["batch_id"], "batch")
         _replace_record(
@@ -845,6 +1099,12 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 "outcome": outcome,
                 "approver": {"kind": "human", "name": approval["approved_by"]},
                 "approved_at": approval["approved_at"],
+                "gate": ctx["gate"],
+                "timestamp": ctx["timestamp"],
+                "identity": ctx["identity"],
+                "run_context": ctx["run_context"],
+                "reason": ctx["reason"],
+                "note": note,
             },
         )
         if batch.get("state") == "completed":
@@ -918,7 +1178,14 @@ def check_resume_allowed(batch: Mapping[str, object]) -> None:
 
 
 def prepare_rewind(
-    batch: JsonObject, target: str, *, moment: str, approver: str | None = None
+    batch: JsonObject,
+    target: str,
+    *,
+    moment: str,
+    approver: str | None = None,
+    note: str | None = None,
+    reason: str | None = None,
+    candidate_commit: str | None = None,
 ) -> str:
     """Rewind a flow batch to an already-reached stage without resetting monotonic visit counts."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -951,19 +1218,39 @@ def prepare_rewind(
             f"cannot rewind flow batch: total transition budget exhausted ({current_total}/{budget})",
             remedy="abandon the batch and plan a new run",
         )
-    prev_stage = state.get("current_stage")
+    prev_stage = cast(str | None, state.get("current_stage"))
     state["status"] = "running"
     state["current_stage"] = target
     visits[target] = used + 1
     state["total_transitions"] = current_total + 1
     state["halt_reason"] = None
     state["halt_details"] = None
+    actor_name = approver if approver is not None else "policy:flow"
+    ctx = build_decision_context(
+        batch,
+        decision="rewind",
+        gate_kind="recovery",
+        gate_name="rewind",
+        stage_id=prev_stage,
+        visit=used + 1,
+        outcome="rewind",
+        timestamp=moment,
+        identity_kind=_identity_kind(actor_name),
+        identity_name=actor_name,
+        dispatch_id=None,
+        to_stage=target,
+        stage_retry=_stage_retry_count(state, target),
+        candidate_commit=candidate_commit,
+        reason=reason,
+        note=note,
+    )
     entry: JsonObject = {
         "from_stage": prev_stage,
         "outcome": "rewind",
         "target": target,
         "dispatch_id": None,
         "at": moment,
+        **ctx,
     }
     if approver is not None:
         entry["approved_by"] = approver
@@ -983,11 +1270,21 @@ def lifecycle_summary(batch: Mapping[str, object]) -> JsonObject | None:
         return None
     contract = cast(Mapping[str, object], batch["flow_contract"])
     state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    halt_details = state.get("halt_details")
+    blocked_reason = (
+        halt_details.get("reason")
+        if isinstance(halt_details, dict) and isinstance(halt_details.get("reason"), str)
+        else None
+    )
+    stage_retries = state.get("stage_retries")
     return {
         "flow_name": contract.get("flow_name"),
         "status": state.get("status"),
         "current_stage": state.get("current_stage"),
         "halt_reason": state.get("halt_reason"),
+        "blocked_reason": blocked_reason,
+        "candidate_commit": state.get("candidate_commit"),
+        "stage_retries": dict(stage_retries) if isinstance(stage_retries, dict) else {},
         "total_transitions": state.get("total_transitions"),
     }
 

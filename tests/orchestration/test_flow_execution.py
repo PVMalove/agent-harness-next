@@ -843,3 +843,334 @@ def test_crlf_skill_frontmatter_is_accepted_on_pin() -> None:
         "skills/alpha/SKILL.md",
     )
     assert (name, description) == ("alpha", "Windows CRLF skill.")
+
+
+def _latest_audit_decision(root: Path, batch_id: str, decision_name: str) -> dict[str, object]:
+    audit_dir = ledger_ops._records_root(root) / "audit"
+    matches: list[dict[str, object]] = []
+    for path in sorted(audit_dir.glob("*.json")):
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        details = rec.get("details")
+        if (
+            isinstance(details, dict)
+            and details.get("path") == f"batches/{batch_id}.json"
+            and isinstance(details.get("decision"), dict)
+            and details["decision"].get("decision") == decision_name
+        ):
+            matches.append(details["decision"])
+    assert matches, f"no audit decision {decision_name!r} recorded for {batch_id}"
+    return matches[-1]
+
+
+def test_resolve_role_report_outcome_and_decision_context(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    dispatch = {"dispatch_id": "dispatch-1", "role": "developer", "candidate_commit": "a" * 40}
+
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "completed"}, "accept"
+        )
+        == "completed"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "completed"}, "override-warning"
+        )
+        == "completed"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "blocked"}, "accept-conditional"
+        )
+        == "completed"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "blocked"}, "block"
+        )
+        == "blocked"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "failed"}, "fail"
+        )
+        == "failed"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "completed"}, "retry"
+        )
+        == "changes_requested"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "blocked"}, "retry"
+        )
+        == "stage_retry"
+    )
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch, dispatch, {"outcome": "failed"}, "retry"
+        )
+        == "stage_retry"
+    )
+
+    ctx = flow_execution.build_decision_context(
+        batch,
+        decision="flow-gate",
+        gate_kind="human-approval",
+        gate_name="human-approval",
+        stage_id="plan",
+        visit=1,
+        outcome="approved",
+        timestamp="2026-12-25T12:00:00+00:00",
+        identity_kind="human",
+        identity_name="alice",
+        dispatch_id=None,
+        to_stage="approve",
+        candidate_commit="a" * 40,
+        note="ok",
+    )
+    assert ctx["decision"] == "flow-gate"
+    assert ctx["gate"] == {
+        "kind": "human-approval",
+        "name": "human-approval",
+        "stage_id": "plan",
+        "visit": 1,
+    }
+    assert ctx["outcome"] == "approved"
+    assert ctx["timestamp"] == "2026-12-25T12:00:00+00:00"
+    assert ctx["identity"] == {"kind": "human", "name": "alice", "dispatch_id": None}
+    assert ctx["run_context"]["batch_id"] == batch["batch_id"]
+    assert ctx["run_context"]["flow_name"] == "with_gate"
+    assert ctx["run_context"]["contract_sha256"] == batch["flow_contract"]["contract_sha256"]
+    assert ctx["run_context"]["from_stage"] == "plan"
+    assert ctx["run_context"]["to_stage"] == "approve"
+    assert ctx["run_context"]["visit"] == 1
+    assert ctx["run_context"]["stage_retry"] == 0
+    assert ctx["run_context"]["candidate_commit"] == "a" * 40
+
+
+def test_flow_gate_records_structured_decision_context_and_packet(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import decisions
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    _approve_batch(repo, created["batch_id"])
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    flow_execution.advance(
+        batch, outcome="completed", dispatch_id="d1", moment="2026-12-25T12:00:00+00:00"
+    )
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch))
+
+    packet = decisions.decision_packet(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=created["batch_id"],
+            dispatch=None,
+            findings_file=None,
+            commit_plan_file=None,
+        )
+    )
+    assert packet["stage_id"] == "approve"
+    assert packet["gate"]["kind"] == "human-approval"
+    assert packet["gate"]["name"] == "human-approval"
+    assert "batch gate" in packet["next_command"]
+    assert packet["run_context"]["flow_name"] == "with_gate"
+
+    after = flow_execution.decide_flow_gate(
+        _gate_args(repo, created["batch_id"], "approved")
+    )
+    hist = after["flow_state"]["history"][-1]
+    coord = after["coordinator_decisions"][-1]
+    audit = _latest_audit_decision(root, created["batch_id"], "flow-gate")
+
+    for rec in (hist, coord, audit):
+        assert rec["decision"] == "flow-gate"
+        assert rec["gate"] == {
+            "kind": "human-approval",
+            "name": "human-approval",
+            "stage_id": "approve",
+            "visit": 1,
+        }
+        assert rec["timestamp"] == coord["approved_at"]
+        assert rec["identity"] == {"kind": "human", "name": "alice", "dispatch_id": None}
+        assert rec["run_context"]["batch_id"] == created["batch_id"]
+        assert rec["run_context"]["flow_name"] == "with_gate"
+        assert rec["run_context"]["from_stage"] == "approve"
+        assert rec["run_context"]["to_stage"] == "implement"
+
+
+def test_flow_rewind_records_decision_context_in_recovery_evidence(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from datetime import UTC, datetime
+    from harness.orchestration.workflow import recovery
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    _approve_batch(repo, created["batch_id"])
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    flow_execution.advance(
+        batch, outcome="completed", dispatch_id="d1", moment="2026-12-25T12:00:00+00:00"
+    )
+    flow_execution.advance(
+        batch, outcome="approved", dispatch_id=None, moment="2026-12-25T12:01:00+00:00"
+    )
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch))
+
+    rewound = recovery.rewind_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=created["batch_id"],
+            to="implement",
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            note="retry implementation after plan review",
+        )
+    )
+    event = rewound["event"]
+    flow_decision = event["evidence"]["flow_decision"]
+    assert flow_decision["decision"] == "rewind"
+    assert flow_decision["gate"]["kind"] == "recovery"
+    assert flow_decision["gate"]["name"] == "rewind"
+    assert flow_decision["identity"]["kind"] == "human"
+    assert flow_decision["identity"]["name"] == "alice"
+    assert flow_decision["run_context"]["to_stage"] == "implement"
+    assert flow_decision["run_context"]["visit"] == 2
+    reloaded = ledger_ops._load_batch(root, created["batch_id"])
+    assert reloaded["coordinator_decisions"][-1]["run_context"] == flow_decision["run_context"]
+    assert reloaded["flow_state"]["history"][-1]["gate"] == flow_decision["gate"]
+
+
+def test_decide_batch_flow_records_structured_audit_context(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from datetime import UTC, datetime
+    from harness.orchestration.workflow import decisions, dispatch as dispatch_workflow, reports
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    _approve_batch(repo, created["batch_id"])
+    proposal = dispatch_workflow.create_dispatch(
+        _dispatch_args(repo, created["batch_id"], "developer", propose=True)
+    )
+    created_dispatch = dispatch_workflow.create_dispatch(
+        _dispatch_args(
+            repo,
+            created["batch_id"],
+            "developer",
+            transition_digest=proposal["transition_digest"],
+        )
+    )
+    dispatch_id = created_dispatch["dispatch_id"]
+    plan_entry_id = created_dispatch["brief"]["commit_plan"][0]["id"]
+    (wt / "feature.txt").write_text("demo\n", encoding="utf-8")
+    _git(wt, "add", "feature.txt")
+    _git(wt, "commit", "-m", "feat: demo change")
+    head = _git(wt, "rev-parse", "HEAD")
+    # Transition dispatch + batch entry to dispatched/working as delivery does.
+    batch_now = ledger_ops._load_batch(root, created["batch_id"])
+    batch_now["state"] = "active"
+    batch_now["dispatches"][-1]["state"] = "dispatched"
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch_now))
+    status_path = ledger_ops._records_root(root) / "dispatch-status" / f"{dispatch_id}.json"
+    status = json.loads(status_path.read_text(encoding="utf-8"))
+    status["state"] = "working"
+    status["model_self_report"] = {
+        "reported_model": "test-model",
+        "expected_model": "test-model",
+        "match": True,
+        "recorded_at": datetime.now(UTC).isoformat(),
+    }
+    status["worktree_attestation"] = {
+        "reported_worktree": str(wt),
+        "expected_worktree": str(wt),
+        "match": True,
+        "recorded_at": datetime.now(UTC).isoformat(),
+    }
+    ledger_ops._replace_record(
+        LifecycleLedger(root),
+        __import__(
+            "harness.orchestration.ledger.lifecycle", fromlist=["DispatchStatusRecord"]
+        ).DispatchStatusRecord.from_dict(status),
+    )
+    report_path = repo / ".harness/.sandboxes/scratch/inbox" / f"{dispatch_id}.json"
+    _write_json(
+        report_path,
+        {
+            "dispatch_id": dispatch_id,
+            "ticket": "#1168",
+            "role": "developer",
+            "outcome": "completed",
+            "output": "implemented",
+            "commit_sha": head,
+            "changed_files": ["feature.txt"],
+            "commit_map": [{"commit_sha": head, "plan_entry_id": plan_entry_id}],
+            "checks_run": [{"command": "true", "result": "pass", "evidence": "ok"}],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {"status": "none", "details": ""},
+            "next_coordinator_action": "review",
+            "report_language": "ru",
+        },
+    )
+    reports.submit_report(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            file=str(report_path),
+            compact=True,
+        )
+    )
+
+    decided = decisions.decide_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=created["batch_id"],
+            decision="accept",
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            note="looks good",
+            reason=None,
+            reason_category=None,
+            retry_role=None,
+            narrowed=False,
+            carry_incomplete=False,
+            findings_file=None,
+            commit_plan_file=None,
+        )
+    )
+    hist = decided["flow_state"]["history"][-1]
+    coord = decided["coordinator_decisions"][-1]
+    audit = _latest_audit_decision(root, created["batch_id"], "accept")
+
+    for rec in (hist, coord, audit):
+        assert rec["decision"] == "accept"
+        assert rec["gate"] == {
+            "kind": "role-report",
+            "name": "developer",
+            "stage_id": "implement",
+            "visit": 1,
+        }
+        assert rec["timestamp"] == coord["approved_at"]
+        assert rec["identity"] == {
+            "kind": "human",
+            "name": "alice",
+            "dispatch_id": dispatch_id,
+        }
+        assert rec["run_context"]["from_stage"] == "implement"
+        assert rec["run_context"]["to_stage"] == "review"
+        assert rec["run_context"]["batch_id"] == created["batch_id"]

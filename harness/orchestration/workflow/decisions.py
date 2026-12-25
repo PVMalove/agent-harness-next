@@ -253,6 +253,11 @@ def decision_packet(args: argparse.Namespace) -> JsonObject:
             ]
             entry = pending[0] if len(pending) == 1 else None
         if entry is None:
+            from harness.orchestration.workflow import flow_execution
+
+            flow_packet = flow_execution.gate_decision_packet(batch)
+            if flow_packet is not None:
+                return _hold_options(flow_packet, batch, held)
             next_packet: JsonObject = {
                 "batch_id": batch["batch_id"],
                 "ticket": batch["ticket"],
@@ -1998,23 +2003,46 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         if routing is not None:
             decision_entry["next_role"] = routing["next_role"]
         batch.setdefault("coordinator_decisions", []).append(decision_entry)
+        flow_decision: JsonObject | None = None
         if is_flow:
             if args.decision == "abandon":
                 batch.pop("next_action", None)
                 batch.pop("required_next_role", None)
                 batch["state"] = "abandoned"
             else:
-                outcome = flow_execution.decision_to_outcome(
-                    "accept-conditional" if conditional else args.decision
+                effective_decision = "accept-conditional" if conditional else args.decision
+                outcome = flow_execution.resolve_role_report_outcome(
+                    batch, dispatch, report, effective_decision
+                )
+                blocker_reason = (
+                    flow_execution.extract_blocker_reason(report, note=decision["note"])
+                    if outcome == "blocked"
+                    else None
                 )
                 if outcome is not None:
-                    flow_execution.advance(
+                    adv = flow_execution.advance(
                         batch,
                         outcome=outcome,
                         dispatch_id=pending[0]["dispatch_id"],
                         moment=decision["approved_at"],
                         approver=decision["approved_by"],
+                        reason=blocker_reason,
+                        note=decision["note"],
+                        gate={
+                            "kind": "role-report",
+                            "name": str(report.get("role") or dispatch.get("role") or stage),
+                        },
+                        decision=decision["decision"],
+                        candidate_commit=cast(str | None, dispatch.get("candidate_commit")),
+                        identity_kind=approver["kind"],
                     )
+                    flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
+                    if flow_decision is not None:
+                        decision_entry["gate"] = flow_decision["gate"]
+                        decision_entry["timestamp"] = flow_decision["timestamp"]
+                        decision_entry["identity"] = flow_decision["identity"]
+                        decision_entry["run_context"] = flow_decision["run_context"]
+                        decision_entry["reason"] = flow_decision["reason"]
                 if auto_inputs is not None:
                     flow_stop = flow_execution.auto_stop_for_flow(batch)
                     if flow_stop is not None:
@@ -2149,7 +2177,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             BatchRecord.from_dict(batch),
             decision=event_audit(batch["recovery_events"][-1])
             if batch.get("state") == "paused"
-            else _decision_audit(pending[0], decision, approver),
+            else _decision_audit(pending[0], decision, approver, flow_decision=flow_decision),
         )
         _move_bugfix_stage_after(ledger, batch, dispatch, report, decision, routing)
         if args.decision == "abandon":
@@ -2267,7 +2295,11 @@ def _move_bugfix_stage_after(
 
 
 def _decision_audit(
-    entry: JsonObject, decision: JsonObject, approver: JsonObject
+    entry: JsonObject,
+    decision: JsonObject,
+    approver: JsonObject,
+    *,
+    flow_decision: JsonObject | None = None,
 ) -> JsonObject:
     """The ``decision`` detail stored on the batch transition audit record (no I/O).
 
@@ -2276,7 +2308,7 @@ def _decision_audit(
     is ``{"kind": "policy" | "human", "name": ...}``, set by the path that approved the decision.
     """
     routing = decision.get("routing")
-    return {
+    audit: JsonObject = {
         "dispatch_id": entry["dispatch_id"],
         "decision": decision["decision"],
         "route": _require_route(routing["route"])
@@ -2290,6 +2322,14 @@ def _decision_audit(
         "approver": approver,
         "approved_at": decision["approved_at"],
     }
+    if flow_decision is not None:
+        audit["gate"] = flow_decision["gate"]
+        audit["timestamp"] = flow_decision["timestamp"]
+        audit["identity"] = flow_decision["identity"]
+        audit["run_context"] = flow_decision["run_context"]
+        audit["reason"] = flow_decision["reason"]
+        audit["note"] = flow_decision["note"]
+    return audit
 
 
 def _approver_source(approved_by: object) -> str:

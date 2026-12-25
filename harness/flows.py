@@ -2,7 +2,9 @@
 
 Файл необязателен. Без него harness работает по встроенному pipeline, а `select_flow` и `check`
 возвращают None. Harness файл не создаёт и не перезаписывает: `init`, `adopt` и `update` его не
-сеют. Модуль только описывает и проверяет граф; исполнение графа сюда не входит.
+сеют. Модуль только описывает и проверяет граф (формат v1); исполнение графа, сохранение причины
+блокировки при отсутствии перехода `blocked` и безопасный повтор стадий живут в
+`harness.orchestration.workflow.flow_execution`.
 
 Модуль импортирует только stdlib, `harness.errors`, `harness.json_types` и `harness.skill_profiles`
 и ставится ресурсом engineering-suite, поэтому `harness health` работает и без
