@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from harness.bin.harness import package_files
@@ -160,6 +163,113 @@ def test_apply_stops_on_divergent_version_files_and_lists_their_values(tmp_path:
     assert "harness/VERSION=2.2.3" in result.stderr
     assert "pyproject.toml=2.2.2" in result.stderr
     assert (repo / "changelog.d/10.md").exists()
+
+
+def test_clean_clone_release_cut_bumps_both_versions_and_syncs_uv_lock(
+    tmp_path: Path,
+) -> None:
+    """Clean clone without .harness/project.json uses tracked release config and syncs uv.lock (#1588)."""
+    clone = tmp_path / "clean-clone"
+    for relative in (
+        "docs/settings/project.json",
+        "harness/VERSION",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        "README.md",
+        "scripts/build_release.py",
+    ):
+        target = clone / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / relative, target)
+
+    current = (clone / "harness/VERSION").read_text(encoding="utf-8").strip()
+    major, minor, patch = (int(part) for part in current.split("."))
+    expected_next = f"{major}.{minor}.{patch + 1}"
+
+    fragment = clone / "changelog.d/9999.md"
+    fragment.parent.mkdir(parents=True, exist_ok=True)
+    fragment.write_text(
+        _fragment(
+            "patch",
+            "Fixed",
+            "- **[Тест]:** Проверка выпуска из чистого клона. (#9999)",
+        ),
+        encoding="utf-8",
+    )
+
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    subprocess.run(["git", "add", "-A"], cwd=clone, check=True)
+
+    plan_run = _run("plan", "--repo", str(clone))
+    assert plan_run.returncode == 0, plan_run.stderr
+    plan = json.loads(plan_run.stdout)
+    assert plan["current"] == current
+    assert plan["version"] == expected_next
+    assert plan["version_files"] == ["harness/VERSION", "pyproject.toml"]
+
+    apply_run = _run(
+        "apply",
+        "--repo",
+        str(clone),
+        "--version",
+        expected_next,
+        "--date",
+        "2026-12-25",
+    )
+    assert apply_run.returncode == 0, apply_run.stderr
+    report = json.loads(apply_run.stdout)
+    assert report["version"] == expected_next
+    assert report["changed"] == [
+        "CHANGELOG.md",
+        "harness/VERSION",
+        "pyproject.toml",
+        "uv.lock",
+    ]
+    assert (clone / "harness/VERSION").read_text(encoding="utf-8").strip() == expected_next
+    assert f'version = "{expected_next}"' in (clone / "pyproject.toml").read_text(
+        encoding="utf-8"
+    )
+
+    check_run = subprocess.run(
+        [
+            sys.executable,
+            str(clone / "scripts/build_release.py"),
+            "--tag",
+            f"v{expected_next}",
+            "--check",
+        ],
+        cwd=clone,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert check_run.returncode == 0, check_run.stderr
+
+    lock_data = tomllib.loads((clone / "uv.lock").read_text(encoding="utf-8"))
+    packages = lock_data.get("package", [])
+    assert isinstance(packages, list)
+    root_entries = [
+        pkg
+        for pkg in packages
+        if isinstance(pkg, dict)
+        and pkg.get("name") == "claude-agent-harness"
+        and pkg.get("source") == {"virtual": "."}
+    ]
+    assert len(root_entries) == 1
+    assert root_entries[0].get("version") == expected_next
+
+    if shutil.which("uv") is not None:
+        uv_env = {**os.environ, "UV_CACHE_DIR": str(tmp_path / "uv-cache")}
+        uv_check = subprocess.run(
+            ["uv", "lock", "--check", "--offline"],
+            cwd=clone,
+            env=uv_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert uv_check.returncode == 0, uv_check.stderr
 
 
 SKILL = SKILL_DIR / "SKILL.md"
