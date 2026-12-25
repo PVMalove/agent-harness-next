@@ -606,6 +606,7 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         config=config,
         project_snapshot=project_snapshot,
         allow_default=allow_default_flow,
+        writer_role=writer_role,
     )
     record: JsonObject = {
         "batch_id": batch_id,

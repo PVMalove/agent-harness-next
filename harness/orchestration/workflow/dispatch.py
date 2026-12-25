@@ -667,7 +667,7 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
             "pinned_diff": package.get("diff", "") if package else "",
             "prior_findings": batch.get("prior_findings", []),
             "retry_handoff": _retry_handoff(root, batch, package)
-            if args.role == "developer" and args.purpose == "work"
+            if args.role == batch_writer_role(batch) and args.purpose == "work"
             else None,
             "retry_package": package,
         }
@@ -1315,6 +1315,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         operational_hold.require_no_hold(root, args.batch)
         _validate_batch_integrity(root, batch)
         is_flow = flow_execution.has_flow(batch)
+        is_builtin_backend = flow_execution.is_builtin_backend_flow(batch)
+        requires_backend_checks = (not is_flow) or is_builtin_backend
         pinned_flow_cfg: JsonObject | None = None
         pinned_flow_project: JsonObject | None = None
         if is_flow:
@@ -1396,6 +1398,17 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         }
         if is_flow:
             flow_execution.require_dispatch_allowed(batch, role_name, purpose)
+            if is_builtin_backend:
+                if role_name == "qa" and batch.get("risk_reassessment_required"):
+                    message, remedy = risk_policy.reassessment_remedy(batch)
+                    raise CoordinatorError(message, remedy=remedy)
+                refusal = (
+                    coding_gate(batch, role_name)
+                    if role_name in BATCH_WRITER_ROLES and purpose == "work"
+                    else None
+                )
+                if refusal is not None:
+                    raise CoordinatorError(refusal[0], remedy=refusal[1])
         else:
             if role_name == "qa" and batch.get("risk_reassessment_required"):
                 message, remedy = risk_policy.reassessment_remedy(batch)
@@ -1521,7 +1534,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     remedy="pass the candidate_commit recorded by the infrastructure retry decision",
                 )
         if (
-            not is_flow
+            requires_backend_checks
             and role_name in {"code-review", "qa"}
             and candidate != _latest_developer_candidate(repo, root, batch)
         ):
@@ -1529,7 +1542,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "review and QA dispatches must use the latest accepted developer candidate",
                 remedy="pin the latest accepted developer candidate_commit for this review/QA dispatch",
             )
-        if not is_flow and role_name in {"code-review", "qa"} and risk is None:
+        if requires_backend_checks and role_name in {"code-review", "qa"} and risk is None:
             raise CoordinatorError(
                 "candidate commit has no coordinator risk assessment",
                 remedy="register a risk assessment for this candidate commit before dispatching review/QA",
@@ -1580,30 +1593,43 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "--delta-review-of is only valid for a code-review dispatch",
                 remedy="only pass --delta-review-of for a code-review dispatch",
             )
-        if role_name == "qa" and not is_flow:
+        if role_name == "qa" and requires_backend_checks:
             if risk is None:
                 # The guard above raised when a qa dispatch has no risk.
                 raise CoordinatorError(
                     "a QA dispatch reached its review check without a risk assessment",
                     remedy=INTERNAL_INVARIANT_REMEDY,
                 )
-            if risk["review_required"]:
+            if is_builtin_backend or risk["review_required"]:
                 # A candidate an accepted rebase (#1010) or the bugfix changelog stage (#1542)
                 # carried keeps the review of its origin.
                 reviewed = {
                     candidate,
                     *rebaser.carried_origins(batch, cast(str, candidate)),
                 }
-                accepted_review = any(
-                    item.get("role") == "code-review"
-                    and item.get("state") == "reported"
-                    and item.get("decision", {}).get("decision") in ACCEPTED_DECISIONS
-                    and _load_dispatch(root, item["dispatch_id"]).get(
-                        "candidate_commit"
-                    )
-                    in reviewed
-                    for item in active_dispatches(batch)
-                )
+                accepted_review = False
+                for item in active_dispatches(batch):
+                    if (
+                        item.get("role") != "code-review"
+                        or item.get("state") != "reported"
+                        or item.get("decision", {}).get("decision")
+                        not in ACCEPTED_DECISIONS
+                    ):
+                        continue
+                    review_dispatch = _load_dispatch(root, item["dispatch_id"])
+                    if review_dispatch.get("candidate_commit") not in reviewed:
+                        continue
+                    if is_builtin_backend:
+                        review_report = _pending_report(root, batch, item)
+                        review_axes = review_report.get("review")
+                        if (
+                            not isinstance(review_axes, dict)
+                            or not isinstance(review_axes.get("standards"), dict)
+                            or not isinstance(review_axes.get("spec"), dict)
+                        ):
+                            continue
+                    accepted_review = True
+                    break
                 if not accepted_review:
                     raise CoordinatorError(
                         "QA requires an accepted composite review for the candidate",

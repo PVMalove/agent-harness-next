@@ -647,6 +647,37 @@ def _latest_developer_candidate(repo: Path, root: Path, batch: JsonObject) -> st
     return candidates[-1]
 
 
+def _is_developer_retry(batch: JsonObject) -> bool:
+    """Return True for a legacy `developer-retry` or a flow retry visit to the writer stage."""
+    if batch.get("next_action") == "developer-retry":
+        return True
+    from harness.orchestration.workflow import flow_execution
+
+    if not flow_execution.has_flow(batch):
+        return False
+    state = batch.get("flow_state")
+    if not isinstance(state, dict) or state.get("status") != "running":
+        return False
+    stage = flow_execution.current_stage(batch)
+    stage_id = flow_execution.current_stage_id(batch)
+    if (
+        stage is None
+        or stage_id is None
+        or stage.get("kind") != "role"
+        or stage.get("role") != batch_writer_role(batch)
+        or flow_execution.stage_purpose(stage) != "work"
+    ):
+        return False
+    visits = state.get("visits")
+    if not isinstance(visits, dict) or int(visits.get(stage_id, 0)) < 2:
+        return False
+    history = state.get("history")
+    if not isinstance(history, list) or not history:
+        return False
+    last = history[-1]
+    return isinstance(last, dict) and last.get("outcome") == "changes_requested"
+
+
 def _retry_pinned_candidate(repo: Path, root: Path, batch: JsonObject) -> str | None:
     """The candidate of the unaccepted writer report a pending developer retry continues.
 
@@ -655,7 +686,7 @@ def _retry_pinned_candidate(repo: Path, root: Path, batch: JsonObject) -> str | 
     rebaser rebases in the issue branch itself, so a retried rebaser report pins its own HEAD the
     same way (issue #1306). Any other retried stage (code-review, QA, publish, verification) has no
     such candidate: ``None``."""
-    if batch.get("next_action") != "developer-retry":
+    if not _is_developer_retry(batch):
         return None
     previous = _last_decided_entry(batch)
     if (
@@ -678,7 +709,7 @@ def _retry_handoff(
     Shaped like a checkpoint, not a session: the last developer work report (accepted or returned),
     the retry decision with its review findings, the commit plan that developer worked against and
     the Context Package ID. No chat history and no logs of failed attempts reach the retry."""
-    if batch.get("next_action") != "developer-retry":
+    if not _is_developer_retry(batch):
         return None
     entries = active_dispatches(batch)
     retried = _last_decided_entry(batch)

@@ -529,9 +529,11 @@ def _validate_candidate_and_risk_binding(
         from harness.orchestration.workflow import flow_execution
 
         is_flow = flow_execution.has_flow(batch)
+        is_builtin_backend = flow_execution.is_builtin_backend_flow(batch)
         if (
             risk is None
             and is_flow
+            and not is_builtin_backend
             and dispatch.get("risk_assessment_id") is None
         ):
             return

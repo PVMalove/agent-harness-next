@@ -261,8 +261,37 @@ def _next_transition(root: Path, survey: Survey) -> JsonObject | None:
         pinned_role = stage.get("role")
         if not isinstance(pinned_role, str):
             return None
+        if (
+            flow_execution.is_builtin_backend_flow(batch)
+            and pinned_role in {"code-review", "qa"}
+        ):
+            flow_state = batch.get("flow_state")
+            candidate = (
+                flow_state.get("candidate_commit")
+                if isinstance(flow_state, dict)
+                else None
+            )
+            if isinstance(candidate, str) and not any(
+                isinstance(item, dict) and item.get("candidate_commit") == candidate
+                for item in batch.get("risk_assessments", [])
+            ):
+                return {
+                    "command": (
+                        f"risk assess --batch {batch['batch_id']} "
+                        f"--candidate-commit {candidate}"
+                    ),
+                    "reason": "builtin-backend candidate needs a risk assessment before review or QA",
+                }
+        purpose_flag = (
+            " --purpose publish"
+            if flow_execution.stage_purpose(stage) == "publish"
+            else ""
+        )
         return {
-            "command": f"dispatch propose --batch {batch['batch_id']} --role {pinned_role}",
+            "command": (
+                f"dispatch propose --batch {batch['batch_id']} "
+                f"--role {pinned_role}{purpose_flag}"
+            ),
             "reason": "the next flow stage needs an approval with its current digest",
         }
     role = dispatch_role_for_action(batch, action)
