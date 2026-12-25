@@ -12,7 +12,7 @@ from textual.widgets import Button, Input, OptionList, Select, Static
 
 from harness.console.kernel import brand
 from harness.console.tui.screens.orchestration import OrchestrationScreen
-from harness.console.tui.screens.telemetry import TelemetryScreen
+from harness.console.tui.screens.telemetry import MAX_TUI_LOG_ENTRIES, TelemetryScreen
 from harness.console.tui.screens.worker_observation import WorkerObservationScreen
 
 _ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -267,3 +267,30 @@ def test_orchestration_and_worker_observation_open_telemetry_screen(
     assert app.pushed[-1]._dispatch == "dispatch-7"
     assert worker_screen.on_button_pressed is not None
     assert (Button, Input, OptionList, Select, Static, SimpleNamespace) is not None
+
+
+def test_telemetry_screen_trims_seen_seq_with_entry_buffer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen = TelemetryScreen(Path("/tmp/repo"))
+    _wire_screen(screen, monkeypatch=monkeypatch)
+
+    total = MAX_TUI_LOG_ENTRIES + 50
+    entries = [
+        {
+            "seq": seq,
+            "timestamp": "2026-12-25T10:00:00Z",
+            "level": "Information",
+            "source_context": "runtime.saga",
+            "source": "runtime",
+            "message": f"entry-{seq}",
+            "properties": {},
+        }
+        for seq in range(total)
+    ]
+    screen.ingest_entries(entries)
+
+    assert len(screen._entries) == MAX_TUI_LOG_ENTRIES
+    assert len(screen._seen_seq) == MAX_TUI_LOG_ENTRIES
+    assert 0 not in screen._seen_seq
+    assert (total - 1) in screen._seen_seq

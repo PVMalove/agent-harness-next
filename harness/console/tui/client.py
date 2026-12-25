@@ -1083,6 +1083,8 @@ class LogSubscription:
         self._on_error = on_error
         self._backlog = backlog
         self._cursor = cursor
+        self._runtime_source = "unavailable"
+        self._runtime_reason: str | None = None
         self._stopped = threading.Event()
         self._send_lock = threading.Lock()
         self._connection: ClientConnection | None = None
@@ -1160,6 +1162,7 @@ class LogSubscription:
             self._report_error("unavailable", str(exc) or type(exc).__name__)
             return
 
+        send_error: Exception | None = None
         with self._send_lock:
             if self._stopped.is_set():
                 try:
@@ -1179,8 +1182,16 @@ class LogSubscription:
                 conn.send(json.dumps(req))
             except Exception as exc:
                 self._connection = None
-                self._report_error("connection_lost", str(exc) or type(exc).__name__)
-                return
+                send_error = exc
+        if send_error is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            self._report_error(
+                "connection_lost", str(send_error) or type(send_error).__name__
+            )
+            return
 
         try:
             while not self._stopped.is_set():
@@ -1222,7 +1233,12 @@ class LogSubscription:
         if msg_type in {LOGS_PAUSE_REQUEST, LOGS_RESUME_REQUEST}:
             paused = reply.get("paused")
             if isinstance(paused, bool) and self._on_state is not None:
-                self._on_state(self._cursor or 0, paused, "available", None)
+                self._on_state(
+                    self._cursor or 0,
+                    paused,
+                    self._runtime_source,
+                    self._runtime_reason,
+                )
             return
         if msg_type != LOGS_SUBSCRIBE_REQUEST:
             return
@@ -1234,13 +1250,12 @@ class LogSubscription:
             runtime_reason = reply.get("runtime_reason")
             if isinstance(cursor, int) and isinstance(paused, bool):
                 self._cursor = cursor
+                source = str(runtime_source or "unavailable")
+                reason = runtime_reason if isinstance(runtime_reason, str) else None
+                self._runtime_source = source
+                self._runtime_reason = reason
                 if self._on_state is not None:
-                    self._on_state(
-                        cursor,
-                        paused,
-                        str(runtime_source or "unavailable"),
-                        runtime_reason if isinstance(runtime_reason, str) else None,
-                    )
+                    self._on_state(cursor, paused, source, reason)
         elif kind == "entries":
             cursor = reply.get("cursor")
             dropped = reply.get("dropped")

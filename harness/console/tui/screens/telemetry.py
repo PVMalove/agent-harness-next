@@ -218,13 +218,18 @@ class TelemetryScreen(ConsoleShell):
         for raw in entries:
             entry = dict(raw)
             seq = entry.get("seq")
-            if isinstance(seq, int):
+            if isinstance(seq, int) and not isinstance(seq, bool):
                 if seq in self._seen_seq:
                     continue
                 self._seen_seq.add(seq)
             self._entries.append(entry)
         if len(self._entries) > MAX_TUI_LOG_ENTRIES:
             self._entries = self._entries[-MAX_TUI_LOG_ENTRIES:]
+            self._seen_seq = {
+                seq
+                for e in self._entries
+                if isinstance((seq := e.get("seq")), int) and not isinstance(seq, bool)
+            }
         self._refresh_view()
 
     def _current_filters(self) -> dict[str, str]:
