@@ -9,9 +9,14 @@ historical scopes, never only the current one.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 
+from harness.orchestration.core.logging_context import log_guard_event
 from harness.orchestration.core.utils import CoordinatorError, JsonObject, _non_empty
+
+_logger = logging.getLogger(__name__)
+_SOURCE_CONTEXT = "harness.orchestration.core.scope"
 
 EXTENSION_FIELDS = frozenset(
     {"paths", "reason", "approved_by", "approved_at", "approver", "dispatch_id", "extended_at"}
@@ -22,6 +27,14 @@ def scope_extensions(batch: Mapping[str, object]) -> list[JsonObject]:
     """The batch's appended scope extensions, oldest first; a malformed list is refused."""
     value = batch.get("scope_extensions", [])
     if not isinstance(value, list):
+        log_guard_event(
+            _logger,
+            "scope.extension_invalid",
+            "batch scope_extensions is not a list",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            batch_id=str(batch["batch_id"]) if batch.get("batch_id") else None,
+        )
         raise CoordinatorError(
             "batch scope_extensions is not a list",
             remedy="the batch scope_extensions record is malformed -- restore the batch record "
@@ -47,6 +60,13 @@ def validate_extension(entry: object) -> None:
         or entry["approver"] not in ("human", "policy")
         or not (entry["dispatch_id"] is None or _non_empty(entry["dispatch_id"]))
     ):
+        log_guard_event(
+            _logger,
+            "scope.extension_invalid",
+            "batch scope_extensions holds a malformed entry",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
         raise CoordinatorError(
             "batch scope_extensions holds a malformed entry",
             remedy="the batch scope_extensions record is malformed -- restore the batch record "

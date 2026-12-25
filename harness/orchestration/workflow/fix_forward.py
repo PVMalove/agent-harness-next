@@ -26,6 +26,7 @@ from harness.orchestration.core.git_utils import (
     _commits_between,
     _git_is_ancestor,
 )
+from harness.orchestration.core.logging_context import log_guard_event
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger.ledger_ops import _load_dispatch
 from harness.orchestration.workflow import carried_items, rebase
@@ -58,10 +59,16 @@ def verify_trusted_fix_source(
     )
     actor_ok = isinstance(author, str) and author in trusted
     if not assoc_ok or not actor_ok:
-        logger.warning(
+        log_guard_event(
+            logger,
+            "fix_forward.untrusted_source",
             "untrusted fix-forward source rejected: author=%r author_association=%r",
             author,
             author_association,
+            level=logging.WARNING,
+            source_context="harness.orchestration.workflow.fix_forward",
+            author=author,
+            author_association=author_association,
         )
         return False
     return True
@@ -83,6 +90,18 @@ def check_fix_chain_limit(
 ) -> dict[str, object]:
     """Check whether ``steps_taken`` stays within ``max_fix_chain_steps``."""
     allowed = steps_taken <= max_fix_chain_steps
+    if not allowed:
+        log_guard_event(
+            logger,
+            "fix_forward.chain_limit_exceeded",
+            "max_fix_chain_steps exceeded (%s > %s)",
+            steps_taken,
+            max_fix_chain_steps,
+            level=logging.WARNING,
+            source_context="harness.orchestration.workflow.fix_forward",
+            steps_taken=steps_taken,
+            max_fix_chain_steps=max_fix_chain_steps,
+        )
     return {
         "allowed": allowed,
         "steps_taken": steps_taken,
