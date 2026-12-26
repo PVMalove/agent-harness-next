@@ -4,6 +4,49 @@ Accepted publish completes the pipeline for the candidate. PR preparation separa
 
 [Orchestration overview](../../backend-orchestration.md)
 
+## PR preparation role (`pr-preparation`) {#pr-preparation-role}
+
+The built-in read-only role `pr-preparation` prepares verifiable PR metadata from the pinned, clean
+`candidate_commit`: `title`, `description`, `branch`, `target_branch`, `candidate_commit`, `ticket`,
+and optional `labels` and `body_file`. The role must not edit code or Git history, push the branch,
+open a PR, or perform any merge.
+
+Validation of `report["pr_preparation"]` enforces the target-branch and ticket-footer rules from
+`git-workflow.md` against the project's `base_branch`: when `target_branch` differs from
+`base_branch`, `description` must contain `Related to <ticket>` and must not contain
+`Closes`/`Fixes`/`Resolves <ticket>`; when `target_branch` equals `base_branch`, `description` must
+contain `Closes <ticket>` without `Related to <ticket>`. Automation and merge keys (`auto_merge`,
+`automerge`, `merge`, `merge_method`, `auto_publish`, `auto_open`, `open_pr`, `publish_pr`,
+`merged`) and auto-merge labels (`auto-merge`, `automerge`, `merge-when-ready`) are rejected even
+when set to `false` or `null`.
+
+In `.harness/flows.json`, a `pr-preparation` stage must not set `purpose: "publish"`, and every
+path from that stage to terminal `end` must cross a `human-approval` gate. Under
+`approval_policy: auto`, execution stops at `flow.human-approval`, so only a human actor (not
+`policy:*`) can confirm the PR bound to the current clean revision:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . batch gate \
+  --batch <batch-id> --outcome approved --candidate-commit <full-sha> \
+  --approved-by <human> --approved-at <ISO-8601>
+```
+
+The recorded `pr-confirmation` evidence binds `candidate_commit`, the latest accepted
+`pr-preparation` report (`dispatch_id`, `report_sha256`, `pr_payload_sha256`), `branch`, and
+`target_branch`. A revision shift, dirty worktree, rejected gate, or newer `pr-preparation` report
+on the same SHA invalidates the previous confirmation.
+
+Before opening a PR, run the fail-closed `batch pr-handoff` command:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . batch pr-handoff \
+  --batch <batch-id> [--candidate-commit <full-sha>] [--stage-body-file]
+```
+
+On success it returns `ready_to_open_pr: true`, `auto_merge: false`, the verified PR fields, and a
+non-merging CLI command template (`gh pr create` or `glab api`). With `--stage-body-file`, it writes
+the PR body under `.harness/.sandboxes/pr_body/pr-body-*.md`.
+
 ## Integration accounting after publish {#integration-accounting-after-publish}
 
 A finished batch is history: it is not reopened and not rewritten. The link that the next integration

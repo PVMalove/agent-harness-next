@@ -257,7 +257,7 @@ def decision_packet(args: argparse.Namespace) -> JsonObject:
         if entry is None:
             from harness.orchestration.workflow import flow_execution
 
-            flow_packet = flow_execution.gate_decision_packet(batch)
+            flow_packet = flow_execution.gate_decision_packet(batch, root=root)
             if flow_packet is not None:
                 return _hold_options(flow_packet, batch, held)
             next_packet: JsonObject = {
@@ -2142,6 +2142,47 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                                 reason="write-candidate-updated",
                             )
                             bound_candidate = commit_sha
+                        elif role_name == "pr-preparation":
+                            from harness.orchestration.workflow import pr_preparation
+
+                            head = flow_execution.require_clean_delivery_state(repo, batch)
+                            if isinstance(bound_candidate, str) and bound_candidate != head:
+                                raise CoordinatorError(
+                                    f"dispatch candidate_commit {bound_candidate} does not match "
+                                    f"clean worktree HEAD {head}",
+                                    remedy="re-run pr-preparation on the current candidate commit",
+                                )
+                            pr_payload = pr_preparation.validate_report(
+                                report, dispatch, batch=batch, repo=repo
+                            )
+                            if pr_payload is None:
+                                raise CoordinatorError(
+                                    "completed pr-preparation report is missing pr_preparation payload",
+                                    remedy="re-run pr-preparation and include report.pr_preparation",
+                                )
+                            flow_state = cast(JsonObject, batch["flow_state"])
+                            cur_stage = str(flow_state.get("current_stage") or stage)
+                            ev_record = flow_execution.record_delivery_evidence(
+                                batch,
+                                stage_id=cur_stage,
+                                visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                kind="pr-preparation",
+                                role_or_gate="pr-preparation",
+                                candidate_commit=head,
+                                dispatch_id=pending[0]["dispatch_id"],
+                                report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                outcome="accepted",
+                                approved_by=decision["approved_by"],
+                                approved_at=decision["approved_at"],
+                            )
+                            ev_record["pr_payload_sha256"] = pr_preparation.pr_payload_sha256(
+                                pr_payload
+                            )
+                            ev_record["branch"] = pr_payload["branch"]
+                            ev_record["target_branch"] = pr_payload["target_branch"]
+                            ev_record["title"] = pr_payload["title"]
+                            ev_record["ticket"] = pr_payload["ticket"]
+                            bound_candidate = head
                         elif role_name in {"code-review", "qa", "verification", *three_axis_review.REVIEW_AXIS_ROLES}:
                             head = flow_execution.require_clean_delivery_state(repo, batch)
                             if isinstance(bound_candidate, str) and bound_candidate != head:

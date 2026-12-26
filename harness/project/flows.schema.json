@@ -216,7 +216,7 @@
         },
         "purpose": {
           "enum": ["work", "publish"],
-          "description": "Dispatch purpose for the role stage; defaults to work."
+          "description": "Dispatch purpose for the role stage; defaults to work. Role 'pr-preparation' must not use 'publish', and every path from a 'pr-preparation' stage to 'end' must pass through a 'human-approval' gate."
         },
         "on": {
           "type": "object",

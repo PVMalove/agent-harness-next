@@ -32,6 +32,7 @@ from .core.constants import (
     DEFAULT_RETRY_POLICY,
     EXPECTED_FILES_SOURCE,
     MAX_LEASE_TTL_SECONDS,
+    PR_PREPARATION_ROLE,
     REVIEW_AXIS_ROLES,
     REVIEW_ROLES,
     SENSITIVE_KEY,
@@ -1134,7 +1135,7 @@ REPO_MAP_POLICY_ROLES = ("architect", "developer", "code-review", *REVIEW_AXIS_R
 # Work roles that own no verification gate: the architect runs only decision-specific checks
 # (roles/architect.md), so it must never receive the batch's full QA suite in its brief. The
 # diagnostician's full suite would fail on its own red test (roles/diagnostician.md).
-NO_GATE_WORK_ROLES = frozenset({"architect", "diagnostician"})
+NO_GATE_WORK_ROLES = frozenset({"architect", "diagnostician", PR_PREPARATION_ROLE})
 # Work roles with a focused verification list of their own (``role_verification_commands``): they
 # never receive the full QA gate.
 FOCUSED_GATE_WORK_ROLES = frozenset({"developer", "rebaser", *REVIEW_ROLES})

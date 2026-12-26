@@ -917,3 +917,80 @@ def test_legacy_role_without_required_resources_is_compatible(tmp_path: Path) ->
     }
     (tmp_path / flows.CONFIG_REL).write_text(json.dumps(cfg), encoding="utf-8")
     assert flows.check(tmp_path) == []
+
+
+def test_pr_preparation_topology_requires_human_approval_and_forbids_publish() -> None:
+    roles = frozenset({"developer", "pr-preparation"})
+
+    def _cfg(
+        *,
+        prep_purpose: str | None = None,
+        prep_on: dict[str, str] | None = None,
+        include_confirm: bool = True,
+        extra_stages: dict[str, object] | None = None,
+    ) -> JsonObject:
+        prep_stage: dict[str, object] = {
+            "kind": "role",
+            "role": "pr-preparation",
+            "on": prep_on or {"completed": "pr_confirm" if include_confirm else "end"},
+        }
+        if prep_purpose is not None:
+            prep_stage["purpose"] = prep_purpose
+        stages: JsonObject = {
+            "dev": {"kind": "role", "role": "developer", "on": {"completed": "pr_prep"}},
+            "pr_prep": prep_stage,
+        }
+        if include_confirm:
+            stages["pr_confirm"] = {
+                "kind": "gate",
+                "gate": "human-approval",
+                "on": {"approved": "end", "rejected": "halt"},
+            }
+        if extra_stages:
+            stages.update(extra_stages)
+        return {
+            "version": 1,
+            "default_flow": "delivery",
+            "flows": {"delivery": {"start": "dev", "stages": stages}},
+        }
+
+    # Valid: dev -> pr_prep -> pr_confirm (human-approval) -> end
+    assert flows.validate_config(_cfg(), roles) == []
+
+    # Valid: halt without human-approval is permitted because it does not reach end
+    assert flows.validate_config(_cfg(prep_on={"completed": "pr_confirm", "failed": "halt"}), roles) == []
+
+    # Invalid: pr-preparation with purpose: publish
+    publish_problems = flows.validate_config(_cfg(prep_purpose="publish"), roles)
+    assert any("publish" in p and "pr-preparation" in p for p in publish_problems)
+
+    # Invalid: direct transition pr_prep -> end bypassing human-approval
+    direct_end_problems = flows.validate_config(_cfg(include_confirm=False), roles)
+    assert any("human-approval" in p and "pr_prep" in p for p in direct_end_problems)
+
+    # Invalid: indirect bypass pr_prep -> dev2 -> end bypassing human-approval
+    indirect_problems = flows.validate_config(
+        _cfg(
+            prep_on={"completed": "after_prep"},
+            include_confirm=False,
+            extra_stages={
+                "after_prep": {"kind": "role", "role": "developer", "on": {"completed": "end"}}
+            },
+        ),
+        roles,
+    )
+    assert any("human-approval" in p and "pr_prep" in p for p in indirect_problems)
+
+    # Regular flow without pr-preparation remains valid
+    regular_cfg: JsonObject = {
+        "version": 1,
+        "default_flow": "main",
+        "flows": {
+            "main": {
+                "start": "dev",
+                "stages": {"dev": {"kind": "role", "role": "developer", "on": {"completed": "end"}}},
+            }
+        },
+    }
+    assert flows.validate_config(regular_cfg, roles) == []
+

@@ -104,6 +104,7 @@ class ReviewRecommendation(StrEnum):
 REVIEW_AXES = ("standards", "spec", "unslop")
 REVIEW_AXIS_ROLES = ("review-standards", "review-spec", "review-unslop")
 REVIEW_ROLES = ("code-review", *REVIEW_AXIS_ROLES)
+PR_PREPARATION_ROLE = "pr-preparation"
 AXIS_BY_ROLE = {
     "review-standards": "standards",
     "review-spec": "spec",
@@ -354,7 +355,13 @@ TOOLING_BLOCKER_UNCOMMITTED_FIELD = "uncommitted_files"
 # explicit approval, since there is nothing for a developer to fix. A writing role that worked around
 # a block is still retried with a developer category or blocked.
 BLOCK_BYPASS_REASON_CATEGORY = RetryReason.BLOCK_BYPASS
-BLOCK_BYPASS_STAGES = ("code-review", *REVIEW_AXIS_ROLES, "qa", "verification")
+BLOCK_BYPASS_STAGES = (
+    "code-review",
+    *REVIEW_AXIS_ROLES,
+    PR_PREPARATION_ROLE,
+    "qa",
+    "verification",
+)
 RETRY_REASON_CATEGORIES = tuple(RetryReason)
 # The recovery route a ``retry`` or ``abandon`` decision records in its routing record. Each value
 # names a route the coordinator already computes; a new route adds its value here and its row to
@@ -408,7 +415,9 @@ ISSUE_WORKTREE_WRITER_ROLES = frozenset(
     {"architect", "diagnostician", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
 )
 # Roles whose worker must start in the issue worktree (runtime attestation).
-WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | set(REVIEW_ROLES)
+WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = (
+    ISSUE_WORKTREE_WRITER_ROLES | set(REVIEW_ROLES) | {PR_PREPARATION_ROLE}
+)
 # An accepted report of these roles moves its batch to `risk-assessment` of the reported candidate.
 RISK_ASSESSED_ROLES = frozenset(
     {*BATCH_WRITER_ROLES, "verification", "conflict-resolver", "rebaser"}
@@ -637,6 +646,7 @@ CARRIED_ITEM_BRIEF_ROLES = {
         "verification",
         "code-review",
         *REVIEW_AXIS_ROLES,
+        PR_PREPARATION_ROLE,
         "qa",
     ),
 }
@@ -710,6 +720,7 @@ REPORT_OPTIONAL_FIELDS = {
     "prohibited_changes",
     "checked_items",
     "qa_artifact",
+    "pr_preparation",
 }
 REPORT_CHECK_REQUIRED_FIELDS = frozenset({"command", "result", "evidence"})
 REPORT_CHECK_OPTIONAL_FIELDS = frozenset({"duration_seconds", "not_run_reason"})
@@ -769,6 +780,7 @@ INCOMPLETE_ITEM_TARGET_ROLES = {
     "review-standards": ("review-standards",),
     "review-spec": ("review-spec",),
     "review-unslop": ("review-unslop",),
+    "pr-preparation": ("pr-preparation",),
 }
 RISK_ASSESSMENT_FIELDS = {
     "risk_assessment_id",

@@ -49,7 +49,7 @@ worktree through `dispatch self-report --dispatch <dispatch_id> --model <actual-
 --worktree <top-level>` before task work in every new or resumed session. Model self-report is always
 required. Worktree attestation is mandatory for `architect`, `diagnostician`, `developer`, `conflict-resolver`,
 `rebaser`, `database-migrations`, `messaging-integration`, `frontend-developer`, `code-review`,
-`review-standards`, `review-spec` and `review-unslop`;
+`review-standards`, `review-spec`, `review-unslop` and `pr-preparation`;
 `worker_attestation_required` also enables it for other roles. Use the coordinator
 CLI and its absolute repo/state paths from the prompt even when your current directory is another
 worktree. After a successful self-report, send `dispatch heartbeat --dispatch <dispatch_id>`
@@ -89,7 +89,7 @@ in ranges, and re-run a failing test only by its specific node id, never the who
 with iterative TDD (`developer`, `conflict-resolver`) that exceeds a
 planned trigger (TDD-cycle volume or accumulated log volume) brings the work to a natural boundary,
 commits, and requests a checkpoint instead of continuing in a bloated session. A read-only role
-(`architect`, `code-review`, `review-standards`, `review-spec`, `review-unslop`, `verification`) never spans a dispatch across worker sessions
+(`architect`, `code-review`, `review-standards`, `review-spec`, `review-unslop`, `pr-preparation`, `verification`) never spans a dispatch across worker sessions
 this way; it keeps its own output bounded by the same means above and, if genuinely exceeded,
 escalates a blocker instead.
 
@@ -158,7 +158,7 @@ like check evidence). Only this field lets the coordinator classify the stop as 
 text in `blockers.details` never does. Report a check the block kept from running as not run, never as
 `fail`.
 
-A read-only role (`architect`, `verification`, `code-review`, `review-standards`, `review-spec`, `review-unslop`) that leaves part of its brief
+A read-only role (`architect`, `verification`, `code-review`, `review-standards`, `review-spec`, `review-unslop`, `pr-preparation`) that leaves part of its brief
 undone lists each undone item in the completion report's `incomplete_items`, not in `blockers`:
 `{"brief_item", "reason", "target_role"}`, in English, because the item reaches a later brief as
 agent-to-agent protocol text. `brief_item` names the item as the brief states it, `reason` says why

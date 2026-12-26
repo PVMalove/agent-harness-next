@@ -616,8 +616,18 @@ def build_parser(
     )
     gate.add_argument("--approved-by", required=True)
     gate.add_argument("--approved-at", required=True)
+    gate.add_argument("--candidate-commit", default=None)
     gate.add_argument("--note", default="none")
     gate.set_defaults(handler=handlers.decide_flow_gate)
+    pr_handoff = batch_commands.add_parser(
+        "pr-handoff",
+        help="verify revision-bound developer PR confirmation and emit a non-merging PR handoff",
+    )
+    _common(pr_handoff)
+    pr_handoff.add_argument("--batch", required=True)
+    pr_handoff.add_argument("--candidate-commit", default=None)
+    pr_handoff.add_argument("--stage-body-file", action="store_true", default=False)
+    pr_handoff.set_defaults(handler=handlers.pr_handoff)
     review_gate = batch_commands.add_parser(
         "review-gate",
         help="deterministically evaluate the shared review-gate stage over single-axis review reports",

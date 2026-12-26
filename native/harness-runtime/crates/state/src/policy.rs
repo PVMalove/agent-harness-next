@@ -1194,6 +1194,74 @@ pub fn flow_state_invariants(before: &Object, after: &Object) -> Check {
                     "batch flow_state delivery_evidence candidate_commit does not match pinned candidate_commit",
                 );
             }
+            if obj.get("kind").and_then(Value::as_str) == Some("pr-confirmation") {
+                if obj.get("outcome").and_then(Value::as_str) != Some("approved") {
+                    return fail("batch flow_state pr-confirmation requires outcome 'approved'");
+                }
+                let approved_by = obj
+                    .get("approved_by")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if approved_by.is_empty() || approved_by.starts_with("policy:") {
+                    return fail(
+                        "batch flow_state pr-confirmation requires a non-empty human approved_by (not policy:*)",
+                    );
+                }
+                let payload_sha = obj
+                    .get("pr_payload_sha256")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if payload_sha.is_empty() {
+                    return fail(
+                        "batch flow_state pr-confirmation requires a non-empty pr_payload_sha256",
+                    );
+                }
+                let report_sha = obj
+                    .get("report_sha256")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if report_sha.is_empty() {
+                    return fail(
+                        "batch flow_state pr-confirmation requires a non-empty report_sha256",
+                    );
+                }
+                let conf_commit = obj
+                    .get("candidate_commit")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                let conf_dispatch = obj
+                    .get("dispatch_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if conf_commit.is_empty() || conf_dispatch.is_empty() {
+                    return fail(
+                        "batch flow_state pr-confirmation requires candidate_commit and dispatch_id",
+                    );
+                }
+                let matches_prep = evidence.iter().any(|other| {
+                    other.as_object().is_some_and(|prep| {
+                        prep.get("kind").and_then(Value::as_str) == Some("pr-preparation")
+                            && prep.get("outcome").and_then(Value::as_str) == Some("accepted")
+                            && prep.get("candidate_commit").and_then(Value::as_str)
+                                == Some(conf_commit)
+                            && prep.get("dispatch_id").and_then(Value::as_str)
+                                == Some(conf_dispatch)
+                            && prep.get("report_sha256").and_then(Value::as_str) == Some(report_sha)
+                            && prep.get("pr_payload_sha256").and_then(Value::as_str)
+                                == Some(payload_sha)
+                    })
+                });
+                if !matches_prep {
+                    return fail(
+                        "batch flow_state pr-confirmation must reference an active accepted pr-preparation entry with the same candidate_commit, dispatch_id, report_sha256, and pr_payload_sha256",
+                    );
+                }
+            }
         }
     }
 
@@ -1552,6 +1620,259 @@ mod tests {
         assert!(
             axis_err.contains("review_gate_findings source must have"),
             "unexpected error: {axis_err}"
+        );
+    }
+
+    #[test]
+    fn flow_state_invariants_enforce_pr_confirmation_contract() {
+        let sha = "a".repeat(40);
+        let report_sha = "b".repeat(64);
+        let payload_sha = "c".repeat(64);
+        let before = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+
+        let prep = json!({
+            "kind": "pr-preparation",
+            "candidate_commit": sha,
+            "dispatch_id": "dispatch-1",
+            "report_sha256": report_sha,
+            "pr_payload_sha256": payload_sha,
+            "outcome": "accepted",
+        });
+
+        let valid_after = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(flow_state_invariants(&before, &valid_after).is_ok());
+
+        let policy_actor = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "policy:auto",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &policy_actor)
+                .unwrap_err()
+                .contains("human approved_by")
+        );
+
+        let missing_sha = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": "",
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &missing_sha)
+                .unwrap_err()
+                .contains("pr_payload_sha256")
+        );
+
+        let orphan_conf = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &orphan_conf)
+                .unwrap_err()
+                .contains("active accepted pr-preparation")
+        );
+
+        let bad_conf_outcome = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "rejected",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &bad_conf_outcome)
+                .unwrap_err()
+                .contains("outcome")
+        );
+
+        let missing_report_sha = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": "",
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &missing_report_sha)
+                .unwrap_err()
+                .contains("report_sha256")
+        );
+
+        let bad_prep_outcome = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    {
+                        "kind": "pr-preparation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "rejected",
+                    },
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &bad_prep_outcome)
+                .unwrap_err()
+                .contains("active accepted pr-preparation")
+        );
+
+        let mismatched_report_sha = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": "d".repeat(64),
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &mismatched_report_sha)
+                .unwrap_err()
+                .contains("active accepted pr-preparation")
         );
     }
 }

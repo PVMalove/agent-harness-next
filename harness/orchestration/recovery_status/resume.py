@@ -259,6 +259,25 @@ def _next_transition(root: Path, survey: Survey) -> JsonObject | None:
                     ),
                     "reason": "a deterministic review-gate awaits evaluation over single-axis review reports",
                 }
+            from harness.orchestration.workflow import pr_preparation
+
+            stage_id = flow_execution.current_stage_id(batch)
+            if pr_preparation.is_pr_confirmation_gate(batch, stage_id):
+                flow_state = batch.get("flow_state")
+                candidate = (
+                    flow_state.get("candidate_commit")
+                    if isinstance(flow_state, dict)
+                    and isinstance(flow_state.get("candidate_commit"), str)
+                    else "<sha>"
+                )
+                return {
+                    "command": (
+                        f"batch gate --batch {batch['batch_id']} "
+                        f"--outcome approved|rejected --candidate-commit {candidate} "
+                        "--approved-by <human> --approved-at <ISO-8601>"
+                    ),
+                    "reason": "a revision-bound PR confirmation gate awaits explicit developer confirmation",
+                }
             return {
                 "command": (
                     f"batch gate --batch {batch['batch_id']} "

@@ -47,6 +47,7 @@ from harness.orchestration.core import utils
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
     BATCH_WRITER_ROLES,
+    PR_PREPARATION_ROLE,
     REVIEW_AXIS_ROLES,
     REVIEW_ROLES,
     ContextPackageFreshness,
@@ -1505,11 +1506,14 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     "writer candidate must match the planned batch snapshot",
                     remedy=f"omit --candidate-commit or use {expected_start}",
                 )
-        if is_flow and (role_name in {"code-review", *REVIEW_AXIS_ROLES, "qa", "verification"} or purpose == "publish"):
+        if is_flow and (
+            role_name in {"code-review", *REVIEW_AXIS_ROLES, PR_PREPARATION_ROLE, "qa", "verification"}
+            or purpose == "publish"
+        ):
             candidate = flow_execution.resolve_clean_candidate(
                 repo, root, batch, requested_candidate=candidate
             )
-        if role_name in {"verification", "code-review", *REVIEW_AXIS_ROLES, "qa"} and candidate is None:
+        if role_name in {"verification", "code-review", *REVIEW_AXIS_ROLES, PR_PREPARATION_ROLE, "qa"} and candidate is None:
             raise CoordinatorError(
                 f"{role_name} dispatch requires candidate_commit",
                 fmea=FmeaId.DISPATCH_CANDIDATE_MISSING,

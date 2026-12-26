@@ -9,7 +9,11 @@ from typing import cast
 from harness.orchestration import operational_hold
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
-from harness.orchestration.core.constants import REVIEW_AXIS_ROLES, SPECIALIST_WRITER_ROLES
+from harness.orchestration.core.constants import (
+    PR_PREPARATION_ROLE,
+    REVIEW_AXIS_ROLES,
+    SPECIALIST_WRITER_ROLES,
+)
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -63,6 +67,7 @@ STAGE_RANKS = {
     "rebase": 4,
     "rebaser": 4,
     "qa": 5,
+    PR_PREPARATION_ROLE: 6,
     "publish": 6,
 }
 # A rewind at or before verification retires the risk assessments of the active chain.

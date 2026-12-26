@@ -43,6 +43,7 @@ REVIEW_GATE_OUTCOMES = (
     "blocked",
 )
 REVIEW_AXIS_ROLES = ("review-standards", "review-spec", "review-unslop")
+PR_PREPARATION_ROLE = "pr-preparation"
 SUCCESS_OUTCOME = {"role": "completed", "gate": "approved"}
 TERMINALS = frozenset({"end", "halt"})
 FLOW_KEYS = frozenset({"start", "stages"})
@@ -564,6 +565,59 @@ def _validate_review_gate_topology(
     return problems
 
 
+def _validate_pr_preparation_topology(
+    where: str,
+    stages: Mapping[str, dict[str, object]],
+) -> list[str]:
+    problems: list[str] = []
+    prep_stages = [
+        (stage_id, stage)
+        for stage_id, stage in stages.items()
+        if stage.get("kind") == "role" and stage.get("role") == PR_PREPARATION_ROLE
+    ]
+    for stage_id, stage in prep_stages:
+        stage_where = f"{where}.stages.{stage_id}"
+        if stage.get("purpose") == "publish":
+            problems.append(
+                f"{stage_where}.purpose: role '{PR_PREPARATION_ROLE}' must not use purpose 'publish'"
+            )
+        # BFS/DFS from stage_id stopping at human-approval gates (absorbing barriers):
+        # if terminal 'end' is reachable without crossing a human-approval gate, reject.
+        stack: list[str] = [stage_id]
+        visited: set[str] = set()
+        bypasses_gate = False
+        while stack:
+            cursor = stack.pop()
+            if cursor in visited:
+                continue
+            visited.add(cursor)
+            cur_stage = stages.get(cursor)
+            if cur_stage is None:
+                continue
+            if (
+                cursor != stage_id
+                and cur_stage.get("kind") == "gate"
+                and cur_stage.get("gate") == "human-approval"
+            ):
+                continue
+            cur_on = cur_stage.get("on")
+            if not isinstance(cur_on, dict):
+                continue
+            for target in cur_on.values():
+                if target == "end":
+                    bypasses_gate = True
+                    break
+                if isinstance(target, str) and target in stages and target not in visited:
+                    stack.append(target)
+            if bypasses_gate:
+                break
+        if bypasses_gate:
+            problems.append(
+                f"{stage_where}: every path to 'end' must pass through a 'human-approval' gate"
+            )
+    return problems
+
+
 def _validate_flow(
     name: str,
     flow: dict[str, object],
@@ -638,6 +692,7 @@ def _validate_flow(
                 resource_kinds=resource_kinds,
             )
         )
+    problems.extend(_validate_pr_preparation_topology(where, stages))
     return problems
 
 
