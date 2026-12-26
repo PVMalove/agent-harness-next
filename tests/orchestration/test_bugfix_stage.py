@@ -285,3 +285,47 @@ def test_a_qa_dispatch_at_the_publish_stage_refuses_with_fmea() -> None:
     assert_fmea(refusal, FmeaId.BUGFIX_STAGE_AHEAD_OF_ROUTE)
     assert "batch rewind --batch <id> --to qa" in refusal.remedy
     assert "dispatch the publish" not in refusal.remedy
+
+
+def test_a_qa_override_warning_routed_to_rebase_keeps_the_qa_stage() -> None:
+    """#1661: ``override-warning`` routed to ``rebase`` keeps ``bugfix_stage`` at ``qa`` too."""
+    batch = _batch(BugfixStage.QA.value)
+
+    later = decisions._later_bugfix_stage(
+        batch,
+        {"role": "qa", "purpose": "work"},
+        {"role": "qa"},
+        {"decision": "override-warning"},
+        {"route": "rebase", "next_action": "rebase", "next_role": "rebaser"},
+    )
+
+    assert later is None
+
+
+def test_a_code_review_accept_routed_to_rebase_moves_to_changelog() -> None:
+    """#1661: ``code-review`` routed to ``rebase`` still advances to ``changelog``, where
+    ``stage_gate`` allows ``rebaser/work``."""
+    batch = _batch(BugfixStage.CODE_REVIEW.value)
+
+    later = decisions._later_bugfix_stage(
+        batch,
+        {"role": "code-review", "purpose": "work"},
+        {"role": "code-review"},
+        {"decision": "accept"},
+        {"route": "rebase", "next_action": "rebase", "next_role": "rebaser"},
+    )
+
+    assert later == BugfixStage.CHANGELOG.value
+    batch["bugfix_stage"] = later
+    assert bugfix.stage_gate(batch, "rebaser", "work", "developer") is None
+
+
+@pytest.mark.parametrize("target", [BUG, HOTFIX])
+def test_a_rewind_from_publish_to_qa_is_allowed_with_approval(target: str) -> None:
+    """#1661: ``qa`` is a valid rewind target from ``publish`` with recorded approval."""
+    assert BugfixStageMachine.move("publish", "qa", target) == "rewind"
+    BugfixStageMachine.validate_transition(
+        _batch("publish", target),
+        _batch("qa", target),
+        _decision("publish", "qa", "rewind"),
+    )
