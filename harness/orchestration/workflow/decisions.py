@@ -2316,13 +2316,19 @@ def cause_confirmation(red_record: JsonObject, auto: JsonObject | None) -> JsonO
 
 
 def _later_bugfix_stage(
-    batch: JsonObject, dispatch: JsonObject, report: JsonObject, decision: JsonObject
+    batch: JsonObject,
+    dispatch: JsonObject,
+    report: JsonObject,
+    decision: JsonObject,
+    routing: JsonObject | None = None,
 ) -> str | None:
     """The stage an accept moves a bugfix batch to after ``developer`` (#1542), or ``None``.
 
     Each move needs the stage it leaves: an accepted writer work report leaves ``developer``, an
-    accepted code review ``code-review`` and an accepted QA ``qa``. ``changelog`` moves only
-    through ``batch changelog``; the accepted publish completes the batch and moves nothing.
+    accepted code review ``code-review`` and an accepted QA ``qa`` — unless the QA accept routes
+    the batch to ``rebase`` (#1661), where the batch stays at ``qa`` until QA runs on the rebased
+    candidate. ``changelog`` moves only through ``batch changelog``; the accepted publish completes
+    the batch and moves nothing.
 
     An accepted ``verification`` report also leaves ``developer`` (#1603): it accepts the writer
     candidate an infrastructure retry registered, unchanged, so the review of that candidate
@@ -2339,6 +2345,11 @@ def _later_bugfix_stage(
     if role == "code-review" and stage == "code-review":
         return "changelog"
     if role == "qa" and stage == "qa":
+        if (
+            isinstance(routing, dict)
+            and routing.get("next_action") == rebaser.REBASE_NEXT_ACTION
+        ):
+            return None
         return "publish"
     return None
 
@@ -2361,7 +2372,7 @@ def _move_bugfix_stage_after(
         return
     from harness.orchestration.workflow.bugfix import move_stage_locked
 
-    later = _later_bugfix_stage(batch, dispatch, report, decision)
+    later = _later_bugfix_stage(batch, dispatch, report, decision, routing)
     if later is not None:
         move_stage_locked(ledger, batch, later, approver=None, reason=None)
         return
