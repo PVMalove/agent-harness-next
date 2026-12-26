@@ -60,7 +60,7 @@ pub fn stage_move(from: &str, to: &str, target: &str) -> std::result::Result<&'s
     }
     fail(format!(
         "bugfix_stage cannot move from {from:?} to {to:?}: only the next stage or a rewind to \
-         'diagnose' or 'developer' is allowed"
+         'diagnose', 'developer' or 'qa' is allowed"
     ))
 }
 

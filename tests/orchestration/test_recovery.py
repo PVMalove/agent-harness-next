@@ -3351,3 +3351,192 @@ class RecoveryTests(unittest.TestCase):
                 )
             )
         self.assertEqual(before, self._ledger_bytes())
+
+
+class BugfixRecoveryTests(unittest.TestCase):
+    """#1661: recovering a bugfix batch stranded at ``publish`` after an accepted rebaser."""
+
+    def test_rewind_stranded_bugfix_after_accepted_rebaser_to_qa(self) -> None:
+        from harness.fmea.ids import FmeaId
+        from harness.orchestration.ledger.ledger_ops import _ledger_lock, _load_batch
+        from harness.orchestration.workflow import bugfix
+        from tests.fmea._helpers import assert_fmea
+
+        from ._bugfix_harness import RED_BODY, TARGET, BugfixBatchBase
+
+        entry = "- **[Парсер не теряет строку]:** Последняя строка файла снова читается. (#244)"
+
+        class _Scenario(BugfixBatchBase):
+            def runTest(self) -> None:
+                pass
+
+            def setUp(self) -> None:
+                super().setUp()
+                self._install_rebaser()
+                (self.repo / "VERSION").write_text("1.4.2\n", encoding="utf-8")
+                (self.repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+                _git(self.repo, "add", "VERSION", "CHANGELOG.md")
+                _git(self.repo, "commit", "-m", "version")
+                _git(self.repo, "push", "origin", "master")
+                _git(self.repo, "push", "--force", "origin", f"master:{TARGET}")
+
+            def _developer_report(
+                self,
+                brief: JsonObject,
+                candidate: str,
+                changed: list[str],
+                **overrides: object,
+            ) -> JsonObject:
+                base = self._batch_record(self.batch_id)["base_commit"]
+                commits = _git(
+                    self.worktree, "rev-list", "--reverse", f"{base}..{candidate}"
+                ).split()
+                plan_entry = brief["commit_plan"][0]["id"]
+                mapping = [{"commit_sha": sha, "plan_entry_id": plan_entry} for sha in commits]
+                fields: JsonObject = {
+                    "commit_map": mapping,
+                    "dod_coverage": [{"dod_item": 1, "commits": [candidate]}],
+                    "divergence_justification": "diagnostician red-test commit precedes the fix",
+                }
+                return super()._developer_report(
+                    brief, candidate, changed, **{**fields, **overrides}
+                )
+
+            def _changed(self, batch_id: str, candidate: str) -> list[str]:
+                base = self._batch_record(batch_id)["base_commit"]
+                return git_utils._changed_files_between(self.repo, base, candidate)
+
+            def _rebaser_multi_report(self, brief: JsonObject, head: str) -> JsonObject:
+                target = cast(str, brief["rebase_target_commit"])
+                originals = list(cast(list[str], brief["rebaser"]["previous_commits"]))
+                rebased = _git(
+                    self.worktree, "rev-list", "--reverse", f"{target}..{head}"
+                ).split()
+                pairs: list[JsonObject] = []
+                mismatches: list[JsonObject] = []
+                for original, new in zip(originals, rebased, strict=True):
+                    match = git_utils._patch_id(self.repo, original) == git_utils._patch_id(
+                        self.repo, new
+                    )
+                    pairs.append(
+                        {"rebased_from": original, "commit_sha": new, "patch_id_match": match}
+                    )
+                    if not match:
+                        mismatches.append({"rebased_from": original, "commit_sha": new})
+                return self._base_report(
+                    brief,
+                    "rebaser",
+                    commit_sha=head,
+                    changed_files=git_utils._changed_files_between(self.repo, target, head),
+                    rebase_check={
+                        "rebase_target_commit": target,
+                        "previous_base_commit": brief["rebaser"]["previous_base_commit"],
+                        "rebased": pairs,
+                        "dropped": [],
+                        "patch_id_mismatches": mismatches,
+                        "resolved_conflicts": [],
+                        "generated_files": [],
+                        "range_diff": None,
+                    },
+                )
+
+            def _stranded_batch(self) -> tuple[str, str]:
+                batch_id, _ = self._submitted_diagnosis(RED_BODY)
+                self._red_test(batch_id)
+                self._decide(batch_id, "accept")
+                reviewed = self._accepted_candidate(batch_id)
+                self._reported_review(batch_id, reviewed)
+                self._decide(batch_id, "accept")
+                entry_path = Path(self.tmp) / "entry.md"
+                entry_path.write_text(entry, encoding="utf-8")
+                changelog = coordinator.record_changelog(
+                    self._args(batch=batch_id, entry_file=str(entry_path))
+                )
+                candidate = cast(str, changelog["candidate"])
+                changed = self._changed(batch_id, candidate)
+                self._assess(batch_id, candidate, changed)
+                self._reported_qa(batch_id, candidate)
+                (self.repo / "upstream.txt").write_text("upstream\n", encoding="utf-8")
+                _git(self.repo, "add", "upstream.txt")
+                _git(self.repo, "commit", "-m", "upstream")
+                _git(self.repo, "push", "origin", f"HEAD:{TARGET}")
+                self._decide(batch_id, "accept")
+                # Simulate a pre-#1661 batch whose stage was already pushed to publish.
+                ledger = LifecycleLedger(self.state_dir)
+                with _ledger_lock(ledger):
+                    batch = _load_batch(self.state_dir, batch_id)
+                    bugfix.move_stage_locked(
+                        ledger, batch, "publish", approver=None, reason=None
+                    )
+                rebaser_brief = self._dispatch(batch_id, "rebaser")["brief"]
+                self._start(rebaser_brief["dispatch_id"])
+                rebased = self._rebased(rebaser_brief, conflict=False)
+                self._submit(
+                    rebaser_brief["dispatch_id"],
+                    self._rebaser_multi_report(rebaser_brief, rebased),
+                )
+                self._decide(batch_id, "accept")
+                rebased_base = self._batch_record(batch_id)["integration_base_commit"]
+                self._assess(
+                    batch_id,
+                    rebased,
+                    git_utils._changed_files_between(self.repo, rebased_base, rebased),
+                )
+                return batch_id, rebased
+
+        scenario = _Scenario()
+        scenario.setUp()
+        try:
+            batch_id, rebased = scenario._stranded_batch()
+            with scenario.assertRaises(coordinator.CoordinatorError) as refused:
+                scenario._dispatch(batch_id, "qa", candidate=rebased)
+            assert_fmea(refused.exception, FmeaId.BUGFIX_STAGE_AHEAD_OF_ROUTE)
+
+            # Unsupported rewind to code-review fails before any ledger write.
+            before = scenario._batch_record(batch_id)
+            with scenario.assertRaises(coordinator.CoordinatorError):
+                coordinator.rewind_batch(
+                    scenario._args(
+                        batch=batch_id,
+                        to="code-review",
+                        note="invalid stage rewind",
+                        **scenario._approval(),
+                    )
+                )
+            self.assertEqual(
+                scenario._batch_record(batch_id)["bugfix_stage"], before["bugfix_stage"]
+            )
+            self.assertEqual(
+                scenario._batch_record(batch_id)["next_action"], before["next_action"]
+            )
+
+            # Rewind to qa accepts the clean rebased HEAD and moves bugfix_stage back to qa.
+            result = coordinator.rewind_batch(
+                scenario._args(
+                    batch=batch_id,
+                    to="qa",
+                    note="recover stranded bugfix after rebase",
+                    **scenario._approval(),
+                )
+            )
+            self.assertEqual(result["next_action"], "qa")
+            after = scenario._batch_record(batch_id)
+            self.assertEqual(after["bugfix_stage"], "qa")
+            self.assertEqual(after["next_action"], "qa")
+            self.assertTrue(coordinator.validate_ledger(scenario._args())["valid"])
+
+            qa_brief = scenario._dispatch(batch_id, "qa", candidate=rebased)["brief"]
+            self.assertEqual(qa_brief["candidate_commit"], rebased)
+
+            # Rewind to developer also rewinds bugfix_stage to developer.
+            coordinator.rewind_batch(
+                scenario._args(
+                    batch=batch_id,
+                    to="developer",
+                    note="return bugfix to developer",
+                    **scenario._approval(),
+                )
+            )
+            self.assertEqual(scenario._batch_record(batch_id)["bugfix_stage"], "developer")
+        finally:
+            scenario.tearDown()

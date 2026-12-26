@@ -677,12 +677,41 @@ def _stage_rank(root: Path, entry: JsonObject) -> int:
     ]
 
 
+def _bugfix_rewind_target(batch: JsonObject, target: str) -> str | None:
+    """The stage a rewind of a bugfix batch moves ``bugfix_stage`` back to, or ``None``.
+
+    Validated before the first ledger write so an unsupported stage rewind (for example
+    ``publish`` to ``code-review``) fails without modifying the batch."""
+    from harness.orchestration.ledger.records import LedgerError
+    from harness.orchestration.ledger.state_machine import BugfixStageMachine
+
+    stage = batch.get("bugfix_stage")
+    bugfix_meta = batch.get("bugfix")
+    if not isinstance(stage, str) or not isinstance(bugfix_meta, dict):
+        return None
+    bugfix_target = str(bugfix_meta["target"])
+    order = [item.value for item in BugfixStageMachine.stages(bugfix_target)]
+    if target not in order or stage not in order:
+        return None
+    if order.index(target) >= order.index(stage):
+        return None
+    try:
+        BugfixStageMachine.move(stage, target, bugfix_target)
+    except LedgerError as exc:
+        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    return target
+
+
 def _known_candidate(
     repo: Path, root: Path, batch: JsonObject, entries: list[JsonObject]
 ) -> str | None:
     """The writer's commit: a validated report or committed checkpoint is progress, not acceptance."""
-    from harness.orchestration.core.constants import batch_writer_role
+    from harness.orchestration.core.constants import (
+        ACCEPTED_DECISIONS,
+        batch_writer_role,
+    )
     from harness.orchestration.core.git_utils import _candidate_commit
+    from harness.orchestration.workflow import rebaser
     from harness.orchestration.workflow.history import (
         _current_developer_candidate,
         _latest_checkpoint_for_dispatch,
@@ -690,11 +719,24 @@ def _known_candidate(
     )
 
     candidate = _current_developer_candidate(repo, root, batch)
+    writer_roles = {
+        batch_writer_role(batch),
+        "conflict-resolver",
+        rebaser.REBASER_ROLE,
+    }
     for entry in reversed(entries):
         if (
-            entry.get("role") in {batch_writer_role(batch), "conflict-resolver"}
+            entry.get("role") in writer_roles
             and entry.get("purpose", "work") == "work"
         ):
+            decision = entry.get("decision")
+            if (
+                isinstance(decision, dict)
+                and decision.get("decision") in ACCEPTED_DECISIONS
+            ):
+                # ``_current_developer_candidate`` already reflects the accepted rebaser or
+                # changelog commit on top of the reviewed candidate (#1661).
+                break
             if entry.get("report"):
                 report = _pending_report(root, batch, entry)
                 candidate = _candidate_commit(repo, report["commit_sha"])
@@ -870,6 +912,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 "rewind cannot skip forward to an unreached gate",
                 remedy="choose architect or a gate this batch has reached, then pass the normal approvals and prerequisites",
             )
+        bugfix_rewind_to = _bugfix_rewind_target(batch, target)
         verification_candidate = None
         if target == "verification":
             verification_candidate = _latest_registered_verification_candidate(
@@ -992,4 +1035,10 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 },
             },
         )
+        if bugfix_rewind_to is not None:
+            from harness.orchestration.workflow import bugfix
+
+            bugfix.move_stage_locked(
+                ledger, batch, bugfix_rewind_to, approver=approver, reason=note
+            )
         return {**_recovery_result(batch, event), "next_action": target}

@@ -330,7 +330,8 @@
   ],
   "BUGFIX_REWIND_STAGES": [
     "diagnose",
-    "developer"
+    "developer",
+    "qa"
   ],
   "BUGFIX_QA_SCOPES": [
     "ticket-impact",

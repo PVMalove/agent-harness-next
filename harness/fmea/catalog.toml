@@ -751,3 +751,12 @@ detection = "`diagnose()` in `harness/gate_runner/gate_runner.py` returns catego
 recovery = "inspect the report's qa_stages diagnostics, configure qa_environment_probes and qa_project_file_checks so future preparation failures produce independent evidence, then retry with --reason-category verification-infrastructure once the environment is confirmed ready, with a developer category for a project defect, or block the batch"
 test = "tests/fmea/test_qa_preparation_unconfirmed_recovery.py::test_qa_preparation_unconfirmed_emits_fmea_and_recovers"
 residual_risk = "a project without configured environment probes or offline lockfile checks (or with contradicting probe and file-check results) still stops as unknown-reason and requires human triage before retrying."
+
+[[failure_mode]]
+id = "586da659-f92a-4d10-89d6-d5672378d9ce"
+title = "bugfix-stage-ahead-of-route"
+mode = "The bugfix stage of a batch is `publish` while the general route still asks for `qa`: an accepted QA report routed to `rebase` (before #1661) advanced `bugfix_stage` to `publish` before the rebased candidate passed QA. The QA dispatch the route asks for is refused, and the old advice to dispatch the publish contradicted `next_action = 'qa'`."
+detection = "`stage_gate` in `harness/orchestration/workflow/bugfix.py` refuses a `qa/work` dispatch of a batch at the stage `publish` with `fmea` = this id; the dispatch already matched the coordinator-prepared `next_action`, so the stage is ahead of the route."
+recovery = "do not dispatch publish: rewind the stranded batch back to `qa` with `batch rewind --batch <id> --to qa --approved-by <operator> --approved-at <now> --note <why>` so `bugfix_stage` moves back to `qa` on the rebased candidate, then dispatch `qa`"
+test = "tests/orchestration/test_bugfix_stage.py::test_a_qa_dispatch_at_the_publish_stage_refuses_with_fmea"
+residual_risk = "another report that advances `bugfix_stage` without checking `routing` can strand a batch at a later stage; the refusal names this failure mode and points to the rewind recovery without moving the stage automatically."

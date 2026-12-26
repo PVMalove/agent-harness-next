@@ -140,7 +140,9 @@ def stage_gate(
 
     The dispatch already matches the batch's ``next_action``. A code-review or QA dispatch at the
     stage ``developer`` therefore means the stage lags the general route: its refusal names that
-    failure mode instead of advising another developer dispatch, which would loop (#1603)."""
+    failure mode instead of advising another developer dispatch, which would loop (#1603). A QA
+    dispatch at the stage ``publish`` means the stage ran ahead of the route (#1661): its refusal
+    names that failure mode and points to ``batch rewind --to qa`` instead of advising publish."""
     stage = batch.get("bugfix_stage")
     if not isinstance(stage, str):
         return None
@@ -158,6 +160,8 @@ def stage_gate(
     )
     if stage == BugfixStage.DEVELOPER.value:
         return CoordinatorError(message, fmea=FmeaId.BUGFIX_STAGE_BEHIND_ROUTE)
+    if stage == BugfixStage.PUBLISH.value and needed == BugfixStage.QA.value:
+        return CoordinatorError(message, fmea=FmeaId.BUGFIX_STAGE_AHEAD_OF_ROUTE)
     return CoordinatorError(
         message, remedy=_NEXT_STEP.get(stage, "finish the current stage of the batch first")
     )

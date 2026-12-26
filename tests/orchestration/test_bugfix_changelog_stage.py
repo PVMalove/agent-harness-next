@@ -236,3 +236,94 @@ class ChangelogStageTests(BugfixBatchBase):
         self._assess(batch_id, candidate, changed)
         review = self._reported_review(batch_id, candidate)
         self.assertEqual(review["candidate_commit"], candidate)
+
+    def _push_target_upstream(self, name: str = "upstream") -> str:
+        """Advance ``origin/<TARGET>`` past the pinned base while QA runs."""
+        (self.repo / f"{name}.txt").write_text(f"{name}\n", encoding="utf-8")
+        _git(self.repo, "add", f"{name}.txt")
+        _git(self.repo, "commit", "-m", name)
+        _git(self.repo, "push", "origin", f"HEAD:{TARGET}")
+        return _git(self.repo, "rev-parse", "HEAD").strip()
+
+    def _rebaser_multi_report(self, brief: JsonObject, head: str) -> JsonObject:
+        target = cast(str, brief["rebase_target_commit"])
+        originals = list(cast(list[str], brief["rebaser"]["previous_commits"]))
+        rebased = _git(self.worktree, "rev-list", "--reverse", f"{target}..{head}").split()
+        pairs: list[JsonObject] = []
+        mismatches: list[JsonObject] = []
+        for original, new in zip(originals, rebased, strict=True):
+            match = git_utils._patch_id(self.repo, original) == git_utils._patch_id(
+                self.repo, new
+            )
+            pairs.append(
+                {"rebased_from": original, "commit_sha": new, "patch_id_match": match}
+            )
+            if not match:
+                mismatches.append({"rebased_from": original, "commit_sha": new})
+        return self._base_report(
+            brief,
+            "rebaser",
+            commit_sha=head,
+            changed_files=git_utils._changed_files_between(self.repo, target, head),
+            rebase_check={
+                "rebase_target_commit": target,
+                "previous_base_commit": brief["rebaser"]["previous_base_commit"],
+                "rebased": pairs,
+                "dropped": [],
+                "patch_id_mismatches": mismatches,
+                "resolved_conflicts": [],
+                "generated_files": [],
+                "range_diff": None,
+            },
+        )
+
+    def test_qa_accept_routed_to_rebase_completes_through_risk_assess_qa_and_publish(
+        self,
+    ) -> None:
+        """#1661: qa accept -> rebase -> risk-assessment -> qa -> publish never deadlocks."""
+        self._install_rebaser()
+        _git(self.repo, "push", "--force", "origin", f"master:{TARGET}")
+        batch_id, _ = self._reviewed()
+        changelog_result = self._changelog(batch_id, self._entry_file())
+        candidate = cast(str, changelog_result["candidate"])
+        changed = self._changed(batch_id, candidate)
+
+        self._assess(batch_id, candidate, changed)
+        self._reported_qa(batch_id, candidate)
+        self._push_target_upstream()
+        self._decide(batch_id, "accept")
+
+        after_qa = self._batch_record(batch_id)
+        self.assertEqual(after_qa["next_action"], "rebase")
+        self.assertEqual(after_qa["bugfix_stage"], "qa")
+
+        rebaser_brief = self._dispatch(batch_id, "rebaser")["brief"]
+        self._start(rebaser_brief["dispatch_id"])
+        rebased = self._rebased(rebaser_brief, conflict=False)
+        self._submit(
+            rebaser_brief["dispatch_id"],
+            self._rebaser_multi_report(rebaser_brief, rebased),
+        )
+        self._decide(batch_id, "accept")
+
+        after_rebase = self._batch_record(batch_id)
+        self.assertEqual(after_rebase["next_action"], "risk-assessment")
+        self.assertEqual(after_rebase["bugfix_stage"], "qa")
+
+        rebased_changed = git_utils._changed_files_between(
+            self.repo, after_rebase["integration_base_commit"], rebased
+        )
+        self._assess(batch_id, rebased, rebased_changed)
+        qa_brief = self._reported_qa(batch_id, rebased)
+        self.assertEqual(qa_brief["candidate_commit"], rebased)
+        self._decide(batch_id, "accept")
+
+        after_second_qa = self._batch_record(batch_id)
+        self.assertEqual(after_second_qa["next_action"], "publish")
+        self.assertEqual(after_second_qa["bugfix_stage"], "publish")
+
+        publish_brief = self._dispatch(
+            batch_id, "developer", purpose="publish", candidate=rebased
+        )["brief"]
+        self.assertEqual(publish_brief["purpose"], "publish")
+        self.assertEqual(publish_brief["candidate_commit"], rebased)
