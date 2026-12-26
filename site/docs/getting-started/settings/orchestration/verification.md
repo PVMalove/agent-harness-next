@@ -203,11 +203,14 @@ Repo Map показывает tracked-файлы закреплённого ко
 | `repo_map_policy.min_tier_by_role.architect` | `full` или `minimal`: заменяет общий минимум для architect. Без ключа действует `min_tier`, если он задан. |
 | `repo_map_policy.min_tier_by_role.developer` | Такая же замена для developer. |
 | `repo_map_policy.min_tier_by_role.code-review` | Такая же замена для code-review. |
+| `repo_map_policy.min_tier_by_role.review-standards` | `full` или `minimal`: заменяет общий минимум для review-standards. Без ключа действует `min_tier`, если он задан. |
+| `repo_map_policy.min_tier_by_role.review-spec` | `full` или `minimal`: заменяет общий минимум для review-spec. Без ключа действует `min_tier`, если он задан. |
+| `repo_map_policy.min_tier_by_role.review-unslop` | `full` или `minimal`: заменяет общий минимум для review-unslop. Без ключа действует `min_tier`, если он задан. |
 | `repo_map_policy.parser_bundle_registry_paths` | Массив непустых строк, по умолчанию `[]`: дополнительные локальные каталоги, где искать bundle; относительные пути считаются от репозитория. Встроенный локальный registry проверяется первым. |
 | `repo_map_policy.parser_bundle_timeout_seconds` | Целое ≥ 1, по умолчанию `30`: таймаут parser subprocess в секундах. |
 | `repo_map_policy.parser_bundle_max_output_bytes` | Целое ≥ 1, по умолчанию `10000000`: предел вывода parser subprocess в байтах. |
 
-`repo_map_policy.min_tier_by_role` принимает только три перечисленные роли. Остальные роли
+`repo_map_policy.min_tier_by_role` принимает только шесть перечисленных ролей. Остальные роли
 используют общий минимум или работают без проверки уровня, если минимум не задан. `tier: full` сам
 по себе полный разбор не гарантирует; `min_tier: full` блокирует dispatch с деградировавшей
 картой. Не снижайте минимум автоматически, чтобы обойти ошибку. Bundle проверяется по lock и
