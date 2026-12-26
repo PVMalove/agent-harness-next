@@ -191,7 +191,7 @@ def _ensure_private_dir(directory: Path) -> bool:
     directory.mkdir(parents=True, exist_ok=True)
     if directory.is_symlink():
         return False
-    if os.name == "posix":
+    if sys.platform != "win32":
         info = os.lstat(directory)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
             return False
@@ -214,7 +214,7 @@ def _is_safe_regular_target(path: Path) -> bool:
         return False
     if not stat.S_ISREG(info.st_mode):
         return False
-    if os.name == "posix" and info.st_uid != os.getuid():
+    if sys.platform != "win32" and info.st_uid != os.getuid():
         return False
     return True
 
@@ -272,7 +272,7 @@ class _ClefFileSink:
             if not stat.S_ISREG(info.st_mode):
                 os.close(fd)
                 return
-            if os.name == "posix":
+            if sys.platform != "win32":
                 if info.st_uid != os.getuid():
                     os.close(fd)
                     return
