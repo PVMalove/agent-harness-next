@@ -33,6 +33,7 @@ from harness.orchestration.core.constants import (
     CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
     OPEN_DISPATCH_STATUSES,
+    PR_PREPARATION_ROLE,
     REVIEW_AXES,
     RUNTIME_PATH_PREFIXES,
 )
@@ -1497,7 +1498,9 @@ def auto_stop_for_flow(
     return None
 
 
-def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
+def gate_decision_packet(
+    batch: Mapping[str, object], *, root: Path | None = None
+) -> JsonObject | None:
     """Return a structured decision packet when a flow batch waits at a gate or resolution halt."""
     if not has_flow(batch):
         return None
@@ -1556,7 +1559,7 @@ def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
                 ),
                 "options": list(flows.REVIEW_GATE_OUTCOMES),
             }
-        return {
+        packet: JsonObject = {
             "batch_id": batch_id,
             "ticket": batch.get("ticket"),
             "action": FLOW_GATE_ACTION,
@@ -1587,6 +1590,16 @@ def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
             ),
             "options": list(flows.GATE_OUTCOMES),
         }
+        from harness.orchestration.workflow import pr_preparation
+
+        if pr_preparation.is_pr_confirmation_gate(batch, stage_id):
+            packet.update(
+                pr_preparation.decision_packet_fields(batch, stage_id, root=root)
+            )
+            packet["approval_reason"] = (
+                f"human-approval PR confirmation gate '{stage_id}' requires revision-bound developer confirmation"
+            )
+        return packet
     if status == "halted" and state.get("halt_reason") in RESUMABLE_HALT_REASONS:
         halt_details = state.get("halt_details")
         details_dict = halt_details if isinstance(halt_details, dict) else {}
@@ -1698,8 +1711,22 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
         gate_name = str(stage.get("gate", "human-approval"))
         gate_candidate: str | None = None
         if outcome == "approved" and isinstance(batch.get("worktree"), str):
+            from harness.orchestration.workflow import pr_preparation
+
             gate_candidate = require_clean_delivery_state(repo, batch)
-            if isinstance(state.get("candidate_commit"), str):
+            if pr_preparation.is_pr_confirmation_gate(batch, stage_id):
+                pr_preparation.confirm_pr_gate(
+                    repo,
+                    root,
+                    batch,
+                    stage_id=stage_id,
+                    visit=_stage_visit(state, stage_id),
+                    requested_candidate=getattr(args, "candidate_commit", None),
+                    head=gate_candidate,
+                    approved_by=approval["approved_by"],
+                    approved_at=approval["approved_at"],
+                )
+            elif isinstance(state.get("candidate_commit"), str):
                 record_delivery_evidence(
                     batch,
                     stage_id=stage_id,
@@ -1843,7 +1870,9 @@ _AMBIGUOUS_EXECUTION_STATES = frozenset(
 )
 _AMBIGUOUS_RUNTIME_FAILURE_KINDS = frozenset({"timeout", "worker-exited-without-report"})
 _AMBIGUOUS_FAILURE_DOMAINS = frozenset({"timeout", "unknown", "cancelled"})
-_READ_ONLY_FLOW_ROLES = frozenset({"architect", "code-review", "qa", "verification"})
+_READ_ONLY_FLOW_ROLES = frozenset(
+    {"architect", "code-review", "qa", "verification", PR_PREPARATION_ROLE}
+)
 _NETWORK_COMMAND_RE = re.compile(
     r"\b(?:git\s+push|curl|wget|gh\s+(?:pr|release|issue)|npm\s+publish|cargo\s+publish|twine\s+upload)\b",
     re.IGNORECASE,

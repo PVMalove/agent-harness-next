@@ -152,6 +152,9 @@ from harness.orchestration.workflow.batch import resume_batch as resume_batch
 from harness.orchestration.workflow.flow_execution import (
     decide_flow_gate as decide_flow_gate,
 )
+from harness.orchestration.workflow.pr_preparation import (
+    pr_handoff as pr_handoff,
+)
 from harness.orchestration.workflow.three_axis_review import (
     decide_review_gate as decide_review_gate,
 )
