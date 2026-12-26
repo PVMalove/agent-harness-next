@@ -10,6 +10,7 @@ import logging
 import os
 import sqlite3
 import stat
+import sys
 from pathlib import Path
 
 from ..application.ports import RuntimeTelemetryBatch
@@ -72,7 +73,7 @@ def _is_safe_file(path: Path) -> bool:
         return False
     if not stat.S_ISREG(info.st_mode):
         return False
-    if os.name == "posix" and info.st_uid != os.getuid():
+    if sys.platform != "win32" and info.st_uid != os.getuid():
         _logger.warning(
             "Skipping foreign-owned runtime telemetry source: %s",
             path.name,
@@ -168,7 +169,7 @@ class FileAndSqliteRuntimeTelemetrySource:
                 cursor=cursor,
             )
         if not stat.S_ISDIR(dir_info.st_mode) or (
-            os.name == "posix" and dir_info.st_uid != os.getuid()
+            sys.platform != "win32" and dir_info.st_uid != os.getuid()
         ):
             _logger.warning(
                 "Runtime telemetry directory is unsafe",
