@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from harness import builtin_flows, flows, resource_snapshots, worktree_profiles
+from harness.adapters import worker_common
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import (
@@ -29,8 +30,10 @@ from harness.orchestration.contract import (
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
+    CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
     OPEN_DISPATCH_STATUSES,
+    REVIEW_AXES,
     RUNTIME_PATH_PREFIXES,
 )
 from harness.orchestration.core.git_utils import _git
@@ -606,6 +609,27 @@ def _validate_flow_state(state: object, contract: Mapping[str, object]) -> None:
                 "batch flow_state superseded_delivery_evidence must be a list of objects",
                 remedy=INTERNAL_INVARIANT_REMEDY,
             )
+    if "review_gate_findings" in state:
+        rgf = state.get("review_gate_findings")
+        if not isinstance(rgf, list):
+            raise CoordinatorError(
+                "batch flow_state review_gate_findings must be a list of objects",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+        for item in rgf:
+            source = item.get("source") if isinstance(item, dict) else None
+            if (
+                not isinstance(item, dict)
+                or set(item) != CARRIED_ITEM_FIELDS
+                or not _non_empty(item.get("item_id"))
+                or not isinstance(source, dict)
+                or source.get("kind") != "review-finding"
+                or source.get("axis") not in REVIEW_AXES
+            ):
+                raise CoordinatorError(
+                    "batch flow_state review_gate_findings contains an invalid review-finding entry",
+                    remedy=INTERNAL_INVARIANT_REMEDY,
+                )
 
 
 FLOW_STAGE_FIELDS = frozenset(
@@ -909,6 +933,22 @@ def apply_stage_profile(
                 links=cast(Mapping[str, str], flow_stage["links"]),
                 flows_sha256=flows_sha256,
             )
+            for rel in worker_common.unslop_skill_links(flow_stage.get("links")):
+                skill_file = worktree / rel / "SKILL.md"
+                try:
+                    content = skill_file.read_text(encoding="utf-8")
+                except OSError as exc:
+                    raise CoordinatorError(
+                        f"flow stage '{flow_stage.get('stage_id', 'stage')}' requires "
+                        f"skill:unslop, but '{rel}/SKILL.md' is missing or unreadable: {exc}",
+                        remedy="restore the pinned unslop skill snapshot before launching this stage",
+                    ) from exc
+                if not content.strip():
+                    raise CoordinatorError(
+                        f"flow stage '{flow_stage.get('stage_id', 'stage')}' requires "
+                        f"skill:unslop, but '{rel}/SKILL.md' is empty",
+                        remedy="restore the pinned unslop skill snapshot before launching this stage",
+                    )
             deps = flow_stage.get("required_resources")
             if isinstance(deps, list) and deps:
                 _verify_stage_dependencies_in_snapshot(

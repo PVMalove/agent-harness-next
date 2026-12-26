@@ -1148,7 +1148,40 @@ pub fn flow_state_invariants(before: &Object, after: &Object) -> Check {
         check_monotonic_u64_map("stage_retries", old_retries, new_retries, 0)?;
     }
 
+    let old_candidate = old_state
+        .and_then(|s| s.get("candidate_commit"))
+        .and_then(Value::as_str);
     let pinned_candidate = new_state.get("candidate_commit").and_then(Value::as_str);
+    if let Some(Value::Array(findings)) = new_state.get("review_gate_findings") {
+        for entry in findings {
+            let Some(obj) = entry.as_object() else {
+                return fail("batch flow_state review_gate_findings entries must be objects");
+            };
+            let Some(source) = obj.get("source").and_then(Value::as_object) else {
+                return fail(
+                    "batch flow_state review_gate_findings entries must carry source object",
+                );
+            };
+            let kind_ok = source.get("kind").and_then(Value::as_str) == Some("review-finding");
+            let axis_ok = source
+                .get("axis")
+                .and_then(Value::as_str)
+                .is_some_and(|axis| matches!(axis, "standards" | "spec" | "unslop"));
+            if !kind_ok || !axis_ok {
+                return fail(
+                    "batch flow_state review_gate_findings source must have kind 'review-finding' and axis in standards|spec|unslop",
+                );
+            }
+        }
+        if !findings.is_empty()
+            && let (Some(prev), Some(next)) = (old_candidate, pinned_candidate)
+            && prev != next
+        {
+            return fail(
+                "batch flow_state review_gate_findings must be cleared when candidate_commit changes",
+            );
+        }
+    }
     if let Some(Value::Array(evidence)) = new_state.get("delivery_evidence") {
         for entry in evidence {
             let Some(obj) = entry.as_object() else {
@@ -1433,6 +1466,92 @@ mod tests {
         assert!(
             err.contains("delivery_evidence candidate_commit does not match"),
             "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn flow_state_invariants_require_clearing_review_gate_findings_on_candidate_change() {
+        let contract = json!({
+            "schema_version": 1,
+            "contract_sha256": "0".repeat(64),
+        });
+        let finding = json!({
+            "item_id": "review-finding-1",
+            "source": {
+                "kind": "review-finding",
+                "axis": "unslop",
+            },
+            "summary": "Fix contrast",
+            "files": ["src/Button.tsx"],
+            "expected_evidence": "src/Button.tsx:1",
+        });
+        let before = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [finding],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let after_stale = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "b".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [finding],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let err = flow_state_invariants(&before, &after_stale).unwrap_err();
+        assert!(
+            err.contains("review_gate_findings must be cleared"),
+            "unexpected error: {err}"
+        );
+
+        let after_cleared = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "b".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(flow_state_invariants(&before, &after_cleared).is_ok());
+
+        let after_bad_axis = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [{
+                    "item_id": "review-finding-1",
+                    "source": {"kind": "review-finding", "axis": "unknown"},
+                }],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let axis_err = flow_state_invariants(&before, &after_bad_axis).unwrap_err();
+        assert!(
+            axis_err.contains("review_gate_findings source must have"),
+            "unexpected error: {axis_err}"
         );
     }
 }

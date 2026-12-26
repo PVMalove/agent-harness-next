@@ -1489,8 +1489,14 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if args.candidate_commit is not None:
             candidate = _candidate_commit(repo, args.candidate_commit)
         if role_name != "developer" and role_name == writer_role and purpose == "work":
+            flow_candidate = (
+                (batch.get("flow_state") or {}).get("candidate_commit")
+                if is_flow and isinstance(batch.get("flow_state"), dict)
+                else None
+            )
             expected_start = (
-                _current_developer_candidate(repo, root, batch)
+                (flow_candidate if isinstance(flow_candidate, str) else None)
+                or _current_developer_candidate(repo, root, batch)
                 or batch.get("branch_start_commit")
                 or batch["base_commit"]
             )
@@ -1704,9 +1710,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 candidate
                 or (
                     flow_candidate
-                    if role_source == "project"
-                    and role["mode"] == "read-only"
-                    and isinstance(flow_candidate, str)
+                    if isinstance(flow_candidate, str)
+                    and (
+                        role["mode"] == "write"
+                        or (role_source == "project" and role["mode"] == "read-only")
+                    )
                     else None
                 )
                 or _current_developer_candidate(repo, root, batch)

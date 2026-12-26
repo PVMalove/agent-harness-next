@@ -270,6 +270,7 @@ def accept_obstacles(
     scope_warnings: list[str],
     block_bypass: bool,
     auto_retry_min_severity: str = "info",
+    in_review_gate_chain: bool = False,
 ) -> list[str]:
     """Why the policy cannot accept this report; none means it accepts (no I/O).
 
@@ -337,6 +338,15 @@ def accept_obstacles(
     ):
         # A clean severity does not hide blockers an axis names (as for the policy auto-accept).
         obstacles.append("a review axis names blockers")
+    review_axis = report.get("review_axis")
+    if isinstance(review_axis, dict):
+        if not evidence_is_none(review_axis.get("blockers")):
+            obstacles.append("a review axis names blockers")
+        if not in_review_gate_chain:
+            if review_axis.get("severity") in {"warning", "blocker"}:
+                obstacles.append("a review axis has warning/blocker severity")
+            if review_axis.get("recommendation") == ReviewRecommendation.RETRY:
+                obstacles.append("the review recommendation is not accept")
     if _own_incomplete(stage, report):
         obstacles.append(f"incomplete items target the {stage} role itself")
     if block_bypass:
@@ -354,6 +364,7 @@ def category(
     candidate_moved: bool,
     pressure_recorded: bool,
     auto_retry_min_severity: str = "info",
+    in_review_gate_chain: bool = False,
 ) -> Choice:
     """The first half of the auto decision table (no I/O)."""
     obstacles = accept_obstacles(
@@ -363,6 +374,7 @@ def category(
         scope_warnings=scope_warnings,
         block_bypass=block_bypass,
         auto_retry_min_severity=auto_retry_min_severity,
+        in_review_gate_chain=in_review_gate_chain,
     )
     if not obstacles:
         # Incomplete items left here all target later roles: their briefs carry them.
@@ -1642,6 +1654,12 @@ def resolve(
         current: str | None = _latest_developer_candidate(repo, root, batch)
     except CoordinatorError:
         current = None
+    from harness.orchestration.workflow import flow_execution, three_axis_review
+
+    in_review_gate_chain = (
+        flow_execution.has_flow(batch)
+        and three_axis_review.axis_advances_to_review_chain(batch)
+    )
     choice = category(
         stage,
         report,
@@ -1656,6 +1674,7 @@ def resolve(
             for item in batch.get("context_pressure", [])
         ),
         auto_retry_min_severity=auto_retry_min_severity,
+        in_review_gate_chain=in_review_gate_chain,
     )
     confirmation: JsonObject | None = None
     if stage == red_test.ROLE and choice.decision == "accept":

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
@@ -451,7 +451,12 @@ def open_incomplete_items(root: Path, batch: JsonObject, role: str) -> list[Json
     settled = {
         item["item_id"]
         for entry in active_dispatches(batch)
-        if entry.get("role") == role and _accepted(entry)
+        if _accepted(entry)
+        and (
+            entry.get("role") in BATCH_WRITER_ROLES
+            if role == "developer"
+            else entry.get("role") == role
+        )
         for item in (
             _load_dispatch(root, entry["dispatch_id"]).get("carried_items") or {}
         ).get(INCOMPLETE_ITEM, [])
@@ -742,11 +747,21 @@ def not_closed_reasons(report: JsonObject) -> dict[str, str]:
     }
 
 
+def is_flow_fix_brief(dispatch: Mapping[str, object]) -> bool:
+    """Whether a dispatch brief is a flow fix stage carrying review-gate findings."""
+    if dispatch.get("role") not in BATCH_WRITER_ROLES or not isinstance(
+        dispatch.get("flow_stage"), dict
+    ):
+        return False
+    section = dispatch.get("carried_items")
+    return isinstance(section, dict) and bool(section.get(REVIEW_FINDING))
+
+
 def owes_closure(dispatch: JsonObject) -> bool:
-    """Whether a brief is a developer-retry that carried items, so its report maps their closure."""
+    """Whether a brief is a developer-retry or flow fix stage that carried items."""
     return (
         dispatch.get("role") in BATCH_WRITER_ROLES
-        and plan_rules.is_developer_retry(dispatch)
+        and (plan_rules.is_developer_retry(dispatch) or is_flow_fix_brief(dispatch))
         and bool(_carried(dispatch))
     )
 

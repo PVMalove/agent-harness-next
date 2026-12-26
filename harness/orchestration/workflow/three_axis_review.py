@@ -20,9 +20,11 @@ from harness.orchestration.core.constants import (
     VISUAL_EVIDENCE_SOURCES,
     ReviewRecommendation,
 )
+from harness.orchestration.core.git_utils import _changed_files_between
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
+    _canonical,
     _non_empty,
     _repo,
 )
@@ -451,7 +453,7 @@ def evaluate_review_gate(
     unconfirmed Unslop applicability, missing skip justification, or invalid visual evidence
     always produce outcome `blocked`.
     """
-    from harness.orchestration.workflow import flow_execution
+    from harness.orchestration.workflow import flow_execution, rebase
 
     contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
     state = cast(Mapping[str, object], batch.get("flow_state") or {})
@@ -491,6 +493,13 @@ def evaluate_review_gate(
 
     required_roles = _required_axis_roles(contract)
     finding_number = 1
+    expected_scope: list[str] | None = None
+    batch_base_sha = rebase.batch_base(repo, cast(JsonObject, batch))
+    if isinstance(batch_base_sha, str) and batch_base_sha != head:
+        try:
+            expected_scope = _changed_files_between(repo, batch_base_sha, head)
+        except CoordinatorError:
+            expected_scope = None
 
     for role_name in required_roles:
         axis = AXIS_BY_ROLE[role_name]
@@ -513,6 +522,15 @@ def evaluate_review_gate(
             blocking_reasons.append("missing-review-axis")
             blocking_details.append(f"cannot load {axis} report {dispatch_id}: {exc.message}")
             continue
+        expected_sha = ev.get("report_sha256")
+        if isinstance(expected_sha, str) and expected_sha:
+            actual_sha = hashlib.sha256(_canonical(report).encode("utf-8")).hexdigest()
+            if actual_sha != expected_sha:
+                blocking_reasons.append("revision-mismatch")
+                blocking_details.append(
+                    f"{axis} report {dispatch_id} sha256 mismatch: expected {expected_sha}, got {actual_sha}"
+                )
+                continue
         review_axis = report.get("review_axis")
         if not isinstance(review_axis, dict):
             blocking_reasons.append("missing-review-axis")
@@ -525,6 +543,14 @@ def evaluate_review_gate(
                 f"{axis} report {dispatch_id} candidate_commit {review_axis.get('candidate_commit')!r} != {head}"
             )
             continue
+        raw_scope = review_axis.get("scope")
+        if expected_scope is not None:
+            if not isinstance(raw_scope, list) or sorted(set(str(p) for p in raw_scope)) != sorted(set(expected_scope)):
+                blocking_reasons.append("revision-mismatch")
+                blocking_details.append(
+                    f"{axis} report {dispatch_id} scope does not match diff {batch_base_sha}..{head}"
+                )
+                continue
         blockers_obj = review_axis.get("blockers")
         report_blockers = report.get("blockers")
         if (
@@ -540,6 +566,19 @@ def evaluate_review_gate(
             if not isinstance(app, dict) or not isinstance(app.get("confirmed"), bool):
                 blocking_reasons.append("unconfirmed-applicability")
                 blocking_details.append("unslop applicability.confirmed is missing or not a boolean")
+                continue
+            scope_for_unslop = (
+                expected_scope
+                if expected_scope is not None
+                else (raw_scope if isinstance(raw_scope, list) else [])
+            )
+            expected_suggested = suggest_unslop_applicability(cast(Sequence[str], scope_for_unslop))
+            if app.get("suggested") is not expected_suggested:
+                blocking_reasons.append("unconfirmed-applicability")
+                blocking_details.append(
+                    f"unslop applicability.suggested ({app.get('suggested')!r}) does not match "
+                    f"current scope ({expected_suggested!r})"
+                )
                 continue
             if app["confirmed"] is False:
                 justification = app.get("skip_justification")
@@ -579,42 +618,129 @@ def evaluate_review_gate(
             "recommendation": recommendation,
             "findings_count": len(findings),
         }
+        axis_actionable = False
         if severity == "blocker":
             has_blocker = True
+            axis_actionable = True
             if axis == "unslop":
                 unslop_actionable = True
         elif severity == "warning" or recommendation == "retry":
             has_warning_or_retry = True
+            axis_actionable = True
             if axis == "unslop":
                 unslop_actionable = True
+        axis_findings: list[JsonObject] = []
         for finding in findings:
             if not isinstance(finding, dict):
                 continue
             f_sev = str(finding.get("severity") or "info")
             if f_sev not in {"warning", "blocker"}:
                 continue
+            axis_actionable = True
             if axis == "unslop":
                 unslop_actionable = True
             if f_sev == "blocker":
                 has_blocker = True
             else:
                 has_warning_or_retry = True
-            files = [finding["file"]] if isinstance(finding.get("file"), str) and finding["file"].strip() else []
-            collected_findings.append(
+            raw_file = finding.get("file")
+            clean_file = raw_file.strip() if isinstance(raw_file, str) and raw_file.strip() else None
+            files = [clean_file] if clean_file else []
+            evidence_text = str(finding.get("evidence") or "")
+            line_val = finding.get("line")
+            if clean_file:
+                location = (
+                    f"{clean_file}:{line_val}"
+                    if isinstance(line_val, int) and not isinstance(line_val, bool)
+                    else clean_file
+                )
+                if location not in evidence_text:
+                    evidence_text = f"{location}: {evidence_text}" if evidence_text else location
+            axis_findings.append(
                 {
-                    "item_id": f"review-finding-{finding_number}",
                     "source": {
                         "kind": "review-finding",
                         "dispatch_id": dispatch_id,
                         "report_sha256": ev.get("report_sha256"),
                         "axis": axis,
                         "severity": f_sev,
+                        "candidate_commit": head,
                     },
                     "summary": str(finding.get("summary") or ""),
                     "files": files,
-                    "expected_evidence": str(finding.get("evidence") or ""),
+                    "expected_evidence": evidence_text,
                 }
             )
+        if axis == "spec" and isinstance(review_axis.get("criteria"), list):
+            for row in cast(list[object], review_axis["criteria"]):
+                if not isinstance(row, dict):
+                    continue
+                c_status = row.get("status")
+                if c_status == "met":
+                    continue
+                criterion_text = str(row.get("criterion") or "")
+                c_evidence = str(row.get("evidence") or "")
+                is_env_unverified = (
+                    c_status == "unverified" and row.get("unverified_reason") == "environment"
+                )
+                axis_actionable = True
+                if is_env_unverified:
+                    has_warning_or_retry = True
+                    c_sev = "warning"
+                else:
+                    has_blocker = True
+                    c_sev = "blocker"
+                already_cited = any(
+                    criterion_text and criterion_text in str(item.get("summary") or "")
+                    for item in axis_findings
+                )
+                if not already_cited:
+                    axis_findings.append(
+                        {
+                            "source": {
+                                "kind": "review-finding",
+                                "dispatch_id": dispatch_id,
+                                "report_sha256": ev.get("report_sha256"),
+                                "axis": axis,
+                                "severity": c_sev,
+                                "candidate_commit": head,
+                            },
+                            "summary": f"Spec criterion {c_status}: {criterion_text}".strip(),
+                            "files": [],
+                            "expected_evidence": c_evidence or f"Verify criterion {criterion_text!r} on a new commit.",
+                        }
+                    )
+        axis_findings.sort(
+            key=lambda item: 0 if cast(Mapping[str, object], item["source"])["severity"] == "blocker" else 1
+        )
+        if axis_actionable and not axis_findings:
+            synth_severity = "blocker" if severity == "blocker" else "warning"
+            detail_parts = []
+            if severity in {"warning", "blocker"}:
+                detail_parts.append(f"severity={severity}")
+            if recommendation == "retry":
+                detail_parts.append("recommendation=retry")
+            detail = ", ".join(detail_parts) or "actionable axis verdict"
+            axis_findings.append(
+                {
+                    "source": {
+                        "kind": "review-finding",
+                        "dispatch_id": dispatch_id,
+                        "report_sha256": ev.get("report_sha256"),
+                        "axis": axis,
+                        "severity": synth_severity,
+                        "candidate_commit": head,
+                    },
+                    "summary": f"{axis} review axis requested changes ({detail}) without itemized findings",
+                    "files": [],
+                    "expected_evidence": (
+                        f"Address the {axis} review feedback from {dispatch_id} ({detail}) "
+                        "and verify on a new commit."
+                    ),
+                }
+            )
+        for item in axis_findings:
+            collected_findings.append({"item_id": f"review-finding-{finding_number}", **item})
             finding_number += 1
 
     dedup_reasons = list(dict.fromkeys(blocking_reasons))
@@ -713,6 +839,11 @@ def apply_review_gate_decision(
                 approved_at=approved_at,
             )
     elif outcome in {"changes_requested", "changes_requested_unslop"}:
+        flow_execution.supersede_delivery_evidence(
+            batch,
+            reason="review-gate-changes-requested",
+            superseded_at=approved_at,
+        )
         state["review_gate_findings"] = list(cast(list[JsonObject], result["findings"]))
     else:
         state["review_gate_findings"] = []

@@ -629,11 +629,11 @@ CARRIED_ITEM_SOURCES = ("coordinator-finding", "review-finding", "incomplete-ite
 # The roles whose work brief may carry each kind. An incomplete item (issue #501) reaches the role
 # a read-only report handed it to, or the same read-only stage again in a narrowed retry.
 CARRIED_ITEM_BRIEF_ROLES = {
-    "coordinator-finding": ("developer", "code-review"),
+    "coordinator-finding": (*BATCH_WRITER_ROLES, "code-review"),
     "review-finding": (*BATCH_WRITER_ROLES, "code-review"),
     "incomplete-item": (
         "architect",
-        "developer",
+        *BATCH_WRITER_ROLES,
         "verification",
         "code-review",
         *REVIEW_AXIS_ROLES,

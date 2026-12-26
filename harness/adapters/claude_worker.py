@@ -201,6 +201,9 @@ def build_prompt(
     mwg_line = modern_web_guidance.prompt_instruction(repo, brief, mwg_cli)
     if mwg_line:
         prompt += mwg_line + "\n"
+    unslop_line = worker_common.unslop_fix_instruction(brief)
+    if unslop_line:
+        prompt += unslop_line + "\n"
     if container and (brief.get("context_package_summary") or {}).get("review_focus"):
         read_context = shlex.join(
             [

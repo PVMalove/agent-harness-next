@@ -33,3 +33,19 @@ message in `blockers.details`.
 Implement only the frontend changes required by `definition_of_done` inside `allowed_paths`,
 preserving licenses and provenance and verifying behavior with the project's focused and required
 checks.
+
+## Consolidated review fixes and Unslop fix profile
+
+When `flow_stage` routes back after `review-gate`, the brief consolidates findings from all review
+axes (`standards`, `spec`, `unslop`) in `carried_items["review-finding"]` (alongside any
+`coordinator-finding` or `incomplete-item` entries). Address all carried items together in one fix
+task by creating new fix-forward commits on top of `snapshot_commit` without rewriting history.
+
+Every completed report for a brief carrying `review-finding` items must include
+`carried_item_closure`, mapping each `item_id` once to either `{"item_id": ..., "commits": [...]}`
+(commits after `snapshot_commit`) or `{"item_id": ..., "not_closed": "<reason>"}`.
+
+When the fix stage profile includes `skill:unslop`, apply it only to the Unslop findings in
+`carried_items`. Task requirements (`definition_of_done`, `prohibited_changes`) and the project's
+documented design system always take precedence over aesthetic rules from `skill:unslop`. Never edit
+the pinned upstream `SKILL.md` snapshot manually.

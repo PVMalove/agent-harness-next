@@ -264,13 +264,40 @@ def test_flows_accepts_review_gate_and_validates_axis_dependencies() -> None:
     valid_cfg: JsonObject = {
         "version": 1,
         "default_flow": "ui",
-        "resources": {"unslop": {"kind": "skill", "source": {"type": "installed", "name": "unslop"}}},
-        "profiles": {"ui_prof": {"resources": ["unslop"]}},
+        "resources": {
+            "unslop": {"kind": "skill", "source": {"type": "installed", "name": "unslop"}},
+            "mwg": {"kind": "skill", "source": {"type": "installed", "name": "modern-web-guidance"}},
+        },
+        "profiles": {
+            "dev_prof": {"resources": ["mwg"]},
+            "fix_unslop_prof": {"resources": ["mwg", "unslop"]},
+            "ui_prof": {"resources": ["unslop"]},
+        },
         "flows": {
             "ui": {
                 "start": "dev",
                 "stages": {
-                    "dev": {"kind": "role", "role": "frontend-developer", "on": {"completed": "std"}, "max_visits": 3},
+                    "dev": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "dev_prof",
+                        "on": {"completed": "std"},
+                        "max_visits": 3,
+                    },
+                    "fix": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "dev_prof",
+                        "on": {"completed": "std"},
+                        "max_visits": 3,
+                    },
+                    "fix_unslop": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "fix_unslop_prof",
+                        "on": {"completed": "std"},
+                        "max_visits": 3,
+                    },
                     "std": {"kind": "role", "role": "review-standards", "on": {"completed": "spec"}, "max_visits": 3},
                     "spec": {"kind": "role", "role": "review-spec", "on": {"completed": "unslop"}, "max_visits": 3},
                     "unslop": {
@@ -285,8 +312,8 @@ def test_flows_accepts_review_gate_and_validates_axis_dependencies() -> None:
                         "gate": "review-gate",
                         "on": {
                             "approved": "end",
-                            "changes_requested": "dev",
-                            "changes_requested_unslop": "dev",
+                            "changes_requested": "fix",
+                            "changes_requested_unslop": "fix_unslop",
                             "blocked": "halt",
                         },
                         "max_visits": 3,
@@ -508,3 +535,364 @@ def test_review_gate_cli_and_resume_hint_and_chain_detection(tmp_path: Path) -> 
                 "2026-12-26T09:00:00+00:00",
             ]
         )
+
+
+def test_review_gate_consolidates_all_axes_and_requires_flow_fix_closure(tmp_path: Path) -> None:
+    from harness.orchestration.core import constants
+    from harness.orchestration.workflow import history
+
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit, include_unslop_route=True)
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_standards",
+        role="review-standards",
+        axis="standards",
+        commit=commit,
+        dispatch_id="dispatch-1",
+        severity="blocker",
+        findings=[
+            {
+                "severity": "warning",
+                "summary": "Extract helper",
+                "evidence": "duplicated logic",
+                "file": "src/Button.tsx",
+                "line": 12,
+            },
+            {
+                "severity": "blocker",
+                "summary": "Fix unsafe handler",
+                "evidence": "missing validation",
+                "file": "src/Button.tsx",
+                "line": 4,
+            },
+        ],
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_spec",
+        role="review-spec",
+        axis="spec",
+        commit=commit,
+        dispatch_id="dispatch-2",
+        severity="clean",
+        recommendation="retry",
+        findings=[],
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=commit,
+        dispatch_id="dispatch-3",
+        severity="warning",
+        findings=[
+            {
+                "severity": "warning",
+                "summary": "Tighten button spacing",
+                "evidence": "padding mismatch",
+                "file": "src/Button.tsx",
+                "line": 1,
+            }
+        ],
+    )
+
+    verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch, report_loader=_loader(store))
+    assert verdict["outcome"] == "changes_requested_unslop"
+    findings = cast(list[dict[str, object]], verdict["findings"])
+    assert [cast(str, f["item_id"]) for f in findings] == [
+        "review-finding-1",
+        "review-finding-2",
+        "review-finding-3",
+        "review-finding-4",
+    ]
+    sources = [cast(dict[str, object], f["source"]) for f in findings]
+    assert [(s["axis"], s["severity"]) for s in sources] == [
+        ("standards", "blocker"),
+        ("standards", "warning"),
+        ("spec", "warning"),
+        ("unslop", "warning"),
+    ]
+    assert all(s["candidate_commit"] == commit for s in sources)
+    assert "src/Button.tsx:4" in str(findings[0]["expected_evidence"])
+    assert "src/Button.tsx:12" in str(findings[1]["expected_evidence"])
+    assert "src/Button.tsx:1" in str(findings[3]["expected_evidence"])
+
+    assert "frontend-developer" in constants.CARRIED_ITEM_BRIEF_ROLES["coordinator-finding"]
+    assert "frontend-developer" in constants.CARRIED_ITEM_BRIEF_ROLES["incomplete-item"]
+
+    flow_fix_brief: JsonObject = {
+        "role": "frontend-developer",
+        "purpose": "work",
+        "snapshot_commit": commit,
+        "transition": {"next_action": "frontend-developer"},
+        "flow_stage": {"flow_name": "ui", "stage_id": "fix_unslop", "visit": 1, "role": "frontend-developer", "profile": "unslop_prof", "snapshot": None, "links": {}},
+        "carried_items": {
+            "review-finding": findings,
+            "coordinator-finding": [
+                {
+                    "item_id": "coordinator-finding-1",
+                    "source": {"kind": "coordinator-finding", "dispatch_id": "dispatch-0", "report_sha256": "0" * 64, "candidate_commit": commit},
+                    "summary": "Keep aria-label",
+                    "files": ["src/Button.tsx"],
+                    "expected_evidence": "aria-label kept",
+                }
+            ],
+        },
+    }
+    history._validate_carried_section(flow_fix_brief)
+    assert carried_items.is_flow_fix_brief(flow_fix_brief) is True
+    assert carried_items.owes_closure(flow_fix_brief) is True
+
+    incomplete_report: JsonObject = {
+        "role": "frontend-developer",
+        "outcome": "completed",
+        "commit_sha": commit,
+        "changed_files": ["src/Button.tsx"],
+    }
+    with pytest.raises(CoordinatorError, match="carried_item_closure is missing"):
+        carried_items.require_closure(incomplete_report, flow_fix_brief)
+
+    new_commit = _commit_update(repo, "export const Button = () => <button aria-label='ok'>OK</button>;\n", "fix: address all axes")
+    closed_report: JsonObject = {
+        "role": "frontend-developer",
+        "outcome": "completed",
+        "commit_sha": new_commit,
+        "changed_files": ["src/Button.tsx"],
+        "carried_item_closure": [
+            {"item_id": item["item_id"], "commits": [new_commit]}
+            for item in [*findings, flow_fix_brief["carried_items"]["coordinator-finding"][0]]
+        ],
+    }
+    carried_items.require_closure(closed_report, flow_fix_brief)
+    carried_items.check_closure(closed_report, flow_fix_brief)
+    carried_items.check_closure_commits(closed_report, [new_commit], lambda sha: sha)
+
+
+def test_unslop_fix_profile_fail_closed_and_prompt_instruction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness.adapters import worker_common
+
+    repo, commit = _init_repo(tmp_path)
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    monkeypatch.setattr(
+        "harness.worktree_profiles.apply_pinned_profile",
+        lambda *_args, **_kwargs: {"applied": True},
+    )
+
+    batch: JsonObject = {"flow_contract": {"flows_sha256": "0" * 64}}
+    unslop_dispatch: JsonObject = {
+        "role": "frontend-developer",
+        "flow_stage": {
+            "stage_id": "fix_unslop",
+            "role": "frontend-developer",
+            "profile": "fix_unslop_prof",
+            "snapshot": "snap-1",
+            "links": {".claude/skills/unslop": "skills/unslop"},
+        },
+    }
+    with pytest.raises(CoordinatorError, match="unslop"):
+        flow_execution.apply_stage_profile(repo, worktree, unslop_dispatch, batch)
+
+    skill_md = worktree / ".claude" / "skills" / "unslop" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text("# Unslop\n", encoding="utf-8")
+    assert flow_execution.apply_stage_profile(repo, worktree, unslop_dispatch, batch) == {"applied": True}
+
+    def _brief(links: dict[str, str]) -> JsonObject:
+        return {
+            "role": "frontend-developer",
+            "dispatch_id": "dispatch-1",
+            "report_staging_path": str(tmp_path / "report.json"),
+            "liveness": {"heartbeat_every_seconds": 300},
+            "context_package_id": "context-package-1",
+            "allowed_tools": ["Read", "Edit", "Bash"],
+            "flow_stage": {
+                "stage_id": "fix_unslop" if links else "dev",
+                "role": "frontend-developer",
+                "profile": "fix_unslop_prof" if links else "dev_prof",
+                "snapshot": "snap-1",
+                "links": links,
+            },
+        }
+
+    prompt_with_unslop = worker_common.build_worker_prompt(
+        _brief({".claude/skills/unslop": "skills/unslop"}),  # type: ignore[arg-type]
+        tmp_path / "brief.json",
+        repo,
+        worktree,
+        commit,
+    )
+    prompt_without_unslop = worker_common.build_worker_prompt(
+        _brief({".claude/skills/modern-web-guidance": "skills/modern-web-guidance"}),  # type: ignore[arg-type]
+        tmp_path / "brief.json",
+        repo,
+        worktree,
+        commit,
+    )
+    assert "skill:unslop" in prompt_with_unslop
+    assert "design system" in prompt_with_unslop.lower()
+    assert "skill:unslop" not in prompt_without_unslop
+
+    assert worker_common.unslop_skill_links(
+        {
+            ".claude\\skills\\unslop/": "skills/unslop",
+            ".agents/skills/unslop/": "skills/unslop",
+            ".claude/skills/modern-web-guidance": "skills/modern-web-guidance",
+        }
+    ) == [".claude\\skills\\unslop/", ".agents/skills/unslop/"]
+    assert worker_common.unslop_skill_links(None) == []
+
+
+def test_review_gate_supersedes_rejected_round_and_blocks_stale_or_forged_evidence(
+    tmp_path: Path,
+) -> None:
+    from harness.orchestration.workflow import auto_policy
+
+    repo, base_commit = _init_repo(tmp_path)
+    c1 = _commit_update(
+        repo,
+        "export const Button = () => <button>C1</button>;\n",
+        "feat: button v1",
+    )
+    batch = _seed_batch(repo, c1, include_unslop_route=True)
+    batch["base_commit"] = base_commit
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_standards",
+        role="review-standards",
+        axis="standards",
+        commit=c1,
+        dispatch_id="dispatch-1",
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_spec",
+        role="review-spec",
+        axis="spec",
+        commit=c1,
+        dispatch_id="dispatch-2",
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=c1,
+        dispatch_id="dispatch-3",
+        severity="warning",
+        findings=[{"severity": "warning", "summary": "Polish spacing", "evidence": "Button.tsx:1"}],
+    )
+
+    # (a) changes_requested_unslop immediately supersedes C1 evidence
+    applied = three_axis_review.apply_review_gate_decision(
+        repo,
+        tmp_path,
+        batch,
+        approved_by="policy:auto",
+        approved_at="2026-12-26T09:05:00+00:00",
+        report_loader=_loader(store),
+    )
+    assert applied["outcome"] == "changes_requested_unslop"
+    flow_state = cast(JsonObject, batch["flow_state"])
+    assert flow_state["delivery_evidence"] == []
+    assert len(cast(list[object], flow_state["superseded_delivery_evidence"])) == 3
+    assert len(cast(list[object], flow_state["review_gate_findings"])) == 1
+
+    # (b) tampered report_sha256 is rejected
+    batch_tamper = _seed_batch(repo, c1, include_unslop_route=True)
+    batch_tamper["base_commit"] = base_commit
+    store_tamper: dict[str, JsonObject] = {}
+    _record_axis_report(store_tamper, batch_tamper, stage_id="rev_standards", role="review-standards", axis="standards", commit=c1, dispatch_id="dispatch-1")
+    _record_axis_report(store_tamper, batch_tamper, stage_id="rev_spec", role="review-spec", axis="spec", commit=c1, dispatch_id="dispatch-2")
+    _record_axis_report(store_tamper, batch_tamper, stage_id="rev_unslop", role="review-unslop", axis="unslop", commit=c1, dispatch_id="dispatch-3")
+    store_tamper["dispatch-1"]["output"] = "tampered"
+    tamper_verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch_tamper, report_loader=_loader(store_tamper))
+    assert tamper_verdict["outcome"] == "blocked"
+    assert "revision-mismatch" in cast(list[str], tamper_verdict["blocking_reasons"])
+
+    # (c) spec criteria with status missing cannot be masked by severity=clean
+    batch_spec = _seed_batch(repo, c1, include_unslop_route=True)
+    batch_spec["base_commit"] = base_commit
+    store_spec: dict[str, JsonObject] = {}
+    _record_axis_report(store_spec, batch_spec, stage_id="rev_standards", role="review-standards", axis="standards", commit=c1, dispatch_id="dispatch-1")
+    _record_axis_report(store_spec, batch_spec, stage_id="rev_spec", role="review-spec", axis="spec", commit=c1, dispatch_id="dispatch-2", severity="clean")
+    store_spec["dispatch-2"]["review_axis"]["criteria"] = [
+        {"criterion": "Render button cleanly", "status": "missing", "evidence": "not implemented"}
+    ]
+    cast(list[JsonObject], batch_spec["flow_state"]["delivery_evidence"])[1]["report_sha256"] = (
+        hashlib.sha256(_canonical(store_spec["dispatch-2"]).encode("utf-8")).hexdigest()
+    )
+    _record_axis_report(store_spec, batch_spec, stage_id="rev_unslop", role="review-unslop", axis="unslop", commit=c1, dispatch_id="dispatch-3")
+    spec_verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch_spec, report_loader=_loader(store_spec))
+    assert spec_verdict["outcome"] == "changes_requested"
+    assert len(cast(list[object], spec_verdict["findings"])) == 1
+
+    # (d) stale unslop skip (suggested=False, confirmed=False) on a revision with UI files is blocked
+    batch_skip = _seed_batch(repo, c1, include_unslop_route=True)
+    batch_skip["base_commit"] = base_commit
+    store_skip: dict[str, JsonObject] = {}
+    _record_axis_report(store_skip, batch_skip, stage_id="rev_standards", role="review-standards", axis="standards", commit=c1, dispatch_id="dispatch-1")
+    _record_axis_report(store_skip, batch_skip, stage_id="rev_spec", role="review-spec", axis="spec", commit=c1, dispatch_id="dispatch-2")
+    _record_axis_report(
+        store_skip,
+        batch_skip,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=c1,
+        dispatch_id="dispatch-3",
+        applicability={"suggested": False, "confirmed": False, "skip_justification": "no ui files earlier"},
+        visual_evidence=[],
+    )
+    skip_verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch_skip, report_loader=_loader(store_skip))
+    assert skip_verdict["outcome"] == "blocked"
+    assert "unconfirmed-applicability" in cast(list[str], skip_verdict["blocking_reasons"])
+
+    # (e) auto_policy.accept_obstacles handles review_axis differently inside vs outside chain
+    axis_report: JsonObject = {
+        "outcome": "completed",
+        "blockers": NONE,
+        "checks_run": [],
+        "review_axis": {
+            "axis": "unslop",
+            "severity": "warning",
+            "blockers": NONE,
+            "recommendation": "retry",
+        },
+    }
+    assert auto_policy.accept_obstacles(
+        "review-unslop",
+        axis_report,
+        {"role": "review-unslop"},
+        scope_warnings=[],
+        block_bypass=False,
+        in_review_gate_chain=True,
+    ) == []
+    outside = auto_policy.accept_obstacles(
+        "review-unslop",
+        axis_report,
+        {"role": "review-unslop"},
+        scope_warnings=[],
+        block_bypass=False,
+        in_review_gate_chain=False,
+    )
+    assert any("warning/blocker" in o for o in outside)
+
+    # (f) flow_execution._validate_flow_state rejects malformed review_gate_findings
+    bad_state = dict(flow_state)
+    bad_state["review_gate_findings"] = [{"item_id": "review-finding-1", "source": {"kind": "review-finding", "axis": "invalid"}}]
+    with pytest.raises(CoordinatorError, match="review_gate_findings"):
+        flow_execution._validate_flow_state(bad_state, cast(JsonObject, batch["flow_contract"]))
+
+
+

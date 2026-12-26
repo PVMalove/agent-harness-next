@@ -408,7 +408,7 @@ class FixForwardHistory:
                         remedy=f"rebase the issue branch onto {rebase_target} and report the rebased HEAD",
                     )
                 base_commit = rebase_target
-            elif plan_rules.is_developer_retry(dispatch):
+            elif plan_rules.is_developer_retry(dispatch) or carried_items.is_flow_fix_brief(dispatch):
                 _require_fix_forward(repo, dispatch, resolved)
             actual_files = (
                 _changed_files_between(repo, base_commit, resolved)
