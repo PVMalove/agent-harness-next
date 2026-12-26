@@ -100,6 +100,38 @@ class ReviewRecommendation(StrEnum):
     RETRY = "retry"
 
 
+# Sequential three-axis frontend review vocabulary (#1173).
+REVIEW_AXES = ("standards", "spec", "unslop")
+REVIEW_AXIS_ROLES = ("review-standards", "review-spec", "review-unslop")
+REVIEW_ROLES = ("code-review", *REVIEW_AXIS_ROLES)
+AXIS_BY_ROLE = {
+    "review-standards": "standards",
+    "review-spec": "spec",
+    "review-unslop": "unslop",
+}
+VISUAL_EVIDENCE_SOURCES = (
+    "playwright",
+    "browser-mcp",
+    "screenshot-artifact",
+    "devtools",
+)
+FORBIDDEN_AGGREGATE_SCORE_KEYS = frozenset(
+    {
+        "score",
+        "aggregate_score",
+        "overall_score",
+        "total_score",
+        "combined_severity",
+    }
+)
+REVIEW_GATE_OUTCOMES = (
+    "approved",
+    "changes_requested",
+    "changes_requested_unslop",
+    "blocked",
+)
+
+
 # Owner of a QA lane queue entry or lease; a legacy entry without owner_kind is a dispatch's.
 class QaOwnerKind(StrEnum):
     DISPATCH = "dispatch"
@@ -322,7 +354,7 @@ TOOLING_BLOCKER_UNCOMMITTED_FIELD = "uncommitted_files"
 # explicit approval, since there is nothing for a developer to fix. A writing role that worked around
 # a block is still retried with a developer category or blocked.
 BLOCK_BYPASS_REASON_CATEGORY = RetryReason.BLOCK_BYPASS
-BLOCK_BYPASS_STAGES = ("code-review", "qa", "verification")
+BLOCK_BYPASS_STAGES = ("code-review", *REVIEW_AXIS_ROLES, "qa", "verification")
 RETRY_REASON_CATEGORIES = tuple(RetryReason)
 # The recovery route a ``retry`` or ``abandon`` decision records in its routing record. Each value
 # names a route the coordinator already computes; a new route adds its value here and its row to
@@ -376,7 +408,7 @@ ISSUE_WORKTREE_WRITER_ROLES = frozenset(
     {"architect", "diagnostician", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
 )
 # Roles whose worker must start in the issue worktree (runtime attestation).
-WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | {"code-review"}
+WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | set(REVIEW_ROLES)
 # An accepted report of these roles moves its batch to `risk-assessment` of the reported candidate.
 RISK_ASSESSED_ROLES = frozenset(
     {*BATCH_WRITER_ROLES, "verification", "conflict-resolver", "rebaser"}
@@ -598,8 +630,15 @@ CARRIED_ITEM_SOURCES = ("coordinator-finding", "review-finding", "incomplete-ite
 # a read-only report handed it to, or the same read-only stage again in a narrowed retry.
 CARRIED_ITEM_BRIEF_ROLES = {
     "coordinator-finding": ("developer", "code-review"),
-    "review-finding": ("developer", "code-review"),
-    "incomplete-item": ("architect", "developer", "verification", "code-review", "qa"),
+    "review-finding": (*BATCH_WRITER_ROLES, "code-review"),
+    "incomplete-item": (
+        "architect",
+        "developer",
+        "verification",
+        "code-review",
+        *REVIEW_AXIS_ROLES,
+        "qa",
+    ),
 }
 # One carried item as a brief hands it to a role.
 CARRIED_ITEM_FIELDS = frozenset(
@@ -650,6 +689,7 @@ REPORT_FIELDS = {
 REPORT_OPTIONAL_FIELDS = {
     "risk_triggers",
     "review",
+    "review_axis",
     "report_language",
     "commit_map",
     "dod_coverage",
@@ -726,6 +766,9 @@ INCOMPLETE_ITEM_TARGET_ROLES = {
     "architect": ("architect", "developer", "code-review"),
     "verification": ("verification", "code-review"),
     "code-review": ("code-review",),
+    "review-standards": ("review-standards",),
+    "review-spec": ("review-spec",),
+    "review-unslop": ("review-unslop",),
 }
 RISK_ASSESSMENT_FIELDS = {
     "risk_assessment_id",

@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from ..errors import HarnessError, INTERNAL_INVARIANT_REMEDY
+from .core.constants import REVIEW_AXIS_ROLES
 
 # Everything an approval binds.  A dispatch that differs in any one of these needs a new approval.
 TRANSITION_FIELDS = (
@@ -57,7 +58,7 @@ OPTIONAL_TRANSITION_FIELDS = (
 ACCESS_TRANSITION_FIELD = "runtime_access_sha256"
 # A role that only reads (or the publish boundary) is re-run as a new dispatch, never resumed, so it
 # alone carries a retry idempotency key.
-KEYED_READ_ONLY_ROLES = ("architect", "code-review", "qa")
+KEYED_READ_ONLY_ROLES = ("architect", "code-review", *REVIEW_AXIS_ROLES, "qa")
 ATTENTION_REASONS = (
     "operational-hold",
     "unknown-reason",

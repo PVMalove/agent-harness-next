@@ -426,6 +426,9 @@ def run(ctx: SimpleNamespace) -> None:
         "messaging-integration.md",
         "qa.md",
         "rebaser.md",
+        "review-spec.md",
+        "review-standards.md",
+        "review-unslop.md",
         "verification.md",
     }
     actual_role_files = {

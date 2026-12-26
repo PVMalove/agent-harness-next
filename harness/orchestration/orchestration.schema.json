@@ -112,6 +112,9 @@
               "messaging-integration",
               "qa",
               "rebaser",
+              "review-spec",
+              "review-standards",
+              "review-unslop",
               "verification"
             ]
           },
@@ -340,7 +343,7 @@
     "worker_attestation_required": {
       "type": "boolean",
       "default": false,
-      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию)."
+      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer, code-review, review-standards, review-spec и review-unslop аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию)."
     },
     "communication_policy": {
       "type": "object",
@@ -457,11 +460,14 @@
         "min_tier_by_role": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Переопределение min_tier по роли; ключи ровно architect/developer/code-review, роли вне списка следуют min_tier или отсутствию гейта.",
+          "description": "Переопределение min_tier по роли; ключи architect/developer/code-review/review-standards/review-spec/review-unslop, роли вне списка следуют min_tier или отсутствию гейта.",
           "properties": {
             "architect": {"enum": ["minimal", "full"]},
             "developer": {"enum": ["minimal", "full"]},
-            "code-review": {"enum": ["minimal", "full"]}
+            "code-review": {"enum": ["minimal", "full"]},
+            "review-standards": {"enum": ["minimal", "full"]},
+            "review-spec": {"enum": ["minimal", "full"]},
+            "review-unslop": {"enum": ["minimal", "full"]}
           }
         },
         "parser_bundle_registry_paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Пути к локальным реестрам бандлов офлайн-парсера tree-sitter."},
