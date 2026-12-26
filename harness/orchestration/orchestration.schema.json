@@ -108,6 +108,7 @@
               "database-migrations",
               "developer",
               "diagnostician",
+              "frontend-developer",
               "messaging-integration",
               "qa",
               "rebaser",
@@ -339,7 +340,7 @@
     "worker_attestation_required": {
       "type": "boolean",
       "default": false,
-      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию)."
+      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию)."
     },
     "communication_policy": {
       "type": "object",
@@ -697,7 +698,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Поддерживаемые возможности провайдера. Варианты: 'architecture-analysis', 'backend-development', 'code-review', 'independent-verification', 'database-migrations', 'messaging-integration', 'conflict-resolution'."
+          "description": "Поддерживаемые возможности провайдера. Варианты: 'architecture-analysis', 'backend-development', 'frontend-development', 'code-review', 'independent-verification', 'database-migrations', 'messaging-integration', 'conflict-resolution'."
         },
         "fallback": {
           "type": "array",

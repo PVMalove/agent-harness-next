@@ -5,6 +5,7 @@
       "capabilities": [
         "architecture-analysis",
         "backend-development",
+        "frontend-development",
         "code-review",
         "independent-verification",
         "database-migrations",
@@ -18,6 +19,7 @@
       "capabilities": [
         "architecture-analysis",
         "backend-development",
+        "frontend-development",
         "code-review",
         "independent-verification",
         "database-migrations",
@@ -31,6 +33,7 @@
       "capabilities": [
         "architecture-analysis",
         "backend-development",
+        "frontend-development",
         "code-review",
         "independent-verification",
         "database-migrations",
@@ -283,6 +286,36 @@
       }
     },
     "messaging-integration": {
+      "transport": "in-process",
+      "write_paths": [
+        "**"
+      ],
+      "default_runtime": "claude",
+      "runtimes": {
+        "claude": {
+          "profiles": [
+            "claude-profile"
+          ],
+          "model": "claude-opus-5-5",
+          "effort": "xhigh"
+        },
+        "codex": {
+          "profiles": [
+            "codex-profile"
+          ],
+          "model": "gpt-6.1-sol",
+          "effort": "xhigh"
+        },
+        "gemini": {
+          "profiles": [
+            "gemini-profile"
+          ],
+          "model": "gemini-3-pro-preview",
+          "effort": "high"
+        }
+      }
+    },
+    "frontend-developer": {
       "transport": "in-process",
       "write_paths": [
         "**"

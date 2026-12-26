@@ -162,6 +162,7 @@
         "database-migrations": "Writer specialised in database migrations.",
         "developer": "Writer that implements the plan, retries a candidate or publishes it.",
         "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
+        "frontend-developer": "Writer specialised in frontend work using the Modern Web Guidance skill and pinned CLI.",
         "messaging-integration": "Writer specialised in messaging integrations.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
