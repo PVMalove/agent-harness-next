@@ -355,6 +355,131 @@ def _reachable(start: str, edges: Mapping[str, list[str]]) -> set[str]:
     return seen
 
 
+def _profile_has_skill(
+    profile_name: object,
+    skill_name: str,
+    profile_resources: Mapping[str, AbstractSet[str]] | None,
+    resource_kinds: Mapping[str, str] | None,
+) -> bool:
+    if (
+        not isinstance(profile_name, str)
+        or profile_resources is None
+        or resource_kinds is None
+    ):
+        return False
+    members = profile_resources.get(profile_name)
+    if not members:
+        return False
+    return any(
+        rid == skill_name and resource_kinds.get(rid) == "skill"
+        for rid in members
+    )
+
+
+def _validate_review_gate_topology(
+    where: str,
+    start: object,
+    stages: Mapping[str, dict[str, object]],
+    review_gates: list[tuple[str, dict[str, object]]],
+    *,
+    profile_resources: Mapping[str, AbstractSet[str]] | None,
+    resource_kinds: Mapping[str, str] | None,
+) -> list[str]:
+    problems: list[str] = []
+    stage_roles = {
+        stage.get("role")
+        for stage in stages.values()
+        if stage.get("kind") == "role" and isinstance(stage.get("role"), str)
+    }
+    has_any_axis = bool(stage_roles & set(REVIEW_AXIS_ROLES))
+    has_unslop = "review-unslop" in stage_roles
+    check_profiles = profile_resources is not None and resource_kinds is not None
+
+    for gate_id, gate_stage in review_gates:
+        gate_where = f"{where}.stages.{gate_id}"
+        if not has_any_axis:
+            problems.append(
+                f"{gate_where}: review-gate requires at least one "
+                f"role stage from {', '.join(REVIEW_AXIS_ROLES)}"
+            )
+        gate_on = gate_stage.get("on")
+        if not isinstance(gate_on, dict):
+            continue
+        cr_target = gate_on.get("changes_requested")
+        cru_target = gate_on.get("changes_requested_unslop")
+        if "changes_requested_unslop" in gate_on and not has_unslop:
+            problems.append(
+                f"{gate_where}.on.changes_requested_unslop: "
+                "requires a review-unslop stage in the flow"
+            )
+            continue
+        if not has_unslop:
+            continue
+        cr_is_stage = isinstance(cr_target, str) and cr_target in stages
+        if cr_is_stage and "changes_requested_unslop" not in gate_on:
+            problems.append(
+                f"{gate_where}.on.changes_requested_unslop: "
+                "is required when review-unslop is present and changes_requested targets a stage"
+            )
+            continue
+        if "changes_requested_unslop" not in gate_on:
+            continue
+        if not isinstance(cru_target, str) or cru_target not in stages:
+            if cr_is_stage:
+                problems.append(
+                    f"{gate_where}.on.changes_requested_unslop: "
+                    "must target a separate role stage"
+                )
+            continue
+        cru_stage = stages[cru_target]
+        if cru_stage.get("kind") != "role":
+            problems.append(
+                f"{gate_where}.on.changes_requested_unslop: "
+                f"target '{cru_target}' must be a role stage"
+            )
+            continue
+        if cr_is_stage and cru_target == cr_target:
+            problems.append(
+                f"{gate_where}.on.changes_requested_unslop: "
+                f"must target a separate stage from changes_requested ('{cr_target}')"
+            )
+            continue
+        if not check_profiles:
+            continue
+        cru_profile = cru_stage.get("profile")
+        if not _profile_has_skill(cru_profile, "unslop", profile_resources, resource_kinds):
+            problems.append(
+                f"{where}.stages.{cru_target}.profile: "
+                "changes_requested_unslop target must assign a profile containing 'skill:unslop'"
+            )
+        regular_dev_ids: list[str] = []
+        if isinstance(start, str) and start in stages and start != cru_target:
+            if stages[start].get("kind") == "role" and stages[start].get("role") not in REVIEW_AXIS_ROLES:
+                regular_dev_ids.append(start)
+        if cr_is_stage and cr_target != cru_target and cr_target not in regular_dev_ids:
+            regular_dev_ids.append(str(cr_target))
+        cru_role = cru_stage.get("role")
+        for sid, sdef in stages.items():
+            if sid == cru_target or sid in regular_dev_ids:
+                continue
+            if sdef.get("kind") == "role" and sdef.get("role") == cru_role:
+                regular_dev_ids.append(sid)
+        for dev_id in regular_dev_ids:
+            dev_profile = stages[dev_id].get("profile")
+            if isinstance(cru_profile, str) and dev_profile == cru_profile:
+                problems.append(
+                    f"{where}.stages.{cru_target}.profile: "
+                    f"must differ from regular development stage '{dev_id}' profile '{dev_profile}'"
+                )
+            elif _profile_has_skill(dev_profile, "unslop", profile_resources, resource_kinds):
+                problems.append(
+                    f"{where}.stages.{dev_id}.profile: "
+                    "regular development stage must not include 'skill:unslop' when "
+                    "changes_requested_unslop uses a separate fix profile"
+                )
+    return problems
+
+
 def _validate_flow(
     name: str,
     flow: dict[str, object],
@@ -419,25 +544,16 @@ def _validate_flow(
         if stage.get("kind") == "gate" and stage.get("gate") == "review-gate"
     ]
     if review_gates:
-        stage_roles = {
-            stage.get("role")
-            for stage in stages.values()
-            if stage.get("kind") == "role" and isinstance(stage.get("role"), str)
-        }
-        has_any_axis = bool(stage_roles & set(REVIEW_AXIS_ROLES))
-        has_unslop = "review-unslop" in stage_roles
-        for gate_id, gate_stage in review_gates:
-            if not has_any_axis:
-                problems.append(
-                    f"{where}.stages.{gate_id}: review-gate requires at least one "
-                    f"role stage from {', '.join(REVIEW_AXIS_ROLES)}"
-                )
-            gate_on = gate_stage.get("on")
-            if isinstance(gate_on, dict) and "changes_requested_unslop" in gate_on and not has_unslop:
-                problems.append(
-                    f"{where}.stages.{gate_id}.on.changes_requested_unslop: "
-                    "requires a review-unslop stage in the flow"
-                )
+        problems.extend(
+            _validate_review_gate_topology(
+                where,
+                start,
+                stages,
+                review_gates,
+                profile_resources=profile_resources,
+                resource_kinds=resource_kinds,
+            )
+        )
     return problems
 
 

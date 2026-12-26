@@ -281,7 +281,7 @@
           "additionalProperties": {
             "$ref": "#/definitions/target"
           },
-          "description": "Deterministic review-gate outcome to target; omitted 'blocked' waits for resolution."
+          "description": "Deterministic review-gate outcome to target; omitted 'blocked' waits for resolution. When a review-unslop stage is present and changes_requested targets a stage, changes_requested_unslop must target a separate role stage whose profile includes skill:unslop, isolated from regular development profiles."
         },
         "max_visits": {
           "$ref": "#/definitions/maxVisits"

@@ -15,7 +15,70 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 ROLES = frozenset({"architect", "developer", "code-review"})
 
 
+def test_flows_rejects_unslop_profile_isolation_violations() -> None:
+    roles = {"frontend-developer", "review-standards", "review-spec", "review-unslop"}
+
+    def _base(
+        *,
+        dev_profile: str = "dev_prof",
+        fix_profile: str = "dev_prof",
+        fix_unslop_profile: str = "fix_unslop_prof",
+        changes_requested_unslop: str | None = "fix_unslop",
+    ) -> JsonObject:
+        gate_on: dict[str, str] = {
+            "approved": "end",
+            "changes_requested": "fix",
+            "blocked": "halt",
+        }
+        if changes_requested_unslop is not None:
+            gate_on["changes_requested_unslop"] = changes_requested_unslop
+        stages: JsonObject = {
+            "dev": {"kind": "role", "role": "frontend-developer", "profile": dev_profile, "on": {"completed": "std"}, "max_visits": 3},
+            "fix": {"kind": "role", "role": "frontend-developer", "profile": fix_profile, "on": {"completed": "std"}, "max_visits": 3},
+            "std": {"kind": "role", "role": "review-standards", "on": {"completed": "spec"}, "max_visits": 3},
+            "spec": {"kind": "role", "role": "review-spec", "on": {"completed": "unslop"}, "max_visits": 3},
+            "unslop": {"kind": "role", "role": "review-unslop", "profile": "ui_prof", "on": {"completed": "gate"}, "max_visits": 3},
+            "gate": {"kind": "gate", "gate": "review-gate", "on": gate_on, "max_visits": 3},
+        }
+        if changes_requested_unslop == "fix_unslop":
+            stages["fix_unslop"] = {
+                "kind": "role",
+                "role": "frontend-developer",
+                "profile": fix_unslop_profile,
+                "on": {"completed": "std"},
+                "max_visits": 3,
+            }
+        return {
+            "version": 1,
+            "default_flow": "ui",
+            "resources": {
+                "unslop": {"kind": "skill", "source": {"type": "installed", "name": "unslop"}},
+                "mwg": {"kind": "skill", "source": {"type": "installed", "name": "modern-web-guidance"}},
+            },
+            "profiles": {
+                "dev_prof": {"resources": ["mwg"]},
+                "dev_with_unslop": {"resources": ["mwg", "unslop"]},
+                "fix_unslop_prof": {"resources": ["mwg", "unslop"]},
+                "ui_prof": {"resources": ["unslop"]},
+            },
+            "flows": {"ui": {"start": "dev", "stages": stages}},
+        }
+
+    assert flows.validate_config(_base(), roles) == []
+    # (a) same stage
+    assert any("separate" in p or "distinct" in p for p in flows.validate_config(_base(changes_requested_unslop="fix"), roles))
+    # (b) same profile
+    assert any("profile" in p for p in flows.validate_config(_base(fix_profile="fix_unslop_prof", fix_unslop_profile="fix_unslop_prof"), roles))
+    # (c) missing skill:unslop in fix_unslop profile
+    assert any("unslop" in p for p in flows.validate_config(_base(fix_unslop_profile="dev_prof"), roles))
+    # (d) regular dev profile contains skill:unslop
+    assert any("unslop" in p for p in flows.validate_config(_base(dev_profile="dev_with_unslop"), roles))
+    # (e) missing changes_requested_unslop when review-unslop is present
+    assert any("changes_requested_unslop" in p for p in flows.validate_config(_base(changes_requested_unslop=None), roles))
+
+
 def _valid() -> JsonObject:
+
     return {
         "$schema": "./flows.schema.json",
         "version": 1,

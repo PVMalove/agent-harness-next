@@ -264,13 +264,40 @@ def test_flows_accepts_review_gate_and_validates_axis_dependencies() -> None:
     valid_cfg: JsonObject = {
         "version": 1,
         "default_flow": "ui",
-        "resources": {"unslop": {"kind": "skill", "source": {"type": "installed", "name": "unslop"}}},
-        "profiles": {"ui_prof": {"resources": ["unslop"]}},
+        "resources": {
+            "unslop": {"kind": "skill", "source": {"type": "installed", "name": "unslop"}},
+            "mwg": {"kind": "skill", "source": {"type": "installed", "name": "modern-web-guidance"}},
+        },
+        "profiles": {
+            "dev_prof": {"resources": ["mwg"]},
+            "fix_unslop_prof": {"resources": ["mwg", "unslop"]},
+            "ui_prof": {"resources": ["unslop"]},
+        },
         "flows": {
             "ui": {
                 "start": "dev",
                 "stages": {
-                    "dev": {"kind": "role", "role": "frontend-developer", "on": {"completed": "std"}, "max_visits": 3},
+                    "dev": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "dev_prof",
+                        "on": {"completed": "std"},
+                        "max_visits": 3,
+                    },
+                    "fix": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "dev_prof",
+                        "on": {"completed": "std"},
+                        "max_visits": 3,
+                    },
+                    "fix_unslop": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "fix_unslop_prof",
+                        "on": {"completed": "std"},
+                        "max_visits": 3,
+                    },
                     "std": {"kind": "role", "role": "review-standards", "on": {"completed": "spec"}, "max_visits": 3},
                     "spec": {"kind": "role", "role": "review-spec", "on": {"completed": "unslop"}, "max_visits": 3},
                     "unslop": {
@@ -285,8 +312,8 @@ def test_flows_accepts_review_gate_and_validates_axis_dependencies() -> None:
                         "gate": "review-gate",
                         "on": {
                             "approved": "end",
-                            "changes_requested": "dev",
-                            "changes_requested_unslop": "dev",
+                            "changes_requested": "fix",
+                            "changes_requested_unslop": "fix_unslop",
                             "blocked": "halt",
                         },
                         "max_visits": 3,
@@ -645,4 +672,71 @@ def test_review_gate_consolidates_all_axes_and_requires_flow_fix_closure(tmp_pat
     carried_items.require_closure(closed_report, flow_fix_brief)
     carried_items.check_closure(closed_report, flow_fix_brief)
     carried_items.check_closure_commits(closed_report, [new_commit], lambda sha: sha)
+
+
+def test_unslop_fix_profile_fail_closed_and_prompt_instruction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness.adapters import worker_common
+
+    repo, commit = _init_repo(tmp_path)
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    monkeypatch.setattr(
+        "harness.worktree_profiles.apply_pinned_profile",
+        lambda *_args, **_kwargs: {"applied": True},
+    )
+
+    batch: JsonObject = {"flow_contract": {"flows_sha256": "0" * 64}}
+    unslop_dispatch: JsonObject = {
+        "role": "frontend-developer",
+        "flow_stage": {
+            "stage_id": "fix_unslop",
+            "role": "frontend-developer",
+            "profile": "fix_unslop_prof",
+            "snapshot": "snap-1",
+            "links": {".claude/skills/unslop": "skills/unslop"},
+        },
+    }
+    with pytest.raises(CoordinatorError, match="unslop"):
+        flow_execution.apply_stage_profile(repo, worktree, unslop_dispatch, batch)
+
+    skill_md = worktree / ".claude" / "skills" / "unslop" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text("# Unslop\n", encoding="utf-8")
+    assert flow_execution.apply_stage_profile(repo, worktree, unslop_dispatch, batch) == {"applied": True}
+
+    def _brief(links: dict[str, str]) -> JsonObject:
+        return {
+            "role": "frontend-developer",
+            "dispatch_id": "dispatch-1",
+            "report_staging_path": str(tmp_path / "report.json"),
+            "liveness": {"heartbeat_every_seconds": 300},
+            "context_package_id": "context-package-1",
+            "allowed_tools": ["Read", "Edit", "Bash"],
+            "flow_stage": {
+                "stage_id": "fix_unslop" if links else "dev",
+                "role": "frontend-developer",
+                "profile": "fix_unslop_prof" if links else "dev_prof",
+                "snapshot": "snap-1",
+                "links": links,
+            },
+        }
+
+    prompt_with_unslop = worker_common.build_worker_prompt(
+        _brief({".claude/skills/unslop": "skills/unslop"}),  # type: ignore[arg-type]
+        tmp_path / "brief.json",
+        repo,
+        worktree,
+        commit,
+    )
+    prompt_without_unslop = worker_common.build_worker_prompt(
+        _brief({".claude/skills/modern-web-guidance": "skills/modern-web-guidance"}),  # type: ignore[arg-type]
+        tmp_path / "brief.json",
+        repo,
+        worktree,
+        commit,
+    )
+    assert "skill:unslop" in prompt_with_unslop
+    assert "design system" in prompt_with_unslop.lower()
+    assert "skill:unslop" not in prompt_without_unslop
+
 

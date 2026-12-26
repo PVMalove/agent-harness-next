@@ -195,6 +195,31 @@ report staging path.
 """
 
 
+UNSLOP_FIX_INSTRUCTION = (
+    "Unslop fix profile: apply skill:unslop only to Unslop findings in carried_items. "
+    "Task requirements (definition_of_done, prohibited_changes) and the project's documented "
+    "design system always take precedence over aesthetic rules from skill:unslop. "
+    "Never edit the pinned upstream SKILL.md snapshot manually."
+)
+
+
+def unslop_fix_instruction(brief: Mapping[str, object]) -> str:
+    """Return the Unslop fix-profile instruction iff a frontend-developer stage links skill:unslop."""
+    if brief.get("role") != "frontend-developer":
+        return ""
+    flow_stage = brief.get("flow_stage")
+    links = flow_stage.get("links") if isinstance(flow_stage, Mapping) else None
+    if not isinstance(links, Mapping):
+        return ""
+    has_unslop = any(
+        isinstance(rel, str)
+        and rel.replace("\\", "/").rstrip("/")
+        in {".claude/skills/unslop", ".agents/skills/unslop"}
+        for rel in links
+    )
+    return UNSLOP_FIX_INSTRUCTION if has_unslop else ""
+
+
 def build_worker_prompt(
     brief: Brief,
     brief_path: Path,
@@ -251,6 +276,9 @@ def build_worker_prompt(
     mwg_line = modern_web_guidance.prompt_instruction(repo, brief, mwg_cli)
     if mwg_line:
         prompt += mwg_line + "\n"
+    unslop_line = unslop_fix_instruction(brief)
+    if unslop_line:
+        prompt += unslop_line + "\n"
     if (
         container
         and adapter_file is not None
