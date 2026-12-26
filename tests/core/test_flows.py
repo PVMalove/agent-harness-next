@@ -76,6 +76,17 @@ def test_flows_rejects_unslop_profile_isolation_violations() -> None:
     # (e) missing changes_requested_unslop when review-unslop is present
     assert any("changes_requested_unslop" in p for p in flows.validate_config(_base(changes_requested_unslop=None), roles))
 
+    # (f) fix loop skipping a required review axis must be rejected
+    skip_cfg = _base()
+    skip_cfg["flows"]["ui"]["stages"]["fix_unslop"]["on"]["completed"] = "unslop"
+    skip_problems = flows.validate_config(skip_cfg, roles)
+    assert any("review-standards" in p and "review-spec" in p for p in skip_problems)
+
+    direct_gate_cfg = _base()
+    direct_gate_cfg["flows"]["ui"]["stages"]["fix"]["on"]["completed"] = "gate"
+    direct_problems = flows.validate_config(direct_gate_cfg, roles)
+    assert any("skips required review axis" in p for p in direct_problems)
+
 
 def _valid() -> JsonObject:
 

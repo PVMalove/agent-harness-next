@@ -54,6 +54,7 @@ from harness.orchestration.core.git_utils import (
     _candidate_commit,
     _changed_files_between,
     _fetch_ref_tip,
+    _git_is_ancestor,
     _remote_branch_tip,
 )
 from harness.orchestration.core.scope import effective_allowed_paths
@@ -1581,6 +1582,17 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             if item.get("state") == "reported" and "decision" not in item
         ]
         if len(pending) != 1:
+            if (
+                auto_inputs is not None
+                and len(pending) == 0
+                and approvals.auto_active(core_config._config(repo), batch)
+            ):
+                gate_result = auto_policy.run_review_gate_if_ready(
+                    repo, root, core_config._config(repo), batch
+                )
+                if gate_result is not None:
+                    _replace_record(ledger, BatchRecord.from_dict(batch))
+                    return batch
             raise CoordinatorError(
                 "batch has no single completion report awaiting a coordinator decision",
                 remedy="wait for exactly one completion report to be awaiting a coordinator decision on this batch",
@@ -2107,6 +2119,22 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                             flow_execution.verify_clean_worktree(
                                 repo, batch["worktree"], expected_commit=commit_sha
                             )
+                            flow_state_now = cast(JsonObject, batch["flow_state"])
+                            prev_candidate = flow_state_now.get("candidate_commit")
+                            if (
+                                flow_state_now.get("review_gate_findings")
+                                and isinstance(prev_candidate, str)
+                                and (
+                                    commit_sha == prev_candidate
+                                    or not _git_is_ancestor(repo, prev_candidate, commit_sha)
+                                )
+                            ):
+                                raise CoordinatorError(
+                                    f"fix stage after review-gate must produce a new commit on top of "
+                                    f"rejected candidate {prev_candidate} (got {commit_sha})",
+                                    remedy="create a new fix-forward commit addressing review_gate_findings "
+                                    "and re-submit the report",
+                                )
                             flow_execution.bind_candidate(
                                 batch,
                                 commit_sha,

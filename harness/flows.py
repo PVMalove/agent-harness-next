@@ -477,6 +477,45 @@ def _validate_review_gate_topology(
                     "regular development stage must not include 'skill:unslop' when "
                     "changes_requested_unslop uses a separate fix profile"
                 )
+        required_axes = {role for role in REVIEW_AXIS_ROLES if role in stage_roles}
+        for outcome_key in ("changes_requested", "changes_requested_unslop"):
+            loop_target = gate_on.get(outcome_key)
+            if not isinstance(loop_target, str) or loop_target not in stages:
+                continue
+            seen_roles: set[str] = set()
+            visited: set[str] = set()
+            cursor: str | None = loop_target
+            reached_gate = False
+            while cursor is not None and cursor in stages and cursor not in visited:
+                visited.add(cursor)
+                cur_stage = stages[cursor]
+                if cursor == gate_id:
+                    reached_gate = True
+                    break
+                if cur_stage.get("kind") == "role" and isinstance(cur_stage.get("role"), str):
+                    seen_roles.add(str(cur_stage["role"]))
+                cur_on = cur_stage.get("on")
+                if isinstance(cur_on, dict):
+                    nxt = (
+                        cur_on.get("completed")
+                        if cur_stage.get("kind") == "role"
+                        else cur_on.get("approved")
+                    )
+                else:
+                    nxt = None
+                cursor = str(nxt) if isinstance(nxt, str) and nxt in stages else None
+            if not reached_gate:
+                problems.append(
+                    f"{gate_where}.on.{outcome_key}: target '{loop_target}' must return to "
+                    f"'{gate_id}' through on.completed"
+                )
+            else:
+                missing_axes = [role for role in REVIEW_AXIS_ROLES if role in required_axes and role not in seen_roles]
+                if missing_axes:
+                    problems.append(
+                        f"{gate_where}.on.{outcome_key}: target '{loop_target}' skips required "
+                        f"review axis stage(s): {', '.join(missing_axes)}"
+                    )
     return problems
 
 

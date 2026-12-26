@@ -666,7 +666,7 @@ def test_review_gate_consolidates_all_axes_and_requires_flow_fix_closure(tmp_pat
         "changed_files": ["src/Button.tsx"],
         "carried_item_closure": [
             {"item_id": item["item_id"], "commits": [new_commit]}
-            for item in [*findings, flow_fix_brief["carried_items"]["coordinator-finding"][0]]  # type: ignore[index]
+            for item in [*findings, flow_fix_brief["carried_items"]["coordinator-finding"][0]]
         ],
     }
     carried_items.require_closure(closed_report, flow_fix_brief)
@@ -738,5 +738,152 @@ def test_unslop_fix_profile_fail_closed_and_prompt_instruction(tmp_path: Path, m
     assert "skill:unslop" in prompt_with_unslop
     assert "design system" in prompt_with_unslop.lower()
     assert "skill:unslop" not in prompt_without_unslop
+
+
+def test_review_gate_supersedes_rejected_round_and_blocks_stale_or_forged_evidence(
+    tmp_path: Path,
+) -> None:
+    from harness.orchestration.workflow import auto_policy
+
+    repo, base_commit = _init_repo(tmp_path)
+    c1 = _commit_update(
+        repo,
+        "export const Button = () => <button>C1</button>;\n",
+        "feat: button v1",
+    )
+    batch = _seed_batch(repo, c1, include_unslop_route=True)
+    batch["base_commit"] = base_commit
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_standards",
+        role="review-standards",
+        axis="standards",
+        commit=c1,
+        dispatch_id="dispatch-1",
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_spec",
+        role="review-spec",
+        axis="spec",
+        commit=c1,
+        dispatch_id="dispatch-2",
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=c1,
+        dispatch_id="dispatch-3",
+        severity="warning",
+        findings=[{"severity": "warning", "summary": "Polish spacing", "evidence": "Button.tsx:1"}],
+    )
+
+    # (a) changes_requested_unslop immediately supersedes C1 evidence
+    applied = three_axis_review.apply_review_gate_decision(
+        repo,
+        tmp_path,
+        batch,
+        approved_by="policy:auto",
+        approved_at="2026-12-26T09:05:00+00:00",
+        report_loader=_loader(store),
+    )
+    assert applied["outcome"] == "changes_requested_unslop"
+    flow_state = cast(JsonObject, batch["flow_state"])
+    assert flow_state["delivery_evidence"] == []
+    assert len(cast(list[object], flow_state["superseded_delivery_evidence"])) == 3
+    assert len(cast(list[object], flow_state["review_gate_findings"])) == 1
+
+    # (b) tampered report_sha256 is rejected
+    batch_tamper = _seed_batch(repo, c1, include_unslop_route=True)
+    batch_tamper["base_commit"] = base_commit
+    store_tamper: dict[str, JsonObject] = {}
+    _record_axis_report(store_tamper, batch_tamper, stage_id="rev_standards", role="review-standards", axis="standards", commit=c1, dispatch_id="dispatch-1")
+    _record_axis_report(store_tamper, batch_tamper, stage_id="rev_spec", role="review-spec", axis="spec", commit=c1, dispatch_id="dispatch-2")
+    _record_axis_report(store_tamper, batch_tamper, stage_id="rev_unslop", role="review-unslop", axis="unslop", commit=c1, dispatch_id="dispatch-3")
+    store_tamper["dispatch-1"]["output"] = "tampered"
+    tamper_verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch_tamper, report_loader=_loader(store_tamper))
+    assert tamper_verdict["outcome"] == "blocked"
+    assert "revision-mismatch" in cast(list[str], tamper_verdict["blocking_reasons"])
+
+    # (c) spec criteria with status missing cannot be masked by severity=clean
+    batch_spec = _seed_batch(repo, c1, include_unslop_route=True)
+    batch_spec["base_commit"] = base_commit
+    store_spec: dict[str, JsonObject] = {}
+    _record_axis_report(store_spec, batch_spec, stage_id="rev_standards", role="review-standards", axis="standards", commit=c1, dispatch_id="dispatch-1")
+    _record_axis_report(store_spec, batch_spec, stage_id="rev_spec", role="review-spec", axis="spec", commit=c1, dispatch_id="dispatch-2", severity="clean")
+    store_spec["dispatch-2"]["review_axis"]["criteria"] = [
+        {"criterion": "Render button cleanly", "status": "missing", "evidence": "not implemented"}
+    ]
+    cast(list[JsonObject], batch_spec["flow_state"]["delivery_evidence"])[1]["report_sha256"] = (
+        hashlib.sha256(_canonical(store_spec["dispatch-2"]).encode("utf-8")).hexdigest()
+    )
+    _record_axis_report(store_spec, batch_spec, stage_id="rev_unslop", role="review-unslop", axis="unslop", commit=c1, dispatch_id="dispatch-3")
+    spec_verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch_spec, report_loader=_loader(store_spec))
+    assert spec_verdict["outcome"] == "changes_requested"
+    assert len(cast(list[object], spec_verdict["findings"])) == 1
+
+    # (d) stale unslop skip (suggested=False, confirmed=False) on a revision with UI files is blocked
+    batch_skip = _seed_batch(repo, c1, include_unslop_route=True)
+    batch_skip["base_commit"] = base_commit
+    store_skip: dict[str, JsonObject] = {}
+    _record_axis_report(store_skip, batch_skip, stage_id="rev_standards", role="review-standards", axis="standards", commit=c1, dispatch_id="dispatch-1")
+    _record_axis_report(store_skip, batch_skip, stage_id="rev_spec", role="review-spec", axis="spec", commit=c1, dispatch_id="dispatch-2")
+    _record_axis_report(
+        store_skip,
+        batch_skip,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=c1,
+        dispatch_id="dispatch-3",
+        applicability={"suggested": False, "confirmed": False, "skip_justification": "no ui files earlier"},
+        visual_evidence=[],
+    )
+    skip_verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch_skip, report_loader=_loader(store_skip))
+    assert skip_verdict["outcome"] == "blocked"
+    assert "unconfirmed-applicability" in cast(list[str], skip_verdict["blocking_reasons"])
+
+    # (e) auto_policy.accept_obstacles handles review_axis differently inside vs outside chain
+    axis_report: JsonObject = {
+        "outcome": "completed",
+        "blockers": NONE,
+        "checks_run": [],
+        "review_axis": {
+            "axis": "unslop",
+            "severity": "warning",
+            "blockers": NONE,
+            "recommendation": "retry",
+        },
+    }
+    assert auto_policy.accept_obstacles(
+        "review-unslop",
+        axis_report,
+        {"role": "review-unslop"},
+        scope_warnings=[],
+        block_bypass=False,
+        in_review_gate_chain=True,
+    ) == []
+    outside = auto_policy.accept_obstacles(
+        "review-unslop",
+        axis_report,
+        {"role": "review-unslop"},
+        scope_warnings=[],
+        block_bypass=False,
+        in_review_gate_chain=False,
+    )
+    assert any("warning/blocker" in o for o in outside)
+
+    # (f) flow_execution._validate_flow_state rejects malformed review_gate_findings
+    bad_state = dict(flow_state)
+    bad_state["review_gate_findings"] = [{"item_id": "review-finding-1", "source": {"kind": "review-finding", "axis": "invalid"}}]
+    with pytest.raises(CoordinatorError, match="review_gate_findings"):
+        flow_execution._validate_flow_state(bad_state, cast(JsonObject, batch["flow_contract"]))
+
 
 
