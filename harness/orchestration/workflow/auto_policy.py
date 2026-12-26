@@ -1059,19 +1059,31 @@ def earlier_reports(
     return found
 
 
-def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
-    """The stop for a QA gate that failed on its environment, not on the code (no I/O, #769).
+ENVIRONMENT_PREPARATION_REMEDY = (
+    "QA environment preparation failed on a confirmed infrastructure cause (for example DNS or "
+    "egress-proxy failure), so a developer retry cannot fix it: restore the QA preparation "
+    "environment, DNS resolution, or egress proxy, then a human re-runs QA on the same candidate "
+    "with batch rewind --to qa"
+)
 
-    A failure domain the runtime recorded on the failed gate stage (a tooling or timeout ending,
-    #1096) decides by itself. Otherwise only the stage's recorded diagnostics are read;
-    ``failure_classifier`` keeps every code-defect sign and every other failed test on the
-    developer-retry path.
+
+def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
+    """The stop for a QA stage that failed on its environment, not on the code (no I/O, #769).
+
+    A failure domain the runtime recorded on a failed ``gate`` or ``preparation`` stage (a tooling
+    or timeout ending, #1096) decides by itself. For ``gate`` without a runtime domain, only the
+    stage's recorded diagnostics are read; ``failure_classifier`` keeps every code-defect sign and
+    every other failed test on the developer-retry path. For ``preparation`` without a runtime
+    domain, only independent probe + project-file check confirmation
+    (``FailureDomain.ENVIRONMENT_PREPARATION``) qualifies; unconfirmed preparation failures and
+    project defects return ``None``.
     """
     stages = report.get("qa_stages")
+    failed_stage = stages.get("failed_stage") if isinstance(stages, dict) else None
     if (
         stage != "qa"
         or not isinstance(stages, dict)
-        or stages.get("failed_stage") != "gate"
+        or failed_stage not in {"gate", "preparation"}
     ):
         return None
     failed = next(
@@ -1079,7 +1091,7 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
             entry
             for entry in stages.get("stages", [])
             if isinstance(entry, dict)
-            and entry.get("stage") == "gate"
+            and entry.get("stage") == failed_stage
             and entry.get("result") == "fail"
         ),
         None,
@@ -1087,26 +1099,45 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
     if failed is None:
         return None
     domain = failed.get("domain")
-    # A domain the runtime recorded on the stage is structured; otherwise only the diagnostics speak.
-    found = (
-        {"method": "structured", "category": str(domain)}
-        if domain is not None
-        else failure_classifier.classify_environment(failed.get("diagnostics"), repo)
-    )
-    if found is None:
-        return None
     failure = failure_domains.of_qa_stages(stages, repo=repo)
+    if failed_stage == "preparation":
+        if domain is not None:
+            category = str(domain)
+        elif (
+            failure is not None
+            and failure.domain == FailureDomain.ENVIRONMENT_PREPARATION
+        ):
+            category = str(FailureDomain.ENVIRONMENT_PREPARATION)
+        else:
+            return None
+        found: JsonObject = {"method": "structured", "category": category}
+        remedy = (
+            ENVIRONMENT_PREPARATION_REMEDY
+            if category == str(FailureDomain.ENVIRONMENT_PREPARATION)
+            else qa_environment_remedy(category)
+        )
+    else:
+        # A domain the runtime recorded on the stage is structured; otherwise only the diagnostics speak.
+        detected = (
+            {"method": "structured", "category": str(domain)}
+            if domain is not None
+            else failure_classifier.classify_environment(failed.get("diagnostics"), repo)
+        )
+        if detected is None:
+            return None
+        found = detected
+        remedy = qa_environment_remedy(str(found["category"]))
     return Stop(
         "no-automatic-route",
         "qa-environment-failure",
         {
             "command": failed.get("command"),
             "classification": found,
-            "remedy": qa_environment_remedy(str(found["category"])),
+            "remedy": remedy,
             "failure": failure.to_json()
             if failure is not None
             else failure_domains.unrecognised(
-                "the failed gate stage is not in qa_stages", "qa_stages"
+                f"the failed {failed_stage} stage is not in qa_stages", "qa_stages"
             ).to_json(),
         },
     )
@@ -1131,14 +1162,17 @@ def finish(
     command again.
     """
     if isinstance(refusal, decisions.UnprovenFailureError):
+        evidence: JsonObject = {
+            "refused": refusal.message,
+            "remedy": refusal.remedy,
+            "failure": refusal.failure.to_json(),
+        }
+        if refusal.fmea is not None:
+            evidence["fmea"] = refusal.fmea.value
         return Stop(
             "no-automatic-route",
             "unknown-reason",
-            {
-                "refused": refusal.message,
-                "remedy": refusal.remedy,
-                "failure": refusal.failure.to_json(),
-            },
+            evidence,
         )
     if refusal is not None or routing is None:
         return Stop(

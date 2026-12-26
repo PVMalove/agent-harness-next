@@ -144,23 +144,60 @@ def executable_checks(commands: Sequence[str | list[str]]) -> list[str]:
     return [executable_check(name) for name, _ in gate_executables(commands)]
 
 
+def egress_reachability_probe() -> str:
+    """Return a portable shell probe checking container egress or proxy reachability."""
+    return (
+        'proxy="${HTTPS_PROXY:-${HTTP_PROXY:-${https_proxy:-${http_proxy:-}}}}"; '
+        'target="https://pypi.org/simple/"; '
+        'if [ ! -f uv.lock ] && [ -f Cargo.lock ]; then target="https://index.crates.io/"; '
+        'elif [ ! -f uv.lock ] && [ -f package-lock.json ]; then target="https://registry.npmjs.org/"; fi; '
+        'if [ -n "$proxy" ]; then echo "checking egress via configured proxy" >&2; fi; '
+        'if command -v curl >/dev/null 2>&1; then '
+        'curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null "$target"; '
+        'else '
+        'python3 -c "import sys, urllib.request; '
+        "req=urllib.request.Request(sys.argv[1], method='HEAD'); "
+        'urllib.request.urlopen(req, timeout=10).close()" "$target"; '
+        'fi'
+    )
+
+
+def offline_lockfile_checks() -> str:
+    """Return a portable shell check verifying tracked lockfiles offline."""
+    return (
+        "checked=0; "
+        "if [ -f uv.lock ]; then checked=1; uv lock --offline --check || exit $?; fi; "
+        "if [ -f Cargo.lock ]; then checked=1; cargo metadata --locked --offline --format-version 1 >/dev/null || exit $?; fi; "
+        "if [ -f package-lock.json ] && command -v npm >/dev/null 2>&1; then "
+        "checked=1; npm ls --package-lock-only >/dev/null 2>&1 || exit $?; fi; "
+        'test "$checked" -eq 1 || { echo "no supported lockfile found for offline check" >&2; exit 1; }'
+    )
+
+
 def with_executable_checks(
     policy: JsonObject, commands: Sequence[str | list[str]]
 ) -> JsonObject:
     """The infrastructure-retry snapshot of a container QA brief with a check of every bare gate
     executable after the project's own preparation (which may install it) and again as an
     environment probe: an image without it stops QA before any gate command, with that executable
-    named. The runtime runs only commands the brief names, so the checks are pinned here. Without a
-    declared preparation the snapshot stays as it is."""
+    named. When ``qa_preparation`` is set and both ``qa_environment_probes`` and
+    ``qa_project_file_checks`` are empty, portable egress-reachability and offline lockfile checks
+    are pinned as defaults. The runtime runs only commands the brief names, so the checks are
+    pinned here. Without a declared preparation the snapshot stays as it is."""
     preparation = cast(list[str], policy["qa_preparation"])
     if not preparation:
         return policy
     checks = executable_checks(commands)
     probes = cast(list[str], policy["qa_environment_probes"])
+    file_checks = cast(list[str], policy["qa_project_file_checks"])
+    if not probes and not file_checks:
+        probes = [egress_reachability_probe()]
+        file_checks = [offline_lockfile_checks()]
     return {
         **policy,
         "qa_preparation": [*preparation, *checks],
         "qa_environment_probes": [*probes, *checks],
+        "qa_project_file_checks": list(file_checks),
     }
 
 

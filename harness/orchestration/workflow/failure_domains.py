@@ -19,11 +19,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, overload
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 from harness.orchestration.core.constants import QA_PRIMARY_STAGE_NAMES, FailureDomain
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import failure_classifier
+
+if TYPE_CHECKING:
+    from harness.fmea.ids import FmeaId
 
 # The evidence methods. A method is a plain string, not a ``StrEnum``: the registry binds every
 # orchestration ``StrEnum`` to a field, and these four words are no protocol vocabulary.
@@ -101,8 +105,26 @@ class FailureRefusal(CoordinatorError):
     The shared base of the refusals that carry a ``Failure``, so a caller tests the type instead
     of probing for the attribute."""
 
-    def __init__(self, message: str, *, remedy: str, failure: Failure) -> None:
-        super().__init__(message, remedy=remedy)
+    @overload
+    def __init__(self, message: str, *, remedy: str, failure: Failure) -> None: ...
+
+    @overload
+    def __init__(self, message: str, *, fmea: FmeaId, failure: Failure) -> None: ...
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        remedy: str | None = None,
+        fmea: FmeaId | None = None,
+        failure: Failure,
+    ) -> None:
+        if remedy is not None and fmea is None:
+            super().__init__(message, remedy=remedy)
+        elif fmea is not None and remedy is None:
+            super().__init__(message, fmea=fmea)
+        else:
+            raise TypeError("FailureRefusal needs exactly one of remedy and fmea")
         self.failure = failure
 
 

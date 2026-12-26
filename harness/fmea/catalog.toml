@@ -742,3 +742,12 @@ detection = "`stage_gate` in `harness/orchestration/workflow/bugfix.py` refuses 
 recovery = "stop dispatching the developer: the stage leaves developer only on an accepted writer work or verification report of the candidate; if that report is already accepted, file a bug against the BugfixStage transitions and finish the batch by hand from the accepted candidate"
 test = "tests/orchestration/test_bugfix_stage.py::test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification"
 residual_risk = "another report that moves the general route past the writer without a matching `BugfixStage` transition (for example a future role) still strands the batch; the refusal names this failure mode but cannot move the stage itself."
+
+[[failure_mode]]
+id = "587f9202-e0e2-4e8b-9f5c-3abbe4dba7df"
+title = "qa-preparation-unconfirmed"
+mode = "QA preparation fails inside the clean-room container (for example uv/Rust DNS or proxy-tunnel errors) without independent environment probe and offline project-file check evidence, so the coordinator cannot confirm whether the cause is infrastructure or a project defect."
+detection = "`diagnose()` in `harness/gate_runner/gate_runner.py` returns category `unknown` and `_retry_routing()` in `harness/orchestration/workflow/decisions.py` raises `UnprovenFailureError` with `fmea=FmeaId.QA_PREPARATION_UNCONFIRMED`; `auto_policy.finish()` stops `approval_policy: auto` batches with `no-automatic-route: unknown-reason` and records the `fmea` id in stop evidence."
+recovery = "inspect the report's qa_stages diagnostics, configure qa_environment_probes and qa_project_file_checks so future preparation failures produce independent evidence, then retry with --reason-category verification-infrastructure once the environment is confirmed ready, with a developer category for a project defect, or block the batch"
+test = "tests/fmea/test_qa_preparation_unconfirmed_recovery.py::test_qa_preparation_unconfirmed_emits_fmea_and_recovers"
+residual_risk = "a project without configured environment probes or offline lockfile checks (or with contradicting probe and file-check results) still stops as unknown-reason and requires human triage before retrying."

@@ -27,7 +27,13 @@ from harness.orchestration import qa_lane
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.ledger import ledger_ops
 from harness.orchestration.ledger.ledger_ops import LedgerBusyError
-from harness.orchestration.qa_execution import executable_check, gate_executables, with_executable_checks
+from harness.orchestration.qa_execution import (
+    egress_reachability_probe,
+    executable_check,
+    gate_executables,
+    offline_lockfile_checks,
+    with_executable_checks,
+)
 from harness.orchestration.workflow import qa_integration
 from tests.orchestration import test_coordinator as coordinator_tests
 from tests.orchestration.fake_clock import FakeClock
@@ -620,6 +626,73 @@ def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparat
     assert with_executable_checks({**policy, "qa_preparation": []}, commands)[
         "qa_environment_probes"
     ] == ["probe registry"]
+
+
+def test_with_executable_checks_adds_default_probe_and_lockfile_check_when_both_empty() -> (
+    None
+):
+    policy: JsonObject = {
+        "enabled": False,
+        "max_infrastructure_retries": 1,
+        "qa_preparation": ["make bootstrap"],
+        "qa_environment_probes": [],
+        "qa_project_file_checks": [],
+    }
+    checked = with_executable_checks(policy, ["make lint"])
+    assert checked["qa_environment_probes"] == [
+        egress_reachability_probe(),
+        executable_check("make"),
+    ]
+    assert checked["qa_project_file_checks"] == [offline_lockfile_checks()]
+    # If the project configured probes without file checks, keep file checks empty (fail-closed).
+    probes_only: JsonObject = {
+        **policy,
+        "qa_environment_probes": ["probe registry"],
+        "qa_project_file_checks": [],
+    }
+    assert with_executable_checks(probes_only, ["make lint"])[
+        "qa_project_file_checks"
+    ] == []
+    # orchestration.example.json ships the same portable defaults.
+    example = json.loads(
+        (Path(__file__).resolve().parents[2] / "harness/orchestration.example.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert example["qa_preparation"] == []
+    assert example["qa_environment_probes"] == [egress_reachability_probe()]
+    assert example["qa_project_file_checks"] == [offline_lockfile_checks()]
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [
+        "error: Failed to fetch https://pypi.org/simple/pytest/\nCaused by: dns error: failed to lookup address information",
+        "tunnel error: failed to create underlying connection to https://pypi.org/simple/",
+        "could not resolve host: pypi.org",
+        "name or service not known: pypi.org",
+    ],
+)
+def test_unreachable_host_recognises_uv_rust_dns_and_tunnel_errors(
+    diagnostics: str,
+) -> None:
+    stages: JsonObject = {
+        "stages": [
+            {
+                "stage": "preparation",
+                "command": "make bootstrap",
+                "result": "fail",
+                "exit_code": 2,
+                "diagnostics": diagnostics,
+            }
+        ],
+        "failed_stage": "preparation",
+        "code_checks_started": "not_started",
+    }
+    assert (
+        qa_lane._unreachable_host(stages, ["files.pythonhosted.org", "pypi.org"])
+        == "pypi.org"
+    )
 
 
 def test_a_gate_executable_missing_from_the_image_stops_before_any_gate_command(

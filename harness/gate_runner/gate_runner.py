@@ -1098,6 +1098,8 @@ _INFRASTRUCTURE_SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?i)temporary failure in name resolution|could not resolve host|"
             r"name or service not known|network is unreachable|connection (?:timed out|reset|refused)|"
             r"tls handshake timeout|read timed out|\b(?:econnreset|etimedout|enotfound|eai_again)\b|"
+            r"dns error|failed to lookup address information|"
+            r"tunnel error(?:: failed to create underlying connection)?|"
             r"\b50[234]\b[^\n]{0,40}(?:gateway|unavailable|timeout)"
         ),
     ),

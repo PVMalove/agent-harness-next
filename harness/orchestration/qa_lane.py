@@ -923,6 +923,8 @@ def _missing_executable(
 _NETWORK_FAILURE = re.compile(
     r"(?i)timed out|timeout|tunnel connection failed|502 bad gateway|could not connect"
     r"|connection (?:refused|reset)|name resolution"
+    r"|dns error|failed to lookup address information|tunnel error"
+    r"|could not resolve host|name or service not known"
 )
 
 
