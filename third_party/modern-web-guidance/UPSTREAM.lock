@@ -1,0 +1,13 @@
+repository: https://github.com/GoogleChrome/modern-web-guidance
+revision: f86bda736bdb4cf7391e097b74adb0c2c8b700d0
+source_ref: refs/tags/v1.0.5
+snapshot_date: 2026-12-14
+license: Apache-2.0
+content_mode: pinned-git-resource
+skill_path: skills/modern-web-guidance
+skill_sha256: a7d4ef83cd43097ba2f79da609c1c608602802b1a9d53ac49d7f656e09d42b91
+cli_package: modern-web-guidance
+cli_version: 1.0.5
+cli_tarball_url: https://registry.npmjs.org/modern-web-guidance/-/modern-web-guidance-1.0.5.tgz
+cli_integrity: sha512-/v3qjzCq5qJJT2WfILhMpBGwmkcYTYPW7RiXvdasHzjaAOZyhzdy7aVUb3/PxL43AcT8VJEIDnG1WE6YSyxqfQ==
+cli_sha256: d0aa194d0742ac5649a374adef427f05a2cfac290f801e9d4e8c84cadf53a754

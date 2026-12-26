@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "modern-web-guidance",
+  "license": "Apache-2.0",
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "notices_sha256": "25181107e30dfdd5f884f25fa2e3a9df762027954873a7d2c27808e645f26b9e",
+  "git": {
+    "url": "https://github.com/GoogleChrome/modern-web-guidance",
+    "commit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
+    "source_ref": "refs/tags/v1.0.5",
+    "path": "skills/modern-web-guidance",
+    "skill_sha256": "a7d4ef83cd43097ba2f79da609c1c608602802b1a9d53ac49d7f656e09d42b91"
+  },
+  "cli": {
+    "package": "modern-web-guidance",
+    "version": "1.0.5",
+    "tarball_url": "https://registry.npmjs.org/modern-web-guidance/-/modern-web-guidance-1.0.5.tgz",
+    "integrity": "sha512-/v3qjzCq5qJJT2WfILhMpBGwmkcYTYPW7RiXvdasHzjaAOZyhzdy7aVUb3/PxL43AcT8VJEIDnG1WE6YSyxqfQ==",
+    "sha256": "d0aa194d0742ac5649a374adef427f05a2cfac290f801e9d4e8c84cadf53a754",
+    "shasum": "5fe29821b230b947930f19bc46d11cb9ad24129d",
+    "entrypoint": "package/skills/modern-web-guidance/modern-web.mjs",
+    "entrypoint_sha256": "57ccaae8b124eba5e5a46381451ff68c7ca489a63f6bc96331afb1e01e7ff0ee",
+    "license_path": "package/LICENSE",
+    "notices_path": "package/THIRD_PARTY_NOTICES",
+    "min_node_major": 22
+  }
+}

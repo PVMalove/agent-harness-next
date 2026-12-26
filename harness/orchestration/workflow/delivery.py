@@ -37,6 +37,7 @@ from harness.fmea.ids import FmeaId
 from harness.storage import storage_path
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import role_compatibility
+from harness.adapters import modern_web_guidance
 from harness.orchestration.core.developer_skill import developer_skill
 from harness.orchestration.core import state_view
 from harness.orchestration.core import utils
@@ -374,6 +375,7 @@ class _Handoff:
     access_evidence: JsonObject
     # The installed developer skill a developer worker is told to read (#1161); None otherwise.
     developer_skill: JsonObject | None = None
+    modern_web_guidance_cli: JsonObject | None = None
     unenforced_restrictions: tuple[JsonObject, ...] = ()
 
 
@@ -420,6 +422,11 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         **(
             {"developer_skill": handoff.developer_skill}
             if handoff.developer_skill is not None
+            else {}
+        ),
+        **(
+            {"modern_web_guidance_cli": handoff.modern_web_guidance_cli}
+            if handoff.modern_web_guidance_cli is not None
             else {}
         ),
         **(
@@ -521,6 +528,14 @@ def _reserve_handoff(
         require_committable_worktree(repo, dispatch["worktree"])
     # A developer is told to read the installed skill: refuse before anything is recorded.
     skill = developer_skill(repo) if dispatch.get("role") == "developer" else None
+    mwg_cli: JsonObject | None = None
+    if modern_web_guidance.requires_mwg(dispatch):
+        try:
+            mwg_cli = modern_web_guidance.handoff_metadata(
+                modern_web_guidance.verify_cli(repo)
+            )
+        except modern_web_guidance.ModernWebGuidanceError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
     is_flow = flow_execution.has_flow(batch)
     if is_flow:
         role_manifest = flow_execution.pinned_role_manifest(batch, dispatch["role"])
@@ -590,6 +605,7 @@ def _reserve_handoff(
         adapter_preflight=adapter_preflight,
         access_evidence=access_evidence,
         developer_skill=skill,
+        modern_web_guidance_cli=mwg_cli,
         unenforced_restrictions=restrictions,
     )
     if not relaunch and entry is not None:

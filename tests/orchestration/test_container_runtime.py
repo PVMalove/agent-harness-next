@@ -201,6 +201,8 @@ def test_container_review_starts_with_focus_and_can_read_the_pinned_package(
             "worker_write_probe.py",
             "skill_session.py",
             "worktree_profile_lock.py",
+            "modern_web_guidance.py",
+            "modern_web_guidance_pin.json",
         ):
             shutil.copyfile(source_adapters / name, adapter.parent / name)
         fixture.state_dir = repo / STATE_REL

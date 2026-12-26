@@ -49,8 +49,12 @@ pub const CLOSED_BATCH_STATES: [&str; 4] = ["completed", "not-required", "abando
 pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
 
 /// `BATCH_WRITER_ROLES`: the roles a batch names as its `writer_role`.
-pub const BATCH_WRITER_ROLES: [&str; 3] =
-    ["developer", "database-migrations", "messaging-integration"];
+pub const BATCH_WRITER_ROLES: [&str; 4] = [
+    "developer",
+    "database-migrations",
+    "messaging-integration",
+    "frontend-developer",
+];
 
 /// `BATCH_KINDS`: the kinds a batch names as its `kind` (ADR 0052, section 1). A batch without
 /// `kind` is an ordinary batch.

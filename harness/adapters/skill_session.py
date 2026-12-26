@@ -233,9 +233,13 @@ def require_profile_settled(
                 else:
                     req_kind, req_id = None, spec
                 if req_id not in by_id:
+                    profile_name = manifest.get("profile")
                     raise SkillSessionError(
-                        f"required resource '{spec}' is missing from snapshot {snapshot}",
-                        remedy="add the resource to the stage profile in .harness/flows.json and retry",
+                        f"required resource '{spec}' is missing from profile '{profile_name}' "
+                        f"(snapshot {snapshot})",
+                        remedy=(
+                            f"add '{spec}' to profile '{profile_name}' in .harness/flows.json and retry"
+                        ),
                     )
                 if req_kind is not None and by_id[req_id] != req_kind:
                     raise SkillSessionError(
