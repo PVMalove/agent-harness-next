@@ -24,6 +24,7 @@ _FILE_RESOURCES = (
     "configuration_schema.py",
     "skill_profiles.py",
     "flows.py",
+    "builtin_flows.py",
     "context_budget.py",
 )
 _DIR_RESOURCES = ("repo_map", "health", "memory", "release", "gate_runner", "fmea")
