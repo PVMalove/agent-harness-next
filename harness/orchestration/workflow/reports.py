@@ -139,6 +139,7 @@ from harness.orchestration.runtime_attestation import (
 )
 from harness.orchestration.workflow import carried_items
 from harness.orchestration.workflow import failure_domains
+from harness.orchestration.workflow import pr_preparation
 from harness.orchestration.workflow import three_axis_review
 from harness.orchestration.workflow.fix_forward import FixForwardHistory
 from harness.orchestration.workflow import commit_plan as plan_rules
@@ -2214,6 +2215,8 @@ def _validate_report(
             f"only {', '.join(REVIEW_AXIS_ROLES)} roles may submit review_axis evidence",
             remedy=f"omit review_axis for role {role.get('name')!r}",
         )
+    if role.get("name") == "pr-preparation" or "pr_preparation" in report:
+        pr_preparation.validate_report(report, dispatch, repo=repo)
 
 
 def _validate_report_in_batch(
@@ -2234,6 +2237,7 @@ def _validate_report_in_batch(
         history=FixForwardHistory(repo, root, batch),
         allowed_paths=batch.get("allowed_paths"),
     )
+    pr_preparation.validate_report(report, dispatch, batch=batch, repo=repo)
     resolver_state.validate_report(repo, root, batch, dispatch, report)
     rebaser.validate_report(repo, dispatch, report)
 
@@ -2327,6 +2331,18 @@ def _report_markdown(
                 f"({item['runtime']}/{item['transport']}): {item['reason']}"
             )
     review = report.get("review")
+    pr_prep = report.get("pr_preparation")
+    if isinstance(pr_prep, dict):
+        payload_sha = pr_preparation.pr_payload_sha256(pr_prep)
+        lines.extend(
+            [
+                "- PR preparation:",
+                f"  - Title: {pr_prep.get('title')}",
+                f"  - Branch: {pr_prep.get('branch')} -> {pr_prep.get('target_branch')}",
+                f"  - Candidate commit: {pr_prep.get('candidate_commit')}",
+                f"  - PR payload SHA-256: {payload_sha}",
+            ]
+        )
     if isinstance(review, dict):
         lines.extend(
             [
