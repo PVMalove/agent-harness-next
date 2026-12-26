@@ -1592,7 +1592,7 @@ def gate_decision_packet(
         }
         from harness.orchestration.workflow import pr_preparation
 
-        if pr_preparation.is_pr_confirmation_gate(batch, stage_id):
+        if isinstance(stage_id, str) and pr_preparation.is_pr_confirmation_gate(batch, stage_id):
             packet.update(
                 pr_preparation.decision_packet_fields(batch, stage_id, root=root)
             )
