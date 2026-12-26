@@ -208,3 +208,66 @@ def test_check_passes_on_a_release_branch_cut_from_a_release_line(tmp_path: Path
     assert check.returncode == 0, check.stderr
     assert "v2.2.4: release checks passed" in check.stdout
     assert "Hotfix A" in release_notes((repo / "CHANGELOG.md").read_text(encoding="utf-8"), "2.2.4")
+
+
+def test_check_passes_in_clean_clone_using_docs_settings_release_config(tmp_path: Path) -> None:
+    """Clean clone without .harness/project.json reads docs/settings/project.json and passes --check."""
+    root = Path(__file__).resolve().parents[2]
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "master")
+    for relative, content in {
+        "harness/VERSION": "2.2.3\n",
+        "pyproject.toml": '[project]\nname = "demo"\nversion = "2.2.3"\n',
+        "README.md": "# Agent Harness\n",
+        "CHANGELOG.md": "# Changelog\n\n## [2.2.3] - 2026-12-01\n\n### Fixed\n\n- Old fix. (#1)\n",
+        "docs/settings/project.json": (root / "docs/settings/project.json").read_text(
+            encoding="utf-8"
+        ),
+        "changelog.d/99.md": "---\nbump: patch\ncategory: Fixed\n---\n\n- **Fix:** Fixed. (#99)\n",
+    }.items():
+        (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+        (repo / relative).write_text(content, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "chore: seed clean clone")
+
+    release_cut = str(root / "skills/first-party/engineering/release/scripts/release_cut.py")
+    plan = subprocess.run(
+        [sys.executable, release_cut, "plan", "--repo", str(repo)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert plan.returncode == 0, plan.stderr
+    assert '"version_files": [\n    "harness/VERSION",\n    "pyproject.toml"\n  ]' in plan.stdout
+
+    cut = subprocess.run(
+        [
+            sys.executable,
+            release_cut,
+            "apply",
+            "--repo",
+            str(repo),
+            "--version",
+            "2.2.4",
+            "--date",
+            "2026-12-25",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cut.returncode == 0, cut.stderr
+    (repo / "scripts").mkdir()
+    shutil.copy2(root / "scripts/build_release.py", repo / "scripts/build_release.py")
+
+    check = subprocess.run(
+        [sys.executable, "scripts/build_release.py", "--tag", "v2.2.4", "--check"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert check.returncode == 0, check.stderr
+    assert "v2.2.4: release checks passed" in check.stdout

@@ -21,9 +21,16 @@ from types import ModuleType
 
 
 def _release_module() -> ModuleType:
-    """Import `harness.release` from the installed `.harness` or the source `harness` package."""
-    for parent in Path(__file__).resolve().parents:
-        for relative in (Path(".harness/release/__init__.py"), Path("harness/release/__init__.py")):
+    """Import `harness.release` from the matching `.harness` install or the source `harness` package."""
+    script_path = Path(__file__).resolve()
+    for parent in script_path.parents:
+        rel_parts = script_path.relative_to(parent).parts
+        order = (
+            (Path(".harness/release/__init__.py"), Path("harness/release/__init__.py"))
+            if rel_parts and rel_parts[0] == ".harness"
+            else (Path("harness/release/__init__.py"), Path(".harness/release/__init__.py"))
+        )
+        for relative in order:
             path = parent / relative
             if not path.is_file():
                 continue
@@ -40,16 +47,7 @@ def _release_module() -> ModuleType:
 
 
 def _config(release: ModuleType, repo: Path) -> object:
-    project = repo / ".harness/project.json"
-    if not project.is_file():
-        return release.ReleaseConfig()
-    try:
-        data = json.loads(project.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise release.ReleaseError(f".harness/project.json: cannot read: {exc}") from exc
-    if not isinstance(data, dict):
-        return release.ReleaseConfig()
-    return release.parse_release(data)
+    return release.load_release_config(repo)
 
 
 def _plan(release: ModuleType, repo: Path) -> tuple[dict[str, object], object]:
@@ -89,9 +87,19 @@ def _apply(release: ModuleType, repo: Path, version: str, date: datetime.date) -
     files = list(plan["version_files"])
     for name in files:
         release.provider_for(repo / name).write(repo / name, assembled.version)
+    synced_locks: list[str] = []
+    for name in files:
+        target = repo / name
+        if target.name != "pyproject.toml":
+            continue
+        lock_path = release.sync_uv_lock_version(target, assembled.version)
+        if lock_path is not None:
+            relative = lock_path.relative_to(repo).as_posix()
+            if relative not in synced_locks:
+                synced_locks.append(relative)
     return {
         "version": assembled.version,
-        "changed": [plan["changelog"], *files],
+        "changed": [plan["changelog"], *files, *synced_locks],
         "removed": list(assembled.removed),
     }
 
