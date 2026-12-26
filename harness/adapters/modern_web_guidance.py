@@ -637,6 +637,58 @@ def run_cli(
     )
 
 
+def requires_mwg(brief: Mapping[str, object]) -> bool:
+    """Return True when the dispatch requires Modern Web Guidance."""
+    if brief.get("role") == "frontend-developer":
+        return True
+    flow_stage = brief.get("flow_stage")
+    if isinstance(flow_stage, Mapping):
+        deps = flow_stage.get("required_resources")
+        if isinstance(deps, list) and RESOURCE_SPEC in deps:
+            return True
+    return False
+
+
+def handoff_metadata(installed: InstalledCli) -> dict[str, object]:
+    """Compact handoff descriptor returned by coordinator send/resume responses."""
+    return {
+        "version": installed.version,
+        "root": str(installed.root),
+        "bin_dir": str(installed.bin_dir),
+        "wrapper": str(installed.wrapper),
+        "entrypoint": str(installed.entrypoint),
+    }
+
+
+def prompt_instruction(
+    repo: Path,
+    brief: Mapping[str, object],
+    installed: InstalledCli | None = None,
+) -> str:
+    """Return the worker prompt line binding Modern Web Guidance to the pinned CLI."""
+    if not requires_mwg(brief):
+        return ""
+    repo_root = repo.resolve()
+    script = (repo_root / ".harness/adapters/modern_web_guidance.py").resolve()
+    if not script.is_file():
+        script = Path(__file__).resolve()
+    run_cmd = shlex.join(
+        [sys.executable, str(script), "run", "--repo", str(repo_root), "--"]
+    )
+    if installed is not None:
+        pinned_ref = (
+            f"version {installed.version} at {installed.wrapper} "
+            f"(also exposed as ${CLI_ENV_VAR} and `modern-web-guidance` on PATH)"
+        )
+    else:
+        pinned_ref = f"the pinned CLI exposed as ${CLI_ENV_VAR} and `modern-web-guidance` on PATH"
+    return (
+        f"Modern Web Guidance CLI: use only {pinned_ref}, or run `{run_cmd} <args...>`. "
+        "Never run npx modern-web-guidance@latest or pnpx modern-web-guidance@latest. "
+        "Do not edit the upstream modern-web-guidance SKILL.md snapshot manually."
+    )
+
+
 @contextlib.contextmanager
 def cli_environment(installed: InstalledCli | None) -> Iterator[None]:
     """Temporarily expose the verified pinned CLI on PATH and HARNESS_MWG_* env vars."""

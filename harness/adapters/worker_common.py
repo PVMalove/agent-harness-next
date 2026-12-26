@@ -21,10 +21,11 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, NotRequired, Protocol, TypedDict
 
 if TYPE_CHECKING:
-    from . import worker_write_probe
+    from . import modern_web_guidance, worker_write_probe
 elif __package__:
-    from . import worker_write_probe
+    from . import modern_web_guidance, worker_write_probe
 else:
+    import modern_web_guidance  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
 
 
@@ -64,6 +65,7 @@ class Brief(TypedDict):
     runtime_access: NotRequired[dict[str, object]]
     execution: NotRequired[dict[str, object]]
     context_package_summary: NotRequired[dict[str, object] | None]
+    flow_stage: NotRequired[dict[str, object] | None]
 
 
 class WorkerExited(ValueError):
@@ -203,6 +205,7 @@ def build_worker_prompt(
     container: bool = False,
     include_foreground_rule: bool = True,
     adapter_file: Path | None = None,
+    mwg_cli: modern_web_guidance.InstalledCli | None = None,
 ) -> str:
     """Build the standardized external worker prompt for host or container execution."""
     cli = " ".join(
@@ -245,6 +248,9 @@ def build_worker_prompt(
             )
             + "\n"
         )
+    mwg_line = modern_web_guidance.prompt_instruction(repo, brief, mwg_cli)
+    if mwg_line:
+        prompt += mwg_line + "\n"
     if (
         container
         and adapter_file is not None
