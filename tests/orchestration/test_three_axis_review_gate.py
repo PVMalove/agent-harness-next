@@ -508,3 +508,141 @@ def test_review_gate_cli_and_resume_hint_and_chain_detection(tmp_path: Path) -> 
                 "2026-12-26T09:00:00+00:00",
             ]
         )
+
+
+def test_review_gate_consolidates_all_axes_and_requires_flow_fix_closure(tmp_path: Path) -> None:
+    from harness.orchestration.core import constants
+    from harness.orchestration.workflow import history
+
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit, include_unslop_route=True)
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_standards",
+        role="review-standards",
+        axis="standards",
+        commit=commit,
+        dispatch_id="dispatch-1",
+        severity="blocker",
+        findings=[
+            {
+                "severity": "warning",
+                "summary": "Extract helper",
+                "evidence": "duplicated logic",
+                "file": "src/Button.tsx",
+                "line": 12,
+            },
+            {
+                "severity": "blocker",
+                "summary": "Fix unsafe handler",
+                "evidence": "missing validation",
+                "file": "src/Button.tsx",
+                "line": 4,
+            },
+        ],
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_spec",
+        role="review-spec",
+        axis="spec",
+        commit=commit,
+        dispatch_id="dispatch-2",
+        severity="clean",
+        recommendation="retry",
+        findings=[],
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=commit,
+        dispatch_id="dispatch-3",
+        severity="warning",
+        findings=[
+            {
+                "severity": "warning",
+                "summary": "Tighten button spacing",
+                "evidence": "padding mismatch",
+                "file": "src/Button.tsx",
+                "line": 1,
+            }
+        ],
+    )
+
+    verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch, report_loader=_loader(store))
+    assert verdict["outcome"] == "changes_requested_unslop"
+    findings = cast(list[dict[str, object]], verdict["findings"])
+    assert [cast(str, f["item_id"]) for f in findings] == [
+        "review-finding-1",
+        "review-finding-2",
+        "review-finding-3",
+        "review-finding-4",
+    ]
+    sources = [cast(dict[str, object], f["source"]) for f in findings]
+    assert [(s["axis"], s["severity"]) for s in sources] == [
+        ("standards", "blocker"),
+        ("standards", "warning"),
+        ("spec", "warning"),
+        ("unslop", "warning"),
+    ]
+    assert all(s["candidate_commit"] == commit for s in sources)
+    assert "src/Button.tsx:4" in str(findings[0]["expected_evidence"])
+    assert "src/Button.tsx:12" in str(findings[1]["expected_evidence"])
+    assert "src/Button.tsx:1" in str(findings[3]["expected_evidence"])
+
+    assert "frontend-developer" in constants.CARRIED_ITEM_BRIEF_ROLES["coordinator-finding"]
+    assert "frontend-developer" in constants.CARRIED_ITEM_BRIEF_ROLES["incomplete-item"]
+
+    flow_fix_brief: JsonObject = {
+        "role": "frontend-developer",
+        "purpose": "work",
+        "snapshot_commit": commit,
+        "transition": {"next_action": "frontend-developer"},
+        "flow_stage": {"flow_name": "ui", "stage_id": "fix_unslop", "visit": 1, "role": "frontend-developer", "profile": "unslop_prof", "snapshot": None, "links": {}},
+        "carried_items": {
+            "review-finding": findings,
+            "coordinator-finding": [
+                {
+                    "item_id": "coordinator-finding-1",
+                    "source": {"kind": "coordinator-finding", "dispatch_id": "dispatch-0", "report_sha256": "0" * 64, "candidate_commit": commit},
+                    "summary": "Keep aria-label",
+                    "files": ["src/Button.tsx"],
+                    "expected_evidence": "aria-label kept",
+                }
+            ],
+        },
+    }
+    history._validate_carried_section(flow_fix_brief)
+    assert carried_items.is_flow_fix_brief(flow_fix_brief) is True
+    assert carried_items.owes_closure(flow_fix_brief) is True
+
+    incomplete_report: JsonObject = {
+        "role": "frontend-developer",
+        "outcome": "completed",
+        "commit_sha": commit,
+        "changed_files": ["src/Button.tsx"],
+    }
+    with pytest.raises(CoordinatorError, match="carried_item_closure is missing"):
+        carried_items.require_closure(incomplete_report, flow_fix_brief)
+
+    new_commit = _commit_update(repo, "export const Button = () => <button aria-label='ok'>OK</button>;\n", "fix: address all axes")
+    closed_report: JsonObject = {
+        "role": "frontend-developer",
+        "outcome": "completed",
+        "commit_sha": new_commit,
+        "changed_files": ["src/Button.tsx"],
+        "carried_item_closure": [
+            {"item_id": item["item_id"], "commits": [new_commit]}
+            for item in [*findings, flow_fix_brief["carried_items"]["coordinator-finding"][0]]  # type: ignore[index]
+        ],
+    }
+    carried_items.require_closure(closed_report, flow_fix_brief)
+    carried_items.check_closure(closed_report, flow_fix_brief)
+    carried_items.check_closure_commits(closed_report, [new_commit], lambda sha: sha)
+

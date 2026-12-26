@@ -229,10 +229,22 @@ def _validate_identity_and_context_package(
             remedy="the dispatch record has an invalid purpose -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
+    flow_stage = dispatch.get("flow_stage")
+    flow_contract = batch.get("flow_contract")
+    flow_stage_writer_ok = (
+        isinstance(flow_contract, dict)
+        and not (
+            flow_contract.get("flow_source") == "builtin"
+            and flow_contract.get("flow_name") == "builtin-backend"
+        )
+        and isinstance(flow_stage, dict)
+        and flow_stage.get("role") == dispatch.get("role")
+    )
     if (
         dispatch.get("purpose") == "work"
         and dispatch.get("role") in BATCH_WRITER_ROLES
         and dispatch["role"] != batch_writer_role(batch)
+        and not flow_stage_writer_ok
     ):
         raise CoordinatorError(
             "dispatch writer role does not match its immutable batch plan",

@@ -579,42 +579,90 @@ def evaluate_review_gate(
             "recommendation": recommendation,
             "findings_count": len(findings),
         }
+        axis_actionable = False
         if severity == "blocker":
             has_blocker = True
+            axis_actionable = True
             if axis == "unslop":
                 unslop_actionable = True
         elif severity == "warning" or recommendation == "retry":
             has_warning_or_retry = True
+            axis_actionable = True
             if axis == "unslop":
                 unslop_actionable = True
+        axis_findings: list[JsonObject] = []
         for finding in findings:
             if not isinstance(finding, dict):
                 continue
             f_sev = str(finding.get("severity") or "info")
             if f_sev not in {"warning", "blocker"}:
                 continue
+            axis_actionable = True
             if axis == "unslop":
                 unslop_actionable = True
             if f_sev == "blocker":
                 has_blocker = True
             else:
                 has_warning_or_retry = True
-            files = [finding["file"]] if isinstance(finding.get("file"), str) and finding["file"].strip() else []
-            collected_findings.append(
+            raw_file = finding.get("file")
+            clean_file = raw_file.strip() if isinstance(raw_file, str) and raw_file.strip() else None
+            files = [clean_file] if clean_file else []
+            evidence_text = str(finding.get("evidence") or "")
+            line_val = finding.get("line")
+            if clean_file:
+                location = (
+                    f"{clean_file}:{line_val}"
+                    if isinstance(line_val, int) and not isinstance(line_val, bool)
+                    else clean_file
+                )
+                if location not in evidence_text:
+                    evidence_text = f"{location}: {evidence_text}" if evidence_text else location
+            axis_findings.append(
                 {
-                    "item_id": f"review-finding-{finding_number}",
                     "source": {
                         "kind": "review-finding",
                         "dispatch_id": dispatch_id,
                         "report_sha256": ev.get("report_sha256"),
                         "axis": axis,
                         "severity": f_sev,
+                        "candidate_commit": head,
                     },
                     "summary": str(finding.get("summary") or ""),
                     "files": files,
-                    "expected_evidence": str(finding.get("evidence") or ""),
+                    "expected_evidence": evidence_text,
                 }
             )
+        axis_findings.sort(
+            key=lambda item: 0 if cast(Mapping[str, object], item["source"])["severity"] == "blocker" else 1
+        )
+        if axis_actionable and not axis_findings:
+            synth_severity = "blocker" if severity == "blocker" else "warning"
+            detail_parts = []
+            if severity in {"warning", "blocker"}:
+                detail_parts.append(f"severity={severity}")
+            if recommendation == "retry":
+                detail_parts.append("recommendation=retry")
+            detail = ", ".join(detail_parts) or "actionable axis verdict"
+            axis_findings.append(
+                {
+                    "source": {
+                        "kind": "review-finding",
+                        "dispatch_id": dispatch_id,
+                        "report_sha256": ev.get("report_sha256"),
+                        "axis": axis,
+                        "severity": synth_severity,
+                        "candidate_commit": head,
+                    },
+                    "summary": f"{axis} review axis requested changes ({detail}) without itemized findings",
+                    "files": [],
+                    "expected_evidence": (
+                        f"Address the {axis} review feedback from {dispatch_id} ({detail}) "
+                        "and verify on a new commit."
+                    ),
+                }
+            )
+        for item in axis_findings:
+            collected_findings.append({"item_id": f"review-finding-{finding_number}", **item})
             finding_number += 1
 
     dedup_reasons = list(dict.fromkeys(blocking_reasons))
