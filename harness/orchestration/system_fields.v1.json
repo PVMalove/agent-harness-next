@@ -164,6 +164,7 @@
         "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
         "frontend-developer": "Writer specialised in frontend work using the Modern Web Guidance skill and pinned CLI.",
         "messaging-integration": "Writer specialised in messaging integrations.",
+        "pr-preparation": "Read-only role that prepares verifiable PR metadata and enforces revision-bound confirmation before opening a PR.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
         "review-spec": "Read-only single-axis Spec review of the pinned candidate commit.",

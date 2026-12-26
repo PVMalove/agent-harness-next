@@ -110,6 +110,7 @@
               "diagnostician",
               "frontend-developer",
               "messaging-integration",
+              "pr-preparation",
               "qa",
               "rebaser",
               "review-spec",
@@ -343,7 +344,7 @@
     "worker_attestation_required": {
       "type": "boolean",
       "default": false,
-      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer, code-review, review-standards, review-spec и review-unslop аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию)."
+      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer, code-review, review-standards, review-spec, review-unslop и pr-preparation аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию)."
     },
     "communication_policy": {
       "type": "object",

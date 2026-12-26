@@ -255,6 +255,36 @@
         }
       }
     },
+    "pr-preparation": {
+      "transport": "in-process",
+      "write_paths": [
+        "**"
+      ],
+      "default_runtime": "claude",
+      "runtimes": {
+        "claude": {
+          "profiles": [
+            "claude-profile"
+          ],
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
+        },
+        "codex": {
+          "profiles": [
+            "codex-profile"
+          ],
+          "model": "gpt-6-luna",
+          "effort": "xhigh"
+        },
+        "gemini": {
+          "profiles": [
+            "gemini-profile"
+          ],
+          "model": "gemini-3-flash-preview",
+          "effort": "medium"
+        }
+      }
+    },
     "qa": {
       "transport": "in-process",
       "write_paths": [
