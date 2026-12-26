@@ -86,6 +86,7 @@
       "json_types.py",
       "skill_profiles.py",
       "flows.py",
+      "builtin_flows.py",
       "context_budget.py",
       "project/skill-profiles.schema.json",
       "project/flows.schema.json",

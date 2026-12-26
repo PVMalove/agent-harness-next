@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from harness import flows, resource_snapshots, worktree_profiles
+from harness import builtin_flows, flows, resource_snapshots, worktree_profiles
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import (
@@ -77,6 +77,24 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 def has_flow(record: Mapping[str, object]) -> bool:
     """Return True when a batch or plan carries a pinned flow contract."""
     return "flow_contract" in record
+
+
+def is_builtin_backend_flow(batch: Mapping[str, object]) -> bool:
+    """Return True when a batch runs the pinned built-in `builtin-backend` flow."""
+    contract = batch.get("flow_contract")
+    if not isinstance(contract, dict):
+        return False
+    return (
+        contract.get("flow_source") == "builtin"
+        and contract.get("flow_name") == builtin_flows.BUILTIN_BACKEND_FLOW_NAME
+    )
+
+
+def stage_purpose(stage: Mapping[str, object] | None) -> str:
+    """Return the dispatch purpose for a flow stage (`publish` or default `work`)."""
+    if isinstance(stage, dict) and stage.get("purpose") == "publish":
+        return "publish"
+    return "work"
 
 
 def contract_sha256(contract: Mapping[str, object]) -> str:
@@ -236,6 +254,7 @@ def pin_flow_contract(
     config: JsonObject,
     project_snapshot: JsonObject,
     allow_default: bool = True,
+    writer_role: str = "developer",
 ) -> tuple[JsonObject, JsonObject] | None:
     """Read, validate, snapshot and pin the selected flow before the first stage.
 
@@ -246,66 +265,130 @@ def pin_flow_contract(
     repo = repo.resolve()
     if requested_flow is None and not allow_default:
         return None
+    flow_source: str | None = None
     with resource_snapshots.store_lock(repo):
-        config_data, problems = flows.load_config(repo)
-        if config_data is None and not problems:
-            if requested_flow is None:
-                return None
-            raise CoordinatorError(
-                f"flow '{requested_flow}' is requested, but .harness/flows.json does not exist",
-                remedy="create .harness/flows.json with that flow or run without --flow",
+        if requested_flow is not None and builtin_flows.is_builtin_flow_name(
+            requested_flow
+        ):
+            retry_policy = config.get("retry_policy")
+            raw_retries = (
+                retry_policy.get("max_developer_retries")
+                if isinstance(retry_policy, dict)
+                else None
             )
-        if not problems:
+            max_dev_retries = (
+                raw_retries
+                if isinstance(raw_retries, int)
+                and not isinstance(raw_retries, bool)
+                and raw_retries >= 0
+                else builtin_flows.DEFAULT_MAX_DEVELOPER_RETRIES
+            )
+            selected_flow = builtin_flows.get_builtin_flow(
+                requested_flow,
+                writer_role=writer_role,
+                max_developer_retries=max_dev_retries,
+            )
             disk_role_set, role_deps, role_problems = role_inventory(repo)
-            problems = [
-                *role_problems,
-                *flows.validate_config(
-                    config_data, disk_role_set, role_dependencies=role_deps
-                ),
-            ]
-        if problems or config_data is None:
-            raise CoordinatorError(
-                "invalid .harness/flows.json:\n  - " + "\n  - ".join(problems),
-                remedy=flows.REMEDY,
+            problems = list(role_problems)
+            if not disk_role_set:
+                problems.append(flows.NO_ROLES_PROBLEM)
+            problems.extend(
+                flows._validate_flow(
+                    requested_flow,
+                    selected_flow,
+                    disk_role_set,
+                    frozenset(),
+                    role_dependencies=role_deps,
+                )
             )
-        flows_sha256 = hashlib.sha256(
-            profile_lock.canonical_json(config_data)
-        ).hexdigest()
-        flow_name, selected_by, selected_flow = _select_from_config(
-            config_data, requested_flow
-        )
-        stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
-        start = str(selected_flow["start"])
-        roles = _pin_roles(repo, stages)
-        profile_names = sorted(
-            {
-                str(stage["profile"])
-                for stage in stages.values()
-                if stage.get("kind") == "role" and isinstance(stage.get("profile"), str)
+            if problems:
+                raise CoordinatorError(
+                    f"cannot select built-in flow '{requested_flow}':\n  - "
+                    + "\n  - ".join(problems),
+                    remedy="install backend-orchestration and the required built-in role manifests",
+                )
+            flow_name = requested_flow
+            selected_by = "explicit"
+            flow_source = "builtin"
+            flows_sha256 = builtin_flows.canonical_builtin_flow_sha256(
+                flow_name, selected_flow
+            )
+            stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
+            start = str(selected_flow["start"])
+            roles = _pin_roles(repo, stages)
+            non_builtin = sorted(
+                name
+                for name, entry in roles.items()
+                if entry.get("source") != "builtin"
+            )
+            if non_builtin:
+                raise CoordinatorError(
+                    f"built-in flow '{requested_flow}' requires built-in role manifests "
+                    f"(non-builtin: {', '.join(non_builtin)})",
+                    remedy="remove overriding project role manifests for built-in roles",
+                )
+            pinned_profiles: dict[str, JsonObject] = {}
+            pinned_resources: dict[str, JsonObject] = {}
+        else:
+            config_data, problems = flows.load_config(repo)
+            if config_data is None and not problems:
+                if requested_flow is None:
+                    return None
+                raise CoordinatorError(
+                    f"flow '{requested_flow}' is requested, but .harness/flows.json does not exist",
+                    remedy="create .harness/flows.json with that flow or run without --flow",
+                )
+            if not problems:
+                disk_role_set, role_deps, role_problems = role_inventory(repo)
+                problems = [
+                    *role_problems,
+                    *flows.validate_config(
+                        config_data, disk_role_set, role_dependencies=role_deps
+                    ),
+                ]
+            if problems or config_data is None:
+                raise CoordinatorError(
+                    "invalid .harness/flows.json:\n  - " + "\n  - ".join(problems),
+                    remedy=flows.REMEDY,
+                )
+            flows_sha256 = hashlib.sha256(
+                profile_lock.canonical_json(config_data)
+            ).hexdigest()
+            flow_name, selected_by, selected_flow = _select_from_config(
+                config_data, requested_flow
+            )
+            stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
+            start = str(selected_flow["start"])
+            roles = _pin_roles(repo, stages)
+            profile_names = sorted(
+                {
+                    str(stage["profile"])
+                    for stage in stages.values()
+                    if stage.get("kind") == "role" and isinstance(stage.get("profile"), str)
+                }
+            )
+            try:
+                pinned_profiles = resource_snapshots.prepare_and_pin_profiles_locked(
+                    repo,
+                    profile_names,
+                    holder=batch_id,
+                    config=config_data,
+                    flows_sha256=flows_sha256,
+                )
+            except resource_snapshots.ResourceSnapshotError as exc:
+                raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+            _verify_stage_dependencies_in_snapshot(repo, stages, roles, pinned_profiles)
+            catalog = cast(dict[str, JsonObject], config_data.get("resources", {}))
+            resource_ids = sorted(
+                {
+                    str(rid)
+                    for prof in pinned_profiles.values()
+                    for rid in cast(list[object], prof.get("resources", []))
+                }
+            )
+            pinned_resources = {
+                rid: copy.deepcopy(catalog[rid]) for rid in resource_ids if rid in catalog
             }
-        )
-        try:
-            pinned_profiles = resource_snapshots.prepare_and_pin_profiles_locked(
-                repo,
-                profile_names,
-                holder=batch_id,
-                config=config_data,
-                flows_sha256=flows_sha256,
-            )
-        except resource_snapshots.ResourceSnapshotError as exc:
-            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-        _verify_stage_dependencies_in_snapshot(repo, stages, roles, pinned_profiles)
-    catalog = cast(dict[str, JsonObject], config_data.get("resources", {}))
-    resource_ids = sorted(
-        {
-            str(rid)
-            for prof in pinned_profiles.values()
-            for rid in cast(list[object], prof.get("resources", []))
-        }
-    )
-    pinned_resources = {
-        rid: copy.deepcopy(catalog[rid]) for rid in resource_ids if rid in catalog
-    }
     config_copy = copy.deepcopy(dict(config))
     project_copy = copy.deepcopy(dict(project_snapshot))
     source_sha = getattr(config, "source_sha256", None)
@@ -329,6 +412,8 @@ def pin_flow_contract(
             "source_sha256": source_sha,
         },
     }
+    if flow_source is not None:
+        contract["flow_source"] = flow_source
     contract["contract_sha256"] = contract_sha256(contract)
     state: JsonObject = {
         "schema_version": FLOW_STATE_SCHEMA_VERSION,
@@ -390,6 +475,17 @@ def _validate_flow_contract(contract: object) -> None:
     if not isinstance(profiles, dict):
         raise CoordinatorError(
             "batch flow_contract profiles must be an object",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    flow_source = contract.get("flow_source")
+    if flow_source is not None and flow_source not in {"builtin", "file"}:
+        raise CoordinatorError(
+            "batch flow_contract flow_source must be 'builtin' or 'file'",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if flow_source == "builtin" and (profiles != {} or contract.get("resources") != {}):
+        raise CoordinatorError(
+            "built-in flow_contract must have empty profiles and resources",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
     for prof_name, prof in profiles.items():
@@ -601,11 +697,12 @@ def require_dispatch_allowed(
             "--outcome approved|rejected --approved-by <human> --approved-at <ISO-8601>",
         )
     expected_role = stage.get("role")
-    if (role_name, purpose) != (expected_role, "work"):
+    expected_purpose = stage_purpose(stage)
+    if (role_name, purpose) != (expected_role, expected_purpose):
         raise CoordinatorError(
             f"dispatch {role_name}/{purpose} does not match current flow stage "
-            f"'{stage_id}' (role={expected_role!r}, purpose='work')",
-            remedy=f"propose dispatch for --role {expected_role} --purpose work",
+            f"'{stage_id}' (role={expected_role!r}, purpose={expected_purpose!r})",
+            remedy=f"propose dispatch for --role {expected_role} --purpose {expected_purpose}",
         )
 
 
@@ -1597,7 +1694,14 @@ def flow_progress(batch: Mapping[str, object]) -> JsonObject:
             status = "done"
         else:
             status = "waiting"
-        label = str(stage.get("role") if stage.get("kind") == "role" else stage.get("gate", stage_id))
+        if stage.get("kind") == "role":
+            label = (
+                "publish"
+                if stage_purpose(stage) == "publish"
+                else str(stage.get("role"))
+            )
+        else:
+            label = str(stage.get("gate", stage_id))
         segments.append({"role": label, "status": status, "attempts": attempts})
     return {"segments": segments}
 

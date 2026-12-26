@@ -537,15 +537,106 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
         flows.GATE_OUTCOMES
     )
     assert set(definitions["roleStage"]["properties"]) == flows.ROLE_STAGE_KEYS
+    assert set(definitions["roleStage"]["properties"]["purpose"]["enum"]) == flows.STAGE_PURPOSES
     assert set(definitions["gateStage"]["properties"]) == flows.GATE_STAGE_KEYS
     assert set(definitions["flow"]["properties"]) == flows.FLOW_KEYS
     assert definitions["flow"]["properties"]["stages"]["maxProperties"] == flows.MAX_STAGES
     visits = definitions["maxVisits"]
     assert (visits["minimum"], visits["maximum"]) == (1, flows.MAX_VISITS)
     assert set(definitions["target"]["anyOf"][1]["enum"]) == flows.TERMINALS
+    reserved_flow_names = set(schema["properties"]["flows"]["propertyNames"]["allOf"][1]["not"]["enum"])
+    assert reserved_flow_names == flows.RESERVED_FLOW_NAMES
     assert "blocked" in definitions["roleStage"]["properties"]["on"]["description"]
     assert "resolution" in definitions["roleStage"]["properties"]["on"]["description"]
     assert ".harness/roles/" in definitions["roleStage"]["properties"]["role"]["description"]
+
+
+def test_validate_config_accepts_stage_purpose_and_rejects_invalid_values() -> None:
+    for purpose in ("work", "publish"):
+        config = _mutated(lambda c, p=purpose: _stages(c)["developer"].update(purpose=p))
+        assert flows.validate_config(config, ROLES) == []
+
+    bad_purpose = _mutated(lambda c: _stages(c)["developer"].update(purpose="deploy"))
+    assert (
+        "flows.standard.stages.developer.purpose: must be one of publish, work"
+        in flows.validate_config(bad_purpose, ROLES)
+    )
+
+    gate_purpose = _mutated(lambda c: _stages(c)["approve"].update(purpose="publish"))
+    assert (
+        "flows.standard.stages.approve: unexpected key 'purpose'"
+        in flows.validate_config(gate_purpose, ROLES)
+    )
+
+
+def test_validate_config_rejects_reserved_builtin_flow_name() -> None:
+    config = _mutated(
+        lambda c: (
+            c["flows"].update(
+                {
+                    "builtin-backend": {
+                        "start": "developer",
+                        "stages": {
+                            "developer": {
+                                "kind": "role",
+                                "role": "developer",
+                                "on": {"completed": "end"},
+                            }
+                        },
+                    }
+                }
+            ),
+            c.update(default_flow="builtin-backend"),
+        )
+    )
+    problems = flows.validate_config(config, ROLES)
+    assert "flows: reserved built-in flow name 'builtin-backend'" in problems
+
+
+def _install_backend_roles(repo: Path) -> None:
+    _install_roles(repo)
+    (repo / ".harness/orchestration/roles/qa.md").write_text("# role\n", encoding="utf-8")
+
+
+def test_select_flow_builtin_backend_without_file(tmp_path: Path) -> None:
+    assert flows.select_flow(tmp_path, None) is None
+
+    with pytest.raises(flows.FlowConfigError) as exc_info:
+        flows.select_flow(tmp_path, "builtin-backend")
+    assert flows.NO_ROLES_PROBLEM in exc_info.value.message
+
+    _install_backend_roles(tmp_path)
+    selected = flows.select_flow(tmp_path, "builtin-backend")
+    assert selected is not None
+    assert (selected.name, selected.selected_by, selected.source) == (
+        "builtin-backend",
+        "explicit",
+        "builtin",
+    )
+    assert selected.flow["start"] == "architect"
+    stages = selected.flow["stages"]
+    assert list(stages) == ["architect", "developer", "code-review", "qa", "publish"]
+    assert stages["publish"]["purpose"] == "publish"
+    assert stages["publish"]["on"] == {"completed": "end"}
+    assert stages["developer"]["max_visits"] == 4
+    assert stages["code-review"]["on"] == {"completed": "qa", "changes_requested": "developer"}
+    assert stages["qa"]["on"] == {"completed": "publish", "changes_requested": "developer"}
+
+
+def test_select_flow_builtin_backend_with_project_flows_file(tmp_path: Path) -> None:
+    _install_backend_roles(tmp_path)
+    _write(tmp_path, _valid())
+    default = flows.select_flow(tmp_path, None)
+    assert default is not None and (default.name, default.source) == ("standard", "file")
+
+    selected = flows.select_flow(tmp_path, "builtin-backend")
+    assert selected is not None
+    assert (selected.name, selected.selected_by, selected.source) == (
+        "builtin-backend",
+        "explicit",
+        "builtin",
+    )
+    assert selected.flow["start"] == "architect"
 
 
 def _write_role(path: Path, body: str) -> None:

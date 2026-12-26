@@ -584,6 +584,20 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     )
     requested_flow = getattr(args, "flow", None)
     allow_default_flow = True
+    if getattr(args, "_disable_flow", False):
+        if requested_flow is not None:
+            raise CoordinatorError(
+                f"cannot pass --flow {requested_flow!r} for a batch without flow execution",
+                remedy="omit --flow",
+            )
+        allow_default_flow = False
+    if planned_bugfix is not None:
+        if requested_flow is not None:
+            raise CoordinatorError(
+                f"cannot pass --flow {requested_flow!r} with --kind bugfix",
+                remedy="omit --flow: bugfix batches follow the bugfix lifecycle (ADR 0052)",
+            )
+        allow_default_flow = False
     if superseded is not None:
         source_batch = supersede._load_source(root, superseded[0])
         if not flow_execution.has_flow(source_batch):
@@ -606,6 +620,7 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         config=config,
         project_snapshot=project_snapshot,
         allow_default=allow_default_flow,
+        writer_role=writer_role,
     )
     record: JsonObject = {
         "batch_id": batch_id,

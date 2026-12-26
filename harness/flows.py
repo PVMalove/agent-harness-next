@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import AbstractSet
 from urllib.parse import urlsplit
 
+from harness import builtin_flows
 from harness.errors import HarnessError
 from harness.json_types import JsonObject
 from harness.skill_profiles import NAME_PATTERN, parse_resource_dependency, role_inventory
@@ -38,7 +39,9 @@ GATE_OUTCOMES = ("approved", "rejected")
 SUCCESS_OUTCOME = {"role": "completed", "gate": "approved"}
 TERMINALS = frozenset({"end", "halt"})
 FLOW_KEYS = frozenset({"start", "stages"})
-ROLE_STAGE_KEYS = frozenset({"kind", "role", "profile", "on", "max_visits"})
+STAGE_PURPOSES = frozenset({"work", "publish"})
+RESERVED_FLOW_NAMES = builtin_flows.BUILTIN_FLOW_NAMES
+ROLE_STAGE_KEYS = frozenset({"kind", "role", "profile", "purpose", "on", "max_visits"})
 GATE_STAGE_KEYS = frozenset({"kind", "gate", "on", "max_visits"})
 MAX_STAGES = 64
 MAX_VISITS = 100
@@ -71,11 +74,12 @@ class FlowConfigError(HarnessError):
 
 @dataclass(frozen=True)
 class Selection:
-    """Выбранный flow: имя, способ выбора (`explicit` | `default`) и данные flow из файла."""
+    """Выбранный flow: имя, способ выбора (`explicit` | `default`), данные flow и источник."""
 
     name: str
     selected_by: str
     flow: JsonObject
+    source: str = "file"
 
 
 def load_config(repo: Path) -> tuple[JsonObject | None, list[str]]:
@@ -257,6 +261,10 @@ def _validate_stage(
         profile_name = stage.get("profile")
         if "profile" in stage and not _member(profile_name, profiles):
             problems.append(f"{where}.profile: unknown profile {_quoted(profile_name)}")
+        if "purpose" in stage and not _member(stage.get("purpose"), STAGE_PURPOSES):
+            problems.append(
+                f"{where}.purpose: must be one of {', '.join(sorted(STAGE_PURPOSES))}"
+            )
         if isinstance(role_name, str) and role_dependencies is not None:
             deps = role_dependencies.get(role_name, ())
             if deps:
@@ -446,6 +454,8 @@ def validate_config(
     problems.extend(flow_problems)
     if isinstance(data.get("flows"), dict) and not data["flows"]:
         problems.append("flows: must not be empty")
+    for reserved in sorted(RESERVED_FLOW_NAMES & set(flows)):
+        problems.append(f"flows: reserved built-in flow name '{reserved}'")
     if "default_flow" not in data:
         problems.append("default_flow: missing")
     elif not _member(data["default_flow"], flows):
@@ -484,12 +494,40 @@ def check(repo: Path) -> list[str] | None:
     return [*role_problems, *validate_config(config, roles, role_dependencies=role_dependencies)]
 
 
+def _select_builtin_flow(repo: Path, name: str) -> Selection:
+    """Валидировать и вернуть встроенный flow по явному имени."""
+    flow = builtin_flows.get_builtin_flow(name)
+    roles, role_dependencies, role_problems = role_inventory(repo)
+    problems = list(role_problems)
+    if not roles and _has_role_stage({name: flow}):
+        problems.append(NO_ROLES_PROBLEM)
+    problems.extend(
+        _validate_flow(
+            name,
+            flow,
+            roles,
+            frozenset(),
+            role_dependencies=role_dependencies,
+        )
+    )
+    if problems:
+        raise FlowConfigError(
+            f"cannot select built-in flow '{name}':\n  - " + "\n  - ".join(problems),
+            remedy="install backend-orchestration and the required built-in role manifests",
+        )
+    return Selection(name=name, selected_by="explicit", flow=flow, source="builtin")
+
+
 def select_flow(repo: Path, requested: str | None) -> Selection | None:
     """Выбрать flow до запуска: явный `requested` важнее `default_flow`.
 
-    Без файла и без `requested` возвращает None — действует встроенный pipeline. Иначе сначала
-    валидирует весь файл, поэтому явный выбор не обходит проверку `default_flow`.
+    Встроенный flow (`builtin-backend`) выбирается только явно и доступен как без
+    `.harness/flows.json`, так и при его наличии. Без файла и без `requested` возвращает None —
+    действует встроенный pipeline. Иначе сначала валидирует весь файл, поэтому явный выбор не
+    обходит проверку `default_flow`.
     """
+    if requested is not None and builtin_flows.is_builtin_flow_name(requested):
+        return _select_builtin_flow(repo, requested)
     config, problems = load_config(repo)
     if config is None and not problems:
         if requested is None:
@@ -507,11 +545,11 @@ def select_flow(repo: Path, requested: str | None) -> Selection | None:
     flows: dict[str, JsonObject] = config["flows"]
     if requested is None:
         name = str(config["default_flow"])
-        return Selection(name=name, selected_by="default", flow=flows[name])
+        return Selection(name=name, selected_by="default", flow=flows[name], source="file")
     if requested not in flows:
         known = ", ".join(sorted(flows))
         raise FlowConfigError(
             f"unknown flow '{requested}' (defined: {known})",
             remedy="pass a flow defined in .harness/flows.json",
         )
-    return Selection(name=requested, selected_by="explicit", flow=flows[requested])
+    return Selection(name=requested, selected_by="explicit", flow=flows[requested], source="file")
