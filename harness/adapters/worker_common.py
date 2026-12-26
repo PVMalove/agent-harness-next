@@ -431,7 +431,8 @@ def read_context_section(args: argparse.Namespace) -> int:
     brief = json.loads(Path(args.brief).read_bytes())
     dispatch_id = brief["dispatch_id"]
     if (
-        brief.get("role") != "code-review"
+        brief.get("role")
+        not in {"code-review", "review-standards", "review-spec", "review-unslop"}
         or not (brief.get("context_package_summary") or {}).get("review_focus")
         or not re.fullmatch(r"dispatch-[a-zA-Z0-9-]+", dispatch_id)
     ):

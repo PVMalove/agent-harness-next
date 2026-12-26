@@ -47,6 +47,8 @@ from harness.orchestration.core import utils
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
     BATCH_WRITER_ROLES,
+    REVIEW_AXIS_ROLES,
+    REVIEW_ROLES,
     ContextPackageFreshness,
     batch_writer_role,
 )
@@ -1497,11 +1499,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     "writer candidate must match the planned batch snapshot",
                     remedy=f"omit --candidate-commit or use {expected_start}",
                 )
-        if is_flow and (role_name in {"code-review", "qa", "verification"} or purpose == "publish"):
+        if is_flow and (role_name in {"code-review", *REVIEW_AXIS_ROLES, "qa", "verification"} or purpose == "publish"):
             candidate = flow_execution.resolve_clean_candidate(
                 repo, root, batch, requested_candidate=candidate
             )
-        if role_name in {"verification", "code-review", "qa"} and candidate is None:
+        if role_name in {"verification", "code-review", *REVIEW_AXIS_ROLES, "qa"} and candidate is None:
             raise CoordinatorError(
                 f"{role_name} dispatch requires candidate_commit",
                 fmea=FmeaId.DISPATCH_CANDIDATE_MISSING,
@@ -1524,7 +1526,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "dispatch purpose is invalid",
                 remedy="pass a recognized dispatch purpose",
             )
-        is_review_work = role_name == "code-review" and purpose == "work"
+        is_review_work = role_name in REVIEW_ROLES and purpose == "work"
         if candidate is not None:
             risk = _risk_for_candidate(root, batch, candidate)
         if role_name == "verification":
@@ -1547,7 +1549,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "candidate commit has no coordinator risk assessment",
                 remedy="register a risk assessment for this candidate commit before dispatching review/QA",
             )
-        if role_name == "code-review":
+        if role_name in REVIEW_ROLES:
             # The risk assessment decides when review is *mandatory*, never when it is permitted:
             # the fixed pipeline reviews every candidate, high-risk or not.
             if risk is None:
@@ -1567,6 +1569,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 review_base = risk["base_commit"]
                 review_scope = list(risk["review_scope"])
             if requested_delta_review_of is not None:
+                if role_name != "code-review":
+                    raise CoordinatorError(
+                        "--delta-review-of is only valid for a code-review dispatch",
+                        remedy="only pass --delta-review-of for a code-review dispatch",
+                    )
                 prior_entry = _prior_review_entry(batch, requested_delta_review_of)
                 prior_dispatch = _load_dispatch(root, requested_delta_review_of)
                 if prior_dispatch.get("batch_id") != batch["batch_id"]:
@@ -1584,7 +1591,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     cast(str, candidate),
                 )
                 delta_review_of = requested_delta_review_of
-            elif risk is not None:
+            elif risk is not None and role_name == "code-review":
                 delta_scope = delta_review.scope_section(
                     repo, root, batch, cast(str, candidate), risk, _risk_triggers(repo)
                 )
@@ -1798,7 +1805,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     f"{expected_hint}",
                     fmea=FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET,
                 )
-            if role_name in {"architect", "developer", "code-review"}:
+            if role_name in {"architect", "developer", *REVIEW_ROLES}:
                 required_tier = resolve_min_repo_map_tier(config, role_name)
                 if required_tier is not None:
                     actual_tier = _context_package_tier(context_package)
