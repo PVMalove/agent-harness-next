@@ -1528,6 +1528,69 @@
       "type": "enum"
     },
     {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.review-standards",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "review-standards"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.review-spec",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "review-spec"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.review-unslop",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "review-unslop"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
       "choices": [],
       "default": null,
       "description": "Пути к локальным реестрам бандлов офлайн-парсера tree-sitter.",
