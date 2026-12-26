@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import cast
@@ -348,7 +349,10 @@ def test_skill_session_checks_flow_stage_required_resources(tmp_path: Path) -> N
         },
     )
     # Missing resource fails closed
-    with pytest.raises(skill_session.SkillSessionError, match="missing from snapshot"):
+    with pytest.raises(
+        skill_session.SkillSessionError,
+        match=f"missing from profile 'p' \\(snapshot {re.escape(prepared.snapshot)}\\)",
+    ):
         skill_session.require_profile_settled(
             repo,
             wt,

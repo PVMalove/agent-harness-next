@@ -30,18 +30,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
-    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
     from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
 elif __name__ == "__main__":
     sys.dont_write_bytecode = True
     # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import modern_web_guidance  # type: ignore[import-not-found]
     import skill_session  # type: ignore[import-not-found]
     import worker_common  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
     from worker_common import Brief, Liveness as Liveness, WorkerExited
 else:
-    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
     from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
 
 STARTUP_CHECK_SECONDS = 20
@@ -207,7 +208,13 @@ def emit_event(event: dict[str, str]) -> None:
 
 
 def build_prompt(
-    brief: Brief, brief_path: Path, repo: Path, worktree: Path, sha: str
+    brief: Brief,
+    brief_path: Path,
+    repo: Path,
+    worktree: Path,
+    sha: str,
+    *,
+    mwg_cli: modern_web_guidance.InstalledCli | None = None,
 ) -> str:
     return worker_common.build_worker_prompt(
         brief,
@@ -218,6 +225,7 @@ def build_prompt(
         container=in_container(),
         include_foreground_rule=True,
         adapter_file=Path(__file__),
+        mwg_cli=mwg_cli,
     )
 
 
@@ -1074,12 +1082,6 @@ def start(args: argparse.Namespace) -> int:
     sha = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    prompt = build_prompt(brief, brief_path, repo, worktree, sha)
-    if args.extra_prompt_file:
-        prompt += "\n" + Path(args.extra_prompt_file).read_text(encoding="utf-8")
-    binary = resolve_agy(args.agy_bin)
-    directories = check_directories(brief)
-    probe = native_write_probe(brief, worktree, directories)
     skip = skill_session.skip_reason(brief, os.environ)
     if skip is not None:
         print(
@@ -1094,6 +1096,13 @@ def start(args: argparse.Namespace) -> int:
         role_profile=skip is None and "skill_profile" in brief,
         expected_flow_stage=flow_stage if isinstance(flow_stage, dict) else None,
     )
+    mwg_cli = modern_web_guidance.require_worker_ready(repo, worktree, brief)
+    prompt = build_prompt(brief, brief_path, repo, worktree, sha, mwg_cli=mwg_cli)
+    if args.extra_prompt_file:
+        prompt += "\n" + Path(args.extra_prompt_file).read_text(encoding="utf-8")
+    binary = resolve_agy(args.agy_bin)
+    directories = check_directories(brief)
+    probe = native_write_probe(brief, worktree, directories)
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)
@@ -1124,7 +1133,7 @@ def start(args: argparse.Namespace) -> int:
         "worktree": str(worktree),
     }
     worker_write_probe.prepare_directories(directories)
-    with skill_session.exit_on_sigterm():
+    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

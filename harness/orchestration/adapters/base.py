@@ -20,6 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from harness.adapters import modern_web_guidance
 from harness.orchestration.core.developer_skill import (
     DEVELOPER_SKILL_RELATIVE,
     INSTRUCTION as DEVELOPER_SKILL_INSTRUCTION,
@@ -148,6 +149,7 @@ def build_worker_prompt(
     *,
     adapter_file: Path,
     shell_tool: str,
+    mwg_cli: modern_web_guidance.InstalledCli | None = None,
 ) -> str:
     """Render the standard worker startup prompt pinned to the dispatch brief."""
     coordinator = [
@@ -182,6 +184,11 @@ def build_worker_prompt(
         if brief["role"] == "developer"
         else ""
     )
+    mwg_line = modern_web_guidance.prompt_instruction(
+        Path(args.repo).resolve(), brief, mwg_cli
+    )
+    if mwg_line:
+        skill += mwg_line + "\n"
     contracts = CONTRACT_INSTRUCTION.format(
         roles=(Path(args.repo).resolve() / ROLES_RELATIVE).resolve(),
         rules=(Path(args.repo).resolve() / RULES_RELATIVE).resolve(),

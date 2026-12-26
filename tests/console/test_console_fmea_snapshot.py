@@ -83,7 +83,7 @@ def test_the_domain_rule_reproduces_the_approved_grouping() -> None:
         "tooling": 19,
         "hooks": 11,
         "context": 9,
-        "qa": 6,
+        "qa": 7,
         "fmea": 1,
     }
     assert domain_of("hook-anything") == "hooks"

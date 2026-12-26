@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration import extensions, operational_hold, qa_lane
 from harness.orchestration.contract import low_risk_eligible
 from harness.orchestration.core import config as core_config
@@ -868,13 +869,12 @@ def _retry_routing(
         and explicit_category is None
         and not bypass_named
         and outcome == "blocked"
-        and _qa_preparation_failure(report) is not None
+        and (unconfirmed := _qa_preparation_failure(report)) is not None
     ):
-        raise CoordinatorError(
+        raise UnprovenFailureError(
             "QA preparation failed with a cause the coordinator could not confirm, so the report needs triage before any retry",
-            remedy="inspect the report's qa_stages diagnostics, then retry with --reason-category "
-            f"{QA_INFRASTRUCTURE_CATEGORY} once the environment is confirmed ready, with a developer "
-            f"category ({', '.join(DEVELOPER_REASON_CATEGORIES)}) for a project defect, or block the batch",
+            fmea=FmeaId.QA_PREPARATION_UNCONFIRMED,
+            failure=unconfirmed,
         )
     elif bypass_named:
         category = BLOCK_BYPASS_REASON_CATEGORY

@@ -845,6 +845,33 @@ def test_diagnose_treats_contradicting_signals_as_unknown() -> None:
     assert diagnose("npm ci", 1, implicated, LOCK_FILES).category == "unknown"
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        "error: Failed to fetch\n  Caused by: dns error: failed to lookup address information: Try again",
+        "Caused by: tunnel error: failed to create underlying connection",
+        "Caused by: tunnel error",
+    ],
+)
+def test_diagnose_recognises_uv_rust_dns_and_tunnel_signatures_fail_closed(
+    output: str,
+) -> None:
+    unconfirmed = diagnose("make bootstrap", 2, output, ("pyproject.toml", "uv.lock"))
+    assert unconfirmed.category == "unknown"
+    assert "log:network" in unconfirmed.signals
+
+    confirmed = diagnose(
+        "make bootstrap",
+        2,
+        output,
+        ("pyproject.toml", "uv.lock"),
+        [_fact("probe egress", 6)],
+        [_fact("uv lock --offline --check", 0)],
+    )
+    assert confirmed.category == "infrastructure"
+    assert "log:network" in confirmed.signals
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell operator syntax")
 @pytest.mark.parametrize("operator", ["&&", ";"])
 def test_a_python_string_command_keeps_its_shell_operators(

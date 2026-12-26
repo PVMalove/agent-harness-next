@@ -132,3 +132,38 @@ def test_release_health_single_candidate_is_ok(tmp_path: Path) -> None:
     result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
 
     assert result.status == "ok"
+
+
+def test_repo_docs_settings_release_config_passes_health_check(tmp_path: Path) -> None:
+    """Tracked docs/settings/project.json defines both version files and passes project.json health."""
+    repo_root = Path(__file__).resolve().parents[2]
+    data = json.loads((repo_root / "docs/settings/project.json").read_text(encoding="utf-8"))
+
+    assert data["release"]["version_files"] == ["harness/VERSION", "pyproject.toml"]
+    problems: list[str] = []
+    project_files.validate_project_data(data, problems)
+    assert problems == []
+
+    _write_project(tmp_path, data)
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+
+    result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
+
+    assert result.status == "ok"
+
+
+def test_release_health_uses_docs_settings_fallback_to_suppress_warning(tmp_path: Path) -> None:
+    _write_project(tmp_path, dict(_VALID_PROJECT))
+    fallback = tmp_path / "docs/settings/project.json"
+    fallback.parent.mkdir(parents=True)
+    fallback.write_text(
+        json.dumps({"release": {"version_files": ["harness/VERSION", "pyproject.toml"]}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+
+    result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
+
+    assert result.status == "ok"

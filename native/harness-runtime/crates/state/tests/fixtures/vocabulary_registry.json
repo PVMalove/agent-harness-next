@@ -47,7 +47,8 @@
   "BATCH_WRITER_ROLES": [
     "developer",
     "database-migrations",
-    "messaging-integration"
+    "messaging-integration",
+    "frontend-developer"
   ],
   "EXTENSION_FIELDS": [
     "approved_at",

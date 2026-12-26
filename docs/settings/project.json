@@ -52,5 +52,13 @@
       "pytest",
       "{test_id}"
     ]
+  },
+  "release": {
+    "version_files": [
+      "harness/VERSION",
+      "pyproject.toml"
+    ],
+    "changelog": "CHANGELOG.md",
+    "fragments_dir": "changelog.d"
   }
 }

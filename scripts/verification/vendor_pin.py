@@ -10,6 +10,8 @@ from scripts.verification.paths import CAPABILITIES, ROOT
 
 VENDOR_MANIFEST_DIR = ROOT / "third_party" / "mattpocock-skills"
 VENDOR_SNAPSHOT = ROOT / "skills" / "vendor" / "mattpocock"
+MWG_MANIFEST_DIR = ROOT / "third_party" / "modern-web-guidance"
+MWG_ADAPTER_PIN = ROOT / "harness" / "adapters" / "modern_web_guidance_pin.json"
 
 
 def _manifest_skills() -> list[str]:
@@ -50,6 +52,29 @@ def _check_checksums() -> None:
             sys.exit(f"vendor checksum mismatch: {relative}")
 
 
+def check_modern_web_guidance_pin() -> None:
+    """Проверить паритет PIN.json, наличие UPSTREAM.lock/THIRD_PARTY_NOTICES и SHA-256 LICENSE."""
+    for name in ("UPSTREAM.lock", "PIN.json", "LICENSE", "THIRD_PARTY_NOTICES"):
+        if not (MWG_MANIFEST_DIR / name).is_file():
+            sys.exit(f"modern-web-guidance pin file missing: {name}")
+    if not MWG_ADAPTER_PIN.is_file():
+        sys.exit("modern_web_guidance_pin.json is missing under harness/adapters/")
+    pin_bytes = (MWG_MANIFEST_DIR / "PIN.json").read_bytes()
+    if MWG_ADAPTER_PIN.read_bytes() != pin_bytes:
+        sys.exit(
+            "harness/adapters/modern_web_guidance_pin.json drifted from third_party/modern-web-guidance/PIN.json"
+        )
+    pin = json.loads(pin_bytes.decode("utf-8"))
+    expected_license_sha = pin.get("license_sha256")
+    actual_license_sha = hashlib.sha256(
+        (MWG_MANIFEST_DIR / "LICENSE").read_bytes()
+    ).hexdigest()
+    if actual_license_sha != expected_license_sha:
+        sys.exit(
+            f"modern-web-guidance LICENSE checksum mismatch: expected={expected_license_sha} actual={actual_license_sha}"
+        )
+
+
 def check_vendor_pin() -> None:
     """Проверить манифест, число скиллов и SHA-256 каждого файла вендорного snapshot."""
     expected = _manifest_skills()
@@ -59,3 +84,4 @@ def check_vendor_pin() -> None:
             f"vendor count mismatch: manifest={len(expected)} snapshot={len(skills)}"
         )
     _check_checksums()
+    check_modern_web_guidance_pin()

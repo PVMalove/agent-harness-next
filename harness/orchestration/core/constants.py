@@ -363,7 +363,11 @@ NEXT_ACTION_DISPATCH_ROLE = {
     # Issue #1010: a moved integration base is carried by the narrow rebaser writer (ADR 0034).
     "rebase": "rebaser",
 }
-SPECIALIST_WRITER_ROLES = ("database-migrations", "messaging-integration")
+SPECIALIST_WRITER_ROLES = (
+    "database-migrations",
+    "messaging-integration",
+    "frontend-developer",
+)
 BATCH_WRITER_ROLES = ("developer", *SPECIALIST_WRITER_ROLES)
 # Role classes, all derived from the writer roles above so that a new writer joins every class
 # at once (#1251; test_role_contracts checks the classes against each other).
