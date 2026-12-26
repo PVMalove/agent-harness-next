@@ -272,3 +272,16 @@ def test_a_qa_accept_routed_to_rebase_keeps_the_qa_stage(tmp_path: Path) -> None
 
     assert batch["bugfix_stage"] == BugfixStage.QA.value
     assert bugfix.stage_gate(batch, "qa", "work", "developer") is None
+
+
+@pytest.mark.fmea
+def test_a_qa_dispatch_at_the_publish_stage_refuses_with_fmea() -> None:
+    """#1661: when a batch is stranded at ``publish`` while the route asks for ``qa``,
+    ``stage_gate`` refuses with ``BUGFIX_STAGE_AHEAD_OF_ROUTE`` and advises rewinding to ``qa``
+    instead of dispatching publish."""
+    refusal = bugfix.stage_gate(_batch(BugfixStage.PUBLISH.value), "qa", "work", "developer")
+
+    assert refusal is not None
+    assert_fmea(refusal, FmeaId.BUGFIX_STAGE_AHEAD_OF_ROUTE)
+    assert "batch rewind --batch <id> --to qa" in refusal.remedy
+    assert "dispatch the publish" not in refusal.remedy
