@@ -88,6 +88,85 @@ def test_flows_rejects_unslop_profile_isolation_violations() -> None:
     assert any("skips required review axis" in p for p in direct_problems)
 
 
+def test_flows_rejects_axis_skip_without_unslop_or_profile_maps() -> None:
+    roles = {"frontend-developer", "review-standards", "review-spec", "review-unslop"}
+
+    no_unslop_direct_cfg: JsonObject = {
+        "version": 1,
+        "default_flow": "ui",
+        "flows": {
+            "ui": {
+                "start": "dev",
+                "stages": {
+                    "dev": {"kind": "role", "role": "frontend-developer", "on": {"completed": "std"}, "max_visits": 3},
+                    "fix": {"kind": "role", "role": "frontend-developer", "on": {"completed": "gate"}, "max_visits": 3},
+                    "std": {"kind": "role", "role": "review-standards", "on": {"completed": "spec"}, "max_visits": 3},
+                    "spec": {"kind": "role", "role": "review-spec", "on": {"completed": "gate"}, "max_visits": 3},
+                    "gate": {
+                        "kind": "gate",
+                        "gate": "review-gate",
+                        "on": {"approved": "end", "changes_requested": "fix", "blocked": "halt"},
+                        "max_visits": 3,
+                    },
+                },
+            }
+        },
+    }
+    no_unslop_problems = flows.validate_config(no_unslop_direct_cfg, roles)
+    assert any(
+        "skips required review axis" in p
+        and "review-standards" in p
+        and "review-spec" in p
+        for p in no_unslop_problems
+    )
+
+    no_profiles_flow: JsonObject = {
+        "start": "dev",
+        "stages": {
+            "dev": {"kind": "role", "role": "frontend-developer", "on": {"completed": "std"}, "max_visits": 3},
+            "fix": {"kind": "role", "role": "frontend-developer", "on": {"completed": "gate"}, "max_visits": 3},
+            "fix_unslop": {"kind": "role", "role": "frontend-developer", "on": {"completed": "unslop"}, "max_visits": 3},
+            "std": {"kind": "role", "role": "review-standards", "on": {"completed": "spec"}, "max_visits": 3},
+            "spec": {"kind": "role", "role": "review-spec", "on": {"completed": "unslop"}, "max_visits": 3},
+            "unslop": {"kind": "role", "role": "review-unslop", "on": {"completed": "gate"}, "max_visits": 3},
+            "gate": {
+                "kind": "gate",
+                "gate": "review-gate",
+                "on": {
+                    "approved": "end",
+                    "changes_requested": "fix",
+                    "changes_requested_unslop": "fix_unslop",
+                    "blocked": "halt",
+                },
+                "max_visits": 3,
+            },
+        },
+    }
+    no_profiles_problems = flows._validate_flow(
+        "ui",
+        no_profiles_flow,
+        roles,
+        frozenset(),
+        profile_resources=None,
+        resource_kinds=None,
+    )
+    assert any(
+        "changes_requested" in p
+        and "skips required review axis" in p
+        and "review-standards" in p
+        and "review-spec" in p
+        and "review-unslop" in p
+        for p in no_profiles_problems
+    )
+    assert any(
+        "changes_requested_unslop" in p
+        and "skips required review axis" in p
+        and "review-standards" in p
+        and "review-spec" in p
+        for p in no_profiles_problems
+    )
+
+
 def _valid() -> JsonObject:
 
     return {

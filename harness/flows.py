@@ -376,6 +376,142 @@ def _profile_has_skill(
     )
 
 
+def _validate_review_gate_unslop_profiles(
+    where: str,
+    gate_where: str,
+    start: object,
+    gate_on: Mapping[str, object],
+    stages: Mapping[str, dict[str, object]],
+    *,
+    has_unslop: bool,
+    profile_resources: Mapping[str, AbstractSet[str]] | None,
+    resource_kinds: Mapping[str, str] | None,
+) -> list[str]:
+    problems: list[str] = []
+    cr_target = gate_on.get("changes_requested")
+    cru_target = gate_on.get("changes_requested_unslop")
+    if "changes_requested_unslop" in gate_on and not has_unslop:
+        return [
+            f"{gate_where}.on.changes_requested_unslop: "
+            "requires a review-unslop stage in the flow"
+        ]
+    if not has_unslop:
+        return problems
+    cr_is_stage = isinstance(cr_target, str) and cr_target in stages
+    if cr_is_stage and "changes_requested_unslop" not in gate_on:
+        return [
+            f"{gate_where}.on.changes_requested_unslop: "
+            "is required when review-unslop is present and changes_requested targets a stage"
+        ]
+    if "changes_requested_unslop" not in gate_on:
+        return problems
+    if not isinstance(cru_target, str) or cru_target not in stages:
+        if cr_is_stage:
+            problems.append(
+                f"{gate_where}.on.changes_requested_unslop: "
+                "must target a separate role stage"
+            )
+        return problems
+    cru_stage = stages[cru_target]
+    if cru_stage.get("kind") != "role":
+        return [
+            f"{gate_where}.on.changes_requested_unslop: "
+            f"target '{cru_target}' must be a role stage"
+        ]
+    if cr_is_stage and cru_target == cr_target:
+        return [
+            f"{gate_where}.on.changes_requested_unslop: "
+            f"must target a separate stage from changes_requested ('{cr_target}')"
+        ]
+    if profile_resources is None or resource_kinds is None:
+        return problems
+    cru_profile = cru_stage.get("profile")
+    if not _profile_has_skill(cru_profile, "unslop", profile_resources, resource_kinds):
+        problems.append(
+            f"{where}.stages.{cru_target}.profile: "
+            "changes_requested_unslop target must assign a profile containing 'skill:unslop'"
+        )
+    regular_dev_ids: list[str] = []
+    if isinstance(start, str) and start in stages and start != cru_target:
+        if stages[start].get("kind") == "role" and stages[start].get("role") not in REVIEW_AXIS_ROLES:
+            regular_dev_ids.append(start)
+    if cr_is_stage and cr_target != cru_target and cr_target not in regular_dev_ids:
+        regular_dev_ids.append(str(cr_target))
+    cru_role = cru_stage.get("role")
+    for sid, sdef in stages.items():
+        if sid == cru_target or sid in regular_dev_ids:
+            continue
+        if sdef.get("kind") == "role" and sdef.get("role") == cru_role:
+            regular_dev_ids.append(sid)
+    for dev_id in regular_dev_ids:
+        dev_profile = stages[dev_id].get("profile")
+        if isinstance(cru_profile, str) and dev_profile == cru_profile:
+            problems.append(
+                f"{where}.stages.{cru_target}.profile: "
+                f"must differ from regular development stage '{dev_id}' profile '{dev_profile}'"
+            )
+        elif _profile_has_skill(dev_profile, "unslop", profile_resources, resource_kinds):
+            problems.append(
+                f"{where}.stages.{dev_id}.profile: "
+                "regular development stage must not include 'skill:unslop' when "
+                "changes_requested_unslop uses a separate fix profile"
+            )
+    return problems
+
+
+def _validate_review_gate_loop_axes(
+    gate_id: str,
+    gate_where: str,
+    gate_on: Mapping[str, object],
+    stages: Mapping[str, dict[str, object]],
+    required_axes: AbstractSet[str],
+) -> list[str]:
+    problems: list[str] = []
+    for outcome_key in ("changes_requested", "changes_requested_unslop"):
+        loop_target = gate_on.get(outcome_key)
+        if not isinstance(loop_target, str) or loop_target not in stages:
+            continue
+        seen_roles: set[str] = set()
+        visited: set[str] = set()
+        cursor: str | None = loop_target
+        reached_gate = False
+        while cursor is not None and cursor in stages and cursor not in visited:
+            visited.add(cursor)
+            cur_stage = stages[cursor]
+            if cursor == gate_id:
+                reached_gate = True
+                break
+            if cur_stage.get("kind") == "role" and isinstance(cur_stage.get("role"), str):
+                seen_roles.add(str(cur_stage["role"]))
+            cur_on = cur_stage.get("on")
+            if isinstance(cur_on, dict):
+                nxt = (
+                    cur_on.get("completed")
+                    if cur_stage.get("kind") == "role"
+                    else cur_on.get("approved")
+                )
+            else:
+                nxt = None
+            cursor = str(nxt) if isinstance(nxt, str) and nxt in stages else None
+        if not reached_gate:
+            problems.append(
+                f"{gate_where}.on.{outcome_key}: target '{loop_target}' must return to "
+                f"'{gate_id}' through on.completed"
+            )
+        else:
+            missing_axes = [
+                role
+                for role in REVIEW_AXIS_ROLES
+                if role in required_axes and role not in seen_roles
+            ]
+            if missing_axes:
+                problems.append(
+                    f"{gate_where}.on.{outcome_key}: target '{loop_target}' skips required "
+                    f"review axis stage(s): {', '.join(missing_axes)}"
+                )
+    return problems
+
+
 def _validate_review_gate_topology(
     where: str,
     start: object,
@@ -391,13 +527,12 @@ def _validate_review_gate_topology(
         for stage in stages.values()
         if stage.get("kind") == "role" and isinstance(stage.get("role"), str)
     }
-    has_any_axis = bool(stage_roles & set(REVIEW_AXIS_ROLES))
+    required_axes = {role for role in REVIEW_AXIS_ROLES if role in stage_roles}
     has_unslop = "review-unslop" in stage_roles
-    check_profiles = profile_resources is not None and resource_kinds is not None
 
     for gate_id, gate_stage in review_gates:
         gate_where = f"{where}.stages.{gate_id}"
-        if not has_any_axis:
+        if not required_axes:
             problems.append(
                 f"{gate_where}: review-gate requires at least one "
                 f"role stage from {', '.join(REVIEW_AXIS_ROLES)}"
@@ -405,117 +540,27 @@ def _validate_review_gate_topology(
         gate_on = gate_stage.get("on")
         if not isinstance(gate_on, dict):
             continue
-        cr_target = gate_on.get("changes_requested")
-        cru_target = gate_on.get("changes_requested_unslop")
-        if "changes_requested_unslop" in gate_on and not has_unslop:
-            problems.append(
-                f"{gate_where}.on.changes_requested_unslop: "
-                "requires a review-unslop stage in the flow"
+        problems.extend(
+            _validate_review_gate_unslop_profiles(
+                where,
+                gate_where,
+                start,
+                gate_on,
+                stages,
+                has_unslop=has_unslop,
+                profile_resources=profile_resources,
+                resource_kinds=resource_kinds,
             )
-            continue
-        if not has_unslop:
-            continue
-        cr_is_stage = isinstance(cr_target, str) and cr_target in stages
-        if cr_is_stage and "changes_requested_unslop" not in gate_on:
-            problems.append(
-                f"{gate_where}.on.changes_requested_unslop: "
-                "is required when review-unslop is present and changes_requested targets a stage"
+        )
+        problems.extend(
+            _validate_review_gate_loop_axes(
+                gate_id,
+                gate_where,
+                gate_on,
+                stages,
+                required_axes,
             )
-            continue
-        if "changes_requested_unslop" not in gate_on:
-            continue
-        if not isinstance(cru_target, str) or cru_target not in stages:
-            if cr_is_stage:
-                problems.append(
-                    f"{gate_where}.on.changes_requested_unslop: "
-                    "must target a separate role stage"
-                )
-            continue
-        cru_stage = stages[cru_target]
-        if cru_stage.get("kind") != "role":
-            problems.append(
-                f"{gate_where}.on.changes_requested_unslop: "
-                f"target '{cru_target}' must be a role stage"
-            )
-            continue
-        if cr_is_stage and cru_target == cr_target:
-            problems.append(
-                f"{gate_where}.on.changes_requested_unslop: "
-                f"must target a separate stage from changes_requested ('{cr_target}')"
-            )
-            continue
-        if not check_profiles:
-            continue
-        cru_profile = cru_stage.get("profile")
-        if not _profile_has_skill(cru_profile, "unslop", profile_resources, resource_kinds):
-            problems.append(
-                f"{where}.stages.{cru_target}.profile: "
-                "changes_requested_unslop target must assign a profile containing 'skill:unslop'"
-            )
-        regular_dev_ids: list[str] = []
-        if isinstance(start, str) and start in stages and start != cru_target:
-            if stages[start].get("kind") == "role" and stages[start].get("role") not in REVIEW_AXIS_ROLES:
-                regular_dev_ids.append(start)
-        if cr_is_stage and cr_target != cru_target and cr_target not in regular_dev_ids:
-            regular_dev_ids.append(str(cr_target))
-        cru_role = cru_stage.get("role")
-        for sid, sdef in stages.items():
-            if sid == cru_target or sid in regular_dev_ids:
-                continue
-            if sdef.get("kind") == "role" and sdef.get("role") == cru_role:
-                regular_dev_ids.append(sid)
-        for dev_id in regular_dev_ids:
-            dev_profile = stages[dev_id].get("profile")
-            if isinstance(cru_profile, str) and dev_profile == cru_profile:
-                problems.append(
-                    f"{where}.stages.{cru_target}.profile: "
-                    f"must differ from regular development stage '{dev_id}' profile '{dev_profile}'"
-                )
-            elif _profile_has_skill(dev_profile, "unslop", profile_resources, resource_kinds):
-                problems.append(
-                    f"{where}.stages.{dev_id}.profile: "
-                    "regular development stage must not include 'skill:unslop' when "
-                    "changes_requested_unslop uses a separate fix profile"
-                )
-        required_axes = {role for role in REVIEW_AXIS_ROLES if role in stage_roles}
-        for outcome_key in ("changes_requested", "changes_requested_unslop"):
-            loop_target = gate_on.get(outcome_key)
-            if not isinstance(loop_target, str) or loop_target not in stages:
-                continue
-            seen_roles: set[str] = set()
-            visited: set[str] = set()
-            cursor: str | None = loop_target
-            reached_gate = False
-            while cursor is not None and cursor in stages and cursor not in visited:
-                visited.add(cursor)
-                cur_stage = stages[cursor]
-                if cursor == gate_id:
-                    reached_gate = True
-                    break
-                if cur_stage.get("kind") == "role" and isinstance(cur_stage.get("role"), str):
-                    seen_roles.add(str(cur_stage["role"]))
-                cur_on = cur_stage.get("on")
-                if isinstance(cur_on, dict):
-                    nxt = (
-                        cur_on.get("completed")
-                        if cur_stage.get("kind") == "role"
-                        else cur_on.get("approved")
-                    )
-                else:
-                    nxt = None
-                cursor = str(nxt) if isinstance(nxt, str) and nxt in stages else None
-            if not reached_gate:
-                problems.append(
-                    f"{gate_where}.on.{outcome_key}: target '{loop_target}' must return to "
-                    f"'{gate_id}' through on.completed"
-                )
-            else:
-                missing_axes = [role for role in REVIEW_AXIS_ROLES if role in required_axes and role not in seen_roles]
-                if missing_axes:
-                    problems.append(
-                        f"{gate_where}.on.{outcome_key}: target '{loop_target}' skips required "
-                        f"review axis stage(s): {', '.join(missing_axes)}"
-                    )
+        )
     return problems
 
 
