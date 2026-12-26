@@ -608,11 +608,7 @@ def start(args: argparse.Namespace) -> int:
         role_profile=skip is None and "skill_profile" in brief,
         expected_flow_stage=flow_stage if isinstance(flow_stage, dict) else None,
     )
-    mwg_cli = (
-        modern_web_guidance.verify_cli(repo)
-        if modern_web_guidance.requires_mwg(brief)
-        else None
-    )
+    mwg_cli = modern_web_guidance.require_worker_ready(repo, worktree, brief)
     prompt = build_prompt(
         brief, brief_path, repo, worktree, sha, timeout_seconds, mwg_cli=mwg_cli
     )

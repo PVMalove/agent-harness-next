@@ -17,7 +17,6 @@ import os
 import re
 import shlex
 import shutil
-import stat
 import subprocess
 import sys
 import tarfile
@@ -113,6 +112,16 @@ def load_pin(path: Path | None = None) -> dict[str, object]:
             remedy="restore harness/adapters/modern_web_guidance_pin.json via harness update",
         )
     return data
+
+
+def _min_node_major(cli_info: Mapping[str, object]) -> int:
+    raw = cli_info.get("min_node_major", 22)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    raise ModernWebGuidanceError(
+        f"invalid min_node_major {raw!r} in pin",
+        remedy="restore harness/adapters/modern_web_guidance_pin.json",
+    )
 
 
 def _pin_parts(pin: Mapping[str, object]) -> tuple[dict[str, object], dict[str, object]]:
@@ -212,7 +221,7 @@ def _read_tarball_bytes(
         )
     try:
         with urllib.request.urlopen(tarball_url, timeout=60) as response:  # noqa: S310
-            return response.read()
+            return bytes(response.read())
     except OSError as exc:
         raise ModernWebGuidanceError(
             f"failed to download pinned tarball from '{tarball_url}': {exc}",
@@ -364,7 +373,7 @@ def prepare_cli(
     repo_root = repo.resolve()
     active_pin = dict(pin) if pin is not None else load_pin()
     git_info, cli_info = _pin_parts(active_pin)
-    min_node_major = int(cli_info.get("min_node_major", 22))
+    min_node_major = _min_node_major(cli_info)
     resolved_node = _check_node(node_bin, min_node_major, repo_root)
 
     raw = _read_tarball_bytes(
@@ -517,7 +526,7 @@ def verify_cli(
     repo_root = repo.resolve()
     active_pin = dict(pin) if pin is not None else load_pin()
     _, cli_info = _pin_parts(active_pin)
-    min_node_major = int(cli_info.get("min_node_major", 22))
+    min_node_major = _min_node_major(cli_info)
     _check_node(node_bin, min_node_major, repo_root)
 
     target = install_dir(repo_root, active_pin)
@@ -628,7 +637,7 @@ def run_cli(
     installed = verify_cli(repo, pin=pin, node_bin=node_bin)
     active_pin = dict(pin) if pin is not None else load_pin()
     _, cli_info = _pin_parts(active_pin)
-    resolved_node = _check_node(node_bin, int(cli_info.get("min_node_major", 22)), repo.resolve())
+    resolved_node = _check_node(node_bin, _min_node_major(cli_info), repo.resolve())
     return subprocess.run(
         [resolved_node, str(installed.entrypoint), *argv],
         capture_output=capture_output,
@@ -687,6 +696,52 @@ def prompt_instruction(
         "Never run npx modern-web-guidance@latest or pnpx modern-web-guidance@latest. "
         "Do not edit the upstream modern-web-guidance SKILL.md snapshot manually."
     )
+
+
+SKILL_CANDIDATE_RELS = (
+    ".claude/skills/modern-web-guidance/SKILL.md",
+    ".agents/skills/modern-web-guidance/SKILL.md",
+)
+
+
+def require_worker_ready(
+    repo: Path,
+    worktree: Path,
+    brief: Mapping[str, object],
+    *,
+    pin: Mapping[str, object] | None = None,
+    node_bin: str = "node",
+) -> InstalledCli | None:
+    """Fail-closed startup check for MWG skill presence, flow contract, and pinned CLI."""
+    if not requires_mwg(brief):
+        return None
+    flow_stage = brief.get("flow_stage")
+    if isinstance(flow_stage, Mapping):
+        deps = flow_stage.get("required_resources")
+        if not isinstance(deps, list) or RESOURCE_SPEC not in deps:
+            raise ModernWebGuidanceError(
+                f"flow stage for '{brief.get('role')}' is missing required resource '{RESOURCE_SPEC}'",
+                remedy=(
+                    f"add '{RESOURCE_SPEC}' to the stage's profile in .harness/flows.json "
+                    "and propose a new dispatch"
+                ),
+            )
+    wt_root = worktree.resolve()
+    skill_found = any(
+        (candidate := wt_root / rel).is_file() and os.access(candidate, os.R_OK)
+        for rel in SKILL_CANDIDATE_RELS
+    )
+    if not skill_found:
+        checked = ", ".join(SKILL_CANDIDATE_RELS)
+        raise ModernWebGuidanceError(
+            f"Modern Web Guidance skill (SKILL.md) is missing or unreadable in worktree '{wt_root}' "
+            f"(checked: {checked})",
+            remedy=(
+                "apply the Modern Web Guidance profile containing 'skill:modern-web-guidance' "
+                "to the worktree and resend the dispatch"
+            ),
+        )
+    return verify_cli(repo, pin=pin, node_bin=node_bin)
 
 
 @contextlib.contextmanager

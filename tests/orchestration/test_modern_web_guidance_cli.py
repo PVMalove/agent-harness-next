@@ -100,8 +100,11 @@ def test_real_pin_matches_flows_resource_schema() -> None:
     pin = mwg.load_pin()
     assert pin["id"] == "modern-web-guidance"
     assert pin["license"] == "Apache-2.0"
-    assert pin["git"]["commit"] == "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
-    assert pin["cli"]["version"] == "1.0.5"
+    git_info = pin["git"]
+    cli_info = pin["cli"]
+    assert isinstance(git_info, dict) and isinstance(cli_info, dict)
+    assert git_info["commit"] == "f86bda736bdb4cf7391e097b74adb0c2c8b700d0"
+    assert cli_info["version"] == "1.0.5"
 
     resource = mwg.resource_definition(pin)
     problems, names = _validate_resources({"modern-web-guidance": resource})
@@ -124,11 +127,14 @@ def test_prepare_verify_run_and_readonly_provenance(tmp_path: Path) -> None:
     assert installed.wrapper.is_file()
 
     # Provenance and license copies are preserved.
+    git_info = pin["git"]
+    cli_info = pin["cli"]
+    assert isinstance(git_info, dict) and isinstance(cli_info, dict)
     provenance = json.loads((installed.root / "provenance.json").read_text(encoding="utf-8"))
     assert provenance["version"] == "1.0.5"
-    assert provenance["integrity"] == pin["cli"]["integrity"]
-    assert provenance["sha256"] == pin["cli"]["sha256"]
-    assert provenance["git_commit"] == pin["git"]["commit"]
+    assert provenance["integrity"] == cli_info["integrity"]
+    assert provenance["sha256"] == cli_info["sha256"]
+    assert provenance["git_commit"] == git_info["commit"]
     assert provenance["license_sha256"] == pin["license_sha256"]
     assert provenance["notices_sha256"] == pin["notices_sha256"]
     assert (installed.root / "licenses" / "LICENSE").is_file()

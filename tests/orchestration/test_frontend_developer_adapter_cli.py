@@ -13,6 +13,8 @@ import subprocess
 import tarfile
 from pathlib import Path
 
+import pytest
+
 from harness.adapters import claude_worker, modern_web_guidance as mwg, worker_common
 from harness.orchestration.adapters import base as observable_base
 
@@ -147,7 +149,7 @@ def test_prompts_include_pinned_cli_instruction_and_forbid_latest(tmp_path: Path
 
 
 def test_cli_environment_invokes_pinned_cli_without_calling_npx(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, installed = _prepare_fixture_repo(tmp_path)
     stub_dir = tmp_path / "stub-bin"
