@@ -70,7 +70,7 @@ pub const BUGFIX_STAGES: [&str; 8] = [
 ];
 
 /// `BUGFIX_REWIND_STAGES`: the only stages a bugfix batch moves back to.
-pub const BUGFIX_REWIND_STAGES: [&str; 2] = ["diagnose", "developer"];
+pub const BUGFIX_REWIND_STAGES: [&str; 3] = ["diagnose", "developer", "qa"];
 
 /// `BUGFIX_QA_SCOPES`: the QA scopes of a bugfix batch.
 pub const BUGFIX_QA_SCOPES: [&str; 2] = ["ticket-impact", "full"];

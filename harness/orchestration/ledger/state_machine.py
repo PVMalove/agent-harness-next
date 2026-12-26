@@ -385,8 +385,8 @@ class BatchStateMachine:
 
 
 BUGFIX_MOVE_REMEDY = (
-    "move a bugfix stage one stage forward, or rewind it to 'diagnose' or 'developer' with a "
-    "recorded human approval and reason, through the coordinator's stage decision"
+    "move a bugfix stage one stage forward, or rewind it to 'diagnose', 'developer' or 'qa' "
+    "with a recorded human approval and reason, through the coordinator's stage decision"
 )
 
 
@@ -418,7 +418,7 @@ class BugfixStageMachine:
             return "rewind"
         raise LedgerError(
             f"bugfix_stage cannot move from {from_stage!r} to {to_stage!r}: only the next stage "
-            "or a rewind to 'diagnose' or 'developer' is allowed",
+            "or a rewind to 'diagnose', 'developer' or 'qa' is allowed",
             remedy=BUGFIX_MOVE_REMEDY,
         )
 

@@ -190,7 +190,11 @@ class BugfixStage(StrEnum):
 
 
 # The only stages a bugfix batch moves back to, each with an audited human approval.
-BUGFIX_REWIND_STAGES = (BugfixStage.DIAGNOSE.value, BugfixStage.DEVELOPER.value)
+BUGFIX_REWIND_STAGES = (
+    BugfixStage.DIAGNOSE.value,
+    BugfixStage.DEVELOPER.value,
+    BugfixStage.QA.value,
+)
 # ``qa_scope`` of a bugfix batch; ``ticket-impact`` is the default (ADR 0052, section 5).
 BUGFIX_QA_SCOPES = ("ticket-impact", "full")
 # The branch prefixes of a bugfix target. A ``release/`` target is a hotfix whose stages end at

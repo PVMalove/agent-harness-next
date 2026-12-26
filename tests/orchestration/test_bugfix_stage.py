@@ -81,7 +81,7 @@ def test_every_pair_of_stages_allows_only_the_next_stage_or_a_rewind(target: str
 
 
 def test_a_rewind_to_another_stage_is_refused() -> None:
-    for destination in ("confirm-cause", "code-review", "changelog", "qa"):
+    for destination in ("confirm-cause", "code-review", "changelog"):
         with pytest.raises(LedgerError):
             BugfixStageMachine.validate_transition(
                 _batch("publish"),
