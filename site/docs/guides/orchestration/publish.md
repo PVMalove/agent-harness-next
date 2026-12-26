@@ -4,6 +4,50 @@
 
 [Обзор оркестрации](../../backend-orchestration.md)
 
+## Роль подготовки PR (`pr-preparation`) {#pr-preparation-role}
+
+Встроенная read-only роль `pr-preparation` формирует проверяемые данные будущего PR по
+закреплённому чистому `candidate_commit`: `title`, `description`, `branch`, `target_branch`,
+`candidate_commit`, `ticket`, а также опциональные `labels` и `body_file`. Роль не меняет код и
+историю Git, не пушит ветку, не открывает PR и не выполняет merge.
+
+Контракт `report["pr_preparation"]` проверяет правила целевой ветки и футера тикета из
+`git-workflow.md` относительно `base_branch` проекта: если `target_branch` отличается от
+`base_branch`, описание обязано содержать `Related to <ticket>` и не должно содержать
+`Closes`/`Fixes`/`Resolves <ticket>`; если `target_branch` совпадает с `base_branch`, описание
+обязано содержать `Closes <ticket>` без `Related to <ticket>`. Ключи авто-открытия и auto-merge
+(`auto_merge`, `automerge`, `merge`, `merge_method`, `auto_publish`, `auto_open`, `open_pr`,
+`publish_pr`, `merged`), а также auto-merge метки (`auto-merge`, `automerge`, `merge-when-ready`)
+отклоняются даже со значением `false` или `null`.
+
+В графе `.harness/flows.json` этап с ролью `pr-preparation` не может использовать
+`purpose: "publish"`, а любой путь от него к терминалу `end` обязан пройти через гейт
+`human-approval`. При `approval_policy: auto` выполнение останавливается на `flow.human-approval`,
+поэтому подтвердить PR может только человек (актор не `policy:*`) с явной привязкой к текущей
+чистой ревизии:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . batch gate \
+  --batch <batch-id> --outcome approved --candidate-commit <full-sha> \
+  --approved-by <human> --approved-at <ISO-8601>
+```
+
+Подтверждение `pr-confirmation` привязывается к `candidate_commit`, последнему принятому отчёту
+`pr-preparation` (`dispatch_id`, `report_sha256`, `pr_payload_sha256`), `branch` и `target_branch`.
+При сдвиге ревизии, грязном worktree, отказе на гейте или повторном запуске `pr-preparation` с
+новым текстом на том же SHA прежнее подтверждение перестаёт действовать.
+
+Перед открытием PR используется fail-closed команда `batch pr-handoff`:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . batch pr-handoff \
+  --batch <batch-id> [--candidate-commit <full-sha>] [--stage-body-file]
+```
+
+Команда возвращает `ready_to_open_pr: true`, `auto_merge: false`, проверенные поля PR и безопасный
+шаблон команды CLI (`gh pr create` или `glab api`) без авто-мержа. При `--stage-body-file` тело PR
+записывается в `.harness/.sandboxes/pr_body/pr-body-*.md`.
+
 ## Integration accounting после publish {#integration-accounting-publish}
 
 Завершённый batch остаётся историей: его не переоткрывают и не переписывают. Следующему шагу
