@@ -4,19 +4,23 @@ an audited rewind to ``diagnose`` or ``developer``, and a batch lifecycle that s
 from __future__ import annotations
 
 import itertools
+from pathlib import Path
 
 import pytest
 
 from harness.orchestration.core.constants import (
     BUGFIX_REWIND_STAGES,
+    PLAN_FIELDS,
     BugfixStage,
 )
 from harness.fmea.ids import FmeaId
 from harness.orchestration.core.utils import JsonObject
+from harness.orchestration.ledger.lifecycle import BatchRecord, PlanRecord
 from harness.orchestration.ledger.records import LedgerError, _validate_record_state
 from harness.orchestration.ledger.state_machine import BugfixStageMachine
 from harness.orchestration.workflow import bugfix, decisions
 from tests.fmea._helpers import assert_fmea
+from tests.orchestration.legacy_state import seed_file_ledger
 
 BUG = "integration/epic-x"
 HOTFIX = "release/1.2"
@@ -229,3 +233,42 @@ def test_a_refusal_after_the_developer_stage_names_the_next_step() -> None:
     assert refusal is not None
     assert refusal.fmea is None
     assert refusal.remedy == "run `batch changelog` to commit the changelog fragment"
+
+
+def test_a_qa_accept_routed_to_rebase_keeps_the_qa_stage(tmp_path: Path) -> None:
+    """#1661: when an accepted QA report routes to ``rebase`` because the integration base moved,
+    ``bugfix_stage`` must stay at ``qa`` so the post-rebase QA dispatch passes ``stage_gate``."""
+    ledger = seed_file_ledger(tmp_path)
+    batch = _batch(BugfixStage.DIAGNOSE.value, state="awaiting-approval")
+    record = BatchRecord.from_dict(batch)
+    plan_fields = {
+        key: value
+        for key, value in record.to_dict().items()
+        if key in (*PLAN_FIELDS, "kind", "bugfix")
+    }
+    ledger.write_record(PlanRecord.from_dict(plan_fields))
+    ledger.write_record(record)
+    for next_stage in (
+        BugfixStage.CONFIRM_CAUSE.value,
+        BugfixStage.DEVELOPER.value,
+        BugfixStage.CODE_REVIEW.value,
+        BugfixStage.CHANGELOG.value,
+        BugfixStage.QA.value,
+    ):
+        bugfix.move_stage_locked(ledger, batch, next_stage, approver=None, reason=None)
+
+    decisions._move_bugfix_stage_after(
+        ledger,
+        batch,
+        {"role": "qa", "purpose": "work"},
+        {"role": "qa"},
+        {"decision": "accept"},
+        {
+            "route": "rebase",
+            "next_action": "rebase",
+            "next_role": "rebaser",
+        },
+    )
+
+    assert batch["bugfix_stage"] == BugfixStage.QA.value
+    assert bugfix.stage_gate(batch, "qa", "work", "developer") is None
