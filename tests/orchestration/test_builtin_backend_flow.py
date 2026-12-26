@@ -24,13 +24,16 @@ from harness.orchestration.ledger import (
 from harness.orchestration.recovery_status import resume as resume_status
 from harness.orchestration.workflow import (
     batch as batch_workflow,
+    bugfix,
     completion,
     decisions,
     dispatch as dispatch_workflow,
-    dispatch_validation,
     flow_execution,
     history,
+    integration,
+    recovery,
     reports,
+    resolver,
     risk as risk_workflow,
 )
 from tests.orchestration.legacy_state import seed_file_ledger
@@ -783,3 +786,478 @@ def test_builtin_backend_blocked_developer_halts_and_preserves_reason(tmp_path: 
     assert halted["flow_state"]["status"] == "halted"
     assert halted["flow_state"]["halt_reason"] == "blocked_awaiting_resolution"
     assert halted["flow_state"]["halt_details"]["reason"] == "database fixture unavailable"
+
+
+def _write_default_flows_file(repo: Path) -> None:
+    _write_json(
+        repo / ".harness/flows.json",
+        {
+            "version": 1,
+            "default_flow": "custom",
+            "flows": {
+                "custom": {
+                    "start": "implement",
+                    "stages": {
+                        "implement": {
+                            "kind": "role",
+                            "role": "developer",
+                            "on": {"completed": "end"},
+                        }
+                    },
+                }
+            },
+        },
+    )
+
+
+def test_legacy_batch_not_migrated_and_supersedes_rejects_builtin_backend(
+    tmp_path: Path,
+) -> None:
+    repo, wt = _setup_repo(tmp_path, with_flows_file=False)
+    root = _seed_state(repo)
+    legacy = _create_batch(repo, wt, flow=None)
+    legacy_id = legacy["batch_id"]
+    assert not flow_execution.has_flow(legacy)
+
+    # Adding .harness/flows.json after start does not migrate the legacy batch.
+    _write_default_flows_file(repo)
+    reloaded = ledger_ops._load_batch(root, legacy_id)
+    assert not flow_execution.has_flow(reloaded)
+
+    # Run legacy batch through architect and accepted developer work after flows.json appears.
+    arch = _dispatch_role(repo, legacy_id, "architect")
+    _submit_report(
+        repo,
+        root,
+        legacy_id,
+        wt,
+        arch["dispatch_id"],
+        _base_report(
+            arch["dispatch_id"],
+            "architect",
+            commit_sha="not applicable — read-only role",
+            verification_commands=_brief_commands(root, arch["dispatch_id"]),
+        ),
+    )
+    _decide(repo, legacy_id, "accept")
+
+    dev = _dispatch_role(repo, legacy_id, "developer")
+    c1 = _commit_file(wt, "service.py", "def run():\n    return 1\n", "feat: legacy service")
+    dev_report = _base_report(
+        dev["dispatch_id"],
+        "developer",
+        commit_sha=c1,
+        changed_files=["service.py"],
+        verification_commands=_brief_commands(root, dev["dispatch_id"]),
+    )
+    dev_report["commit_map"] = [{"commit_sha": c1, "plan_entry_id": "step-1"}]
+    _submit_report(repo, root, legacy_id, wt, dev["dispatch_id"], dev_report)
+    _decide(repo, legacy_id, "accept")
+
+    # Abandon the legacy batch so --supersedes targets a terminal stopped batch.
+    batch_workflow.abandon_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=legacy_id,
+            approved_by="alice",
+            approved_at=_now(),
+            reason="replaced by superseding batch",
+        )
+    )
+
+    # Superseding a legacy batch rejects explicit --flow builtin-backend.
+    def _supersede_args(*, flow: str | None) -> argparse.Namespace:
+        return argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            ticket="#1171",
+            branch="feature/issue-1171-demo",
+            worktree=str(wt),
+            writer_role=None,
+            allowed_path=["**"],
+            zone=None,
+            integration_ref=None,
+            goal="Supersede legacy batch without migration.",
+            auto_retry_min_severity=None,
+            definition_of_done=["Preserve legacy pipeline."],
+            prohibited_change=["Do not migrate legacy batch."],
+            required_gate=None,
+            dependency=None,
+            expected_file=["service.py"],
+            expected_service=["backend"],
+            expected_changed_lines=20,
+            expected_context_tokens=1000,
+            supersedes=legacy_id,
+            approved_by="alice",
+            approved_at=_now(),
+            carry_architect=None,
+            architect_report_sha256=None,
+            architect_confirmed_by=None,
+            architect_confirmed_at=None,
+            flow=flow,
+        )
+
+    with pytest.raises(CoordinatorError, match="superseding legacy batch"):
+        batch_workflow.create_batch(_supersede_args(flow="builtin-backend"))
+
+    # Omitting --flow keeps the superseding batch on the legacy pipeline even with default_flow.
+    superseded = batch_workflow.create_batch(_supersede_args(flow=None))
+    assert not flow_execution.has_flow(superseded)
+
+
+def test_bugfix_batch_disables_default_flow_and_rejects_explicit_flow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, wt = _setup_repo(tmp_path, with_flows_file=True)
+    _seed_state(repo)
+    _git(repo, "checkout", "-q", "-b", "integration/demo", "main")
+    _git(repo, "push", "-u", "origin", "integration/demo")
+    _git(repo, "checkout", "-q", "main")
+    monkeypatch.setattr(bugfix, "runtime_serves_bugfix", lambda _repo: True)
+
+    def _bugfix_args(*, flow: str | None) -> argparse.Namespace:
+        return argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            ticket="#1171",
+            branch="feature/issue-1171-demo",
+            worktree=str(wt),
+            writer_role=None,
+            allowed_path=["**"],
+            zone=None,
+            integration_ref=None,
+            goal="Verify bugfix flow isolation.",
+            auto_retry_min_severity=None,
+            definition_of_done=["Keep bugfix batch off default_flow."],
+            prohibited_change=["Do not attach flow_contract to bugfix batch."],
+            required_gate=None,
+            dependency=None,
+            expected_file=["service.py"],
+            expected_service=["backend"],
+            expected_changed_lines=20,
+            expected_context_tokens=1000,
+            supersedes=None,
+            approved_by=None,
+            approved_at=None,
+            carry_architect=None,
+            architect_report_sha256=None,
+            architect_confirmed_by=None,
+            architect_confirmed_at=None,
+            kind="bugfix",
+            target="integration/demo",
+            qa_scope="ticket-impact",
+            flow=flow,
+        )
+
+    with pytest.raises(CoordinatorError, match="bugfix"):
+        batch_workflow.create_batch(_bugfix_args(flow="builtin-backend"))
+
+    created = batch_workflow.create_batch(_bugfix_args(flow=None))
+    assert not flow_execution.has_flow(created)
+    assert created["kind"] == "bugfix"
+
+
+def test_integration_resolve_ignores_default_flow_and_works_with_builtin_backend(
+    tmp_path: Path,
+) -> None:
+    repo, wt = _setup_repo(tmp_path, with_flows_file=True)
+    root = _seed_state(repo)
+    created = _create_batch(repo, wt, flow="builtin-backend")
+    batch_id = created["batch_id"]
+
+    # Architect -> developer -> risk assess -> code-review -> qa -> publish -> completed.
+    arch = _dispatch_role(repo, batch_id, "architect")
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        arch["dispatch_id"],
+        _base_report(
+            arch["dispatch_id"],
+            "architect",
+            commit_sha="not applicable — read-only role",
+            verification_commands=_brief_commands(root, arch["dispatch_id"]),
+        ),
+    )
+    _decide(repo, batch_id, "accept")
+
+    dev = _dispatch_role(repo, batch_id, "developer")
+    c1 = _commit_file(wt, "service.py", "def run():\n    return 1\n", "feat: add service")
+    _git(wt, "push", "-u", "origin", "feature/issue-1171-demo")
+    dev_report = _base_report(
+        dev["dispatch_id"],
+        "developer",
+        commit_sha=c1,
+        changed_files=["service.py"],
+        verification_commands=_brief_commands(root, dev["dispatch_id"]),
+    )
+    dev_report["commit_map"] = [{"commit_sha": c1, "plan_entry_id": "step-1"}]
+    _submit_report(repo, root, batch_id, wt, dev["dispatch_id"], dev_report)
+    _decide(repo, batch_id, "accept")
+
+    _assess(repo, batch_id, c1, ["service.py"])
+    rev = _dispatch_role(repo, batch_id, "code-review", candidate_commit=c1)
+    rev_brief = ledger_ops._load_dispatch(root, rev["dispatch_id"])
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        rev["dispatch_id"],
+        _clean_review(
+            rev["dispatch_id"],
+            candidate_commit=c1,
+            scope=rev_brief["review_scope"],
+            definition_of_done=rev_brief["definition_of_done"],
+            verification_commands=_brief_commands(root, rev["dispatch_id"]),
+        ),
+    )
+    _decide(repo, batch_id, "accept")
+
+    qa = _dispatch_role(repo, batch_id, "qa", candidate_commit=c1)
+    _record_qa_report(repo, root, batch_id, wt, qa["dispatch_id"])
+    _decide(repo, batch_id, "accept")
+
+    pub = _dispatch_role(repo, batch_id, "developer", purpose="publish", candidate_commit=c1)
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        pub["dispatch_id"],
+        _base_report(
+            pub["dispatch_id"],
+            "developer",
+            commit_sha=c1,
+            changed_files=["service.py"],
+            verification_commands=_brief_commands(root, pub["dispatch_id"]),
+        ),
+    )
+    _decide(repo, batch_id, "accept")
+
+    # integration prepare works on the completed builtin-backend batch.
+    prepared = integration.integration_prepare(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            ticket="#1171",
+            branch="feature/issue-1171-demo",
+            remote="origin",
+            candidate_commit=None,
+            batch=batch_id,
+            target=None,
+        )
+    )
+    record_id = prepared["integration_record_id"]
+
+    # Land a conflicting commit on origin/main.
+    (repo / "service.py").write_text("def run():\n    return 99\n", encoding="utf-8")
+    _git(repo, "add", "service.py")
+    _git(repo, "commit", "-m", "feat: conflicting upstream change")
+    _git(repo, "push", "origin", "main")
+
+    # integration resolve must NOT attach default_flow from .harness/flows.json.
+    resolved = resolver.integration_resolve(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            record=record_id,
+            ticket=None,
+            branch=None,
+            batch=None,
+        )
+    )
+    res_batch_id = resolved["batch_id"]
+    res_batch = ledger_ops._load_batch(root, res_batch_id)
+    assert not flow_execution.has_flow(res_batch)
+    assert "flow_state" not in res_batch
+
+    batch_workflow.approve_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=res_batch_id,
+            approved_by="alice",
+            approved_at=_now(),
+            note="approve resolver",
+        )
+    )
+    res_dispatch = _dispatch_role(repo, res_batch_id, "conflict-resolver")
+    assert res_dispatch["brief"]["role"] == "conflict-resolver"
+
+
+def test_accepted_publish_supports_specialist_writer_role(tmp_path: Path) -> None:
+    repo, _ = _setup_repo(tmp_path, with_flows_file=False)
+    root = _seed_state(repo)
+    candidate = "1" * 40
+    dispatch_id = "dispatch-11111111-1111-4111-8111-111111111111"
+    brief = {
+        "dispatch_id": dispatch_id,
+        "batch_id": "batch-spec-publish",
+        "state": "reported",
+        "coordinator_approval": None,
+        "role": "database-migrations",
+        "purpose": "publish",
+        "candidate_commit": candidate,
+    }
+    report = {
+        "dispatch_id": dispatch_id,
+        "role": "database-migrations",
+        "outcome": "completed",
+        "commit_sha": candidate,
+    }
+    ledger_ops._write_record(
+        LifecycleLedger(root),
+        ledger_ops.DispatchRecord.from_dict(brief)
+        if hasattr(ledger_ops, "DispatchRecord")
+        else __import__(
+            "harness.orchestration.ledger.lifecycle", fromlist=["DispatchRecord"]
+        ).DispatchRecord.from_dict(brief),
+    )
+    report_path = ledger_ops._records_root(root) / "reports" / f"{dispatch_id}.json"
+    _write_json(report_path, report)
+    batch: JsonObject = {
+        "batch_id": "batch-spec-publish",
+        "writer_role": "database-migrations",
+        "dispatches": [
+            {
+                "dispatch_id": dispatch_id,
+                "role": "database-migrations",
+                "state": "reported",
+                "brief_sha256": integration._sha256(brief),
+                "report": f"reports/{dispatch_id}.json",
+                "report_sha256": integration._sha256(report),
+                "decision": {"decision": "accept"},
+            }
+        ],
+    }
+
+    proof = integration._accepted_publish(root, batch)
+    assert proof is not None
+    assert proof["candidate"] == candidate
+
+    # A batch whose writer_role is developer ignores a non-developer publish entry.
+    batch_dev = dict(batch, writer_role="developer")
+    assert integration._accepted_publish(root, batch_dev) is None
+
+
+def test_builtin_backend_recovery_resume_stop_and_monotonic_rewind(
+    tmp_path: Path,
+) -> None:
+    repo, wt = _setup_repo(tmp_path, with_flows_file=False)
+    root = _seed_state(repo)
+    created = _create_batch(repo, wt, flow="builtin-backend")
+    batch_id = created["batch_id"]
+
+    arch = _dispatch_role(repo, batch_id, "architect")
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        arch["dispatch_id"],
+        _base_report(
+            arch["dispatch_id"],
+            "architect",
+            commit_sha="not applicable — read-only role",
+            verification_commands=_brief_commands(root, arch["dispatch_id"]),
+        ),
+    )
+    _decide(repo, batch_id, "accept")
+
+    dev = _dispatch_role(repo, batch_id, "developer")
+    c1 = _commit_file(wt, "service.py", "def run():\n    return 1\n", "feat: add service")
+    dev_report = _base_report(
+        dev["dispatch_id"],
+        "developer",
+        commit_sha=c1,
+        changed_files=["service.py"],
+        verification_commands=_brief_commands(root, dev["dispatch_id"]),
+    )
+    dev_report["commit_map"] = [{"commit_sha": c1, "plan_entry_id": "step-1"}]
+    _submit_report(repo, root, batch_id, wt, dev["dispatch_id"], dev_report)
+    _decide(repo, batch_id, "accept")
+
+    _assess(repo, batch_id, c1, ["service.py"])
+    rev = _dispatch_role(repo, batch_id, "code-review", candidate_commit=c1)
+    rev_brief = ledger_ops._load_dispatch(root, rev["dispatch_id"])
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        rev["dispatch_id"],
+        _clean_review(
+            rev["dispatch_id"],
+            candidate_commit=c1,
+            scope=rev_brief["review_scope"],
+            definition_of_done=rev_brief["definition_of_done"],
+            verification_commands=_brief_commands(root, rev["dispatch_id"]),
+        ),
+    )
+    _decide(repo, batch_id, "accept")
+
+    qa = _dispatch_role(repo, batch_id, "qa", candidate_commit=c1)
+    _record_qa_report(repo, root, batch_id, wt, qa["dispatch_id"], outcome="blocked")
+    _decide(repo, batch_id, "block", note="qa env unavailable")
+
+    # Even if .harness/flows.json changes afterward, recovery uses only the pinned contract.
+    _write_default_flows_file(repo)
+    halted = ledger_ops._load_batch(root, batch_id)
+    assert halted["flow_state"]["halt_reason"] == "blocked_awaiting_resolution"
+    flow_execution.verify_recovery_snapshots(repo, halted)
+
+    # resume-stop increments stage_retries without changing monotonic visits.
+    resumed = recovery.resume_stopped_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            approved_by="alice",
+            approved_at=_now(),
+            note="retry qa",
+            restart=False,
+        )
+    )
+    assert resumed["state"] == "awaiting-approval"
+    after_resume = ledger_ops._load_batch(root, batch_id)
+    assert after_resume["flow_state"]["visits"]["qa"] == 1
+    assert after_resume["flow_state"]["stage_retries"]["qa"] == 1
+
+    # rewind to qa increments visits["qa"] monotonically and preserves stage_retries.
+    recovery.rewind_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            to="qa",
+            approved_by="alice",
+            approved_at=_now(),
+            note="rewind qa",
+        )
+    )
+    after_qa_rewind = ledger_ops._load_batch(root, batch_id)
+    assert after_qa_rewind["flow_state"]["current_stage"] == "qa"
+    assert after_qa_rewind["flow_state"]["visits"]["qa"] == 2
+    assert after_qa_rewind["flow_state"]["stage_retries"]["qa"] == 1
+
+    # rewind to developer increments visits["developer"] monotonically and keeps qa counters.
+    recovery.rewind_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            to="developer",
+            approved_by="alice",
+            approved_at=_now(),
+            note="rewind developer",
+        )
+    )
+    after_dev_rewind = ledger_ops._load_batch(root, batch_id)
+    assert after_dev_rewind["flow_state"]["current_stage"] == "developer"
+    assert after_dev_rewind["flow_state"]["visits"]["developer"] == 2
+    assert after_dev_rewind["flow_state"]["visits"]["qa"] == 2
+    assert after_dev_rewind["flow_state"]["stage_retries"]["qa"] == 1
+

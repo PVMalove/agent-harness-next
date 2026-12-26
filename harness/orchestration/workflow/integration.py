@@ -46,6 +46,7 @@ from harness.orchestration.core.constants import (
     IntegrationCheckResult,
     IntegrationTargetState,
     ReleaseGateRefusal,
+    batch_writer_role,
 )
 from harness.orchestration.core.git_utils import (
     _candidate_commit,
@@ -215,8 +216,9 @@ def _verified_dispatch(root: Path, entry: JsonObject) -> JsonObject:
 def _accepted_publish(root: Path, batch: JsonObject) -> JsonObject | None:
     """The latest accepted publish of ``batch``: its entry, report and candidate, or ``None`` when
     the batch has never published."""
+    writer_role = batch_writer_role(batch)
     for entry in reversed(batch.get("dispatches", [])):
-        if entry.get("role") != "developer" or entry.get("state") != "reported":
+        if entry.get("role") != writer_role or entry.get("state") != "reported":
             continue
         if (entry.get("decision") or {}).get("decision") not in ACCEPTED_DECISIONS:
             continue
