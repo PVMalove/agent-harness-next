@@ -9,7 +9,7 @@ from typing import cast
 from harness.orchestration import operational_hold
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
-from harness.orchestration.core.constants import SPECIALIST_WRITER_ROLES
+from harness.orchestration.core.constants import REVIEW_AXIS_ROLES, SPECIALIST_WRITER_ROLES
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -58,6 +58,7 @@ STAGE_RANKS = {
     "risk-assessment": 2,
     "verification": 3,
     "code-review": 4,
+    **dict.fromkeys(REVIEW_AXIS_ROLES, 4),
     # The rebaser carries the reviewed candidate onto a moved base before QA (issue #1010).
     "rebase": 4,
     "rebaser": 4,

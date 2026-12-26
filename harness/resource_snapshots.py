@@ -64,7 +64,7 @@ _PROTOCOLS = (
 )
 _USERINFO = re.compile(r"(?<=://)[^/@\s]+@")
 _LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
-_LICENSE = re.compile(r"^(?:LICEN[CS]E|COPYING|NOTICE)", re.IGNORECASE)
+_LICENSE = re.compile(r"^(?:LICEN[CS]E|COPYING|NOTICE|CITATION(?:\.cff)?)", re.IGNORECASE)
 
 
 class ResourceSnapshotError(SkillProfileError):

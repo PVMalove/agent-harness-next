@@ -30,6 +30,7 @@ from harness.orchestration.core.constants import (
     CONTINUATION_DECISIONS,
     OPERATIONAL_REASON_CATEGORIES,
     RATE_LIMIT_RESUME_DECISIONS,
+    REVIEW_AXIS_ROLES,
 )
 from harness.orchestration.core.git_utils import _candidate_commit
 from harness.orchestration.core.utils import CoordinatorError, JsonObject, _repo
@@ -208,27 +209,42 @@ def _dod_coverage(
 def _reviews(rows: list[Row]) -> list[JsonObject]:
     results = []
     for entry, dispatch, report in rows:
-        review = report.get("review") if report is not None else None
-        if entry.get("role") != "code-review" or not isinstance(review, dict):
+        if report is None:
             continue
-        axes = {
-            axis: review[axis]
-            for axis in ("standards", "spec")
-            if isinstance(review.get(axis), dict)
-        }
-        results.append(
-            {
-                "dispatch_id": entry["dispatch_id"],
-                "candidate_commit": dispatch.get("candidate_commit"),
-                "decision": _decided(entry),
-                "severity": {
-                    axis: value.get("severity") for axis, value in axes.items()
-                },
-                "findings": sum(
-                    len(value.get("findings") or []) for value in axes.values()
-                ),
+        review = report.get("review")
+        if entry.get("role") == "code-review" and isinstance(review, dict):
+            axes = {
+                axis: review[axis]
+                for axis in ("standards", "spec")
+                if isinstance(review.get(axis), dict)
             }
-        )
+            results.append(
+                {
+                    "dispatch_id": entry["dispatch_id"],
+                    "candidate_commit": dispatch.get("candidate_commit"),
+                    "decision": _decided(entry),
+                    "severity": {
+                        axis: value.get("severity") for axis, value in axes.items()
+                    },
+                    "findings": sum(
+                        len(value.get("findings") or []) for value in axes.values()
+                    ),
+                }
+            )
+            continue
+        review_axis = report.get("review_axis")
+        if entry.get("role") in REVIEW_AXIS_ROLES and isinstance(review_axis, dict):
+            axis_name = str(review_axis.get("axis") or "")
+            results.append(
+                {
+                    "dispatch_id": entry["dispatch_id"],
+                    "candidate_commit": dispatch.get("candidate_commit"),
+                    "decision": _decided(entry),
+                    "axis": axis_name,
+                    "severity": {axis_name: review_axis.get("severity")},
+                    "findings": len(review_axis.get("findings") or []),
+                }
+            )
     return results
 
 

@@ -702,7 +702,7 @@ class RepoMapPolicyProblemTests(unittest.TestCase):
                 "(got 'reduced'; write one listed value exactly: case-sensitive, "
                 "no surrounding spaces, no synonyms)",
                 "orchestration repo_map_policy.min_tier_by_role names unknown role 'qa' "
-                "(allowed: architect, code-review, developer)",
+                "(allowed: architect, code-review, developer, review-spec, review-standards, review-unslop)",
                 "orchestration repo_map_policy.min_tier_by_role.developer must be one of: "
                 "full, minimal (got 'reduced'; write one listed value exactly: "
                 "case-sensitive, no surrounding spaces, no synonyms)",

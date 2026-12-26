@@ -230,7 +230,7 @@
     {
       "choices": [],
       "default": false,
-      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
+      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration, frontend-developer, code-review, review-standards, review-spec и review-unslop аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
@@ -1523,6 +1523,69 @@
         "repo_map_policy",
         "min_tier_by_role",
         "code-review"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.review-standards",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "review-standards"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.review-spec",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "review-spec"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.review-unslop",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "review-unslop"
       ],
       "recommendation": null,
       "type": "enum"

@@ -251,6 +251,14 @@ def _next_transition(root: Path, survey: Survey) -> JsonObject | None:
         if stage is None or batch.get("flow_state", {}).get("status") != "running":
             return None
         if action == flow_execution.FLOW_GATE_ACTION or stage.get("kind") == "gate":
+            if stage.get("gate") == "review-gate":
+                return {
+                    "command": (
+                        f"batch review-gate --batch {batch['batch_id']} "
+                        "--approved-by <actor> --approved-at <ISO-8601>"
+                    ),
+                    "reason": "a deterministic review-gate awaits evaluation over single-axis review reports",
+                }
             return {
                 "command": (
                     f"batch gate --batch {batch['batch_id']} "

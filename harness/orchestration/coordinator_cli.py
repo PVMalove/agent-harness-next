@@ -618,6 +618,17 @@ def build_parser(
     gate.add_argument("--approved-at", required=True)
     gate.add_argument("--note", default="none")
     gate.set_defaults(handler=handlers.decide_flow_gate)
+    review_gate = batch_commands.add_parser(
+        "review-gate",
+        help="deterministically evaluate the shared review-gate stage over single-axis review reports",
+    )
+    _common(review_gate)
+    review_gate.add_argument("--batch", required=True)
+    review_gate.add_argument("--approved-by", required=True)
+    review_gate.add_argument("--approved-at", required=True)
+    review_gate.add_argument("--override-warning", action="store_true", default=False)
+    review_gate.add_argument("--note", default="none")
+    review_gate.set_defaults(handler=handlers.decide_review_gate)
     batch_red_test = batch_commands.add_parser(
         "red-test",
         help="run the red_test of the pending diagnostician report of a bugfix batch in a "

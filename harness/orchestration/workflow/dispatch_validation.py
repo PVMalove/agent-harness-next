@@ -27,6 +27,7 @@ from harness.orchestration.core.constants import (
     BATCH_WRITER_ROLES,
     DEFAULT_COMMUNICATION_POLICY,
     DISPATCH_PURPOSES,
+    REVIEW_ROLES,
     batch_writer_role,
 )
 from harness.orchestration.core.git_utils import _candidate_commit, _git_is_ancestor
@@ -275,7 +276,7 @@ def _validate_identity_and_context_package(
                 package,
                 role=dispatch["role"],
                 review_focus=(
-                    dispatch["role"] == "code-review"
+                    dispatch["role"] in REVIEW_ROLES
                     and isinstance(summary, dict)
                     and summary.get("review_focus") is True
                 ),
@@ -496,7 +497,7 @@ def _validate_candidate_and_risk_binding(
 ) -> None:
     """Stage 5: validate pinned candidate commit, publish QA gate, risk assessment, and review scope."""
     candidate = dispatch.get("candidate_commit")
-    if dispatch["role"] in {"verification", "code-review", "qa"} and not isinstance(
+    if dispatch["role"] in {"verification", *REVIEW_ROLES, "qa"} and not isinstance(
         candidate, str
     ):
         raise CoordinatorError(

@@ -173,6 +173,9 @@
               },
               {
                 "$ref": "#/definitions/gateStage"
+              },
+              {
+                "$ref": "#/definitions/reviewGateStage"
               }
             ]
           }
@@ -252,6 +255,33 @@
             "$ref": "#/definitions/target"
           },
           "description": "Outcome to target; an outcome without a transition means halt."
+        },
+        "max_visits": {
+          "$ref": "#/definitions/maxVisits"
+        }
+      }
+    },
+    "reviewGateStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "gate", "on"],
+      "properties": {
+        "kind": {
+          "const": "gate"
+        },
+        "gate": {
+          "const": "review-gate"
+        },
+        "on": {
+          "type": "object",
+          "required": ["approved"],
+          "propertyNames": {
+            "enum": ["approved", "changes_requested", "changes_requested_unslop", "blocked"]
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          },
+          "description": "Deterministic review-gate outcome to target; omitted 'blocked' waits for resolution."
         },
         "max_visits": {
           "$ref": "#/definitions/maxVisits"

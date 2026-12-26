@@ -166,6 +166,9 @@
         "messaging-integration": "Writer specialised in messaging integrations.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
+        "review-spec": "Read-only single-axis Spec review of the pinned candidate commit.",
+        "review-standards": "Read-only single-axis Standards review of the pinned candidate commit.",
+        "review-unslop": "Read-only single-axis Unslop visual-craft review requiring skill:unslop and verified visual evidence.",
         "verification": "Read-only verification of a registered blocked developer candidate."
       }
     },
@@ -190,6 +193,17 @@
       "values": {
         "approved": "The human approved the gate transition.",
         "rejected": "The human rejected the gate transition."
+      }
+    },
+    "flow.review_gate_outcome": {
+      "description": "Deterministic outcome computed by the shared review-gate stage over sequential single-axis review reports.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "approved": "All applicable review axes passed cleanly on one revision with valid visual evidence.",
+        "changes_requested": "One or more review axes reported actionable findings or retry recommendation without routing to the Unslop fix profile.",
+        "changes_requested_unslop": "Actionable findings include the unslop axis and the flow defines a dedicated changes_requested_unslop transition.",
+        "blocked": "A required axis, revision match, applicability confirmation, skip justification, or trustworthy visual evidence is missing or invalid."
       }
     },
     "batch.decision": {
@@ -542,6 +556,27 @@
         "clean": "The axis was reviewed and is clean.",
         "warning": "The axis has a warning finding.",
         "blocker": "The axis has a blocking finding."
+      }
+    },
+    "review.axis": {
+      "description": "Independent axis name of a single-axis review report.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "standards": "Repository standards and smell-baseline review axis.",
+        "spec": "Task definition_of_done, prohibited_changes, and scope review axis.",
+        "unslop": "Read-only visual-craft review axis backed by pinned skill:unslop."
+      }
+    },
+    "review.visual_evidence_source": {
+      "description": "Allowed source for trustworthy browser or screenshot evidence attached to an Unslop review report.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "playwright": "Automated Playwright browser inspection or screenshot run.",
+        "browser-mcp": "Browser MCP live inspection session.",
+        "screenshot-artifact": "Verified screenshot file stored in the repository/worktree with matching SHA-256.",
+        "devtools": "Browser DevTools inspection evidence."
       }
     },
     "review.spec.criteria.status": {

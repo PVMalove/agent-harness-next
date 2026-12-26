@@ -73,6 +73,7 @@ from harness.orchestration.core.constants import (
     REPORT_FIELDS,
     REPORT_OPTIONAL_FIELDS,
     REPORT_OUTCOMES,
+    REVIEW_AXIS_ROLES,
     REVIEW_FINDING_OPTIONAL_FIELDS,
     REVIEW_FINDING_REQUIRED_FIELDS,
     SPEC_CRITERION_STATUSES,
@@ -138,6 +139,7 @@ from harness.orchestration.runtime_attestation import (
 )
 from harness.orchestration.workflow import carried_items
 from harness.orchestration.workflow import failure_domains
+from harness.orchestration.workflow import three_axis_review
 from harness.orchestration.workflow.fix_forward import FixForwardHistory
 from harness.orchestration.workflow import commit_plan as plan_rules
 from harness.orchestration.workflow import red_test
@@ -1305,9 +1307,75 @@ def _validate_spec_criteria(evidence: JsonObject, dispatch: JsonObject) -> None:
         )
 
 
+def _validate_axis_findings(axis: str, evidence: JsonObject) -> None:
+    """Validate axis severity, finding entries, and disclosure of warning/blocker findings."""
+    if evidence["severity"] not in REVIEW_SEVERITIES:
+        raise CoordinatorError(
+            f"composite review {axis} severity is invalid",
+            remedy=f"set composite review {axis} severity to a recognized value",
+        )
+    if not isinstance(evidence["findings"], list):
+        raise CoordinatorError(
+            f"composite review {axis} findings must be a list",
+            remedy=f"set composite review {axis} findings to a list",
+        )
+    highest = "none"
+    for finding in evidence["findings"]:
+        if (
+            not isinstance(finding, dict)
+            or not REVIEW_FINDING_REQUIRED_FIELDS <= set(finding)
+            or set(finding)
+            - REVIEW_FINDING_REQUIRED_FIELDS
+            - REVIEW_FINDING_OPTIONAL_FIELDS
+        ):
+            raise CoordinatorError(
+                f"composite review {axis} finding has an invalid schema",
+                remedy=f"fix the malformed composite review {axis} finding",
+            )
+        if finding["severity"] not in FINDING_SEVERITIES or not all(
+            _non_empty(finding[field]) for field in ("summary", "evidence")
+        ):
+            raise CoordinatorError(
+                f"composite review {axis} finding is invalid",
+                remedy=f"fix the invalid composite review {axis} finding",
+            )
+        if (
+            "file" in finding
+            and finding["file"] is not None
+            and not _non_empty(finding["file"])
+        ):
+            raise CoordinatorError(
+                f"composite review {axis} finding file must be a non-empty string or null",
+                remedy=f"fix the invalid composite review {axis} finding file",
+            )
+        if "line" in finding and finding["line"] is not None:
+            line = finding["line"]
+            if not isinstance(line, int) or isinstance(line, bool) or line < 1:
+                raise CoordinatorError(
+                    f"composite review {axis} finding line must be a positive integer or null",
+                    remedy=f"fix the invalid composite review {axis} finding line",
+                )
+        if finding["severity"] == "blocker":
+            highest = "blocker"
+        elif finding["severity"] == "warning" and highest == "none":
+            highest = "warning"
+    if highest == "blocker" and evidence["severity"] != "blocker":
+        raise CoordinatorError(
+            f"composite review {axis} hides a blocker finding",
+            remedy=f"composite review {axis} must disclose every blocker finding, not hide it",
+        )
+    if highest == "warning" and evidence["severity"] in {"none", "clean"}:
+        raise CoordinatorError(
+            f"composite review {axis} hides a warning finding",
+            remedy=f"composite review {axis} must disclose every warning finding, not hide it",
+        )
+
+
 def _validate_review(
     review: object, dispatch: JsonObject, *, completed: bool = True
 ) -> None:
+    if isinstance(review, dict):
+        three_axis_review.reject_aggregate_scores(review, "composite review")
     # ``carried_items`` (issue #499) is optional: the review's account of the brief's carried items.
     if not isinstance(review, dict) or set(review) - {
         "carried_items",
@@ -1359,6 +1427,7 @@ def _validate_review(
                 f"composite review {axis} evidence has an invalid schema",
                 remedy=f"resubmit composite review {axis} evidence with a valid schema",
             )
+        three_axis_review.reject_aggregate_scores(evidence, f"composite review {axis}")
         if inherited:
             if evidence["severity"] != "clean" or evidence["findings"] != []:
                 raise CoordinatorError(
@@ -1373,66 +1442,7 @@ def _validate_review(
             for field in ("risks", "blockers"):
                 validate_evidence(evidence[field], f"composite review {axis} {field}")
             continue
-        if evidence["severity"] not in REVIEW_SEVERITIES:
-            raise CoordinatorError(
-                f"composite review {axis} severity is invalid",
-                remedy=f"set composite review {axis} severity to a recognized value",
-            )
-        if not isinstance(evidence["findings"], list):
-            raise CoordinatorError(
-                f"composite review {axis} findings must be a list",
-                remedy=f"set composite review {axis} findings to a list",
-            )
-        highest = "none"
-        for finding in evidence["findings"]:
-            if (
-                not isinstance(finding, dict)
-                or not REVIEW_FINDING_REQUIRED_FIELDS <= set(finding)
-                or set(finding)
-                - REVIEW_FINDING_REQUIRED_FIELDS
-                - REVIEW_FINDING_OPTIONAL_FIELDS
-            ):
-                raise CoordinatorError(
-                    f"composite review {axis} finding has an invalid schema",
-                    remedy=f"fix the malformed composite review {axis} finding",
-                )
-            if finding["severity"] not in FINDING_SEVERITIES or not all(
-                _non_empty(finding[field]) for field in ("summary", "evidence")
-            ):
-                raise CoordinatorError(
-                    f"composite review {axis} finding is invalid",
-                    remedy=f"fix the invalid composite review {axis} finding",
-                )
-            if (
-                "file" in finding
-                and finding["file"] is not None
-                and not _non_empty(finding["file"])
-            ):
-                raise CoordinatorError(
-                    f"composite review {axis} finding file must be a non-empty string or null",
-                    remedy=f"fix the invalid composite review {axis} finding file",
-                )
-            if "line" in finding and finding["line"] is not None:
-                line = finding["line"]
-                if not isinstance(line, int) or isinstance(line, bool) or line < 1:
-                    raise CoordinatorError(
-                        f"composite review {axis} finding line must be a positive integer or null",
-                        remedy=f"fix the invalid composite review {axis} finding line",
-                    )
-            if finding["severity"] == "blocker":
-                highest = "blocker"
-            elif finding["severity"] == "warning" and highest == "none":
-                highest = "warning"
-        if highest == "blocker" and evidence["severity"] != "blocker":
-            raise CoordinatorError(
-                f"composite review {axis} hides a blocker finding",
-                remedy=f"composite review {axis} must disclose every blocker finding, not hide it",
-            )
-        if highest == "warning" and evidence["severity"] in {"none", "clean"}:
-            raise CoordinatorError(
-                f"composite review {axis} hides a warning finding",
-                remedy=f"composite review {axis} must disclose every warning finding, not hide it",
-            )
+        _validate_axis_findings(axis, evidence)
         for field in ("risks", "blockers"):
             validate_evidence(evidence[field], f"composite review {axis} {field}")
         if has_criteria:
@@ -2184,6 +2194,26 @@ def _validate_report(
             "only the code-review role may submit composite review evidence",
             remedy="only the code-review role may submit composite review evidence",
         )
+    if role.get("name") in REVIEW_AXIS_ROLES:
+        worktree_path = (
+            Path(dispatch["worktree"])
+            if isinstance(dispatch.get("worktree"), str)
+            else repo
+        )
+        three_axis_review.validate_single_axis_report(
+            report.get("review_axis"),
+            dispatch,
+            completed=report.get("outcome") == "completed",
+            worktree=worktree_path,
+            findings_validator=_validate_axis_findings,
+            spec_criteria_validator=_validate_spec_criteria,
+            evidence_validator=validate_evidence,
+        )
+    elif "review_axis" in report:
+        raise CoordinatorError(
+            f"only {', '.join(REVIEW_AXIS_ROLES)} roles may submit review_axis evidence",
+            remedy=f"omit review_axis for role {role.get('name')!r}",
+        )
 
 
 def _validate_report_in_batch(
@@ -2322,6 +2352,34 @@ def _report_markdown(
                 lines.append(
                     f"  - [{finding['severity']}] {finding['summary']}: {finding['evidence']}"
                 )
+    review_axis = report.get("review_axis")
+    if isinstance(review_axis, dict):
+        axis_title = str(review_axis["axis"]).title()
+        lines.extend(
+            [
+                f"- Review axis: {review_axis['axis']}",
+                f"- Review candidate commit: {review_axis['candidate_commit']}",
+                f"- Review scope: {', '.join(review_axis['scope']) or 'none'}",
+                f"- Review {axis_title} severity: {review_axis['severity']}",
+                f"- Review {axis_title} findings: {len(review_axis['findings'])}",
+                f"- Review {axis_title} risks: {evidence_text(review_axis['risks'])}",
+                f"- Review {axis_title} blockers: {evidence_text(review_axis['blockers'])}",
+            ]
+        )
+        if "applicability" in review_axis and isinstance(review_axis["applicability"], dict):
+            app = review_axis["applicability"]
+            lines.append(
+                f"- Review {axis_title} applicability: suggested={app['suggested']}, "
+                f"confirmed={app['confirmed']}, skip_justification={app['skip_justification'] or 'none'}"
+            )
+        if "visual_evidence" in review_axis and isinstance(review_axis["visual_evidence"], list):
+            lines.append(
+                f"- Review {axis_title} visual evidence entries: {len(review_axis['visual_evidence'])}"
+            )
+        for finding in review_axis["findings"]:
+            lines.append(
+                f"  - [{finding['severity']}] {finding['summary']}: {finding['evidence']}"
+            )
     lines.append("")
     return "\n".join(lines)
 

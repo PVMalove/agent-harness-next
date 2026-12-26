@@ -49,6 +49,7 @@ from harness.orchestration.core.config import (
 from harness.orchestration.core.constants import (
     LIVE_DISPATCH_STATES,
     REVIEW_CONTEXT_PREFIX,
+    REVIEW_ROLES,
     ROLE_TRANSPORTS,
     RUNTIME_PATH_PREFIXES,
 )
@@ -714,7 +715,7 @@ def _select_checkout(
             flow_execution.verify_clean_worktree(
                 repo, expected_wt, expected_commit=dispatch["candidate_commit"]
             )
-        if dispatch["role"] == "code-review":
+        if dispatch["role"] in REVIEW_ROLES:
             _validate_checkout(
                 expected_wt,
                 dispatch["candidate_commit"],

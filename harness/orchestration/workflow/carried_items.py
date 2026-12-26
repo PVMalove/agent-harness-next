@@ -584,6 +584,17 @@ def brief_section(root: Path, batch: JsonObject, role: str, purpose: str) -> Jso
         ]
         if findings:
             section[COORDINATOR_FINDING] = findings
+    if role in BATCH_WRITER_ROLES:
+        flow_state = batch.get("flow_state")
+        gate_findings = (
+            flow_state.get("review_gate_findings")
+            if isinstance(flow_state, dict)
+            else None
+        )
+        if isinstance(gate_findings, list) and gate_findings:
+            existing = list(section.get(REVIEW_FINDING, []))
+            existing.extend(dict(item) for item in gate_findings if isinstance(item, dict))
+            section[REVIEW_FINDING] = existing
     incomplete = [
         *_narrowed_items(root, batch, role),
         *open_incomplete_items(

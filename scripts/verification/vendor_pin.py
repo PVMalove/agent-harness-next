@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 
 from scripts.verification.paths import CAPABILITIES, ROOT
@@ -12,6 +13,9 @@ VENDOR_MANIFEST_DIR = ROOT / "third_party" / "mattpocock-skills"
 VENDOR_SNAPSHOT = ROOT / "skills" / "vendor" / "mattpocock"
 MWG_MANIFEST_DIR = ROOT / "third_party" / "modern-web-guidance"
 MWG_ADAPTER_PIN = ROOT / "harness" / "adapters" / "modern_web_guidance_pin.json"
+UNSLOP_MANIFEST_DIR = ROOT / "third_party" / "unslop"
+UNSLOP_ADAPTER_PIN = ROOT / "harness" / "adapters" / "unslop_pin.json"
+_HEX_COMMIT_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
 def _manifest_skills() -> list[str]:
@@ -75,6 +79,41 @@ def check_modern_web_guidance_pin() -> None:
         )
 
 
+def check_unslop_pin() -> None:
+    """Проверить закрепление upstream Unslop: файлы, паритет PIN.json, commit SHA, SHA-256 и attribution."""
+    for name in ("UPSTREAM.lock", "PIN.json", "LICENSE", "CITATION.cff"):
+        if not (UNSLOP_MANIFEST_DIR / name).is_file():
+            sys.exit(f"unslop pin file missing: {name}")
+    if not UNSLOP_ADAPTER_PIN.is_file():
+        sys.exit("unslop_pin.json is missing under harness/adapters/")
+    pin_bytes = (UNSLOP_MANIFEST_DIR / "PIN.json").read_bytes()
+    if UNSLOP_ADAPTER_PIN.read_bytes() != pin_bytes:
+        sys.exit(
+            "harness/adapters/unslop_pin.json drifted from third_party/unslop/PIN.json"
+        )
+    pin = json.loads(pin_bytes.decode("utf-8"))
+    git_meta = pin.get("git")
+    commit = git_meta.get("commit") if isinstance(git_meta, dict) else None
+    if not isinstance(commit, str) or not _HEX_COMMIT_RE.fullmatch(commit):
+        sys.exit(f"unslop git.commit must be a full 40- or 64-char lowercase hex SHA: {commit!r}")
+    for filename, key in (("LICENSE", "license_sha256"), ("CITATION.cff", "citation_sha256")):
+        expected_sha = pin.get(key)
+        actual_sha = hashlib.sha256(
+            (UNSLOP_MANIFEST_DIR / filename).read_bytes()
+        ).hexdigest()
+        if actual_sha != expected_sha:
+            sys.exit(
+                f"unslop {filename} checksum mismatch: expected={expected_sha} actual={actual_sha}"
+            )
+    attribution = pin.get("attribution")
+    required_attribution = ("author", "alias", "url", "repository", "citation_file")
+    if not isinstance(attribution, dict) or any(
+        not isinstance(attribution.get(field), str) or not attribution[field].strip()
+        for field in required_attribution
+    ):
+        sys.exit("unslop attribution metadata is missing or contains empty fields")
+
+
 def check_vendor_pin() -> None:
     """Проверить манифест, число скиллов и SHA-256 каждого файла вендорного snapshot."""
     expected = _manifest_skills()
@@ -85,3 +124,4 @@ def check_vendor_pin() -> None:
         )
     _check_checksums()
     check_modern_web_guidance_pin()
+    check_unslop_pin()

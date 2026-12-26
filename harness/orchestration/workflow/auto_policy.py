@@ -1497,6 +1497,64 @@ def pending_stop(
         return None
 
 
+def run_review_gate_if_ready(
+    repo: Path,
+    root: Path,
+    config: JsonObject,
+    batch: JsonObject,
+    *,
+    moment: str | None = None,
+) -> JsonObject | None:
+    """Deterministically evaluate and advance a flow batch positioned at `review-gate`.
+
+    Never passes `override_warning`. If the gate outcome is `blocked`, records the `flow.blocked`
+    auto-stop so the automatic path pauses for human resolution.
+    """
+    from harness.orchestration.workflow import flow_execution, three_axis_review
+
+    if not flow_execution.has_flow(batch):
+        return None
+    state = batch.get("flow_state")
+    stage = flow_execution.current_stage(batch)
+    if (
+        not isinstance(state, dict)
+        or state.get("status") != "running"
+        or not isinstance(stage, dict)
+        or stage.get("kind") != "gate"
+        or stage.get("gate") != "review-gate"
+    ):
+        return None
+    timestamp = moment or utils._now()
+    result = three_axis_review.apply_review_gate_decision(
+        repo,
+        root,
+        batch,
+        approved_by=approvals.AUTO_APPROVER,
+        approved_at=timestamp,
+        override_warning=False,
+        note="automatic deterministic review-gate evaluation",
+        identity_kind="policy",
+    )
+    if result["outcome"] == "blocked":
+        record_stop(
+            repo,
+            root,
+            config,
+            batch,
+            Stop(
+                "no-automatic-route",
+                "flow.blocked",
+                {
+                    "halt_reason": result.get("halt_reason") or "blocked_awaiting_resolution",
+                    "blocking_reasons": list(result.get("blocking_reasons") or []),
+                },
+            ),
+            detected_by="batch auto-decide",
+            moment=timestamp,
+        )
+    return result
+
+
 def derive_stop(
     repo: Path, root: Path, config: JsonObject, batch: JsonObject
 ) -> Stop | None:

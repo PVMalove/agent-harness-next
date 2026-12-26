@@ -218,7 +218,7 @@ def test_validate_config_still_rejects_a_malformed_resource_list(
         pytest.param(
             lambda c: _stages(c)["approve"].update(gate="auto-approval"),
             "flows.standard.stages.approve.gate: unknown gate 'auto-approval' "
-            "(allowed: human-approval)",
+            "(allowed: human-approval, review-gate)",
             id="unknown-gate",
         ),
         pytest.param(
@@ -274,7 +274,7 @@ def test_validate_config_rejects_each_invalid_rule(change, expected: str) -> Non
         pytest.param(
             lambda c: _stages(c)["approve"].update(gate=["human-approval"]),
             'flows.standard.stages.approve.gate: unknown gate ["human-approval"] '
-            "(allowed: human-approval)",
+            "(allowed: human-approval, review-gate)",
             id="gate",
         ),
         pytest.param(
@@ -529,12 +529,15 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
     assert sources["git"]["properties"]["commit"]["pattern"] == flows.COMMIT_PATTERN.pattern
     assert sources["installed"]["properties"]["name"]["$ref"] == "#/definitions/name"
     assert "minItems" not in definitions["profile"]["properties"]["resources"]
-    assert set(definitions["gateStage"]["properties"]["gate"]["enum"]) == flows.GATES
+    assert {definitions["gateStage"]["properties"]["gate"]["enum"][0], definitions["reviewGateStage"]["properties"]["gate"]["const"]} == flows.GATES
     assert set(definitions["roleStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(
         flows.ROLE_OUTCOMES
     )
     assert set(definitions["gateStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(
         flows.GATE_OUTCOMES
+    )
+    assert set(definitions["reviewGateStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(
+        flows.REVIEW_GATE_OUTCOMES
     )
     assert set(definitions["roleStage"]["properties"]) == flows.ROLE_STAGE_KEYS
     assert set(definitions["roleStage"]["properties"]["purpose"]["enum"]) == flows.STAGE_PURPOSES

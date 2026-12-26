@@ -691,6 +691,13 @@ def require_dispatch_allowed(
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
     if stage.get("kind") == "gate":
+        gate_name = stage.get("gate")
+        if gate_name == "review-gate":
+            raise CoordinatorError(
+                f"current flow stage '{stage_id}' is a deterministic review-gate, not a role dispatch",
+                remedy=f"evaluate it with: coordinator.py batch review-gate --batch {batch.get('batch_id')} "
+                "--approved-by <actor> --approved-at <ISO-8601>",
+            )
         raise CoordinatorError(
             f"current flow stage '{stage_id}' is a human-approval gate, not a role dispatch",
             remedy=f"resolve it with: coordinator.py batch gate --batch {batch.get('batch_id')} "
@@ -1130,6 +1137,8 @@ def bind_candidate(
             batch, reason=reason, superseded_at=superseded_at
         )
         state["candidate_commit"] = commit_sha
+        if "review_gate_findings" in state:
+            state["review_gate_findings"] = []
     return superseded_ids
 
 
@@ -1438,6 +1447,8 @@ def auto_stop_for_flow(
     if state.get("status") == "running":
         stage = current_stage(batch)
         if stage is not None and stage.get("kind") == "gate":
+            if stage.get("gate") == "review-gate":
+                return None
             return (
                 "no-automatic-route",
                 "flow.human-approval",
@@ -1473,6 +1484,38 @@ def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
     }
     if status == "running" and stage is not None and stage.get("kind") == "gate":
         gate_name = str(stage.get("gate", "human-approval"))
+        if gate_name == "review-gate":
+            return {
+                "batch_id": batch_id,
+                "ticket": batch.get("ticket"),
+                "action": FLOW_GATE_ACTION,
+                "flow_name": contract.get("flow_name"),
+                "stage_id": stage_id,
+                "visit": visit,
+                "gate": {
+                    "kind": "review-gate",
+                    "name": gate_name,
+                    "stage_id": stage_id,
+                    "visit": visit,
+                },
+                "branch": batch.get("branch"),
+                "worktree": batch.get("worktree"),
+                "base_sha": batch.get("base_commit"),
+                "snapshot_sha": candidate or batch.get("base_commit"),
+                "candidate_sha": candidate,
+                "changed_files": [],
+                "checks": [],
+                "risks": {"status": "none", "details": ""},
+                "blockers": {"status": "none", "details": ""},
+                "run_context": run_context,
+                "needs_attention": bool(batch.get("needs_attention", False)),
+                "approval_reason": f"deterministic review-gate '{stage_id}' awaits evaluation",
+                "next_command": (
+                    f"coordinator.py batch review-gate --batch {batch_id} "
+                    "--approved-by <actor> --approved-at <ISO-8601>"
+                ),
+                "options": list(flows.REVIEW_GATE_OUTCOMES),
+            }
         return {
             "batch_id": batch_id,
             "ticket": batch.get("ticket"),
@@ -1590,6 +1633,12 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
             raise CoordinatorError(
                 f"current flow stage {stage_id!r} is not a human-approval gate",
                 remedy="dispatch and decide the active role stage before calling batch gate",
+            )
+        if stage.get("gate") == "review-gate":
+            raise CoordinatorError(
+                f"current flow stage {stage_id!r} is a deterministic review-gate, not a human-approval gate",
+                remedy=f"evaluate it with: coordinator.py batch review-gate --batch {batch.get('batch_id')} "
+                "--approved-by <actor> --approved-at <ISO-8601>",
             )
         open_entries = [
             item

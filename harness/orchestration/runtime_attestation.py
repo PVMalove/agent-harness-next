@@ -14,6 +14,7 @@ from ..errors import HarnessError
 from ..fmea.ids import FmeaId
 from .core.constants import (
     ISSUE_WORKTREE_WRITER_ROLES as ISSUE_WORKTREE_WRITER_ROLES,
+    REVIEW_ROLES,
     WORKER_ROLES_REQUIRING_ISSUE_WORKTREE as WORKER_ROLES_REQUIRING_ISSUE_WORKTREE,
 )
 
@@ -190,7 +191,7 @@ def attest(repo: Path, dispatch: Mapping[str, object], worktree: str) -> dict[st
                 "runtime worktree HEAD is not reachable from the immutable issue branch",
                 remedy=f"rebase or merge {expected_branch!r} so commit {head} is reachable from it, or dispatch from a worktree that is",
             )
-    elif role in {"verification", "code-review"}:
+    elif role in {"verification", *REVIEW_ROLES}:
         candidate = dispatch.get("candidate_commit")
         if head != candidate:
             raise AttestationError(

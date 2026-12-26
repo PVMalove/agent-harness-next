@@ -202,11 +202,14 @@ Array elements are non-empty strings; glob matching is case-sensitive. The manag
 | `repo_map_policy.min_tier_by_role.architect` | `full` or `minimal`: overrides the global minimum for architect. When omitted, uses `min_tier` if set. |
 | `repo_map_policy.min_tier_by_role.developer` | The same override for developer. |
 | `repo_map_policy.min_tier_by_role.code-review` | The same override for code-review. |
+| `repo_map_policy.min_tier_by_role.review-standards` | `full` or `minimal`: overrides the global minimum for review-standards. When omitted, uses `min_tier` if set. |
+| `repo_map_policy.min_tier_by_role.review-spec` | `full` or `minimal`: overrides the global minimum for review-spec. When omitted, uses `min_tier` if set. |
+| `repo_map_policy.min_tier_by_role.review-unslop` | `full` or `minimal`: overrides the global minimum for review-unslop. When omitted, uses `min_tier` if set. |
 | `repo_map_policy.parser_bundle_registry_paths` | Array of non-empty strings, default `[]`: additional local bundle search directories; relative paths resolve from the repository. The built-in local registry is searched first. |
 | `repo_map_policy.parser_bundle_timeout_seconds` | Integer ≥ 1, default `30`: parser subprocess timeout in seconds. |
 | `repo_map_policy.parser_bundle_max_output_bytes` | Integer ≥ 1, default `10000000`: parser subprocess output limit in bytes. |
 
-Only the three listed roles are allowed in `repo_map_policy.min_tier_by_role`. Other roles use
+Only the six listed roles are allowed in `repo_map_policy.min_tier_by_role`. Other roles use
 the global minimum, or have no tier gate if it is absent. `tier: full` alone does not guarantee
 full parsing; `min_tier: full` blocks dispatch with a degraded map. Do not lower this minimum
 automatically to bypass an error. Bundle lock and hashes are verified; dispatch does not install

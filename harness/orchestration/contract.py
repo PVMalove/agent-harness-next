@@ -32,6 +32,8 @@ from .core.constants import (
     DEFAULT_RETRY_POLICY,
     EXPECTED_FILES_SOURCE,
     MAX_LEASE_TTL_SECONDS,
+    REVIEW_AXIS_ROLES,
+    REVIEW_ROLES,
     SENSITIVE_KEY,
     VERIFICATION_STAGE_KINDS,
 )
@@ -1128,14 +1130,14 @@ def _policy_problem(
 
 
 REPO_MAP_TIER_ORDER = ("minimal", "full")
-REPO_MAP_POLICY_ROLES = ("architect", "developer", "code-review")
+REPO_MAP_POLICY_ROLES = ("architect", "developer", "code-review", *REVIEW_AXIS_ROLES)
 # Work roles that own no verification gate: the architect runs only decision-specific checks
 # (roles/architect.md), so it must never receive the batch's full QA suite in its brief. The
 # diagnostician's full suite would fail on its own red test (roles/diagnostician.md).
 NO_GATE_WORK_ROLES = frozenset({"architect", "diagnostician"})
 # Work roles with a focused verification list of their own (``role_verification_commands``): they
 # never receive the full QA gate.
-FOCUSED_GATE_WORK_ROLES = frozenset({"developer", "rebaser", "code-review"})
+FOCUSED_GATE_WORK_ROLES = frozenset({"developer", "rebaser", *REVIEW_ROLES})
 
 
 def role_verification_commands(
@@ -1155,7 +1157,7 @@ def role_verification_commands(
     if role in {"developer", "rebaser"}:
         # The rebaser adds no behaviour: the developer's focused proof is enough (ADR 0034).
         return source.get("developer_verification_commands", fallback)
-    if role == "code-review":
+    if role in REVIEW_ROLES:
         return source.get("review_verification_commands", fallback)
     return fallback
 
@@ -1175,7 +1177,11 @@ def qa_gate_commands(source: Mapping[str, object]) -> object:
 
 
 # The field of a verification profile that holds the commands of each work role.
-PROFILE_FIELD_BY_ROLE = {"developer": "developer", "code-review": "review"}
+PROFILE_FIELD_BY_ROLE = {
+    "developer": "developer",
+    "code-review": "review",
+    **dict.fromkeys(REVIEW_AXIS_ROLES, "review"),
+}
 
 
 def accepted_verification_commands(

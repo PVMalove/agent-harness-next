@@ -17,14 +17,21 @@ from harness.orchestration.contract import (
     parse_resource_dependency,
     role_required_resources,
 )
-from harness.orchestration.core.constants import BATCH_WRITER_ROLES
+from harness.orchestration.core.constants import BATCH_WRITER_ROLES, REVIEW_AXIS_ROLES
 
 UNENFORCED_RESTRICTION_FIELDS = frozenset(
     {"code", "restriction", "runtime", "transport", "reason"}
 )
 
 STANDARD_CONTEXT_PACKAGE_ROLES = frozenset(
-    {"architect", "diagnostician", *BATCH_WRITER_ROLES, "verification", "code-review"}
+    {
+        "architect",
+        "diagnostician",
+        *BATCH_WRITER_ROLES,
+        "verification",
+        "code-review",
+        *REVIEW_AXIS_ROLES,
+    }
 )
 
 
