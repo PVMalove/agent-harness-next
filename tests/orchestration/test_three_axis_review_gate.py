@@ -739,6 +739,15 @@ def test_unslop_fix_profile_fail_closed_and_prompt_instruction(tmp_path: Path, m
     assert "design system" in prompt_with_unslop.lower()
     assert "skill:unslop" not in prompt_without_unslop
 
+    assert worker_common.unslop_skill_links(
+        {
+            ".claude\\skills\\unslop/": "skills/unslop",
+            ".agents/skills/unslop/": "skills/unslop",
+            ".claude/skills/modern-web-guidance": "skills/modern-web-guidance",
+        }
+    ) == [".claude\\skills\\unslop/", ".agents/skills/unslop/"]
+    assert worker_common.unslop_skill_links(None) == []
+
 
 def test_review_gate_supersedes_rejected_round_and_blocks_stale_or_forged_evidence(
     tmp_path: Path,

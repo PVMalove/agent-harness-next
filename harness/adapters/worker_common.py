@@ -203,21 +203,30 @@ UNSLOP_FIX_INSTRUCTION = (
 )
 
 
+UNSLOP_SKILL_LINK_PATHS: frozenset[str] = frozenset(
+    {".claude/skills/unslop", ".agents/skills/unslop"}
+)
+
+
+def unslop_skill_links(links: object) -> list[str]:
+    """Return link keys that target the pinned skill:unslop directory."""
+    if not isinstance(links, Mapping):
+        return []
+    return [
+        rel
+        for rel in links
+        if isinstance(rel, str)
+        and rel.replace("\\", "/").rstrip("/") in UNSLOP_SKILL_LINK_PATHS
+    ]
+
+
 def unslop_fix_instruction(brief: Mapping[str, object]) -> str:
     """Return the Unslop fix-profile instruction iff a frontend-developer stage links skill:unslop."""
     if brief.get("role") != "frontend-developer":
         return ""
     flow_stage = brief.get("flow_stage")
     links = flow_stage.get("links") if isinstance(flow_stage, Mapping) else None
-    if not isinstance(links, Mapping):
-        return ""
-    has_unslop = any(
-        isinstance(rel, str)
-        and rel.replace("\\", "/").rstrip("/")
-        in {".claude/skills/unslop", ".agents/skills/unslop"}
-        for rel in links
-    )
-    return UNSLOP_FIX_INSTRUCTION if has_unslop else ""
+    return UNSLOP_FIX_INSTRUCTION if unslop_skill_links(links) else ""
 
 
 def build_worker_prompt(

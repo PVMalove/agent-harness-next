@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from harness import builtin_flows, flows, resource_snapshots, worktree_profiles
+from harness.adapters import worker_common
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import (
@@ -932,31 +933,22 @@ def apply_stage_profile(
                 links=cast(Mapping[str, str], flow_stage["links"]),
                 flows_sha256=flows_sha256,
             )
-            links_map = flow_stage.get("links")
-            if isinstance(links_map, dict):
-                unslop_links = [
-                    rel
-                    for rel in links_map
-                    if isinstance(rel, str)
-                    and rel.replace("\\", "/").rstrip("/")
-                    in {".claude/skills/unslop", ".agents/skills/unslop"}
-                ]
-                for rel in unslop_links:
-                    skill_file = worktree / rel / "SKILL.md"
-                    try:
-                        content = skill_file.read_text(encoding="utf-8")
-                    except OSError as exc:
-                        raise CoordinatorError(
-                            f"flow stage '{flow_stage.get('stage_id', 'stage')}' requires "
-                            f"skill:unslop, but '{rel}/SKILL.md' is missing or unreadable: {exc}",
-                            remedy="restore the pinned unslop skill snapshot before launching this stage",
-                        ) from exc
-                    if not content.strip():
-                        raise CoordinatorError(
-                            f"flow stage '{flow_stage.get('stage_id', 'stage')}' requires "
-                            f"skill:unslop, but '{rel}/SKILL.md' is empty",
-                            remedy="restore the pinned unslop skill snapshot before launching this stage",
-                        )
+            for rel in worker_common.unslop_skill_links(flow_stage.get("links")):
+                skill_file = worktree / rel / "SKILL.md"
+                try:
+                    content = skill_file.read_text(encoding="utf-8")
+                except OSError as exc:
+                    raise CoordinatorError(
+                        f"flow stage '{flow_stage.get('stage_id', 'stage')}' requires "
+                        f"skill:unslop, but '{rel}/SKILL.md' is missing or unreadable: {exc}",
+                        remedy="restore the pinned unslop skill snapshot before launching this stage",
+                    ) from exc
+                if not content.strip():
+                    raise CoordinatorError(
+                        f"flow stage '{flow_stage.get('stage_id', 'stage')}' requires "
+                        f"skill:unslop, but '{rel}/SKILL.md' is empty",
+                        remedy="restore the pinned unslop skill snapshot before launching this stage",
+                    )
             deps = flow_stage.get("required_resources")
             if isinstance(deps, list) and deps:
                 _verify_stage_dependencies_in_snapshot(
