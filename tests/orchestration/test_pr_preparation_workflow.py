@@ -479,3 +479,57 @@ def test_updated_pr_preparation_on_same_sha_requires_new_confirmation(
 
     with pytest.raises(CoordinatorError, match="confirmation"):
         pr_preparation.pr_handoff(_handoff_args(repo, root))
+
+
+def test_is_pr_confirmation_gate_requires_reachability_without_write_stage(
+    tmp_path: Path,
+) -> None:
+    repo, wt, head = _init_repo_with_worktree(tmp_path)
+    _, batch, _, _ = _seed_batch(repo, wt, head, with_pr_evidence=True)
+    contract = batch["flow_contract"]
+    assert isinstance(contract, dict)
+    stages = contract["stages"]
+    assert isinstance(stages, dict)
+    roles = contract["roles"]
+    assert isinstance(roles, dict)
+
+    # Add an earlier human-approval gate (before pr_prep), a read-only stage after pr_prep,
+    # and a later human-approval gate separated from pr_prep by a write stage.
+    stages["design_gate"] = {
+        "kind": "gate",
+        "gate": "human-approval",
+        "on": {"approved": "pr_prep", "rejected": "halt"},
+    }
+    stages["pr_prep"]["on"] = {"completed": "style_review"}
+    stages["style_review"] = {
+        "kind": "role",
+        "role": "review-standards",
+        "on": {"completed": "pr_confirm"},
+    }
+    stages["pr_confirm"]["on"] = {"approved": "followup_dev", "rejected": "halt"}
+    stages["followup_dev"] = {
+        "kind": "role",
+        "role": "developer",
+        "on": {"completed": "deploy_gate"},
+    }
+    stages["deploy_gate"] = {
+        "kind": "gate",
+        "gate": "human-approval",
+        "on": {"approved": "end", "rejected": "halt"},
+    }
+    # Deliberately omit manifest mode for review-standards to verify shared fallback.
+    roles["review-standards"] = {
+        "manifest": {"name": "review-standards"},
+        "manifest_sha256": "4" * 64,
+        "source": "builtin",
+    }
+
+    # Unreachable earlier gate must NOT be treated as PR confirmation even when
+    # delivery_evidence already contains an accepted pr-preparation entry.
+    assert pr_preparation.is_pr_confirmation_gate(batch, "design_gate") is False
+    # Reachable via read-only review-standards stage (without manifest mode) IS PR confirmation.
+    assert pr_preparation.is_pr_confirmation_gate(batch, "pr_confirm") is True
+    # Gate separated by a write stage (followup_dev) must NOT be PR confirmation.
+    assert pr_preparation.is_pr_confirmation_gate(batch, "deploy_gate") is False
+    assert pr_preparation._is_write_role_stage(batch, stages["style_review"]) is False
+    assert pr_preparation._is_write_role_stage(batch, stages["followup_dev"]) is True

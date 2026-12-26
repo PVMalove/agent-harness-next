@@ -843,7 +843,6 @@ def test_project_role_validates_required_resources_and_kind(tmp_path: Path) -> N
     (tmp_path / flows.CONFIG_REL).write_text(json.dumps(cfg), encoding="utf-8")
     assert flows.check(tmp_path) == []
 
-
     # Missing profile on stage with required_resources
     no_prof = json.loads(json.dumps(cfg))
     del no_prof["flows"]["main"]["stages"]["audit"]["profile"]

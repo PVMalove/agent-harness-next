@@ -408,14 +408,9 @@ def _is_write_role_stage(batch: Mapping[str, object], stage: Mapping[str, object
     role_name = stage.get("role")
     if not isinstance(role_name, str):
         return False
-    contract = batch.get("flow_contract")
-    roles = contract.get("roles") if isinstance(contract, Mapping) else None
-    entry = roles.get(role_name) if isinstance(roles, Mapping) else None
-    manifest = entry.get("manifest") if isinstance(entry, Mapping) else None
-    mode = manifest.get("mode") if isinstance(manifest, Mapping) else None
-    if isinstance(mode, str):
-        return mode == "write"
-    return role_name not in {"architect", "code-review", "review-standards", "review-spec", "review-unslop", "qa", "verification", PR_PREPARATION_ROLE}
+    from harness.orchestration.workflow import flow_execution
+
+    return flow_execution._role_mode(batch, role_name) == "write"
 
 
 def is_pr_confirmation_gate(batch: Mapping[str, object], stage_id: str | None) -> bool:
@@ -431,8 +426,6 @@ def is_pr_confirmation_gate(batch: Mapping[str, object], stage_id: str | None) -
         or stage.get("gate") != "human-approval"
     ):
         return False
-    if _latest_pr_preparation_entry(batch) is not None:
-        return True
     assert isinstance(stages, Mapping)
     prep_ids = [
         sid
