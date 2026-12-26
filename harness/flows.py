@@ -33,9 +33,16 @@ TOP_LEVEL_KEYS = frozenset(
     {"$schema", "version", "default_flow", "resources", "profiles", "flows"}
 )
 RESOURCE_KINDS = frozenset({"skill", "rule", "agent"})
-GATES = frozenset({"human-approval"})
+GATES = frozenset({"human-approval", "review-gate"})
 ROLE_OUTCOMES = ("completed", "changes_requested", "blocked", "failed")
 GATE_OUTCOMES = ("approved", "rejected")
+REVIEW_GATE_OUTCOMES = (
+    "approved",
+    "changes_requested",
+    "changes_requested_unslop",
+    "blocked",
+)
+REVIEW_AXIS_ROLES = ("review-standards", "review-spec", "review-unslop")
 SUCCESS_OUTCOME = {"role": "completed", "gate": "approved"}
 TERMINALS = frozenset({"end", "halt"})
 FLOW_KEYS = frozenset({"start", "stages"})
@@ -310,7 +317,11 @@ def _validate_stage(
     transitions = stage.get("on", {})
     if not isinstance(transitions, dict):
         return [*problems, f"{where}.on: must be an object"], [], has_limit
-    allowed = _OUTCOMES[kind]
+    allowed = (
+        REVIEW_GATE_OUTCOMES
+        if kind == "gate" and stage.get("gate") == "review-gate"
+        else _OUTCOMES[kind]
+    )
     targets: list[str] = []
     for outcome, target in transitions.items():
         if outcome not in allowed:
@@ -402,6 +413,31 @@ def _validate_flow(
         for stage_id in stages
         if stage_id not in limited and stage_id in _reachable(stage_id, edges)
     )
+    review_gates = [
+        (stage_id, stage)
+        for stage_id, stage in stages.items()
+        if stage.get("kind") == "gate" and stage.get("gate") == "review-gate"
+    ]
+    if review_gates:
+        stage_roles = {
+            stage.get("role")
+            for stage in stages.values()
+            if stage.get("kind") == "role" and isinstance(stage.get("role"), str)
+        }
+        has_any_axis = bool(stage_roles & set(REVIEW_AXIS_ROLES))
+        has_unslop = "review-unslop" in stage_roles
+        for gate_id, gate_stage in review_gates:
+            if not has_any_axis:
+                problems.append(
+                    f"{where}.stages.{gate_id}: review-gate requires at least one "
+                    f"role stage from {', '.join(REVIEW_AXIS_ROLES)}"
+                )
+            gate_on = gate_stage.get("on")
+            if isinstance(gate_on, dict) and "changes_requested_unslop" in gate_on and not has_unslop:
+                problems.append(
+                    f"{where}.stages.{gate_id}.on.changes_requested_unslop: "
+                    "requires a review-unslop stage in the flow"
+                )
     return problems
 
 

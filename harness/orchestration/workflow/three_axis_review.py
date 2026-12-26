@@ -16,11 +16,16 @@ from harness.orchestration.core.constants import (
     AXIS_BY_ROLE,
     FORBIDDEN_AGGREGATE_SCORE_KEYS,
     MAX_CHECK_EVIDENCE_CHARS,
-    REVIEW_AXIS_ROLES,
+    REVIEW_AXIS_ROLES as REVIEW_AXIS_ROLES,
     VISUAL_EVIDENCE_SOURCES,
     ReviewRecommendation,
 )
-from harness.orchestration.core.utils import CoordinatorError, JsonObject, _non_empty
+from harness.orchestration.core.utils import (
+    CoordinatorError,
+    JsonObject,
+    _non_empty,
+    _repo,
+)
 
 UI_FILE_EXTENSIONS = (
     ".css",
@@ -380,3 +385,439 @@ def validate_single_axis_report(
 
 def is_review_axis_role(role_name: object) -> bool:
     return isinstance(role_name, str) and role_name in REVIEW_AXIS_ROLES
+
+
+def axis_advances_to_review_chain(batch: Mapping[str, object]) -> bool:
+    """Return True when the current flow stage is an axis role whose `on.completed` leads to
+    another review axis stage or directly to a `review-gate` stage."""
+    contract = batch.get("flow_contract")
+    state = batch.get("flow_state")
+    if not isinstance(contract, dict) or not isinstance(state, dict):
+        return False
+    stage_id = state.get("current_stage")
+    stages = contract.get("stages")
+    if not isinstance(stage_id, str) or not isinstance(stages, dict):
+        return False
+    stage = stages.get(stage_id)
+    if not isinstance(stage, dict) or stage.get("kind") != "role":
+        return False
+    if stage.get("role") not in REVIEW_AXIS_ROLES:
+        return False
+    on = stage.get("on")
+    target = on.get("completed") if isinstance(on, dict) else None
+    if not isinstance(target, str) or target not in stages:
+        return False
+    target_stage = stages[target]
+    if not isinstance(target_stage, dict):
+        return False
+    if target_stage.get("kind") == "gate" and target_stage.get("gate") == "review-gate":
+        return True
+    return target_stage.get("kind") == "role" and target_stage.get("role") in REVIEW_AXIS_ROLES
+
+
+def _required_axis_roles(contract: Mapping[str, object]) -> list[str]:
+    stages = contract.get("stages")
+    if not isinstance(stages, dict):
+        return []
+    present = {
+        stage.get("role")
+        for stage in stages.values()
+        if isinstance(stage, dict) and stage.get("kind") == "role"
+    }
+    return [role for role in REVIEW_AXIS_ROLES if role in present]
+
+
+def _default_report_loader(root: Path, dispatch_id: str) -> JsonObject:
+    from harness.orchestration.ledger.ledger_ops import _records_root
+    from harness.orchestration.ledger.repository import read_state_record
+
+    return read_state_record(
+        root, _records_root(root) / "reports" / f"{dispatch_id}.json", "review axis report"
+    )
+
+
+def evaluate_review_gate(
+    repo: Path,
+    root: Path,
+    batch: Mapping[str, object],
+    *,
+    override_warning: bool = False,
+    note: str = "none",
+    report_loader: Callable[[Path, str], JsonObject] | None = None,
+) -> JsonObject:
+    """Deterministically evaluate the shared `review-gate` over active single-axis evidence.
+
+    Never collapses axes into an aggregate score. Missing evidence, revision drift, blockers,
+    unconfirmed Unslop applicability, missing skip justification, or invalid visual evidence
+    always produce outcome `blocked`.
+    """
+    from harness.orchestration.workflow import flow_execution
+
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    loader = report_loader or _default_report_loader
+    blocking_reasons: list[str] = []
+    blocking_details: list[str] = []
+    axes_summary: dict[str, JsonObject] = {}
+    collected_findings: list[JsonObject] = []
+    has_blocker = False
+    has_warning_or_retry = False
+    unslop_actionable = False
+
+    worktree_raw = batch.get("worktree")
+    worktree = Path(worktree_raw) if isinstance(worktree_raw, str) else None
+    try:
+        head = flow_execution.require_clean_delivery_state(repo, batch)
+    except CoordinatorError as exc:
+        return {
+            "outcome": "blocked",
+            "candidate_commit": state.get("candidate_commit"),
+            "blocking_reasons": ["revision-mismatch"],
+            "blocking_details": [exc.message],
+            "axes": axes_summary,
+            "findings": [],
+        }
+
+    evidence_list = [
+        item
+        for item in cast(list[object], state.get("delivery_evidence") or [])
+        if isinstance(item, Mapping) and item.get("kind") == "review-axis"
+    ]
+    latest_by_role: dict[str, Mapping[str, object]] = {}
+    for item in evidence_list:
+        role_name = item.get("role_or_gate")
+        if isinstance(role_name, str) and role_name in REVIEW_AXIS_ROLES:
+            latest_by_role[role_name] = item
+
+    required_roles = _required_axis_roles(contract)
+    finding_number = 1
+
+    for role_name in required_roles:
+        axis = AXIS_BY_ROLE[role_name]
+        ev = latest_by_role.get(role_name)
+        if ev is None:
+            blocking_reasons.append("missing-review-axis")
+            blocking_details.append(f"missing active {axis} ({role_name}) evidence for {head}")
+            continue
+        ev_commit = ev.get("candidate_commit")
+        dispatch_id = ev.get("dispatch_id")
+        if ev_commit != head or not isinstance(dispatch_id, str):
+            blocking_reasons.append("revision-mismatch")
+            blocking_details.append(
+                f"{axis} evidence commit {ev_commit!r} does not match clean HEAD {head}"
+            )
+            continue
+        try:
+            report = loader(root, dispatch_id)
+        except CoordinatorError as exc:
+            blocking_reasons.append("missing-review-axis")
+            blocking_details.append(f"cannot load {axis} report {dispatch_id}: {exc.message}")
+            continue
+        review_axis = report.get("review_axis")
+        if not isinstance(review_axis, dict):
+            blocking_reasons.append("missing-review-axis")
+            blocking_details.append(f"{axis} report {dispatch_id} lacks review_axis payload")
+            continue
+        reject_aggregate_scores(review_axis, f"{axis} review_axis")
+        if review_axis.get("candidate_commit") != head:
+            blocking_reasons.append("revision-mismatch")
+            blocking_details.append(
+                f"{axis} report {dispatch_id} candidate_commit {review_axis.get('candidate_commit')!r} != {head}"
+            )
+            continue
+        blockers_obj = review_axis.get("blockers")
+        report_blockers = report.get("blockers")
+        if (
+            report.get("outcome") != "completed"
+            or (isinstance(blockers_obj, dict) and blockers_obj.get("status") == "present")
+            or (isinstance(report_blockers, dict) and report_blockers.get("status") == "present")
+        ):
+            blocking_reasons.append("axis-blocker")
+            blocking_details.append(f"{axis} report {dispatch_id} reported an active blocker")
+            continue
+        if axis == "unslop":
+            app = review_axis.get("applicability")
+            if not isinstance(app, dict) or not isinstance(app.get("confirmed"), bool):
+                blocking_reasons.append("unconfirmed-applicability")
+                blocking_details.append("unslop applicability.confirmed is missing or not a boolean")
+                continue
+            if app["confirmed"] is False:
+                justification = app.get("skip_justification")
+                if (
+                    not isinstance(justification, str)
+                    or not justification.strip()
+                    or justification.strip().lower() in _SKIP_SENTINELS
+                ):
+                    blocking_reasons.append("missing-skip-justification")
+                    blocking_details.append(
+                        "unslop skip lacks a non-empty applicability.skip_justification"
+                    )
+                    continue
+            else:
+                ve = review_axis.get("visual_evidence")
+                if not isinstance(ve, list) or not ve:
+                    blocking_reasons.append("missing-visual-evidence")
+                    blocking_details.append(
+                        f"unslop review on {head} lacks trustworthy visual_evidence"
+                    )
+                    continue
+                for code, msg in collect_visual_evidence_problems(
+                    ve, expected_revision=head, worktree=worktree
+                ):
+                    blocking_reasons.append(code)
+                    blocking_details.append(msg)
+
+        severity = str(review_axis.get("severity") or "none")
+        recommendation = review_axis.get("recommendation")
+        raw_findings = review_axis.get("findings")
+        findings: list[object] = raw_findings if isinstance(raw_findings, list) else []
+        axes_summary[axis] = {
+            "role": role_name,
+            "dispatch_id": dispatch_id,
+            "candidate_commit": head,
+            "severity": severity,
+            "recommendation": recommendation,
+            "findings_count": len(findings),
+        }
+        if severity == "blocker":
+            has_blocker = True
+            if axis == "unslop":
+                unslop_actionable = True
+        elif severity == "warning" or recommendation == "retry":
+            has_warning_or_retry = True
+            if axis == "unslop":
+                unslop_actionable = True
+        for finding in findings:
+            if not isinstance(finding, dict):
+                continue
+            f_sev = str(finding.get("severity") or "info")
+            if f_sev not in {"warning", "blocker"}:
+                continue
+            if axis == "unslop":
+                unslop_actionable = True
+            if f_sev == "blocker":
+                has_blocker = True
+            else:
+                has_warning_or_retry = True
+            files = [finding["file"]] if isinstance(finding.get("file"), str) and finding["file"].strip() else []
+            collected_findings.append(
+                {
+                    "item_id": f"review-finding-{finding_number}",
+                    "source": {
+                        "kind": "review-finding",
+                        "dispatch_id": dispatch_id,
+                        "report_sha256": ev.get("report_sha256"),
+                        "axis": axis,
+                        "severity": f_sev,
+                    },
+                    "summary": str(finding.get("summary") or ""),
+                    "files": files,
+                    "expected_evidence": str(finding.get("evidence") or ""),
+                }
+            )
+            finding_number += 1
+
+    dedup_reasons = list(dict.fromkeys(blocking_reasons))
+    if dedup_reasons:
+        return {
+            "outcome": "blocked",
+            "candidate_commit": head,
+            "blocking_reasons": dedup_reasons,
+            "blocking_details": blocking_details,
+            "axes": axes_summary,
+            "findings": [],
+        }
+
+    gate_stage = flow_execution.current_stage(batch)
+    raw_gate_on = gate_stage.get("on") if isinstance(gate_stage, dict) else None
+    gate_on = raw_gate_on if isinstance(raw_gate_on, dict) else {}
+    if has_blocker or (
+        has_warning_or_retry
+        and not (override_warning and _non_empty(note) and note.strip().lower() != "none")
+    ):
+        outcome = (
+            "changes_requested_unslop"
+            if unslop_actionable and "changes_requested_unslop" in gate_on
+            else "changes_requested"
+        )
+        return {
+            "outcome": outcome,
+            "candidate_commit": head,
+            "blocking_reasons": [],
+            "blocking_details": [],
+            "axes": axes_summary,
+            "findings": collected_findings,
+        }
+    return {
+        "outcome": "approved",
+        "candidate_commit": head,
+        "blocking_reasons": [],
+        "blocking_details": [],
+        "axes": axes_summary,
+        "findings": [],
+    }
+
+
+def apply_review_gate_decision(
+    repo: Path,
+    root: Path,
+    batch: JsonObject,
+    *,
+    approved_by: str,
+    approved_at: str,
+    override_warning: bool = False,
+    note: str = "none",
+    identity_kind: str | None = None,
+    report_loader: Callable[[Path, str], JsonObject] | None = None,
+) -> JsonObject:
+    """Evaluate and apply a deterministic `review-gate` transition to `batch` (in place)."""
+    from harness.orchestration.workflow import flow_execution
+
+    if override_warning and (
+        approved_by.startswith("policy:")
+        or not _non_empty(note)
+        or note.strip().lower() == "none"
+    ):
+        raise CoordinatorError(
+            "review-gate warning override requires a human actor and a non-empty --note",
+            remedy="pass --approved-by naming a human approver and --note explaining the override",
+        )
+    result = evaluate_review_gate(
+        repo,
+        root,
+        batch,
+        override_warning=override_warning,
+        note=note,
+        report_loader=report_loader,
+    )
+    state = cast(JsonObject, batch["flow_state"])
+    outcome = cast(str, result["outcome"])
+    stage_id = cast(str, state["current_stage"])
+    visit = flow_execution._stage_visit(state, stage_id)
+    head = cast(str | None, result.get("candidate_commit"))
+
+    if outcome == "approved":
+        state["review_gate_findings"] = []
+        if isinstance(head, str):
+            flow_execution.record_delivery_evidence(
+                batch,
+                stage_id=stage_id,
+                visit=visit,
+                kind="gate",
+                role_or_gate="review-gate",
+                candidate_commit=head,
+                dispatch_id=None,
+                report_sha256=None,
+                outcome="approved",
+                approved_by=approved_by,
+                approved_at=approved_at,
+            )
+    elif outcome in {"changes_requested", "changes_requested_unslop"}:
+        state["review_gate_findings"] = list(cast(list[JsonObject], result["findings"]))
+    else:
+        state["review_gate_findings"] = []
+
+    reason = (
+        "; ".join(cast(list[str], result["blocking_reasons"]))
+        if outcome == "blocked"
+        else None
+    )
+    adv = flow_execution.advance(
+        batch,
+        outcome=outcome,
+        moment=approved_at,
+        approver=approved_by,
+        reason=reason,
+        note=note,
+        gate={"kind": "review-gate", "name": "review-gate"},
+        decision="review-gate",
+        candidate_commit=head,
+        identity_kind=identity_kind,
+        repo=repo,
+    )
+    batch.setdefault("coordinator_decisions", []).append(
+        {
+            "decision": "flow-gate",
+            "approved_by": approved_by,
+            "approved_at": approved_at,
+            "note": note,
+            "dispatch_id": None,
+            "outcome": outcome,
+            "blocking_reasons": list(cast(list[str], result["blocking_reasons"])),
+            "gate": adv["flow_decision"]["gate"],
+            "timestamp": adv["flow_decision"]["timestamp"],
+            "identity": adv["flow_decision"]["identity"],
+            "run_context": adv["flow_decision"]["run_context"],
+            "reason": adv["flow_decision"]["reason"],
+        }
+    )
+    return {
+        "batch_id": batch["batch_id"],
+        "stage_id": stage_id,
+        "outcome": outcome,
+        "candidate_commit": head,
+        "blocking_reasons": result["blocking_reasons"],
+        "blocking_details": result["blocking_details"],
+        "axes": result["axes"],
+        "findings": result["findings"],
+        "flow_status": adv["status"],
+        "current_stage": adv["current_stage"],
+        "next_action": adv["next_action"],
+        "halt_reason": adv["halt_reason"],
+    }
+
+
+def decide_review_gate(args: object) -> JsonObject:
+    """CLI handler for `coordinator.py batch review-gate` (deterministic, no `--outcome`)."""
+    import argparse
+
+    from harness.orchestration.ledger.ledger_ops import (
+        _ledger_lock,
+        _load_batch,
+        _replace_record,
+        _state_root,
+    )
+    from harness.orchestration.ledger.lifecycle import BatchRecord, LifecycleLedger
+    from harness.orchestration.workflow import flow_execution
+    from harness.orchestration.workflow.approval import _approval
+    from harness.orchestration.workflow.history import _validate_batch_integrity
+
+    ns = cast(argparse.Namespace, args)
+    approval = _approval(ns)
+    override_warning = bool(getattr(ns, "override_warning", False))
+    note = ns.note.strip() if _non_empty(getattr(ns, "note", None)) else "none"
+    repo = _repo(ns)
+    root = _state_root(ns, repo)
+    ledger = LifecycleLedger(root)
+    with _ledger_lock(ledger):
+        batch = _load_batch(root, ns.batch)
+        if not flow_execution.has_flow(batch):
+            raise CoordinatorError(
+                f"batch {ns.batch} is not a flow-graph batch",
+                remedy="use batch review-gate only on flow-graph batches with a review-gate stage",
+            )
+        _validate_batch_integrity(root, batch)
+        state = cast(JsonObject, batch["flow_state"])
+        if state.get("status") != "running":
+            raise CoordinatorError(
+                f"flow batch is not running (status={state.get('status')!r})",
+                remedy="inspect batch status before running review-gate",
+            )
+        stage = flow_execution.current_stage(batch)
+        stage_id = flow_execution.current_stage_id(batch)
+        if stage is None or stage_id is None or stage.get("kind") != "gate" or stage.get("gate") != "review-gate":
+            raise CoordinatorError(
+                f"current flow stage {stage_id!r} is not a review-gate stage",
+                remedy="run sequential review axis stages before calling batch review-gate",
+            )
+        result = apply_review_gate_decision(
+            repo,
+            root,
+            batch,
+            approved_by=approval["approved_by"],
+            approved_at=approval["approved_at"],
+            override_warning=override_warning,
+            note=note,
+        )
+        _replace_record(ledger, BatchRecord.from_dict(batch))
+        return result

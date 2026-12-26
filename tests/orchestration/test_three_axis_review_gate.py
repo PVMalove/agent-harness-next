@@ -1,0 +1,510 @@
+"""Сквозные тесты общего гейта review-gate, маршрутизации flow и повтора осей (#1173)."""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+
+from harness import flows
+from harness.orchestration import coordinator
+from harness.orchestration.core.constants import REVIEW_GATE_OUTCOMES
+from harness.orchestration.core.utils import CoordinatorError, JsonObject, _canonical
+from harness.orchestration.recovery_status import resume
+from harness.orchestration.workflow import carried_items, flow_execution, three_axis_review
+
+NONE: JsonObject = {"status": "none", "details": ""}
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+
+
+def _init_repo(tmp_path: Path) -> tuple[Path, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "master")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    ui = repo / "src" / "Button.tsx"
+    ui.parent.mkdir(parents=True)
+    ui.write_text("export const Button = () => <button>OK</button>;\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "feat: initial ui")
+    commit = _git(repo, "rev-parse", "HEAD")
+    return repo, commit
+
+
+def _commit_update(repo: Path, text: str, msg: str) -> str:
+    ui = repo / "src" / "Button.tsx"
+    ui.write_text(text, encoding="utf-8")
+    _git(repo, "add", "src/Button.tsx")
+    _git(repo, "commit", "-q", "-m", msg)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _flow_contract(*, include_unslop_route: bool = True) -> JsonObject:
+    gate_on: dict[str, str] = {
+        "approved": "end",
+        "changes_requested": "fix",
+        "blocked": "halt",
+    }
+    if include_unslop_route:
+        gate_on["changes_requested_unslop"] = "fix_unslop"
+    stages: JsonObject = {
+        "build": {
+            "kind": "role",
+            "role": "frontend-developer",
+            "on": {"completed": "rev_standards"},
+            "max_visits": 3,
+        },
+        "rev_standards": {
+            "kind": "role",
+            "role": "review-standards",
+            "on": {"completed": "rev_spec"},
+            "max_visits": 3,
+        },
+        "rev_spec": {
+            "kind": "role",
+            "role": "review-spec",
+            "on": {"completed": "rev_unslop"},
+            "max_visits": 3,
+        },
+        "rev_unslop": {
+            "kind": "role",
+            "role": "review-unslop",
+            "profile": "unslop_prof",
+            "on": {"completed": "gate"},
+            "max_visits": 3,
+        },
+        "gate": {
+            "kind": "gate",
+            "gate": "review-gate",
+            "on": gate_on,
+            "max_visits": 3,
+        },
+        "fix": {
+            "kind": "role",
+            "role": "frontend-developer",
+            "on": {"completed": "rev_standards"},
+            "max_visits": 3,
+        },
+    }
+    if include_unslop_route:
+        stages["fix_unslop"] = {
+            "kind": "role",
+            "role": "frontend-developer",
+            "profile": "unslop_prof",
+            "on": {"completed": "rev_standards"},
+            "max_visits": 3,
+        }
+    contract: JsonObject = {
+        "schema_version": 1,
+        "flow_name": "frontend-three-axis",
+        "selected_by": "explicit",
+        "flows_sha256": "0" * 64,
+        "start": "build",
+        "stages": stages,
+        "roles": {},
+        "profiles": {},
+        "resources": {},
+    }
+    contract["contract_sha256"] = flow_execution.contract_sha256(contract)
+    return contract
+
+
+def _seed_batch(
+    repo: Path,
+    commit: str,
+    *,
+    include_unslop_route: bool = True,
+) -> JsonObject:
+    contract = _flow_contract(include_unslop_route=include_unslop_route)
+    return {
+        "batch_id": "batch-11730000-0000-0000-0000-000000000001",
+        "ticket": "#1173",
+        "branch": "feature/issue-1173-three-axis-frontend-review",
+        "worktree": str(repo),
+        "base_commit": commit,
+        "state": "awaiting-approval",
+        "next_action": "flow-gate",
+        "dispatches": [],
+        "coordinator_decisions": [],
+        "definition_of_done": ["Render button cleanly"],
+        "flow_contract": contract,
+        "flow_state": {
+            "schema_version": 1,
+            "status": "running",
+            "current_stage": "gate",
+            "visits": {
+                "build": 1,
+                "rev_standards": 1,
+                "rev_spec": 1,
+                "rev_unslop": 1,
+                "gate": 1,
+            },
+            "stage_retries": {},
+            "total_transitions": 4,
+            "halt_reason": None,
+            "halt_details": None,
+            "candidate_commit": commit,
+            "delivery_evidence": [],
+            "superseded_delivery_evidence": [],
+            "completed_candidate_commit": None,
+            "history": [],
+        },
+    }
+
+
+def _record_axis_report(
+    store: dict[str, JsonObject],
+    batch: JsonObject,
+    *,
+    stage_id: str,
+    role: str,
+    axis: str,
+    commit: str,
+    dispatch_id: str,
+    severity: str = "clean",
+    findings: list[JsonObject] | None = None,
+    blockers: JsonObject | None = None,
+    outcome: str = "completed",
+    visual_evidence: list[JsonObject] | None = None,
+    applicability: JsonObject | None = None,
+    recommendation: str | None = None,
+) -> None:
+    review_axis: JsonObject = {
+        "axis": axis,
+        "candidate_commit": commit,
+        "scope": ["src/Button.tsx"],
+        "severity": severity,
+        "findings": findings if findings is not None else [],
+        "risks": NONE,
+        "blockers": blockers if blockers is not None else NONE,
+    }
+    if recommendation is not None:
+        review_axis["recommendation"] = recommendation
+    if axis == "spec":
+        review_axis["criteria"] = [
+            {"criterion": "Render button cleanly", "status": "met", "evidence": "ok"}
+        ]
+    elif axis == "unslop":
+        review_axis["applicability"] = (
+            applicability
+            if applicability is not None
+            else {"suggested": True, "confirmed": True, "skip_justification": None}
+        )
+        review_axis["visual_evidence"] = (
+            visual_evidence
+            if visual_evidence is not None
+            else [
+                {
+                    "source": "playwright",
+                    "inspected_screens": ["/button 1280x720"],
+                    "revision": commit,
+                    "command": "npx playwright test",
+                }
+            ]
+        )
+    report: JsonObject = {
+        "dispatch_id": dispatch_id,
+        "ticket": "#1173",
+        "role": role,
+        "outcome": outcome,
+        "output": "done",
+        "commit_sha": "not applicable — read-only role",
+        "changed_files": [],
+        "checks_run": [],
+        "risks": NONE,
+        "blockers": blockers if blockers is not None else NONE,
+        "next_coordinator_action": "review-gate",
+        "review_axis": review_axis,
+    }
+    store[dispatch_id] = report
+    sha = hashlib.sha256(_canonical(report).encode("utf-8")).hexdigest()
+    flow_state = cast(JsonObject, batch["flow_state"])
+    evidence = cast(list[JsonObject], flow_state["delivery_evidence"])
+    evidence.append(
+        {
+            "stage_id": stage_id,
+            "visit": 1,
+            "kind": "review-axis",
+            "role_or_gate": role,
+            "axis": axis,
+            "candidate_commit": commit,
+            "dispatch_id": dispatch_id,
+            "report_sha256": sha,
+            "severity": severity,
+            "outcome": "accepted",
+            "approved_by": "policy:auto",
+            "approved_at": "2026-12-26T09:00:00+00:00",
+        }
+    )
+
+
+def _loader(store: dict[str, JsonObject]) -> Callable[[Path, str], JsonObject]:
+    def load(_root: Path, dispatch_id: str) -> JsonObject:
+        if dispatch_id not in store:
+            raise CoordinatorError(f"missing {dispatch_id}", remedy="seed the report in store")
+        return store[dispatch_id]
+
+    return load
+
+
+def test_flows_accepts_review_gate_and_validates_axis_dependencies() -> None:
+    assert "review-gate" in flows.GATES
+    assert flows.GATE_OUTCOMES == ("approved", "rejected")
+    assert flows.REVIEW_GATE_OUTCOMES == REVIEW_GATE_OUTCOMES
+
+    valid_cfg: JsonObject = {
+        "version": 1,
+        "default_flow": "ui",
+        "resources": {"unslop": {"kind": "skill", "source": {"type": "installed", "name": "unslop"}}},
+        "profiles": {"ui_prof": {"resources": ["unslop"]}},
+        "flows": {
+            "ui": {
+                "start": "dev",
+                "stages": {
+                    "dev": {"kind": "role", "role": "frontend-developer", "on": {"completed": "std"}, "max_visits": 3},
+                    "std": {"kind": "role", "role": "review-standards", "on": {"completed": "spec"}, "max_visits": 3},
+                    "spec": {"kind": "role", "role": "review-spec", "on": {"completed": "unslop"}, "max_visits": 3},
+                    "unslop": {
+                        "kind": "role",
+                        "role": "review-unslop",
+                        "profile": "ui_prof",
+                        "on": {"completed": "gate"},
+                        "max_visits": 3,
+                    },
+                    "gate": {
+                        "kind": "gate",
+                        "gate": "review-gate",
+                        "on": {
+                            "approved": "end",
+                            "changes_requested": "dev",
+                            "changes_requested_unslop": "dev",
+                            "blocked": "halt",
+                        },
+                        "max_visits": 3,
+                    },
+                },
+            }
+        },
+    }
+    roles = {"frontend-developer", "review-standards", "review-spec", "review-unslop"}
+    assert flows.validate_config(valid_cfg, roles) == []
+
+    no_axis_cfg: JsonObject = {
+        "version": 1,
+        "default_flow": "bad",
+        "flows": {
+            "bad": {
+                "start": "dev",
+                "stages": {
+                    "dev": {"kind": "role", "role": "frontend-developer", "on": {"completed": "gate"}},
+                    "gate": {"kind": "gate", "gate": "review-gate", "on": {"approved": "end"}},
+                },
+            }
+        },
+    }
+    problems = flows.validate_config(no_axis_cfg, roles)
+    assert any("review-gate requires at least one" in p for p in problems)
+
+    no_unslop_cfg: JsonObject = {
+        "version": 1,
+        "default_flow": "bad2",
+        "flows": {
+            "bad2": {
+                "start": "std",
+                "stages": {
+                    "std": {"kind": "role", "role": "review-standards", "on": {"completed": "gate"}, "max_visits": 2},
+                    "gate": {
+                        "kind": "gate",
+                        "gate": "review-gate",
+                        "on": {"approved": "end", "changes_requested_unslop": "std"},
+                        "max_visits": 2,
+                    },
+                },
+            }
+        },
+    }
+    problems = flows.validate_config(no_unslop_cfg, roles)
+    assert any("changes_requested_unslop" in p for p in problems)
+
+
+def test_review_gate_clean_approves_without_aggregate_score(tmp_path: Path) -> None:
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit)
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(store, batch, stage_id="rev_standards", role="review-standards", axis="standards", commit=commit, dispatch_id="dispatch-1")
+    _record_axis_report(store, batch, stage_id="rev_spec", role="review-spec", axis="spec", commit=commit, dispatch_id="dispatch-2")
+    _record_axis_report(store, batch, stage_id="rev_unslop", role="review-unslop", axis="unslop", commit=commit, dispatch_id="dispatch-3")
+
+    assert flow_execution.auto_stop_for_flow(batch) is None
+    verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch, report_loader=_loader(store))
+    assert verdict["outcome"] == "approved"
+    assert verdict["blocking_reasons"] == []
+    assert not ({"score", "aggregate_score", "overall_score", "total_score", "combined_severity"} & set(verdict))
+
+    applied = three_axis_review.apply_review_gate_decision(
+        repo,
+        tmp_path,
+        batch,
+        approved_by="policy:auto",
+        approved_at="2026-12-26T09:05:00+00:00",
+        report_loader=_loader(store),
+    )
+    assert applied["outcome"] == "approved"
+    assert applied["flow_status"] == "completed"
+    flow_state = cast(JsonObject, batch["flow_state"])
+    assert flow_state["completed_candidate_commit"] == commit
+
+
+def test_review_gate_combines_findings_and_routes_unslop_profile(tmp_path: Path) -> None:
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit, include_unslop_route=True)
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_standards",
+        role="review-standards",
+        axis="standards",
+        commit=commit,
+        dispatch_id="dispatch-1",
+        severity="warning",
+        findings=[{"severity": "warning", "summary": "Rename prop", "evidence": "Button.tsx:1"}],
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_spec",
+        role="review-spec",
+        axis="spec",
+        commit=commit,
+        dispatch_id="dispatch-2",
+        severity="clean",
+    )
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=commit,
+        dispatch_id="dispatch-3",
+        severity="warning",
+        findings=[{"severity": "warning", "summary": "Fix contrast ratio", "evidence": "Button.tsx:1"}],
+    )
+
+    with pytest.raises(CoordinatorError, match="human actor"):
+        three_axis_review.apply_review_gate_decision(
+            repo,
+            tmp_path,
+            batch,
+            approved_by="policy:auto",
+            approved_at="2026-12-26T09:05:00+00:00",
+            override_warning=True,
+            note="auto cannot override",
+            report_loader=_loader(store),
+        )
+
+    applied = three_axis_review.apply_review_gate_decision(
+        repo,
+        tmp_path,
+        batch,
+        approved_by="policy:auto",
+        approved_at="2026-12-26T09:05:00+00:00",
+        report_loader=_loader(store),
+    )
+    assert applied["outcome"] == "changes_requested_unslop"
+    assert applied["current_stage"] == "fix_unslop"
+    axes = [item["source"]["axis"] for item in cast(list[dict[str, dict[str, str]]], applied["findings"])]
+    assert axes == ["standards", "unslop"]
+
+    section = carried_items.brief_section(tmp_path, batch, "frontend-developer", "work")
+    review_findings = cast(list[dict[str, dict[str, str]]], section["review-finding"])
+    assert len(review_findings) == 2
+    assert [i["source"]["axis"] for i in review_findings] == ["standards", "unslop"]
+
+
+def test_review_gate_blocks_on_missing_visual_evidence_and_stale_revision(tmp_path: Path) -> None:
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit)
+    store: dict[str, JsonObject] = {}
+    _record_axis_report(store, batch, stage_id="rev_standards", role="review-standards", axis="standards", commit=commit, dispatch_id="dispatch-1")
+    _record_axis_report(store, batch, stage_id="rev_spec", role="review-spec", axis="spec", commit=commit, dispatch_id="dispatch-2")
+    _record_axis_report(
+        store,
+        batch,
+        stage_id="rev_unslop",
+        role="review-unslop",
+        axis="unslop",
+        commit=commit,
+        dispatch_id="dispatch-3",
+        visual_evidence=[],
+    )
+    verdict = three_axis_review.evaluate_review_gate(repo, tmp_path, batch, report_loader=_loader(store))
+    assert verdict["outcome"] == "blocked"
+    assert "missing-visual-evidence" in cast(list[str], verdict["blocking_reasons"])
+
+    flow_state = cast(JsonObject, batch["flow_state"])
+    flow_state["review_gate_findings"] = [{"item_id": "review-finding-1"}]
+    new_commit = _commit_update(repo, "export const Button = () => <button>New</button>;\n", "fix: ui")
+    flow_execution.bind_candidate(batch, new_commit, superseded_at="2026-12-26T09:10:00+00:00")
+    assert flow_state["delivery_evidence"] == []
+    assert len(cast(list[object], flow_state["superseded_delivery_evidence"])) == 3
+    assert flow_state["review_gate_findings"] == []
+
+    after_commit = three_axis_review.evaluate_review_gate(repo, tmp_path, batch, report_loader=_loader(store))
+    assert after_commit["outcome"] == "blocked"
+    assert "missing-review-axis" in cast(list[str], after_commit["blocking_reasons"])
+
+
+def test_review_gate_cli_and_resume_hint_and_chain_detection(tmp_path: Path) -> None:
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit)
+    flow_state = cast(JsonObject, batch["flow_state"])
+    flow_state["current_stage"] = "rev_standards"
+    assert three_axis_review.axis_advances_to_review_chain(batch) is True
+    flow_state["current_stage"] = "rev_unslop"
+    assert three_axis_review.axis_advances_to_review_chain(batch) is True
+    flow_state["current_stage"] = "gate"
+
+    hint = resume._next_transition(tmp_path, SimpleNamespace(batch=batch))  # type: ignore[arg-type]
+    assert hint is not None
+    assert "batch review-gate" in str(hint["command"])
+
+    parser = coordinator.parser()
+    parsed = parser.parse_args(
+        [
+            "batch",
+            "review-gate",
+            "--batch",
+            str(batch["batch_id"]),
+            "--approved-by",
+            "alice",
+            "--approved-at",
+            "2026-12-26T09:00:00+00:00",
+        ]
+    )
+    assert parsed.handler is coordinator.decide_review_gate
+    with pytest.raises(SystemExit):
+        parser.parse_args(
+            [
+                "batch",
+                "review-gate",
+                "--batch",
+                str(batch["batch_id"]),
+                "--outcome",
+                "approved",
+                "--approved-by",
+                "alice",
+                "--approved-at",
+                "2026-12-26T09:00:00+00:00",
+            ]
+        )

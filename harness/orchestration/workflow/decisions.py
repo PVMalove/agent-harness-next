@@ -1795,9 +1795,25 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 "only a recorded review warning, a not-covered definition-of-done item, a carried item that is not closed or a change outside the approved scope can be overridden",
                 remedy="only override a recorded review warning, a not-covered definition-of-done item, a carried item that is not closed or a change outside the approved scope",
             )
-        from harness.orchestration.workflow import flow_execution
+        from harness.orchestration.workflow import flow_execution, three_axis_review
 
         is_flow = flow_execution.has_flow(batch)
+        if (
+            report.get("role") in three_axis_review.REVIEW_AXIS_ROLES
+            and isinstance(report.get("review_axis"), dict)
+            and not (is_flow and three_axis_review.axis_advances_to_review_chain(batch))
+        ):
+            axis_sev = report["review_axis"].get("severity")
+            if axis_sev == "blocker" and args.decision in {"accept", "override-warning"}:
+                raise CoordinatorError(
+                    "a review axis blocker cannot be accepted outside a sequential review-gate chain",
+                    remedy="route this axis report through a review-gate stage or retry the writer",
+                )
+            if axis_sev == "warning" and args.decision == "accept":
+                raise CoordinatorError(
+                    "a review axis warning requires override-warning or retry outside a review-gate chain",
+                    remedy="pass --decision override-warning (with --note) or retry for a review warning",
+                )
         routing: JsonObject | None = None
         if args.decision == "retry" and not is_flow:
             routing = getattr(args, "_auto_routing", None) or _decide_retry_route(
@@ -2098,7 +2114,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                                 reason="write-candidate-updated",
                             )
                             bound_candidate = commit_sha
-                        elif role_name in {"code-review", "qa", "verification"}:
+                        elif role_name in {"code-review", "qa", "verification", *three_axis_review.REVIEW_AXIS_ROLES}:
                             head = flow_execution.require_clean_delivery_state(repo, batch)
                             if isinstance(bound_candidate, str) and bound_candidate != head:
                                 raise CoordinatorError(
@@ -2108,19 +2124,38 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                                 )
                             flow_state = cast(JsonObject, batch["flow_state"])
                             cur_stage = str(flow_state.get("current_stage") or stage)
-                            flow_execution.record_delivery_evidence(
-                                batch,
-                                stage_id=cur_stage,
-                                visit=flow_execution._stage_visit(flow_state, cur_stage),
-                                kind="role",
-                                role_or_gate=role_name,
-                                candidate_commit=head,
-                                dispatch_id=pending[0]["dispatch_id"],
-                                report_sha256=cast(str | None, pending[0].get("report_sha256")),
-                                outcome="accepted",
-                                approved_by=decision["approved_by"],
-                                approved_at=decision["approved_at"],
-                            )
+                            if role_name in three_axis_review.REVIEW_AXIS_ROLES:
+                                raw_axis = report.get("review_axis")
+                                axis_payload = raw_axis if isinstance(raw_axis, dict) else {}
+                                ev_record = flow_execution.record_delivery_evidence(
+                                    batch,
+                                    stage_id=cur_stage,
+                                    visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                    kind="review-axis",
+                                    role_or_gate=role_name,
+                                    candidate_commit=head,
+                                    dispatch_id=pending[0]["dispatch_id"],
+                                    report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                    outcome="accepted",
+                                    approved_by=decision["approved_by"],
+                                    approved_at=decision["approved_at"],
+                                )
+                                ev_record["axis"] = axis_payload.get("axis")
+                                ev_record["severity"] = axis_payload.get("severity")
+                            else:
+                                flow_execution.record_delivery_evidence(
+                                    batch,
+                                    stage_id=cur_stage,
+                                    visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                    kind="role",
+                                    role_or_gate=role_name,
+                                    candidate_commit=head,
+                                    dispatch_id=pending[0]["dispatch_id"],
+                                    report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                    outcome="accepted",
+                                    approved_by=decision["approved_by"],
+                                    approved_at=decision["approved_at"],
+                                )
                             bound_candidate = head
                     failure_info = report.get("failure")
                     failure_domain = (

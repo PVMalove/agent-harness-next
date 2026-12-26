@@ -1392,4 +1392,47 @@ mod tests {
         assert!(!is_safe_id(&json!("other-00")));
         assert!(!is_safe_id(&json!(7)));
     }
+
+    #[test]
+    fn flow_state_invariants_reject_delivery_evidence_commit_mismatch() {
+        let contract = json!({
+            "schema_version": 1,
+            "contract_sha256": "0".repeat(64),
+        });
+        let before = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let after = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [
+                    {
+                        "kind": "review-axis",
+                        "role_or_gate": "review-unslop",
+                        "candidate_commit": "b".repeat(40),
+                    }
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let err = flow_state_invariants(&before, &after).unwrap_err();
+        assert!(
+            err.contains("delivery_evidence candidate_commit does not match"),
+            "unexpected error: {err}"
+        );
+    }
 }

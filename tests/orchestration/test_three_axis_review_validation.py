@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any
 
 import pytest
 
+from harness.orchestration.core.report_evidence import validate_evidence
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow import reports, three_axis_review
 
@@ -23,7 +23,7 @@ def _dispatch(
     *,
     dod: list[str] | None = None,
     worktree: Path | None = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     return {
         "role": role,
         "candidate_commit": COMMIT,
@@ -33,8 +33,8 @@ def _dispatch(
     }
 
 
-def _axis_payload(axis: str, **overrides: Any) -> dict[str, Any]:
-    payload: dict[str, Any] = {
+def _axis_payload(axis: str, **overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
         "axis": axis,
         "candidate_commit": COMMIT,
         "scope": ["src/components/Button.tsx"],
@@ -71,7 +71,7 @@ def _axis_payload(axis: str, **overrides: Any) -> dict[str, Any]:
 
 def _validate(
     axis_role: str,
-    payload: dict[str, Any],
+    payload: dict[str, object],
     *,
     scope: list[str] | None = None,
     completed: bool = True,
@@ -86,7 +86,7 @@ def _validate(
         worktree=worktree,
         findings_validator=reports._validate_axis_findings,
         spec_criteria_validator=reports._validate_spec_criteria,
-        evidence_validator=reports.validate_evidence,
+        evidence_validator=validate_evidence,
     )
 
 
