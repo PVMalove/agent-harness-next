@@ -66,7 +66,9 @@ def _harness_files(repo: Path) -> dict[str, str]:
 def _health_check(repo: Path) -> dict[str, object]:
     result = harness("health", str(repo), "--json")
     report = json.loads(result.stdout)
-    return next(check for check in report["checks"] if check["id"] == "files.skill_profiles")
+    return next(
+        check for check in report["checks"] if check["id"] == "files.skill_profiles"
+    )
 
 
 @pytest.mark.parametrize(
@@ -76,7 +78,10 @@ def _health_check(repo: Path) -> dict[str, object]:
             {"profiles": {"core": {"skills": ["tdd"], "extra": True}}},
             "profiles.core: unexpected key 'extra'",
         ),
-        ({"profiles": {"core": {"skills": []}}}, "profiles.core.skills: must not be empty"),
+        (
+            {"profiles": {"core": {"skills": []}}},
+            "profiles.core.skills: must not be empty",
+        ),
         ({"profiles": {"Core": {"skills": ["tdd"]}}}, "profiles: invalid name 'Core'"),
         (
             {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "missing"},
@@ -108,7 +113,10 @@ def test_update_refuses_a_skill_that_is_not_installed(tmp_path: Path) -> None:
     result = harness("update", str(repo))
 
     assert result.returncode == 2
-    assert "profile 'core': skill 'ghost' is not installed in .harness/skills" in result.stderr
+    assert (
+        "profile 'core': skill 'ghost' is not installed in .harness/skills"
+        in result.stderr
+    )
 
 
 def test_update_refuses_a_hard_dependency_outside_the_profile(tmp_path: Path) -> None:
@@ -153,7 +161,10 @@ def test_update_refuses_an_unknown_role(tmp_path: Path) -> None:
     repo = _init(tmp_path, "backend-orchestration")
     _write_config(
         repo,
-        {"profiles": {"core": {"skills": ["tdd"]}}, "worker": {"roles": {"wizard": "core"}}},
+        {
+            "profiles": {"core": {"skills": ["tdd"]}},
+            "worker": {"roles": {"wizard": "core"}},
+        },
     )
     before = _harness_files(repo)
 
@@ -258,12 +269,17 @@ def test_update_builds_the_profiles_and_a_repeated_update_changes_no_byte(
     tmp_path: Path,
 ) -> None:
     repo = _init(tmp_path)
-    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    _write_config(
+        repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"}
+    )
 
     first = harness("update", str(repo))
     assert first.returncode == 0, first.stderr
     built = _profile_state(repo)
-    assert built[f"{PROFILES}/core/tdd"] == ("link", os.path.join("..", "..", "skills", "tdd"))
+    assert built[f"{PROFILES}/core/tdd"] == (
+        "link",
+        os.path.join("..", "..", "skills", "tdd"),
+    )
     assert f"{PROFILES}/core/REGISTRY.md" in built
 
     second = harness("update", str(repo))
@@ -279,19 +295,29 @@ def test_the_resolved_file_has_the_resolver_format_and_digest(tmp_path: Path) ->
 
     assert result.returncode == 0, result.stderr
     resolved = json.loads((repo / RESOLVED).read_text(encoding="utf-8"))
-    assert list(resolved) == ["schema", "config_sha256", "profiles", "interactive", "worker"]
+    assert list(resolved) == [
+        "schema",
+        "config_sha256",
+        "profiles",
+        "interactive",
+        "worker",
+    ]
     core = resolved["profiles"]["core"]
     assert list(core) == ["skills", "skill_profile_sha256"]
     assert [list(skill) for skill in core["skills"]] == [["name", "path", "sha256"]]
     expected = skill_profiles.check(repo, orchestration_enabled=False)
     assert expected is not None
     assert resolved == expected.resolved
-    assert (repo / RESOLVED).read_bytes() == skill_profiles.resolved_bytes(expected.resolved)
+    assert (repo / RESOLVED).read_bytes() == skill_profiles.resolved_bytes(
+        expected.resolved
+    )
 
 
 def test_an_invalid_config_after_a_build_keeps_the_built_bytes(tmp_path: Path) -> None:
     repo = _init(tmp_path)
-    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    _write_config(
+        repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"}
+    )
     assert harness("update", str(repo)).returncode == 0
     built = _profile_state(repo)
     _write_config(repo, {"profiles": {"core": {"skills": ["ghost"]}}})
@@ -351,10 +377,13 @@ def test_managed_discovery_targets(raw: str, managed: bool) -> None:
 def test_expected_discovery_target_follows_the_resolved_file(tmp_path: Path) -> None:
     repo = _init(tmp_path)
     assert skill_profiles.expected_discovery_target(repo) == "../.harness/skills"
-    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    _write_config(
+        repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"}
+    )
     skill_profiles.build(repo, orchestration_enabled=False)
     assert (
-        skill_profiles.expected_discovery_target(repo) == "../.harness/skill-profiles/core"
+        skill_profiles.expected_discovery_target(repo)
+        == "../.harness/skill-profiles/core"
     )
     assert skill_profiles.discovery_target(None) == "../.harness/skills"
     assert skill_profiles.discovery_target("lean") == "../.harness/skill-profiles/lean"
@@ -364,33 +393,46 @@ DISCOVERY = (".agents/skills", ".claude/skills")
 
 
 def _links(repo: Path) -> dict[str, str]:
-    return {relative: os.readlink(repo / relative).replace(os.sep, "/") for relative in DISCOVERY}
+    return {
+        relative: os.readlink(repo / relative).replace(os.sep, "/")
+        for relative in DISCOVERY
+    }
 
 
 def test_discovery_links_follow_interactive_and_return_to_the_whole_set(
     tmp_path: Path,
 ) -> None:
     repo = _init(tmp_path)
-    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    _write_config(
+        repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"}
+    )
 
     assert harness("update", str(repo)).returncode == 0
     assert _links(repo) == dict.fromkeys(DISCOVERY, "../.harness/skill-profiles/core")
     assert (repo / ".claude/skills/tdd/SKILL.md").is_file()
     assert not (repo / ".claude/skills/grill-me").exists()
     checks = json.loads(harness("health", str(repo), "--json").stdout)["checks"]
-    assert next(c for c in checks if c["id"] == "files.discovery_links")["status"] == "ok"
+    assert (
+        next(c for c in checks if c["id"] == "files.discovery_links")["status"] == "ok"
+    )
 
     _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}})
     assert harness("update", str(repo)).returncode == 0
     assert _links(repo) == dict.fromkeys(DISCOVERY, "../.harness/skills")
     checks = json.loads(harness("health", str(repo), "--json").stdout)["checks"]
-    assert next(c for c in checks if c["id"] == "files.discovery_links")["status"] == "ok"
+    assert (
+        next(c for c in checks if c["id"] == "files.discovery_links")["status"] == "ok"
+    )
 
 
 @pytest.mark.parametrize("kind", ["foreign-link", "directory"])
-def test_update_does_not_replace_a_foreign_discovery_path(tmp_path: Path, kind: str) -> None:
+def test_update_does_not_replace_a_foreign_discovery_path(
+    tmp_path: Path, kind: str
+) -> None:
     repo = _init(tmp_path)
-    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    _write_config(
+        repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"}
+    )
     path = repo / ".claude/skills"
     path.unlink()
     if kind == "directory":
@@ -413,7 +455,10 @@ def test_update_does_not_replace_a_foreign_discovery_path(tmp_path: Path, kind: 
 def test_the_schema_is_installed_as_a_managed_file(tmp_path: Path) -> None:
     repo = _init(tmp_path)
     schema = repo / ".harness/skill-profiles.schema.json"
-    source = Path(__file__).resolve().parents[2] / "harness/project/skill-profiles.schema.json"
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "harness/project/skill-profiles.schema.json"
+    )
 
     assert schema.read_bytes() == source.read_bytes()
     lock = json.loads((repo / ".harness/harness.lock").read_text(encoding="utf-8"))
@@ -422,7 +467,9 @@ def test_the_schema_is_installed_as_a_managed_file(tmp_path: Path) -> None:
 
 def test_uninstall_leaves_no_profile_artifacts(tmp_path: Path) -> None:
     repo = _init(tmp_path)
-    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    _write_config(
+        repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"}
+    )
     assert harness("update", str(repo)).returncode == 0
 
     plan = plan_uninstall(repo)

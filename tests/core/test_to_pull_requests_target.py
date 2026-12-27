@@ -29,24 +29,39 @@ def _bugfix_target() -> str:
 def test_to_pull_requests_target_takes_the_flag_then_the_bugfix_batch_target() -> None:
     step = _step(1)
     assert step.index("`--target <branch>`") < step.index("the bugfix batch target")
-    assert step.index("the bugfix batch target") < step.index("`## Integration Branch` section")
+    assert step.index("the bugfix batch target") < step.index(
+        "`## Integration Branch` section"
+    )
     assert "`references/integration-route.md`" in step
     section = _bugfix_target()
-    assert "the batch's `integration_ref` that `integration status <ticket-branch>` reports" in section
+    assert (
+        "the batch's `integration_ref` that `integration status <ticket-branch>` reports"
+        in section
+    )
     assert "If `--target` differs from that target, stop" in section
 
 
 def test_to_pull_requests_target_matches_the_ticket_type() -> None:
     section = _bugfix_target()
     assert "A `release/*` target is allowed only for a `type::hotfix` ticket" in section
-    assert "a `type::bug` ticket of a bugfix batch targets only `integration/*`" in section
+    assert (
+        "a `type::bug` ticket of a bugfix batch targets only `integration/*`" in section
+    )
 
 
 def test_to_pull_requests_target_refuses_a_release_source_branch() -> None:
     assert "nor `integration/*`/`release/*`" in _step(2)
 
 
-def test_to_pull_requests_target_accepts_ticket_impact_only_off_the_base_branch() -> None:
+def test_to_pull_requests_target_accepts_ticket_impact_only_off_the_base_branch() -> (
+    None
+):
     route = _text(ROUTE)
-    assert "into an `integration/*` or `release/*` branch is confirmed by `ticket-impact`" in route
-    assert "a pair into `base_branch` is confirmed only by `full`, never by `ticket-impact`" in route
+    assert (
+        "into an `integration/*` or `release/*` branch is confirmed by `ticket-impact`"
+        in route
+    )
+    assert (
+        "a pair into `base_branch` is confirmed only by `full`, never by `ticket-impact`"
+        in route
+    )

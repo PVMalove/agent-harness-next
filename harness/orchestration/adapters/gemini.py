@@ -124,7 +124,11 @@ def _normalize_tool_name(tool_call: JsonObject) -> str:
         name = raw_name.strip()
     else:
         tc_id = tool_call.get("toolCallId")
-        name = tc_id.split("__", 1)[0].strip() if isinstance(tc_id, str) and "__" in tc_id else "unknown"
+        name = (
+            tc_id.split("__", 1)[0].strip()
+            if isinstance(tc_id, str) and "__" in tc_id
+            else "unknown"
+        )
     return GEMINI_TO_HARNESS_TOOL.get(name, name)
 
 
@@ -391,7 +395,11 @@ def _stream_runtime(
                 session_id = (
                     result.get("sessionId") if isinstance(result, dict) else None
                 )
-                if "error" in value or not isinstance(session_id, str) or not session_id:
+                if (
+                    "error" in value
+                    or not isinstance(session_id, str)
+                    or not session_id
+                ):
                     process.terminate()
                     break
                 if not initialized.is_set():
@@ -419,9 +427,7 @@ def _stream_runtime(
                     else "completed"
                 )
                 ok = "error" not in value and label in ("end_turn", "completed")
-                publish(
-                    {"kind": "result" if ok else "error", "text": f"Turn {label}"}
-                )
+                publish({"kind": "result" if ok else "error", "text": f"Turn {label}"})
                 with write_lock:
                     stdin.close()
                 break

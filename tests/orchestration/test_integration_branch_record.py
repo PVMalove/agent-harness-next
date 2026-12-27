@@ -338,7 +338,10 @@ class IntegrationBranchNextTests(IntegrationBranchFixture):
         self.assertEqual(result["step"], "refresh")
         self.assertIn("integration prepare", " ".join(result["next"]))
         self.assertNotIn("integration refresh", " ".join(result["next"]))
-        for command in (coordinator.integration_refresh, coordinator.integration_resolve):
+        for command in (
+            coordinator.integration_refresh,
+            coordinator.integration_resolve,
+        ):
             with self.subTest(command=command.__name__):
                 with self.assertRaisesRegex(CoordinatorError, "integration branch"):
                     command(self.branch.args(**self.record_args(self.record_id)))
@@ -364,7 +367,9 @@ class EpicIntegrationBranchTests(unittest.TestCase):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the runtime uses a Unix socket")
-def test_the_runtime_store_verdict_confirms_the_collected_ci_of_the_branch_pair() -> None:
+def test_the_runtime_store_verdict_confirms_the_collected_ci_of_the_branch_pair() -> (
+    None
+):
     """In the runtime-store epoch the handoff of an integration-branch pair needs the runtime's
     ``qa.evidence.verify`` verdict ``ok``: the CI that ``integration collect-ci`` accepted for
     exactly that pair confirms it, as for a ticket pair (ADR 0021, section 7)."""

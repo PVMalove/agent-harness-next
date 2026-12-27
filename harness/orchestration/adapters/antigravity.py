@@ -142,7 +142,9 @@ def _extract_text(content: object) -> str:
 
 def _select_option_id(params: JsonObject, *, allow: bool) -> str:
     preferred = "proceed_once" if allow else "cancel"
-    fallback_kinds = ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    fallback_kinds = (
+        ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    )
     options = params.get("options")
     if isinstance(options, list):
         ids = [
@@ -376,7 +378,9 @@ def _stream_runtime(
                                     }
                                 )
                             elif "test_summary.py" in remembered_summary:
-                                first = out.splitlines()[0] if out else f"check ({status})"
+                                first = (
+                                    out.splitlines()[0] if out else f"check ({status})"
+                                )
                                 publish(
                                     {
                                         "kind": "check-result",
@@ -448,7 +452,11 @@ def _stream_runtime(
                 session_id = (
                     result.get("sessionId") if isinstance(result, dict) else None
                 )
-                if "error" in value or not isinstance(session_id, str) or not session_id:
+                if (
+                    "error" in value
+                    or not isinstance(session_id, str)
+                    or not session_id
+                ):
                     process.terminate()
                     break
                 active_session_id = session_id
@@ -521,9 +529,7 @@ def _stream_runtime(
                 publish(
                     {
                         "kind": "result" if ok else "error",
-                        "text": (final_text or "Completed")
-                        if ok
-                        else f"Turn {label}",
+                        "text": (final_text or "Completed") if ok else f"Turn {label}",
                     }
                 )
                 with write_lock:

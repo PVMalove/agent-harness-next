@@ -61,8 +61,11 @@ def run(ctx: SimpleNamespace) -> None:
             sys.exit(f"expected symlink missing: {rel}")
     run_ok(INSTALL_GLOBAL + ["--target-home", str(target_home), "--cli"])
     run_ok(INSTALL_GLOBAL + ["--target-home", str(target_home), "--cli", "--check"])
-    launcher = target_home / ".local" / "bin" / (
-        "harness.cmd" if sys.platform == "win32" else "harness"
+    launcher = (
+        target_home
+        / ".local"
+        / "bin"
+        / ("harness.cmd" if sys.platform == "win32" else "harness")
     )
     if str(ROOT / "harness" / "bin" / "harness.py") not in launcher.read_text(
         encoding="utf-8"

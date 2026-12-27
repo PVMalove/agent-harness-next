@@ -315,7 +315,9 @@ class TransitionEnumerationTests(unittest.TestCase):
 
 
 class StageRankCoverageTests(unittest.TestCase):
-    def test_every_dispatchable_writer_and_next_action_role_has_a_stage_rank(self) -> None:
+    def test_every_dispatchable_writer_and_next_action_role_has_a_stage_rank(
+        self,
+    ) -> None:
         # `batch rewind` ranks every active dispatch by its role (#1251): a missing role is a
         # KeyError instead of a refusal with a remedy.
         from harness.orchestration.core.constants import (

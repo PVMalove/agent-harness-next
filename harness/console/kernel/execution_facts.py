@@ -43,7 +43,9 @@ def stderr_tail(executions: Path, execution: Mapping[str, object]) -> list[str]:
     named = logs.get("stderr") if isinstance(logs, Mapping) else None
     path = _inside(
         executions,
-        Path(named) if isinstance(named, str) and named else executions / identity / "stderr.log",
+        Path(named)
+        if isinstance(named, str) and named
+        else executions / identity / "stderr.log",
     )
     if path is None:
         return []
@@ -58,7 +60,9 @@ def stderr_tail(executions: Path, execution: Mapping[str, object]) -> list[str]:
     return lines[-MAX_STDERR_LINES:]
 
 
-def teardown_record(executions: Path, execution: Mapping[str, object]) -> Mapping[str, object] | None:
+def teardown_record(
+    executions: Path, execution: Mapping[str, object]
+) -> Mapping[str, object] | None:
     """The ``teardown.json`` the runtime writes when it removed the execution's objects."""
     identity = execution.get("execution_id")
     if not isinstance(identity, str) or not identity:
@@ -83,5 +87,7 @@ def observe_execution(repo: Path, dispatch_id: str) -> ExecutionSummary | None:
         return None
     executions = _executions(repo)
     return execution_summary(
-        execution, teardown_record(executions, execution), stderr_tail(executions, execution)
+        execution,
+        teardown_record(executions, execution),
+        stderr_tail(executions, execution),
     )

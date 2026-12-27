@@ -45,7 +45,9 @@ class _Store:
 
 
 @pytest.mark.parametrize("name", ["dispatches", "context-packages"])
-def test_many_point_reads_never_ask_for_the_whole_collection(tmp_path: Path, name: str) -> None:
+def test_many_point_reads_never_ask_for_the_whole_collection(
+    tmp_path: Path, name: str
+) -> None:
     store = _Store()
     view = state_view.StateView(tmp_path, store.fetch)
 
@@ -55,7 +57,9 @@ def test_many_point_reads_never_ask_for_the_whole_collection(tmp_path: Path, nam
     assert not any(collections for collections, _ in store.calls)
 
 
-def test_a_small_collection_is_still_read_whole_after_a_few_point_reads(tmp_path: Path) -> None:
+def test_a_small_collection_is_still_read_whole_after_a_few_point_reads(
+    tmp_path: Path,
+) -> None:
     store = _Store()
     view = state_view.StateView(tmp_path, store.fetch)
 
@@ -70,7 +74,9 @@ def test_the_records_of_many_paths_are_read_in_bounded_chunks(tmp_path: Path) ->
     view = state_view.StateView(tmp_path, store.fetch)
     known = f"dispatches/{IDS[0]}.json"
     view.read(known)
-    paths = [f"dispatches/{identifier}.json" for identifier in IDS] + ["dispatches/missing.json"]
+    paths = [f"dispatches/{identifier}.json" for identifier in IDS] + [
+        "dispatches/missing.json"
+    ]
 
     records = view.records(paths)
 

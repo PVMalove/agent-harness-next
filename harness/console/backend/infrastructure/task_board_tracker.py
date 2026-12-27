@@ -342,7 +342,9 @@ class _GitHub:
                     body=_text(_path(node, "body")),
                     native_blockers=blockers,
                     pr=pulls.get(n),
-                    blockers_truncated=_path(node, "blockedBy", "pageInfo", "hasNextPage")
+                    blockers_truncated=_path(
+                        node, "blockedBy", "pageInfo", "hasNextPage"
+                    )
                     is True,
                     assignee=next(
                         (

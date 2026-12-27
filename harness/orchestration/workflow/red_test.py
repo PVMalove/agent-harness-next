@@ -25,8 +25,16 @@ from harness.orchestration.core.constants import (
     ROOT_CAUSE_SOURCES,
     BugfixStage,
 )
-from harness.orchestration.core.git_utils import _changed_files_between, _git_is_ancestor
-from harness.orchestration.core.utils import CoordinatorError, JsonObject, _non_empty, _repo
+from harness.orchestration.core.git_utils import (
+    _changed_files_between,
+    _git_is_ancestor,
+)
+from harness.orchestration.core.utils import (
+    CoordinatorError,
+    JsonObject,
+    _non_empty,
+    _repo,
+)
 from harness.orchestration.ledger.ledger_ops import (
     _ledger_lock,
     _load_batch,
@@ -50,16 +58,16 @@ EVIDENCE_LIMIT = 2000
 _EXIT = re.compile(r"^exit (-?\d+);")
 _PASSED = re.compile(r"\b\d+ passed\b")
 NO_TEST_RAN = "no test passed: the red test was skipped, deselected or not collected"
-RED_REMEDY = (
-    "run `batch red-test --batch <batch>` on the pending diagnostician report, or decide retry"
-)
+RED_REMEDY = "run `batch red-test --batch <batch>` on the pending diagnostician report, or decide retry"
 
 
 def _refuse(message: str, remedy: str) -> CoordinatorError:
     return CoordinatorError(f"completion report {message}", remedy=remedy)
 
 
-def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None) -> None:
+def validate_report(
+    report: JsonObject, dispatch: JsonObject, repo: Path | None
+) -> None:
     """Check the diagnostician fields of ``report`` at ``report submit``.
 
     Only a diagnostician report carries ``red_test`` and ``root_cause``; a completed one carries
@@ -85,7 +93,7 @@ def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None)
     red_test = report["red_test"]
     if not isinstance(red_test, dict) or set(red_test) != RED_TEST_FIELDS:
         raise _refuse(
-            "red_test must be {\"path\": ..., \"test_id\": ...}",
+            'red_test must be {"path": ..., "test_id": ...}',
             "report red_test as an object with exactly path and test_id",
         )
     path, test_id = red_test["path"], red_test["test_id"]
@@ -103,7 +111,9 @@ def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None)
             "commit the reproducing test inside the project's test_paths and report its path",
         )
     # A bare prefix lets "tests/x.py/../../src/y.py::t" address a file outside red_test.path.
-    if not valid_test_id(test_id) or (test_id != path and not str(test_id).startswith(f"{path}::")):
+    if not valid_test_id(test_id) or (
+        test_id != path and not str(test_id).startswith(f"{path}::")
+    ):
         raise _refuse(
             f"red_test.test_id {test_id!r} is not a test id of {path!r}",
             "report red_test.path itself or red_test.path followed by '::' and the test node",
@@ -117,8 +127,8 @@ def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None)
         or not (cause["node"] is None or isinstance(cause["node"], str))
     ):
         raise _refuse(
-            "root_cause must be {\"source\": \"ticket-rca\" | \"diagnosed\", \"statement\": "
-            "<text>, \"node\": <node> | null}",
+            'root_cause must be {"source": "ticket-rca" | "diagnosed", "statement": '
+            '<text>, "node": <node> | null}',
             "report root_cause with exactly source, statement and node",
         )
     if repo is None:
@@ -145,7 +155,11 @@ def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None)
 def records(batch: JsonObject) -> list[JsonObject]:
     """The ``batch red-test`` records of ``batch``, oldest first."""
     value = batch.get(RECORDS_FIELD)
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+    return (
+        [item for item in value if isinstance(item, dict)]
+        if isinstance(value, list)
+        else []
+    )
 
 
 def check_for(batch: JsonObject, report_sha256: object) -> JsonObject | None:
@@ -160,7 +174,11 @@ def require_red(batch: JsonObject, entry: JsonObject) -> JsonObject:
     """The ``red`` record of the pending diagnostician ``entry``; refuse its accept without one."""
     record = check_for(batch, entry.get("report_sha256"))
     if record is None or record.get("result") != "red":
-        found = "no red-test record" if record is None else f"red_test is {record['result']}"
+        found = (
+            "no red-test record"
+            if record is None
+            else f"red_test is {record['result']}"
+        )
         raise CoordinatorError(
             f"a diagnostician report is accepted only after its red_test fails on the base "
             f"({found})",
@@ -178,7 +196,9 @@ def classify(exit_code: int | None) -> str:
     return "not-runnable"
 
 
-def _pending(root: Path, batch: JsonObject) -> tuple[JsonObject, JsonObject, JsonObject]:
+def _pending(
+    root: Path, batch: JsonObject
+) -> tuple[JsonObject, JsonObject, JsonObject]:
     from harness.orchestration.ledger.recovery_chain import active_dispatches
     from harness.orchestration.workflow.history import _pending_report
 
@@ -203,11 +223,15 @@ def _pending(root: Path, batch: JsonObject) -> tuple[JsonObject, JsonObject, Jso
 
 
 def _runner(repo: Path, dispatch: JsonObject) -> list[str]:
-    pinned = dispatch.get("orchestration_policy", {}).get("configuration", {}).get("project")
+    pinned = (
+        dispatch.get("orchestration_policy", {}).get("configuration", {}).get("project")
+    )
     project = pinned if isinstance(pinned, dict) else core_config._project(repo)
     runner = project.get("test_runner")
     command = runner.get("command") if isinstance(runner, dict) else None
-    if not isinstance(command, list) or not all(isinstance(part, str) for part in command):
+    if not isinstance(command, list) or not all(
+        isinstance(part, str) for part in command
+    ):
         raise CoordinatorError(
             "the project has no test_runner command to run the red test",
             remedy="declare test_runner.command in .harness/project.json",
@@ -217,7 +241,11 @@ def _runner(repo: Path, dispatch: JsonObject) -> list[str]:
 
 def _run(repo: Path, commit: str, argv: list[str]) -> tuple[str, int | None, str]:
     """Run ``argv`` once in a clean-room checkout of ``commit``: (result, exit code, evidence)."""
-    from harness.gate_runner.gate_runner import CleanRoomPolicy, GateRunnerError, run_gate
+    from harness.gate_runner.gate_runner import (
+        CleanRoomPolicy,
+        GateRunnerError,
+        run_gate,
+    )
 
     try:
         gate = run_gate([argv], CleanRoomPolicy(repo, commit), stop_on_failure=True)
@@ -238,7 +266,9 @@ def _ran_a_test(gate: GateResult) -> bool:
     """Whether the runner's own output reports at least one passed test."""
     files = gate.evidence.files if gate.evidence is not None else {}
     return any(
-        _PASSED.search(text) for name, text in files.items() if name.endswith(".stdout.txt")
+        _PASSED.search(text)
+        for name, text in files.items()
+        if name.endswith(".stdout.txt")
     )
 
 
@@ -287,6 +317,10 @@ def run_red_test(args: argparse.Namespace) -> JsonObject:
             from harness.orchestration.workflow.bugfix import move_stage_locked
 
             move_stage_locked(
-                ledger, batch, BugfixStage.CONFIRM_CAUSE.value, approver=None, reason=None
+                ledger,
+                batch,
+                BugfixStage.CONFIRM_CAUSE.value,
+                approver=None,
+                reason=None,
             )
     return record

@@ -141,9 +141,8 @@ class HelpScreen(ConsoleShell):
             label = i18n.section_label(language, source)
             text += f" · {i18n.tr(language, 'Вы пришли с экрана')}: {label}"
         if self._navigation_blocked:
-            text += (
-                f" · {icons.STATUS_ICONS['warn']} "
-                + i18n.tr(language, "Сначала завершите или отмените диалог")
+            text += f" · {icons.STATUS_ICONS['warn']} " + i18n.tr(
+                language, "Сначала завершите или отмените диалог"
             )
         self.query_one("#help-source", Static).update(text)
 

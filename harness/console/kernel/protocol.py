@@ -86,6 +86,10 @@ WORKER_STEPS_REQUEST = "worker.steps"
 WORKER_SUBSCRIBE_REQUEST = "worker.subscribe"
 # The launch facts and environment checks of one dispatch: the «Доступы» tab (#1388).
 WORKER_CONTEXT_REQUEST = "worker.context"
+# Structured console and runtime logs stream with server-side filters and inline pause/resume.
+LOGS_SUBSCRIBE_REQUEST = "logs.subscribe"
+LOGS_PAUSE_REQUEST = "logs.pause"
+LOGS_RESUME_REQUEST = "logs.resume"
 # How many diagnostics one `recovery.snapshot` may skip.
 MAX_SKIPPED = 32
 

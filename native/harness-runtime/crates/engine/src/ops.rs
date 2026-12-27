@@ -231,51 +231,125 @@ impl std::fmt::Display for LaunchFailure {
 
 impl std::error::Error for LaunchFailure {}
 
+/// One step in the `container_launch` saga contour (ADR 0054).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LaunchStep {
+    CreateNetwork,
+    StartSidecar,
+    StartWorker,
+    Attach,
+    Teardown,
+}
+
+impl LaunchStep {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CreateNetwork => "create_network",
+            Self::StartSidecar => "start_sidecar",
+            Self::StartWorker => "start_worker",
+            Self::Attach => "attach",
+            Self::Teardown => "teardown",
+        }
+    }
+}
+
+/// Callback hook recording `container_launch` saga steps around engine calls (ADR 0054).
+pub trait LaunchJournal {
+    /// Record step intent before invoking the engine command.
+    fn begin_step(&mut self, _step: LaunchStep, _object: Option<&(ObjectKind, String)>) {}
+    /// Record successful completion of the step.
+    fn complete_step(&mut self, _step: LaunchStep, _detail: &str) {}
+    /// Record failure of the step.
+    fn fail_step(&mut self, _step: LaunchStep, _detail: &str) {}
+    /// Record the outcome of removing one object during teardown or rollback.
+    fn record_teardown(&mut self, _object: &(ObjectKind, String), _ok: bool, _detail: &str) {}
+}
+
+/// No-op journal used by the non-journaled compatibility wrappers (`launch`, `sidecar`, `rollback`).
+pub struct NoopJournal;
+
+impl LaunchJournal for NoopJournal {}
+
+/// Remove `objects` by name, newest first, recording each step through `journal`.
+///
+/// An object the engine itself reports as already missing (`gone`) counts as successfully removed
+/// for idempotent retries after a partial teardown.
+pub fn teardown_objects(
+    engine: &dyn Engine,
+    objects: &[(ObjectKind, String)],
+    journal: &mut dyn LaunchJournal,
+) -> Vec<String> {
+    let name = engine.kind().as_str();
+    journal.begin_step(LaunchStep::Teardown, None);
+    let mut all_ok = true;
+    let mut messages = Vec::with_capacity(objects.len());
+    for (kind, object) in objects.iter().rev() {
+        let argv = match kind {
+            ObjectKind::Container => strings(&[name, "rm", "--force", object]),
+            ObjectKind::Network => strings(&[name, "network", "rm", object]),
+        };
+        let (ok, detail, answered) = ask(engine, &argv);
+        let absent = !ok && gone(&detail, answered);
+        let settled = ok || absent;
+        if !settled {
+            all_ok = false;
+        }
+        journal.record_teardown(&(*kind, object.clone()), settled, &detail);
+        let message = if ok {
+            format!("{} {object} was removed", kind.as_str())
+        } else if absent {
+            format!("{} {object} was already absent", kind.as_str())
+        } else {
+            format!("removing {} {object} failed: {detail}", kind.as_str())
+        };
+        messages.push(message);
+    }
+    let summary = messages.join("; ");
+    if all_ok {
+        journal.complete_step(LaunchStep::Teardown, &summary);
+    } else {
+        journal.fail_step(LaunchStep::Teardown, &summary);
+    }
+    messages
+}
+
 /// Remove `objects` by name, newest first; best effort, each result is evidence only.
 pub fn rollback(engine: &dyn Engine, objects: &[(ObjectKind, String)]) -> Vec<String> {
-    let name = engine.kind().as_str();
-    objects
-        .iter()
-        .rev()
-        .map(|(kind, object)| {
-            let argv = match kind {
-                ObjectKind::Container => strings(&[name, "rm", "--force", object]),
-                ObjectKind::Network => strings(&[name, "network", "rm", object]),
-            };
-            let (ok, detail, _) = ask(engine, &argv);
-            if ok {
-                format!("{} {object} was removed", kind.as_str())
-            } else {
-                format!("removing {} {object} failed: {detail}", kind.as_str())
-            }
-        })
-        .collect()
+    teardown_objects(engine, objects, &mut NoopJournal)
 }
 
 struct Staged<'a> {
     engine: &'a dyn Engine,
     objects: Vec<(ObjectKind, String)>,
+    journal: &'a mut dyn LaunchJournal,
 }
 
 impl Staged<'_> {
     /// Fail `stage` before its command runs: remove what the earlier stages created.
-    fn fail(&self, stage: &str, detail: &str) -> LaunchFailure {
+    fn fail(&mut self, step: LaunchStep, stage: &str, detail: &str) -> LaunchFailure {
+        let message = format!("{stage} failed: {detail}");
+        self.journal.fail_step(step, &message);
+        let removals = teardown_objects(self.engine, &self.objects, self.journal);
         LaunchFailure {
             stage: stage.to_owned(),
-            detail: format!("{stage} failed: {detail}"),
-            removals: rollback(self.engine, &self.objects),
+            detail: message,
+            removals,
             objects: self.objects.clone(),
         }
     }
 
     fn run(
         &mut self,
+        step: LaunchStep,
         stage: &str,
         argv: &[String],
         creates: Option<(ObjectKind, String)>,
         returns_id: bool,
     ) -> Result<String, LaunchFailure> {
-        // An object is recorded before its command runs: a failed command may still leave it.
+        // An object and its journal intent are recorded before its command runs: a failed command
+        // or process crash may still leave the object behind.
+        self.journal.begin_step(step, creates.as_ref());
         self.objects.extend(creates);
         let (ok, output, _) = ask(self.engine, argv);
         let detail = if !ok {
@@ -286,13 +360,20 @@ impl Staged<'_> {
             None
         };
         match detail {
-            None => Ok(output),
-            Some(detail) => Err(LaunchFailure {
-                stage: stage.to_owned(),
-                detail,
-                removals: rollback(self.engine, &self.objects),
-                objects: self.objects.clone(),
-            }),
+            None => {
+                self.journal.complete_step(step, &output);
+                Ok(output)
+            }
+            Some(detail) => {
+                self.journal.fail_step(step, &detail);
+                let removals = teardown_objects(self.engine, &self.objects, self.journal);
+                Err(LaunchFailure {
+                    stage: stage.to_owned(),
+                    detail,
+                    removals,
+                    objects: self.objects.clone(),
+                })
+            }
         }
     }
 }
@@ -348,6 +429,7 @@ fn stage_sidecar(
     let engine = staged.engine;
     let name = engine.kind().as_str();
     staged.run(
+        LaunchStep::CreateNetwork,
         &format!("{name} network create"),
         &argv::network_argv(spec, base),
         Some((ObjectKind::Network, argv::internal_network_name(base))),
@@ -358,6 +440,7 @@ fn stage_sidecar(
     let external_network = if engine.kind() == Kind::Podman {
         let network = argv::egress_network_name(base);
         staged.run(
+            LaunchStep::CreateNetwork,
             &format!("{name} network create (egress)"),
             &argv::egress_network_argv(spec, base),
             Some((ObjectKind::Network, network.clone())),
@@ -369,20 +452,23 @@ fn stage_sidecar(
     };
     let stage = format!("{name} create (egress proxy)");
     let proxy = argv::proxy_argv(spec, base, &engine.upstream_proxies())
-        .map_err(|detail| staged.fail(&stage, &detail))?;
+        .map_err(|detail| staged.fail(LaunchStep::StartSidecar, &stage, &detail))?;
     let id = staged.run(
+        LaunchStep::StartSidecar,
         &stage,
         &proxy,
         Some((ObjectKind::Container, argv::sidecar_name(base))),
         true,
     )?;
     staged.run(
+        LaunchStep::StartSidecar,
         &format!("{name} network connect"),
         &strings(&[name, "network", "connect", &external_network, &id]),
         None,
         false,
     )?;
     staged.run(
+        LaunchStep::StartSidecar,
         &format!("{name} start (egress proxy)"),
         &strings(&[name, "start", &id]),
         None,
@@ -391,20 +477,74 @@ fn stage_sidecar(
     Ok(Some(id))
 }
 
+/// Create and start the sidecar and internal network of `base` while recording steps via `journal`.
+///
+/// # Errors
+/// The first failed stage, after journaled teardown of all attempted objects.
+pub fn sidecar_journaled(
+    engine: &dyn Engine,
+    spec: &Spec<'_>,
+    base: &str,
+    journal: &mut dyn LaunchJournal,
+) -> Result<Sidecar, LaunchFailure> {
+    let mut staged = Staged {
+        engine,
+        objects: Vec::new(),
+        journal,
+    };
+    let proxy_id = stage_sidecar(&mut staged, spec, base)?;
+    Ok(Sidecar {
+        proxy_id,
+        objects: staged.objects,
+    })
+}
+
 /// Create and start the sidecar and internal network of the objects named after `base` once,
 /// for a whole QA run; a plan without hosts creates nothing. Any failure removes what it created.
 ///
 /// # Errors
 /// The first failed stage, after the rollback.
 pub fn sidecar(engine: &dyn Engine, spec: &Spec<'_>, base: &str) -> Result<Sidecar, LaunchFailure> {
+    sidecar_journaled(engine, spec, base, &mut NoopJournal)
+}
+
+/// Create and start the dispatch's objects detached while recording steps via `journal`.
+///
+/// # Errors
+/// The first failed stage, after journaled teardown of all attempted objects.
+pub fn launch_journaled(
+    engine: &dyn Engine,
+    spec: &Spec<'_>,
+    journal: &mut dyn LaunchJournal,
+) -> Result<Launched, LaunchFailure> {
+    let name = engine.kind().as_str();
+    let dispatch = &spec.labels.dispatch;
     let mut staged = Staged {
         engine,
         objects: Vec::new(),
+        journal,
     };
-    let proxy_id = stage_sidecar(&mut staged, spec, base)?;
-    Ok(Sidecar {
+    let proxy_id = stage_sidecar(&mut staged, spec, &argv::container_name(dispatch))?;
+    let stage = format!("{name} create");
+    let create = argv::create_argv(spec)
+        .map_err(|detail| staged.fail(LaunchStep::StartWorker, &stage, &detail))?;
+    let worker_id = staged.run(
+        LaunchStep::StartWorker,
+        &stage,
+        &create,
+        Some((ObjectKind::Container, argv::container_name(dispatch))),
+        true,
+    )?;
+    staged.run(
+        LaunchStep::StartWorker,
+        &format!("{name} start"),
+        &strings(&[name, "start", &worker_id]),
+        None,
+        false,
+    )?;
+    Ok(Launched {
+        worker_id,
         proxy_id,
-        objects: staged.objects,
     })
 }
 
@@ -416,31 +556,7 @@ pub fn sidecar(engine: &dyn Engine, spec: &Spec<'_>, base: &str) -> Result<Sidec
 /// # Errors
 /// The first failed stage, after the rollback.
 pub fn launch(engine: &dyn Engine, spec: &Spec<'_>) -> Result<Launched, LaunchFailure> {
-    let name = engine.kind().as_str();
-    let dispatch = &spec.labels.dispatch;
-    let mut staged = Staged {
-        engine,
-        objects: Vec::new(),
-    };
-    let proxy_id = stage_sidecar(&mut staged, spec, &argv::container_name(dispatch))?;
-    let stage = format!("{name} create");
-    let create = argv::create_argv(spec).map_err(|detail| staged.fail(&stage, &detail))?;
-    let worker_id = staged.run(
-        &stage,
-        &create,
-        Some((ObjectKind::Container, argv::container_name(dispatch))),
-        true,
-    )?;
-    staged.run(
-        &format!("{name} start"),
-        &strings(&[name, "start", &worker_id]),
-        None,
-        false,
-    )?;
-    Ok(Launched {
-        worker_id,
-        proxy_id,
-    })
+    launch_journaled(engine, spec, &mut NoopJournal)
 }
 
 fn word_byte(byte: u8) -> bool {

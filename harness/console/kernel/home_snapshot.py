@@ -244,7 +244,9 @@ class HomeSnapshot:
     project: ProjectFacts | None = None
     harness: HarnessInstall | None = None
     store: StoreFacts | None = None
-    drift_counts: DriftCounts | None = None  # None: `harness diff --json` could not be read
+    drift_counts: DriftCounts | None = (
+        None  # None: `harness diff --json` could not be read
+    )
     areas: tuple[AreaCounters, ...] = ()
     # The skipped checks (bounded by PROBLEMS_LIMIT); they are not part of `problems`.
     skipped_checks: tuple[Problem, ...] = ()
@@ -539,7 +541,8 @@ def _languages(view: RepoMapView | None) -> tuple[LanguageCount, ...]:
     counts = Counter(PurePosixPath(item.path).suffix.lower() for item in view.files)
     ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     return tuple(
-        LanguageCount(_clip(ext, ID_BYTES), files) for ext, files in ranked[:LANGUAGES_LIMIT]
+        LanguageCount(_clip(ext, ID_BYTES), files)
+        for ext, files in ranked[:LANGUAGES_LIMIT]
     )
 
 

@@ -222,7 +222,9 @@ def _best(views: list[tuple[float, RepoMapView]]) -> RepoMapView | None:
     path or with an explicit `--max-tokens` has another budget), then the newest entry. The web and the
     terminal console share this choice through `repo_map.snapshot`; a wider map is safe for the
     TUI because the reply is paged below `MESSAGE_LIMIT` (tests/console/test_server_screens.py)."""
-    ranked = sorted(views, key=lambda item: (item[1].tier == "full", _budget(item[1]), item[0]))
+    ranked = sorted(
+        views, key=lambda item: (item[1].tier == "full", _budget(item[1]), item[0])
+    )
     return ranked[-1][1] if ranked else None
 
 

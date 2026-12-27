@@ -14,17 +14,24 @@ from harness.json_types import JsonObject
 
 from tests.core.test_uninstall import git, harness
 
-LANGUAGE_RULES = (".claude/rules/technical-english.md", ".claude/rules/technical-russian.md")
+LANGUAGE_RULES = (
+    ".claude/rules/technical-english.md",
+    ".claude/rules/technical-russian.md",
+)
 OLD_CONTRACT = ".harness/instructions/technical-english.md"
 
 
 def _lock(root: Path) -> JsonObject:
-    lock: JsonObject = json.loads((root / ".harness/harness.lock").read_text(encoding="utf-8"))
+    lock: JsonObject = json.loads(
+        (root / ".harness/harness.lock").read_text(encoding="utf-8")
+    )
     return lock
 
 
 def _write_lock(root: Path, lock: JsonObject) -> None:
-    (root / ".harness/harness.lock").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    (root / ".harness/harness.lock").write_text(
+        json.dumps(lock, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def _installed(tmp_path: Path, *capabilities: str) -> Path:
@@ -43,7 +50,10 @@ def pre_814(tmp_path: Path) -> Path:
     root = _installed(tmp_path, "engineering-suite")
     lock = _lock(root)
     (root / ".harness/docs").mkdir()
-    new, old = ".harness/instructions/project-memory.md", ".harness/docs/project-memory.md"
+    new, old = (
+        ".harness/instructions/project-memory.md",
+        ".harness/docs/project-memory.md",
+    )
     (root / new).rename(root / old)
     lock["files"][old] = lock["files"].pop(new)
     _write_lock(root, lock)
@@ -57,7 +67,9 @@ def pre_1249(tmp_path: Path) -> Path:
     root = _installed(tmp_path, "engineering-suite")
     lock = _lock(root)
     (root / "docs/agents").mkdir(parents=True)
-    for key in [key for key in lock["seed_files"] if key.startswith(".harness/instructions/")]:
+    for key in [
+        key for key in lock["seed_files"] if key.startswith(".harness/instructions/")
+    ]:
         old = "docs/agents/" + key.split("/")[-1]
         (root / key).rename(root / old)
         lock["seed_files"][old] = lock["seed_files"].pop(key)
@@ -65,7 +77,9 @@ def pre_1249(tmp_path: Path) -> Path:
         (root / rule).unlink()
         lock["files"].pop(rule)
     (root / OLD_CONTRACT).write_text("# Technical English\n", encoding="utf-8")
-    lock["files"][OLD_CONTRACT] = hashlib.sha256((root / OLD_CONTRACT).read_bytes()).hexdigest()
+    lock["files"][OLD_CONTRACT] = hashlib.sha256(
+        (root / OLD_CONTRACT).read_bytes()
+    ).hexdigest()
     _write_lock(root, lock)
     return root
 
@@ -76,7 +90,9 @@ def test_update_moves_the_managed_instructions(pre_814: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert (pre_814 / ".harness/instructions/project-memory.md").is_file()
     assert not (pre_814 / ".harness/docs/project-memory.md").exists()
-    assert not [path for path in _lock(pre_814)["files"] if path.startswith(".harness/docs/")]
+    assert not [
+        path for path in _lock(pre_814)["files"] if path.startswith(".harness/docs/")
+    ]
 
 
 def test_a_fresh_install_has_language_rules_and_no_docs(tmp_path: Path) -> None:
@@ -99,7 +115,9 @@ def test_the_default_install_gets_the_language_rules(tmp_path: Path) -> None:
 
 def test_update_moves_seed_guides_with_project_edits(pre_1249: Path) -> None:
     edited = pre_1249 / "docs/agents/issue-tracker.md"
-    edited.write_text(edited.read_text(encoding="utf-8") + "\nLocal tracker note.\n", encoding="utf-8")
+    edited.write_text(
+        edited.read_text(encoding="utf-8") + "\nLocal tracker note.\n", encoding="utf-8"
+    )
 
     result = harness("update", str(pre_1249))
 
@@ -128,7 +146,9 @@ def test_update_keeps_files_harness_did_not_seed(pre_1249: Path) -> None:
 
 def test_update_keeps_a_conflicting_old_copy(pre_1249: Path) -> None:
     (pre_1249 / ".harness/instructions").mkdir(exist_ok=True)
-    (pre_1249 / ".harness/instructions/artifacts.md").write_text("# New\n", encoding="utf-8")
+    (pre_1249 / ".harness/instructions/artifacts.md").write_text(
+        "# New\n", encoding="utf-8"
+    )
 
     result = harness("update", str(pre_1249))
 

@@ -20,7 +20,9 @@ def _init_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "t@example.com"], cwd=repo, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
     (repo / "tests").mkdir()
     (repo / "tests/test_sample.py").write_text(
@@ -93,7 +95,9 @@ def _make_fake_agy(tmp_path: Path, payload: object, *, expect_home: str = "") ->
         script_py = tmp_path / "fake-agy.py"
         script_py.write_text(body, encoding="utf-8")
         wrapper = tmp_path / "fake-agy.cmd"
-        wrapper.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        wrapper.write_text(
+            f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8"
+        )
         return wrapper
     script = tmp_path / "fake-agy"
     script.write_text(body, encoding="utf-8")
@@ -244,9 +248,7 @@ def test_run_author_resolves_agy_binary_for_antigravity(
     monkeypatch.setattr(isolated_runner, "probe", lambda *_a, **_k: None)
     monkeypatch.setattr(isolated_runner, "run_test", lambda *_a, **_k: fake_outcome)
 
-    code = test_author.main(
-        ["run", "--repo", str(repo), "--prompt-file", str(prompt)]
-    )
+    code = test_author.main(["run", "--repo", str(repo), "--prompt-file", str(prompt)])
     assert code == 0
     assert (repo / "tests/test_sample.py").read_text(encoding="utf-8") == after
 

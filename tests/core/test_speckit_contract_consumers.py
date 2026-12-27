@@ -11,7 +11,10 @@ ENGINEERING = ROOT / "skills/first-party/engineering"
 
 def test_to_spec_honours_the_grilling_verdict() -> None:
     handoff = _section(ENGINEERING / "to-spec/SKILL.md", "Load the handoff")
-    assert "On a `kill` verdict, stop and report its decisive reason; write no spec." in handoff
+    assert (
+        "On a `kill` verdict, stop and report its decisive reason; write no spec."
+        in handoff
+    )
     assert "On `needs-clarification`, carry each blocking unknown" in handoff
 
 
@@ -32,7 +35,10 @@ def test_spec_axis_reports_a_status_for_every_criterion() -> None:
 
 def test_developer_checks_are_listed_by_criterion() -> None:
     evidence = _section(ENGINEERING / "developer/SKILL.md", "Evidence")
-    assert "each acceptance criterion with its `[R<n>]` IDs and `Verify` command" in evidence
+    assert (
+        "each acceptance criterion with its `[R<n>]` IDs and `Verify` command"
+        in evidence
+    )
 
 
 def test_fast_route_states_that_pre_qa_commands_do_not_apply() -> None:

@@ -131,9 +131,7 @@ def _tool_result(value: JsonObject, *, error: bool = False) -> JsonObject:
     }
 
 
-ToolHandler = Callable[
-    [Path, JsonObject, Callable[[Path], JsonObject]], JsonObject
-]
+ToolHandler = Callable[[Path, JsonObject, Callable[[Path], JsonObject]], JsonObject]
 
 
 def _handle_inventory(
@@ -182,11 +180,15 @@ def _handle_repo_map(
 def _handle_context(
     repo: Path, arguments: JsonObject, _inventory: Callable[[Path], JsonObject]
 ) -> JsonObject:
-    if not {"batch_id", "package_id"} <= set(arguments) <= {
-        "batch_id",
-        "package_id",
-        "section",
-    }:
+    if (
+        not {"batch_id", "package_id"}
+        <= set(arguments)
+        <= {
+            "batch_id",
+            "package_id",
+            "section",
+        }
+    ):
         return _error(-32602, "Unknown tool or invalid arguments")
     if arguments.get("section", "summary") not in CONTEXT_SECTIONS:
         return _error(-32602, "Unknown Context Package section")
@@ -199,9 +201,7 @@ def _handle_qa(
     if arguments.keys() != set(QA_KEYS):
         return _error(-32602, "Unknown tool or invalid arguments")
     if not COMMIT.fullmatch(arguments["candidate_commit"]):
-        return _error(
-            -32602, "candidate_commit must be a full lowercase Git object ID"
-        )
+        return _error(-32602, "candidate_commit must be a full lowercase Git object ID")
     try:
         answer = _qa(repo, arguments)
     except HarnessError:

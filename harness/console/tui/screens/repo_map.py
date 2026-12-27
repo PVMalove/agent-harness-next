@@ -415,9 +415,7 @@ class RepoMapScreen(ConsoleShell):
 
         self.run_worker(work, thread=True, exclusive=True, group="repo-map-task")
 
-    def _apply_task_batches(
-        self, options: list[tuple[str, str]], error: str
-    ) -> None:
+    def _apply_task_batches(self, options: list[tuple[str, str]], error: str) -> None:
         select = self.query_one("#task-batch-select", Select)
         view = self.query_one("#task-context-view", Static)
         if error:
@@ -434,7 +432,11 @@ class RepoMapScreen(ConsoleShell):
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id != "task-batch-select":
             return
-        if isinstance(event.value, str) and event.value and event.value != self._task_batch:
+        if (
+            isinstance(event.value, str)
+            and event.value
+            and event.value != self._task_batch
+        ):
             self._load_task_map(event.value)
 
     def _load_task_map(self, batch_id: str) -> None:
@@ -543,7 +545,11 @@ class RepoMapScreen(ConsoleShell):
     def _no_map_text(self) -> str:
         """What stands in for a missing map: still loading, not read, or really no map."""
         if self.facts is None:
-            return "снимок Repo Map не прочитан" if self._load_error else icons.loading("Загрузка…")
+            return (
+                "снимок Repo Map не прочитан"
+                if self._load_error
+                else icons.loading("Загрузка…")
+            )
         return _NO_MAP
 
     def _render_map(self) -> None:
@@ -661,7 +667,9 @@ class RepoMapScreen(ConsoleShell):
                 label.append(f" [{item.parser_status}]", style=status.color)
             return label
         label = Text(f"{name} ")
-        label.append(f"{icons.status_symbol(status)} [{item.parser_status}]", style=status.color)
+        label.append(
+            f"{icons.status_symbol(status)} [{item.parser_status}]", style=status.color
+        )
         return label
 
     def _directory_node(

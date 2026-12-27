@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { roleIcon, roleName, sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
 import {
   AGENT_STEP,
@@ -1263,6 +1263,7 @@ describe("the trash icon of a batch header (#1355)", () => {
     const { socket } = renderActivity([fastOne, fastTwo]);
     expect(document.querySelectorAll('[data-fast-implement="true"]')).toHaveLength(3); // 2 groups + direct route
     expect(document.querySelectorAll('.ds-aa-batch .ds-aa-trash')).toHaveLength(0);
+    expect(document.querySelectorAll('.ds-aa-batch .ds-aa-download')).toHaveLength(0);
     expect(document.querySelector("#work-session .ds-aa-sess-head [data-fast-implement-badge='true']")!.textContent).toBe("/fast-implement");
     expect(document.querySelector("#work-route")!.textContent).toContain("Без batch координатора");
     answerSteps(socket, DIALOGUE);
@@ -1271,5 +1272,95 @@ describe("the trash icon of a batch header (#1355)", () => {
     expect(socket.sent.some((body) => body.type === "context_package.map")).toBe(false);
     expect(socket.sent.some((body) => body.type === "reports.timeline")).toBe(false);
     expect(socket.sent.some((body) => body.type === "reports.report")).toBe(false);
+  });
+});
+
+describe("batch collapse and log download", () => {
+  beforeEach(() => {
+    FakeSocket.reset();
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  test("collapses and expands batches without dropping selection and persists to localStorage", () => {
+    const second = {
+      ...ROSTER[1],
+      dispatch_id: "dispatch-second",
+      batch_id: "batch-other",
+      ticket: "#999",
+    };
+    renderActivity([ROSTER[0], ROSTER[1], second] as unknown);
+    expect(sessionRows()).toEqual(["dispatch-dev", "dispatch-rev", "dispatch-second"]);
+    const toggle = document.querySelector('[data-batch-toggle="batch-885"]') as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("#work-session")).not.toBeNull();
+
+    // Select a session inside batch-885, then collapse batch-885: selection stays open.
+    act(() => fireEvent.click(row("dispatch-dev")));
+    act(() => fireEvent.click(toggle));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(sessionRows()).toEqual(["dispatch-second"]);
+    expect(document.querySelector("#work-session")).not.toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("harness-console-collapsed-batches") || "[]")).toEqual(["batch-885"]);
+
+    // Remount restores collapsed state from localStorage.
+    cleanup();
+    renderActivity([ROSTER[0], ROSTER[1], second] as unknown);
+    const restored = document.querySelector('[data-batch-toggle="batch-885"]') as HTMLButtonElement;
+    expect(restored.getAttribute("aria-expanded")).toBe("false");
+    expect(sessionRows()).toEqual(["dispatch-second"]);
+
+    // Expand again.
+    act(() => fireEvent.click(restored));
+    expect(restored.getAttribute("aria-expanded")).toBe("true");
+    expect(sessionRows()).toEqual(["dispatch-dev", "dispatch-rev", "dispatch-second"]);
+  });
+
+  test("renders download buttons on coordinator batches and reports download errors", async () => {
+    const closed = { ...ROSTER[1], dispatch_id: "dispatch-closed", batch_id: "batch-closed", batch_state: "merged" };
+    renderActivity([ROSTER[0], closed] as unknown);
+    const buttons = document.querySelectorAll('.ds-aa-download[data-download="batch"]');
+    expect(buttons).toHaveLength(2);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("fail", { status: 500 }));
+    await act(async () => {
+      fireEvent.click(document.querySelector('.ds-aa-download[data-target="batch-closed"]') as HTMLButtonElement);
+    });
+    expect(fetchSpy).toHaveBeenCalledWith("/api/batches/batch-closed/logs.zip", { credentials: "same-origin" });
+    const alert = document.querySelector("#batch-download-notice") as HTMLElement;
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.textContent).toContain("HTTP 500");
+
+    fetchSpy.mockRejectedValueOnce(new TypeError("network down"));
+    await act(async () => {
+      fireEvent.click(document.querySelector('.ds-aa-download[data-target="batch-closed"]') as HTMLButtonElement);
+    });
+    expect(document.querySelector("#batch-download-notice")!.textContent).toContain("ошибка сети");
+  });
+
+  test("downloads a zip blob with filename from Content-Disposition", async () => {
+    renderActivity([ROSTER[0]] as unknown);
+    const blob = new Blob([new Uint8Array([80, 75, 5, 6])], { type: "application/zip" });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(blob, {
+        status: 200,
+        headers: {
+          "content-type": "application/zip",
+          "content-disposition": 'attachment; filename="batch-custom-logs.zip"',
+        },
+      }),
+    );
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:batch-log");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+
+    await act(async () => {
+      fireEvent.click(document.querySelector('.ds-aa-download[data-target="batch-885"]') as HTMLButtonElement);
+    });
+    expect(fetchSpy).toHaveBeenCalledWith("/api/batches/batch-885/logs.zip", { credentials: "same-origin" });
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeUrl).toHaveBeenCalledWith("blob:batch-log");
+    expect(document.querySelector("#batch-download-notice")).toBeNull();
   });
 });

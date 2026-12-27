@@ -132,12 +132,18 @@ def test_a_repeat_on_windows_sees_its_own_links_and_rewrites_nothing(
 ) -> None:
     windows_readlink(monkeypatch)
     assert worktree_skills.apply_worktree_skills(main, worktree)["status"] == "applied"
-    inodes = {relative: (worktree / relative).lstat().st_ino for relative in (TRACKED, IGNORED)}
+    inodes = {
+        relative: (worktree / relative).lstat().st_ino
+        for relative in (TRACKED, IGNORED)
+    }
 
-    assert worktree_skills.apply_worktree_skills(main, worktree)["status"] == "unchanged"
+    assert (
+        worktree_skills.apply_worktree_skills(main, worktree)["status"] == "unchanged"
+    )
 
     assert {
-        relative: (worktree / relative).lstat().st_ino for relative in (TRACKED, IGNORED)
+        relative: (worktree / relative).lstat().st_ino
+        for relative in (TRACKED, IGNORED)
     } == inodes
 
 
@@ -156,7 +162,9 @@ def test_clear_restores_the_link_targets_and_index_flags_from_before(
     assert run_cli(str(main), str(worktree), "--clear")[1]["status"] == "not_applied"
 
 
-def test_unregistered_worktree_is_refused_without_changes(main: Path, tmp_path: Path) -> None:
+def test_unregistered_worktree_is_refused_without_changes(
+    main: Path, tmp_path: Path
+) -> None:
     stranger = tmp_path / "stranger"
     (stranger / ".claude").mkdir(parents=True)
     os.symlink("../.harness/skills", stranger / TRACKED, target_is_directory=True)
@@ -252,4 +260,6 @@ def test_corrupt_saved_state_is_refused_with_a_remedy_that_lifts_skip_worktree(
 
     assert (code, answer["status"]) == (1, "refused")
     remedy = str(answer["remedy"])
-    assert remedy.index("git update-index --no-skip-worktree") < remedy.index("git restore")
+    assert remedy.index("git update-index --no-skip-worktree") < remedy.index(
+        "git restore"
+    )

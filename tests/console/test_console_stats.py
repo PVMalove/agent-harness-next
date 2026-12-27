@@ -72,7 +72,9 @@ def test_the_harness_state_survives_its_json_payload(tmp_path: Path) -> None:
 
     state = HarnessState(True, "0.9.0", ("engineering-suite",), 3, 7, "2026", True)
     assert stats.HarnessState is HarnessState
-    assert HarnessState.from_payload(json.loads(json.dumps(state.to_payload()))) == state
+    assert (
+        HarnessState.from_payload(json.loads(json.dumps(state.to_payload()))) == state
+    )
     broken: object
     for broken in ({**state.to_payload(), "skills": "3"}, {"installed": True}, []):
         with pytest.raises(ValueError):
@@ -91,7 +93,10 @@ def test_the_pipeline_usage_counts_are_the_numbers_of_the_tui_usage_line(
     usage = pipeline_stats.pipeline_usage(view)
     numbers = [int(found) for found in re.findall(r"\d+", stats.usage_text(view))]
     assert numbers == [
-        usage["batches"], usage["tickets"], usage["dispatches"], usage["reports"]
+        usage["batches"],
+        usage["tickets"],
+        usage["dispatches"],
+        usage["reports"],
     ]
     assert usage["unavailable"] is None
     assert stats.pipeline_stats is pipeline_stats.pipeline_stats

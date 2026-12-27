@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+
 # Pydantic's synthesized model signatures carry Any; waived only on schema model classes.
 class _StrictPayload(BaseModel):  # type: ignore[explicit-any]
     model_config = ConfigDict(extra="forbid")
@@ -329,7 +330,9 @@ class LedgerBatchHistory(_StrictPayload):  # type: ignore[explicit-any]
 BugfixBaseRedTestResult = Literal["red", "green", "not-runnable", "unavailable"]
 BugfixCandidateRedTestResult = Literal["green", "failed", "pending", "not-selected"]
 BugfixPairSelection = Literal["full", "ticket-impact", "ticket-diff"]
-BugfixReleaseGate = Literal["not-applicable", "waiting", "awaiting-pair", "pair-recorded"]
+BugfixReleaseGate = Literal[
+    "not-applicable", "waiting", "awaiting-pair", "pair-recorded"
+]
 
 
 class BugfixBaseRedTest(_StrictPayload):  # type: ignore[explicit-any]

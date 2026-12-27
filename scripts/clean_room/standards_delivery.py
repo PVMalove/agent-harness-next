@@ -56,7 +56,9 @@ def _init_git_repo(repo: Path) -> None:
     )
     (repo / "README.md").write_text("# Demo project\n", encoding="utf-8")
     run_step(["git", "add", "README.md"], cwd=repo, check=True)
-    run_step(["git", "commit", "-q", "-m", "test: initial commit"], cwd=repo, check=True)
+    run_step(
+        ["git", "commit", "-q", "-m", "test: initial commit"], cwd=repo, check=True
+    )
 
 
 def run(ctx: SimpleNamespace) -> None:
@@ -92,7 +94,9 @@ def run(ctx: SimpleNamespace) -> None:
     )
     baseline_files = cast(dict[str, str], baseline_lock["files"])
     if any(path.startswith(".harness/standards/") for path in baseline_files):
-        sys.exit("engineering-suite alone unexpectedly recorded .harness/standards/ files")
+        sys.exit(
+            "engineering-suite alone unexpectedly recorded .harness/standards/ files"
+        )
     if ".harness/standards.schema.json" in baseline_files:
         sys.exit("engineering-suite alone unexpectedly recorded standards.schema.json")
     if (baseline_repo / ".harness/standards").exists():
@@ -103,7 +107,9 @@ def run(ctx: SimpleNamespace) -> None:
     for check_id in ("standards.config", "standards.catalog", "standards.index"):
         status = find_check(baseline_health, check_id)["status"]
         if status != "skipped":
-            sys.exit(f"expected {check_id} to be skipped without opt-in, got {status!r}")
+            sys.exit(
+                f"expected {check_id} to be skipped without opt-in, got {status!r}"
+            )
 
     # [R1] [R2] [R3] [R4] First demonstrable scenario end-to-end with standards-core + standards-csharp.
     demo_repo = test_root / "standards_csharp_demo"
@@ -150,16 +156,22 @@ def run(ctx: SimpleNamespace) -> None:
     if ".harness/standards/INDEX.md" in demo_files:
         sys.exit("generated INDEX.md must not be listed in harness.lock files")
     if (demo_repo / ".harness/standards/python").exists():
-        sys.exit("standards-csharp install unexpectedly created .harness/standards/python/")
+        sys.exit(
+            "standards-csharp install unexpectedly created .harness/standards/python/"
+        )
     if list((demo_repo / ".harness/standards").rglob("*.py")):
-        sys.exit("standards install unexpectedly placed Python files under .harness/standards/")
+        sys.exit(
+            "standards install unexpectedly placed Python files under .harness/standards/"
+        )
     if (demo_repo / "docs").exists():
         sys.exit("standards install unexpectedly created target docs/")
 
     # Without .harness/standards.json, health warns read-only without creating the file.
     no_cfg_health = _health_json_any_exit(demo_repo)
     if find_check(no_cfg_health, "standards.config")["status"] != "warn":
-        sys.exit("expected standards.config warn when .harness/standards.json is absent")
+        sys.exit(
+            "expected standards.config warn when .harness/standards.json is absent"
+        )
     if (demo_repo / ".harness/standards.json").exists():
         sys.exit("read-only health unexpectedly created .harness/standards.json")
 
@@ -255,7 +267,8 @@ def run(ctx: SimpleNamespace) -> None:
 
     # [R2] Mutate base file -> stale_extension in health -> clears after verify-local.
     base_file.write_text(
-        base_file.read_text(encoding="utf-8") + "\n<!-- base updated in clean-room -->\n",
+        base_file.read_text(encoding="utf-8")
+        + "\n<!-- base updated in clean-room -->\n",
         encoding="utf-8",
     )
     new_base_sha = _sha256(base_file)
@@ -264,9 +277,13 @@ def run(ctx: SimpleNamespace) -> None:
     stale_msg = str(stale_check.get("message", ""))
     stale_fix = cast(dict[str, object], stale_check.get("fix") or {})
     if stale_check["status"] != "warn" or "stale_extension" not in stale_msg:
-        sys.exit(f"expected stale_extension warning in standards.catalog, got {stale_check!r}")
+        sys.exit(
+            f"expected stale_extension warning in standards.catalog, got {stale_check!r}"
+        )
     if "verify-local" not in str(stale_fix.get("command", "")):
-        sys.exit(f"expected verify-local fix command for stale_extension, got {stale_fix!r}")
+        sys.exit(
+            f"expected verify-local fix command for stale_extension, got {stale_fix!r}"
+        )
 
     run_ok(HARNESS + ["standards", "verify-local", str(demo_repo), "S18"])
     updated_lock = json.loads(local_lock_path.read_text(encoding="utf-8"))

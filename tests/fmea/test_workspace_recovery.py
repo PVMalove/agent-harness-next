@@ -26,15 +26,21 @@ def _repo(path: Path) -> Path:
 @pytest.mark.fmea
 def test_brief_text_not_english_recovers_after_translation() -> None:
     with pytest.raises(CoordinatorError) as caught:
-        _reject_non_english(["Проверить `make lint` в harness/errors.py"], "definition_of_done")
+        _reject_non_english(
+            ["Проверить `make lint` в harness/errors.py"], "definition_of_done"
+        )
     _assert_fmea(caught.value, FmeaId.BRIEF_TEXT_NOT_ENGLISH)
     assert "definition_of_done" in caught.value.message
 
-    _reject_non_english(["Check `make lint` in harness/errors.py"], "definition_of_done")
+    _reject_non_english(
+        ["Check `make lint` in harness/errors.py"], "definition_of_done"
+    )
 
 
 @pytest.mark.fmea
-def test_role_file_outside_repo_recovers_inside_the_staging_inbox(tmp_path: Path) -> None:
+def test_role_file_outside_repo_recovers_inside_the_staging_inbox(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path / "repo")
     outside = tmp_path / "elsewhere" / "report.json"
 
@@ -44,7 +50,9 @@ def test_role_file_outside_repo_recovers_inside_the_staging_inbox(tmp_path: Path
     assert str(outside) in caught.value.message
 
     inside = repo / ".harness" / ".sandboxes" / "scratch" / "inbox" / "report.json"
-    assert _agent_authored_file(repo, str(inside), "completion report") == inside.resolve()
+    assert (
+        _agent_authored_file(repo, str(inside), "completion report") == inside.resolve()
+    )
 
 
 @pytest.mark.fmea
@@ -52,8 +60,12 @@ def test_role_file_outside_repo_recovers_inside_the_staging_inbox(tmp_path: Path
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="a privileged process is not denied by file permissions",
 )
-@pytest.mark.skipif(os.name == "nt", reason="Windows does not deny writes by POSIX mode bits")
-def test_worktree_session_not_writable_recovers_after_access_is_opened(tmp_path: Path) -> None:
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows does not deny writes by POSIX mode bits"
+)
+def test_worktree_session_not_writable_recovers_after_access_is_opened(
+    tmp_path: Path,
+) -> None:
     worktree = _repo(tmp_path / "worktree")
     worktree.chmod(0o555)
     try:

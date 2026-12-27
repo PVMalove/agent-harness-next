@@ -122,7 +122,9 @@ class VerificationProfileContractTests(unittest.TestCase):
             ("qa", "work"),
         ):
             with self.subTest(role=role, purpose=purpose):
-                accepted = contract.accepted_verification_commands(config, role, purpose)
+                accepted = contract.accepted_verification_commands(
+                    config, role, purpose
+                )
                 self.assertIn(gate, accepted)
                 self.assertNotIn(["rm -rf /"], accepted)
         self.assertNotIn(

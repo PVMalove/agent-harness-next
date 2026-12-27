@@ -116,8 +116,6 @@ def test_constants_are_the_documented_contract() -> None:
     assert HOME_TTL_SECONDS == 15.0
 
 
-
-
 def test_snapshot_mirrors_the_home_facts_with_a_cached_map() -> None:
     snapshot = build_home_snapshot(DATA, HomeContext(repo_map=VIEW, memory=MEMORY))
     assert _wire(snapshot) == {
@@ -306,7 +304,9 @@ def test_the_whole_reply_stays_below_the_message_limit_whatever_the_text(
     def collect(repo: Path) -> HomeSnapshot:
         return snapshot
 
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=collect)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=collect
+    )
     raw = asyncio.run(respond('{"id": "x", "type": "home.snapshot"}', service))
     assert len(raw.encode("utf-8")) < MESSAGE_LIMIT
     reply = json.loads(raw)
@@ -371,7 +371,9 @@ class CountingCollect:
 def _service(
     collect: CountingCollect, clock: FakeClock, ttl: float = 15.0
 ) -> SnapshotService:
-    return composition.snapshot_service(Path("."), ttl=ttl, clock=clock, collect=collect)
+    return composition.snapshot_service(
+        Path("."), ttl=ttl, clock=clock, collect=collect
+    )
 
 
 def test_home_is_collected_once_within_the_ttl_and_again_at_its_boundary() -> None:
@@ -471,7 +473,9 @@ def test_a_cancelled_requester_neither_loses_nor_duplicates_the_collect() -> Non
         return build_home_snapshot(DATA, HomeContext())
 
     async def scenario() -> None:
-        service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=collect)
+        service = composition.snapshot_service(
+            Path("."), clock=FakeClock(), collect=collect
+        )
         owner = asyncio.create_task(service.home())
         assert await asyncio.to_thread(started.wait, 10)
         owner.cancel()
@@ -657,7 +661,9 @@ def test_a_failed_collect_names_only_the_exception_class() -> None:
     def collect(repo: Path) -> HomeSnapshot:
         raise Boom("/secret/path leaked")
 
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=collect)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=collect
+    )
     raw = asyncio.run(respond('{"id": "z", "type": "home.snapshot"}', service))
     assert "secret" not in raw
     assert _failure(json.loads(raw)) == ("z", "home.snapshot", "collect_failed", "Boom")
@@ -680,7 +686,9 @@ def test_a_lone_surrogate_in_the_text_still_gives_an_encodable_snapshot_reply() 
     def collect(repo: Path) -> HomeSnapshot:
         return snapshot
 
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=collect)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=collect
+    )
     raw = asyncio.run(respond('{"id": "s", "type": "home.snapshot"}', service))
     reply = json.loads(raw.encode("utf-8"))
     assert reply["ok"] is True
@@ -929,7 +937,9 @@ def test_problems_beyond_one_reply_are_paged_whole_below_the_message_limit(
 ) -> None:
     data = _many_problems(1000, char * 500)
     snapshot = build_home_snapshot(data, HomeContext())
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=lambda _: snapshot)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=lambda _: snapshot
+    )
     reply = json.loads(
         asyncio.run(respond('{"id": 1, "type": "home.snapshot"}', service))
     )
@@ -942,7 +952,9 @@ def test_problems_beyond_one_reply_are_paged_whole_below_the_message_limit(
 
 def test_a_long_message_alone_is_paged_whole() -> None:
     snapshot = build_home_snapshot(_many_problems(1, "ё" * 400), HomeContext())
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=lambda _: snapshot)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=lambda _: snapshot
+    )
     reply = json.loads(asyncio.run(respond('{"type": "home.snapshot"}', service)))
     assert reply["snapshot"]["problems"][0]["message"] != "ё" * 400
     _raws, text = _page_all(service, reply["problems_snapshot_id"])
@@ -971,7 +983,9 @@ def test_an_online_snapshot_is_kept_for_its_problem_pages() -> None:
 
 def test_a_snapshot_no_longer_kept_is_expired_and_the_cached_one_still_pages() -> None:
     snapshot = build_home_snapshot(_many_problems(150, "x"), HomeContext())
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=lambda _: snapshot)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=lambda _: snapshot
+    )
 
     async def scenario() -> tuple[dict[str, object], dict[str, object]]:
         first = json.loads(await respond('{"type": "home.snapshot"}', service))
@@ -1056,7 +1070,9 @@ def test_a_problem_page_with_a_missing_or_invalid_field_is_bad_request(
     fields: dict[str, object],
 ) -> None:
     snapshot = build_home_snapshot(_many_problems(150, "x"), HomeContext())
-    service = composition.snapshot_service(Path("."), clock=FakeClock(), collect=lambda _: snapshot)
+    service = composition.snapshot_service(
+        Path("."), clock=FakeClock(), collect=lambda _: snapshot
+    )
 
     async def scenario() -> dict[str, object]:
         await respond('{"type": "home.snapshot"}', service)
@@ -1076,7 +1092,11 @@ def test_snapshot_carries_project_store_drift_areas_and_recent_sessions() -> Non
     assert snapshot.store == StoreFacts("file-ledger", 3, "generation-1", 12)
     assert snapshot.harness == HarnessInstall(True, "1.4.6", 2, 30, 200)
     assert snapshot.drift_counts == DriftCounts(6, 2, 0, 3, 0, 1, 0)
-    assert [problem.group for problem in snapshot.problems] == ["files", "files", "memory"]
+    assert [problem.group for problem in snapshot.problems] == [
+        "files",
+        "files",
+        "memory",
+    ]
     assert snapshot.areas == (
         AreaCounters("files", 1, 0, 2, 0),
         AreaCounters("memory", 0, 1, 0, 0),
@@ -1115,7 +1135,9 @@ def test_snapshot_carries_runtime_start_live_workers_and_ticket_titles() -> None
     assert HomeSnapshot.from_payload(payload) == snapshot
 
 
-def test_map_languages_count_the_head_map_files_by_extension_most_common_first() -> None:
+def test_map_languages_count_the_head_map_files_by_extension_most_common_first() -> (
+    None
+):
     files = ("a.py", "b.PY", "c.ts", "d.py", "Makefile", "e.ts", "f.md")
     view = replace(VIEW, files=tuple(MapFile(path, (), "ok") for path in files))
     card = build_home_snapshot(DATA, HomeContext(repo_map=view)).repo_map
@@ -1131,7 +1153,9 @@ def test_map_languages_count_the_head_map_files_by_extension_most_common_first()
 
 def test_map_languages_are_bounded() -> None:
     files = tuple(MapFile(f"f{index}.x{index}", (), "ok") for index in range(40))
-    card = build_home_snapshot(DATA, HomeContext(repo_map=replace(VIEW, files=files))).repo_map
+    card = build_home_snapshot(
+        DATA, HomeContext(repo_map=replace(VIEW, files=files))
+    ).repo_map
     assert len(card.languages) == 16
 
 

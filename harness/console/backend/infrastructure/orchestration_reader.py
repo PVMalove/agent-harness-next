@@ -173,7 +173,9 @@ class ProjectReader:
             return self._store_view
         revisions: list[int | None] = []
 
-        def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+        def read(
+            collections: Sequence[str], paths: Sequence[str]
+        ) -> Mapping[str, object]:
             found, at = self._store_fetch(collections, paths)
             revisions.append(at)
             return found
@@ -271,7 +273,9 @@ class ProjectReader:
                 batches = [
                     record
                     for path, record in read_with_batches(
-                        lambda collections, paths: self._store_fetch(collections, paths)[0]
+                        lambda collections, paths: self._store_fetch(
+                            collections, paths
+                        )[0]
                     ).items()
                     if path.startswith("batches/") and isinstance(record, dict)
                 ]
@@ -321,7 +325,10 @@ class ProjectReader:
             )
             for batch in bugfixes
         ]
-        return {"batches": [view for view in views if view is not None], "unavailable": ""}
+        return {
+            "batches": [view for view in views if view is not None],
+            "unavailable": "",
+        }
 
     def read(self) -> Observation:
         root = self._records_root()

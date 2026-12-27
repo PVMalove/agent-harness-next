@@ -419,7 +419,9 @@ class SelectionOfTheWritersTests(plan_dispatch.TicketDiffFixture):
                 {},
             )
         resolved = self.pair(candidate, moved)
-        self.assertEqual((resolved["contract"], resolved["selection"]), (2, TICKET_DIFF))
+        self.assertEqual(
+            (resolved["contract"], resolved["selection"]), (2, TICKET_DIFF)
+        )
 
 
 class FullSelectionOfTheWritersTests(plan_dispatch.TicketDiffFixture):

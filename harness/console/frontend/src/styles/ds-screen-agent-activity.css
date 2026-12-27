@@ -88,22 +88,42 @@
 .ds-aa-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .ds-aa-batch-chip { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--ds-accent-bg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
 .ds-aa-batch-chip button { border: 0; border-radius: 999px; background: none; color: var(--ds-muted); cursor: pointer; }
-.ds-aa-list { display: flex; flex: 1 1 0; flex-direction: column; gap: 11px; min-height: 0; padding-right: 2px; overflow-y: auto; }
-.ds-aa-task { display: flex; flex: none; flex-direction: column; gap: 11px; }
-.ds-aa-batch { display: flex; flex: none; flex-direction: column; gap: 3px; }
-.ds-aa-batch-head { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 6px; min-height: 22px; padding: 2px 5px; color: var(--ds-faint); font-size: var(--ds-fs-1); }
-.ds-aa-batch-l { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.ds-aa-list { display: flex; flex: 1 1 0; flex-direction: column; gap: 6px; min-height: 0; padding-right: 2px; overflow-y: auto; }
+.ds-aa-task { display: flex; flex: none; flex-direction: column; gap: 6px; }
+.ds-aa-batch { display: flex; flex: none; flex-direction: column; gap: 1px; }
+.ds-aa-batch-head { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 4px; min-height: 22px; padding: 1px 4px; color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-aa-batch-l { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
 .ds-aa-batch-l b { color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 700; }
 .ds-aa-batch-l > span { overflow: hidden; font-family: var(--ds-mono); text-overflow: ellipsis; white-space: nowrap; }
+.ds-aa-batch-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ds-faint);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ds-aa-batch-toggle:hover,
+.ds-aa-batch-toggle:focus-visible { background: var(--ds-hover); color: var(--ds-fg); }
+.ds-aa-batch-toggle svg { width: 12px; height: 12px; transition: transform 0.14s; }
+.ds-aa-batch-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.ds-aa-batch-actions { display: inline-flex; align-items: center; flex: none; gap: 2px; }
 .ds-aa-deleting { display: inline-flex; color: var(--ds-err); }
 .ds-aa-deleting svg { width: 12px; height: 12px; }
-/* The trash shows on hover of the batch header only, never on a dispatch row (R6). */
+/* The trash and download icons show on hover of the batch header only, never on a dispatch row (R6). */
+.ds-aa-download,
 .ds-aa-trash {
   display: grid;
   place-items: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -114,27 +134,35 @@
   cursor: pointer;
   transition: opacity 0.14s, background 0.12s, color 0.12s;
 }
+.ds-aa-download svg,
 .ds-aa-trash svg { width: 13px; height: 13px; }
+.ds-aa-batch-head:hover .ds-aa-download,
+.ds-aa-download:focus-visible,
 .ds-aa-batch-head:hover .ds-aa-trash,
 .ds-aa-trash:focus-visible { opacity: 1; pointer-events: auto; }
+.ds-aa-download:hover:not(:disabled) { background: var(--ds-hover); color: var(--ds-fg); }
 .ds-aa-trash:hover:not(:disabled) { background: var(--ds-hover); color: var(--ds-err); }
-/* A disabled trash (an open batch) stays hidden until the hover too, then shows dimmed. */
+/* Disabled buttons stay hidden until hover too, then show dimmed. */
+.ds-aa-download:disabled,
 .ds-aa-trash:disabled { opacity: 0; cursor: not-allowed; }
+.ds-aa-batch-head:hover .ds-aa-download:disabled,
 .ds-aa-batch-head:hover .ds-aa-trash:disabled { opacity: 0.45; }
 @media (hover: none) {
+  .ds-aa-download,
   .ds-aa-trash { opacity: 1; pointer-events: auto; }
+  .ds-aa-download:disabled,
   .ds-aa-trash:disabled { opacity: 0.45; }
 }
 .ds-aa-row {
   display: grid;
-  grid-template-columns: 16px 26px minmax(0, 1fr) auto;
+  grid-template-columns: 16px 24px minmax(0, 1fr) auto;
   align-items: center;
   flex: none;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 4px 7px;
   border: 1.5px solid transparent;
-  border-radius: 12px;
+  border-radius: 9px;
   background: transparent;
   color: var(--ds-fg);
   text-align: left;
@@ -144,16 +172,16 @@
 .ds-aa-row.ds-on { border-color: var(--ds-fg); background: var(--ds-raised); }
 .ds-aa-st { position: relative; display: grid; place-items: center; width: 16px; height: 16px; }
 .ds-aa-st svg { width: 13px; height: 13px; }
-.ds-aa-badge { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--ds-line); border-radius: 8px; background: var(--ds-raised); color: var(--ds-muted); }
+.ds-aa-badge { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--ds-line); border-radius: 7px; background: var(--ds-raised); color: var(--ds-muted); }
 .ds-aa-badge svg { width: 13px; height: 13px; }
 .ds-aa-row.ds-on .ds-aa-badge { border-color: var(--ds-line-strong); background: var(--ds-surface); color: var(--ds-fg); }
-.ds-aa-row-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ds-aa-row-main { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .ds-aa-row-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .ds-aa-row-top b { font-size: var(--ds-fs-s); font-weight: 600; }
 .ds-aa-id { overflow: hidden; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
 .ds-aa-row-sub { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; color: var(--ds-muted); font-size: var(--ds-fs-1); white-space: nowrap; }
 .ds-aa-row-sub > span + span::before { content: "·"; margin-right: 5px; color: var(--ds-faint); }
-.ds-aa-row-end { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
+.ds-aa-row-end { display: flex; flex-direction: column; align-items: flex-end; gap: 0; text-align: right; }
 .ds-aa-dur { font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 600; white-space: nowrap; }
 .ds-aa-at { color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: nowrap; }
 .ds-aa-roster-foot { display: flex; flex: none; flex-direction: column; gap: 5px; padding-top: 9px; border-top: 1px solid var(--ds-line); color: var(--ds-faint); font-size: var(--ds-fs-1); }

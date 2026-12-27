@@ -226,7 +226,9 @@ def _codec_view() -> reports.LedgerView:
     view = reports.LedgerView(
         reports=[report],
         batches=[
-            reports.BatchSummary("b-1", "#1", "active", "2026-01-01", "feature/x", pr_url="u")
+            reports.BatchSummary(
+                "b-1", "#1", "active", "2026-01-01", "feature/x", pr_url="u"
+            )
         ],
         qa_runs=[
             reports.QaRun(
@@ -250,7 +252,9 @@ def _codec_view() -> reports.LedgerView:
     )
     view.stages.extend(
         [
-            reports.StageEntry("d-1", "b-1", "#1", "developer", "reported", "t", report),
+            reports.StageEntry(
+                "d-1", "b-1", "#1", "developer", "reported", "t", report
+            ),
             reports.StageEntry(
                 "d-2", "b-1", "#1", "qa", "working", "t", None, "t0", "t1"
             ),
@@ -300,13 +304,16 @@ def _transition(batch_id: str, at: str, before: str, after: str) -> JsonObject:
 
 
 def test_a_batch_carries_the_time_it_entered_a_finished_state() -> None:
-    records: dict[str, list[JsonObject]] = {
-        name: [] for name in reports._DIRECTORIES
-    }
+    records: dict[str, list[JsonObject]] = {name: [] for name in reports._DIRECTORIES}
     records["batches"] = [
         {"batch_id": "done", "ticket": "#1", "state": "deleting", "created_at": "t0"},
         {"batch_id": "running", "ticket": "#2", "state": "active", "created_at": "t0"},
-        {"batch_id": "unknown", "ticket": "#3", "state": "completed", "created_at": "t0"},
+        {
+            "batch_id": "unknown",
+            "ticket": "#3",
+            "state": "completed",
+            "created_at": "t0",
+        },
     ]
     records["audit"] = [
         _transition("done", "t1", "planned", "active"),
@@ -317,7 +324,9 @@ def test_a_batch_carries_the_time_it_entered_a_finished_state() -> None:
     view = reports._build_view(records, ())
     completed = {batch.batch_id: batch.completed_at for batch in view.batches}
     assert completed == {"done": "t2", "running": "", "unknown": ""}
-    back = reports.ledger_from_payload(json.loads(json.dumps(reports.ledger_payload(view))))
+    back = reports.ledger_from_payload(
+        json.loads(json.dumps(reports.ledger_payload(view)))
+    )
     assert back.batches == view.batches
 
 

@@ -135,11 +135,18 @@ fn malformed(detail: &str) -> ErrorBody {
 }
 
 fn denied(detail: impl Into<String>) -> ErrorBody {
+    let message = detail.into();
+    tracing::warn!(
+        target: "harness.runtime.supervisor.launch",
+        event = "supervisor.launch_denied",
+        detail = %message,
+        "execution launch denied by policy"
+    );
     ErrorBody::new(
         ErrorCode::PolicyDenied,
         FailureDomain::Policy,
         false,
-        detail,
+        message,
         "launch only a dispatched external dispatch whose approved brief pins `execution` and whose status names its launch; nothing was written",
     )
 }
@@ -434,6 +441,13 @@ impl Supervisor {
     pub fn launch(self: &Arc<Self>, request: &Request) -> Result<Value, ErrorBody> {
         let state = self.state()?.to_path_buf();
         let dispatch_id = dispatch_id_of(request)?;
+        let _span = tracing::info_span!(
+            target: "harness.runtime.supervisor.launch",
+            "supervisor_launch",
+            dispatch_id = %dispatch_id,
+            correlation_id = %request.operation_id,
+        )
+        .entered();
         self.reconcile_all();
         let lock = self.lock_of(&request.operation_id);
         let _held = acquire(&lock, request.request_deadline)?;
@@ -931,6 +945,12 @@ impl Supervisor {
         let state = self.state_dir.as_deref()?;
         let mut connection = executions::connect(state).ok()?;
         let rows = executions::unfinished(&connection).ok()?;
+        tracing::debug!(
+            target: "harness.runtime.poll.reconcile",
+            event = "supervisor.reconcile_tick",
+            unfinished_count = rows.len(),
+            "running supervisor reconcile tick"
+        );
         let mut interval = None;
         for row in rows {
             let lock = self.lock_of(&row.id);

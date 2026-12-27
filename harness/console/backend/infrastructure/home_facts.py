@@ -175,12 +175,7 @@ def _read_wal_copy_schema(root: Path) -> int | None:
                 row = conn.execute("PRAGMA user_version").fetchone()
     except (sqlite3.Error, OSError, ValueError):
         return None
-    if (
-        row
-        and isinstance(row[0], int)
-        and not isinstance(row[0], bool)
-        and row[0] > 0
-    ):
+    if row and isinstance(row[0], int) and not isinstance(row[0], bool) and row[0] > 0:
         return row[0]
     return None
 
@@ -240,7 +235,9 @@ def store_facts(
     if not isinstance(pointer, dict):
         return StoreFacts("none", None, None, None)
     version = pointer.get("version")
-    schema = version if isinstance(version, int) and not isinstance(version, bool) else None
+    schema = (
+        version if isinstance(version, int) and not isinstance(version, bool) else None
+    )
     generation = pointer.get("generation")
     if schema == STORE_LEDGER_VERSION:
         audit_records: int | None = None
@@ -251,16 +248,25 @@ def store_facts(
             start_command = serve_command(repo)
         else:
             try:
-                result = (runtime or _runtime_call(repo))("state.validate", {"full": False})
+                result = (runtime or _runtime_call(repo))(
+                    "state.validate", {"full": False}
+                )
                 count = result.get("audit_records")
-                if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+                if (
+                    isinstance(count, int)
+                    and not isinstance(count, bool)
+                    and count >= 0
+                ):
                     audit_records = count
                 else:
                     reason = NO_AUDIT_COUNT
             except (RuntimeClientError, OSError, ValueError) as error:
                 reason = runtime_reason(error)
                 # Only a runtime that did not answer at all is started; a refusal has its own remedy.
-                if isinstance(error, RuntimeClientError) and error.code == "runtime_unavailable":
+                if (
+                    isinstance(error, RuntimeClientError)
+                    and error.code == "runtime_unavailable"
+                ):
                     start_command = serve_command(repo)
         return StoreFacts(
             "runtime-store",
@@ -356,7 +362,11 @@ class TicketTitles:
 
     def _stale(self, repo: str, refs: Iterable[str]) -> tuple[str, ...]:
         now = self._clock()
-        fresh = {ref for (key, ref), (until, _) in self._kept.items() if key == repo and until > now}
+        fresh = {
+            ref
+            for (key, ref), (until, _) in self._kept.items()
+            if key == repo and until > now
+        }
         return tuple(sorted({ref for ref in refs if ref and ref not in fresh}))
 
     def request(self, repo: Path, refs: Iterable[str]) -> None:
@@ -454,7 +464,9 @@ def collect_context(
         harness=harness_install(repo),
         store=store,
         recent_sessions=(
-            recent_sessions(view, titles.known(repo, tickets)) if view is not None else ()
+            recent_sessions(view, titles.known(repo, tickets))
+            if view is not None
+            else ()
         ),
         active_workers=active_workers(view) if view is not None and readable else None,
         runtime=runtime_facts(repo, store, runtime_unavailable=runtime_unavailable),

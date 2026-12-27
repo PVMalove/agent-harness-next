@@ -52,7 +52,9 @@ _APPLY_LABEL = "Исправить"
 _CONFIRM_LABEL = "Подтвердить фиксы"
 _FIX_CHECK_LABEL = "Исправить проверку"
 _CONFIRM_FIX_CHECK_LABEL = "Подтвердить фикс"
-_MANUAL_ONLY_NOTE = "Автофикс недоступен: выполните рекомендацию из блока «Как исправить»."
+_MANUAL_ONLY_NOTE = (
+    "Автофикс недоступен: выполните рекомендацию из блока «Как исправить»."
+)
 _MANUAL_NOTE = "Команды «Как исправить» консоль не выполняет — запустите их вручную."
 _SUBTITLE = "Отчёт harness health. " + _MANUAL_NOTE
 _RUNNING = icons.loading("health выполняется…")
@@ -296,7 +298,9 @@ class DiagnosticsScreen(ConsoleShell):
                 with SectionCard(title="Детали проверки", id="check-detail-card"):
                     yield Static("", id="check-detail", classes="no-i18n", markup=False)
                     yield Static("", id="check-remedy", classes="no-i18n", markup=False)
-                    yield Static("", id="check-command", classes="no-i18n", markup=False)
+                    yield Static(
+                        "", id="check-command", classes="no-i18n", markup=False
+                    )
                     with Horizontal(classes="check-links"):
                         yield Button(
                             _FIX_CHECK_LABEL, id="fix-selected-check", compact=True
@@ -305,7 +309,9 @@ class DiagnosticsScreen(ConsoleShell):
                             "Копировать команду", id="copy-check-command", compact=True
                         )
                         yield JumpLink("Diagnostics", id="check-jump")
-                    yield Static("", id="check-fix-status", classes="no-i18n", markup=False)
+                    yield Static(
+                        "", id="check-fix-status", classes="no-i18n", markup=False
+                    )
 
     def on_mount(self) -> None:
         """Запускает первичное построение отчёта проверок при монтировании экрана."""
@@ -459,9 +465,7 @@ class DiagnosticsScreen(ConsoleShell):
         online = self._report.online
         self._reset_apply()
         self._run_health(
-            lambda: apply_health_fixes(
-                self._client, online=online, check_id=target_id
-            ),
+            lambda: apply_health_fixes(self._client, online=online, check_id=target_id),
             online=online,
             fix_run=True,
         )
@@ -632,7 +636,9 @@ class DiagnosticsScreen(ConsoleShell):
                 )
             )
         elif self._confirming_check_id is not None:
-            flags = "--online --fix" if (self._report and self._report.online) else "--fix"
+            flags = (
+                "--online --fix" if (self._report and self._report.online) else "--fix"
+            )
             confirmation = _icon("warn") + Text(
                 f"harness health {flags} --check {self._confirming_check_id}"
             )
@@ -670,9 +676,15 @@ class DiagnosticsScreen(ConsoleShell):
             return i18n.tr(language, text)
 
         def short(*flags: str) -> str:
-            return short_repo(console_data.health_cli_line(self.repo, *flags), self.repo)
+            return short_repo(
+                console_data.health_cli_line(self.repo, *flags), self.repo
+            )
 
-        fix = ("--online", "--fix") if self._report and self._report.online else ("--fix",)
+        fix = (
+            ("--online", "--fix")
+            if self._report and self._report.online
+            else ("--fix",)
+        )
         return (
             f"$ {short()} · --online {tr('для «Онлайн»')} · "
             f"{' '.join(fix)} {tr('для «Исправить» (два шага)')} · "
@@ -826,7 +838,9 @@ class DiagnosticsScreen(ConsoleShell):
             command = (
                 fix.command
                 if fix and fix.command
-                else i18n.tr(language, "Команда отсутствует — проверьте настройки вручную")
+                else i18n.tr(
+                    language, "Команда отсутствует — проверьте настройки вручную"
+                )
             )
         self.query_one("#check-detail", Static).update(detail)
         self.query_one("#check-remedy", Static).update(remedy)

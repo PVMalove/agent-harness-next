@@ -198,7 +198,9 @@ def diff(previous: View, current: Observation) -> list[Event]:
     return events
 
 
-def _auto_events(batch_id: str, batch: BatchFacts, old: dict[str, object] | None) -> list[Event]:
+def _auto_events(
+    batch_id: str, batch: BatchFacts, old: dict[str, object] | None
+) -> list[Event]:
     """The new approvals of the `auto` policy and a new stop of the automatic path of one batch."""
     count = old.get("auto_decisions") if old is not None else 0
     known = count if isinstance(count, int) else len(batch.auto_decisions)

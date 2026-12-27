@@ -636,7 +636,10 @@ def test_the_roster_names_the_runtime_the_dispatch_record_resolved() -> None:
     assert shown.runtime == "codex"
     assert shown.to_wire()["runtime"] == "codex"
     # A record without a resolved runtime keeps the roster's empty one.
-    assert timed(entry, dispatch_timing({}, None), "2026-11-05T10:01:00+00:00").runtime == ""
+    assert (
+        timed(entry, dispatch_timing({}, None), "2026-11-05T10:01:00+00:00").runtime
+        == ""
+    )
 
 
 def test_the_feed_times_a_live_dispatch_every_tick_and_a_finished_one_once() -> None:
@@ -865,7 +868,9 @@ def test_the_roster_counts_commits_once_per_batch_until_a_state_changes() -> Non
     again = asyncio.run(feed._counted(roster_from_view(_view({}))))
 
     assert {entry.dispatch_id: entry.commits for entry in first} == {
-        "dispatch-a": 0, "dispatch-d": 2, "dispatch-q": None,
+        "dispatch-a": 0,
+        "dispatch-d": 2,
+        "dispatch-q": None,
     }
     assert again == first
     assert asked == ["batch-1"]
@@ -981,7 +986,16 @@ def test_direct_runs_merge_without_ledger_enrichment() -> None:
 
     async def _run() -> RosterItem:
         feed = LiveSteps(
-            Journal({"store": "file", "batches": {}, "dispatch_states": {}, "qa_outcomes": {}, "qa_attempts": {}}, []),
+            Journal(
+                {
+                    "store": "file",
+                    "batches": {},
+                    "dispatch_states": {},
+                    "qa_outcomes": {},
+                    "qa_attempts": {},
+                },
+                [],
+            ),
             Workers({}),
             now=lambda: NOW,
             live_states=LIVE,

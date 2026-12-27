@@ -695,3 +695,116 @@ fn an_upgrade_that_meets_a_held_lock_is_a_retryable_store_busy() {
     assert_eq!(error.code(), ErrorCode::StoreBusy, "{error}");
     assert_eq!(error.exit_code(), 2);
 }
+
+#[test]
+fn a_legacy_fifteen_action_audit_chain_validates_without_errors() {
+    let repo = cut_over("legacy-15-actions");
+    let connection = store(&repo);
+    let legacy_actions = [
+        "import-approval-repair",
+        "migration-repair",
+        "schema-migrate",
+        "immutable-record",
+        "immutable-artifact",
+        "transition",
+        "deletion",
+        "runtime-rollback",
+        "execution-launching",
+        "execution-running",
+        "execution-stopping",
+        "execution-exited",
+        "execution-lost",
+        "execution-unknown",
+    ];
+    for action in legacy_actions {
+        state::audit::append(
+            &connection,
+            "2026-10-01T00:00:01+00:00",
+            action,
+            &json!({"note": action}),
+        )
+        .unwrap();
+    }
+
+    let verified = state::audit::verify(&connection, None).unwrap();
+    assert_eq!(verified.checked, 15);
+    assert_eq!(full(&repo).unwrap()["valid"], true);
+}
+
+#[test]
+fn sealed_saga_and_autopilot_actions_validate_and_move_checkpoint() {
+    let repo = cut_over("sealed-saga-actions");
+    add_report(&repo, "anchor");
+    let connection = store(&repo);
+    let before_seq = tail(&repo);
+    let actions = [
+        state::audit::ACTION_SAGA_PIVOT,
+        state::audit::ACTION_AUTOPILOT_STOP,
+        state::audit::ACTION_AUTOPILOT_BREAKER,
+    ];
+    assert_eq!(state::audit::ACTIONS.len(), 18);
+    assert!(
+        actions
+            .iter()
+            .all(|action| state::audit::ACTIONS.contains(action))
+    );
+
+    let seq_pivot = state::audit::append_saga_pivot(
+        &connection,
+        "2026-10-01T00:00:02+00:00",
+        &json!({"saga_id": "s1", "contour": "ticket_batch", "step_name": "push"}),
+    )
+    .unwrap();
+    let seq_stop = state::audit::append_autopilot_stop(
+        &connection,
+        "2026-10-01T00:00:03+00:00",
+        &json!({"reason": "human_stop"}),
+    )
+    .unwrap();
+    let seq_breaker = state::audit::append_autopilot_breaker(
+        &connection,
+        "2026-10-01T00:00:04+00:00",
+        &json!({"reason": "consecutive_failures", "count": 3}),
+    )
+    .unwrap();
+
+    assert_eq!(
+        (seq_pivot, seq_stop, seq_breaker),
+        (before_seq + 1, before_seq + 2, before_seq + 3)
+    );
+    assert_eq!(checkpoint(&repo).unwrap().0, seq_breaker);
+    assert_eq!(full(&repo).unwrap()["valid"], true);
+}
+
+#[test]
+fn append_sealed_rejects_unknown_action_and_top_level_path_key() {
+    let repo = cut_over("sealed-reject");
+    let connection = store(&repo);
+    let before = tail(&repo);
+
+    let unknown = state::audit::append_sealed(
+        &connection,
+        "2026-10-01T00:00:02+00:00",
+        "not-an-action",
+        &json!({}),
+    )
+    .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::InvariantViolation);
+
+    for action in [
+        state::audit::ACTION_SAGA_PIVOT,
+        state::audit::ACTION_AUTOPILOT_STOP,
+        state::audit::ACTION_AUTOPILOT_BREAKER,
+    ] {
+        let with_path = state::audit::append_sealed(
+            &connection,
+            "2026-10-01T00:00:02+00:00",
+            action,
+            &json!({"path": "reports/x.json", "saga_id": "s1"}),
+        )
+        .unwrap_err();
+        assert_eq!(with_path.code, ErrorCode::InvariantViolation, "{action}");
+    }
+
+    assert_eq!(tail(&repo), before);
+}

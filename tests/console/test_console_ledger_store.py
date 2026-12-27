@@ -106,9 +106,9 @@ def test_a_dispatch_created_after_the_cutover_is_read_from_the_store(
 
     assert view.unavailable is None
     assert [batch.batch_id for batch in view.batches] == ["b-new"]
-    assert [(entry.dispatch_id, entry.batch_id, entry.reported_at) for entry in view.reports] == [
-        ("d-new", "b-new", "2026-11-16T09:30:00+00:00")
-    ]
+    assert [
+        (entry.dispatch_id, entry.batch_id, entry.reported_at) for entry in view.reports
+    ] == [("d-new", "b-new", "2026-11-16T09:30:00+00:00")]
     assert [(stage.dispatch_id, stage.state) for stage in view.stages] == [
         ("d-new", "reported")
     ]
@@ -148,7 +148,9 @@ def test_each_store_read_stays_small_enough_for_one_frame(tmp_path: Path) -> Non
     # A collection is read on its own, and dispatches and reports by path, chunk by chunk.
     assert all(len(collections) <= 1 for collections, _ in store.calls)
     assert not any(
-        name in {"dispatches", "reports"} for collections, _ in store.calls for name in collections
+        name in {"dispatches", "reports"}
+        for collections, _ in store.calls
+        for name in collections
     )
     assert max(len(paths) for _, paths in store.calls) == reports.STORE_PATH_CHUNK
 
@@ -157,11 +159,16 @@ def test_an_unanswered_store_read_makes_the_view_unavailable(tmp_path: Path) -> 
     _store_epoch(tmp_path)
 
     def down(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
-        raise StoreUnreadable("runtime store не ответил на state.read (runtime_unavailable)")
+        raise StoreUnreadable(
+            "runtime store не ответил на state.read (runtime_unavailable)"
+        )
 
     view = load_ledger_view(tmp_path, store_read=down)
 
-    assert view.unavailable == "runtime store не ответил на state.read (runtime_unavailable)"
+    assert (
+        view.unavailable
+        == "runtime store не ответил на state.read (runtime_unavailable)"
+    )
     assert view.batches == [] and view.reports == []
 
 
@@ -183,13 +190,18 @@ def test_the_read_timeout_of_the_caller_reaches_the_runtime_read(
     monkeypatch.setattr(runtime_client, "RuntimeClient", lambda repo: nullcontext())
 
     load_ledger_view(tmp_path)
-    load_ledger_view(tmp_path, read_timeout=reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS)
+    load_ledger_view(
+        tmp_path, read_timeout=reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS
+    )
 
     assert timeouts == [
         reports.STORE_READ_TIMEOUT_SECONDS,
         reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS,
     ]
-    assert reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS < reports.STORE_READ_TIMEOUT_SECONDS
+    assert (
+        reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS
+        < reports.STORE_READ_TIMEOUT_SECONDS
+    )
 
 
 def test_the_runtime_reads_of_one_view_share_one_kept_connection(
@@ -231,7 +243,11 @@ def test_the_runtime_reads_of_one_view_share_one_kept_connection(
             self.open = False
 
     def read_state(
-        client: FakeClient, payload: JsonObject, *, operation_id: str, timeout_seconds: float
+        client: FakeClient,
+        payload: JsonObject,
+        *,
+        operation_id: str,
+        timeout_seconds: float,
     ) -> SimpleNamespace:
         assert client.open
         client.reads += 1
@@ -249,12 +265,18 @@ def test_the_runtime_reads_of_one_view_share_one_kept_connection(
     assert view == load_ledger_view(tmp_path, store_read=FakeStore(records))
 
 
-def test_an_unreadable_audit_leaves_the_view_without_audit_timestamps(tmp_path: Path) -> None:
+def test_an_unreadable_audit_leaves_the_view_without_audit_timestamps(
+    tmp_path: Path,
+) -> None:
     _store_epoch(tmp_path)
     inner = FakeStore(
         {
             "batches/b-1.json": _batch("b-1", "d-1"),
-            "dispatches/d-1.json": {"dispatch_id": "d-1", "batch_id": "b-1", "role": "qa"},
+            "dispatches/d-1.json": {
+                "dispatch_id": "d-1",
+                "batch_id": "b-1",
+                "role": "qa",
+            },
             "dispatch-status/d-1.json": {"dispatch_id": "d-1", "state": "reported"},
             "reports/d-1.json": {"dispatch_id": "d-1", "ticket": "#1183", "role": "qa"},
             "audit/audit-chain-000000000001.json": {
@@ -269,7 +291,9 @@ def test_an_unreadable_audit_leaves_the_view_without_audit_timestamps(tmp_path: 
         collections: Sequence[str], paths: Sequence[str]
     ) -> Mapping[str, object]:
         if "audit" in collections:
-            raise StoreUnreadable("runtime store не ответил на state.read (frame_too_large)")
+            raise StoreUnreadable(
+                "runtime store не ответил на state.read (frame_too_large)"
+            )
         return inner(collections, paths)
 
     view = load_ledger_view(tmp_path, store_read=audit_too_large)
@@ -277,5 +301,7 @@ def test_an_unreadable_audit_leaves_the_view_without_audit_timestamps(tmp_path: 
     assert view.unavailable is None
     assert [batch.batch_id for batch in view.batches] == ["b-1"]
     assert [entry.dispatch_id for entry in view.reports] == ["d-1"]
-    assert [(stage.dispatch_id, stage.state) for stage in view.stages] == [("d-1", "reported")]
+    assert [(stage.dispatch_id, stage.state) for stage in view.stages] == [
+        ("d-1", "reported")
+    ]
     assert view.reports[0].reported_at != "2026-11-16T09:30:00+00:00"

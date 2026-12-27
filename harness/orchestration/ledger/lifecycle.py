@@ -207,9 +207,7 @@ class LifecycleLedger:
     def _selected_path(self, path: Path) -> tuple[Path, str]:
         return self.storage.selected_path(path)
 
-    def _validate_generation(
-        self, generation: Path, *, complete: bool = True
-    ) -> None:
+    def _validate_generation(self, generation: Path, *, complete: bool = True) -> None:
         self.storage.validate_generation(generation, complete=complete)
 
     def _validate_batch_transition(

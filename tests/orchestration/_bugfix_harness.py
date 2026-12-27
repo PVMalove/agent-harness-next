@@ -27,14 +27,24 @@ class BugfixBatchBase(CoordinatorRetryRoutingBase):
         super().setUp()
         roles = self.repo / ".harness" / "orchestration" / "roles"
         (roles / "diagnostician.md").write_text(
-            (ORCHESTRATION_ROOT / "roles" / "diagnostician.md").read_text(encoding="utf-8"),
+            (ORCHESTRATION_ROOT / "roles" / "diagnostician.md").read_text(
+                encoding="utf-8"
+            ),
             encoding="utf-8",
         )
         project = self.repo / ".harness" / "project.json"
         data = json.loads(project.read_text(encoding="utf-8"))
         data["test_paths"] = ["tests/**"]
         data["test_runner"] = {
-            "command": [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "{test_id}"]
+            "command": [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "{test_id}",
+            ]
         }
         project.write_text(json.dumps(data), encoding="utf-8")
         _git(self.repo, "add", "-A")
@@ -44,13 +54,23 @@ class BugfixBatchBase(CoordinatorRetryRoutingBase):
             _git(self.repo, "push", "origin", f"master:{target}")
 
     def _create_bugfix_batch(self, target: str = TARGET) -> JsonObject:
-        _git(self.repo, "worktree", "add", "-b", self.branch, str(self.worktree), "master")
+        _git(
+            self.repo,
+            "worktree",
+            "add",
+            "-b",
+            self.branch,
+            str(self.worktree),
+            "master",
+        )
         plan = {**self._batch_plan(), "integration_ref": None}
         with mock.patch(SERVES, return_value=True):
             batch = coordinator.create_batch(
                 self._args(**plan, kind="bugfix", target=target, qa_scope=None)
             )
-        coordinator.approve_batch(self._args(batch=batch["batch_id"], **self._approval()))
+        coordinator.approve_batch(
+            self._args(batch=batch["batch_id"], **self._approval())
+        )
         self.batch_id = cast(str, batch["batch_id"])
         return batch
 
@@ -98,7 +118,9 @@ class BugfixBatchBase(CoordinatorRetryRoutingBase):
     def _red_test(self, batch_id: str) -> JsonObject:
         return coordinator.run_red_test(self._args(batch=batch_id))
 
-    def _submitted_diagnosis(self, body: str, target: str = TARGET) -> tuple[str, JsonObject]:
+    def _submitted_diagnosis(
+        self, body: str, target: str = TARGET
+    ) -> tuple[str, JsonObject]:
         """A bugfix batch whose diagnostician committed ``body`` as the red test and reported it."""
         batch_id = cast(str, self._create_bugfix_batch(target)["batch_id"])
         brief = self._diagnostician(batch_id)
@@ -111,6 +133,4 @@ RED_BODY = "def test_bug():\n    assert 1 + 1 == 3\n"
 GREEN_BODY = "def test_bug():\n    assert 1 + 1 == 2\n"
 BROKEN_BODY = "import module_that_does_not_exist\n\n\ndef test_bug():\n    pass\n"
 # A test that skips itself, as a runtime test does without a built harness-runtime (#1576).
-SKIPPED_BODY = (
-    "import pytest\n\n\ndef test_bug():\n    pytest.skip('harness-runtime is not built')\n"
-)
+SKIPPED_BODY = "import pytest\n\n\ndef test_bug():\n    pytest.skip('harness-runtime is not built')\n"

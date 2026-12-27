@@ -280,9 +280,7 @@ def _parse_completion_report_comment(
     """Validate one tracker comment as a structured completion report."""
     body = comment.get("body")
     match = (
-        MARKER.fullmatch(body)
-        if isinstance(body, str) and len(body) <= 16384
-        else None
+        MARKER.fullmatch(body) if isinstance(body, str) and len(body) <= 16384 else None
     )
     if match is None:
         return "skip"
@@ -355,7 +353,11 @@ def sync(repo: Path) -> dict[str, object]:
             for item in inventory(
                 tool, host, f"{root}/{collection}?state={state}", canonical, budget
             ):
-                if spec.skip_issue_prs and collection == "issues" and "pull_request" in item:
+                if (
+                    spec.skip_issue_prs
+                    and collection == "issues"
+                    and "pull_request" in item
+                ):
                     continue
                 identifier = item.get(spec.id_field)
                 if (

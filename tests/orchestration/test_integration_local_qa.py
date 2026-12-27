@@ -112,7 +112,12 @@ class LocalQaContractTests(unittest.TestCase):
         self,
     ) -> None:
         common = Path(
-            _git(self.branch.repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+            _git(
+                self.branch.repo,
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            )
         )
         registry = common / "worktrees"
         registry.mkdir(exist_ok=True)
@@ -124,9 +129,7 @@ class LocalQaContractTests(unittest.TestCase):
         finally:
             registry.chmod(0o755)
         self.assertEqual(result["state"], "completed")
-        self.assertEqual(
-            [check["result"] for check in result["checks_run"]], ["pass"]
-        )
+        self.assertEqual([check["result"] for check in result["checks_run"]], ["pass"])
         self.assertEqual(after, listing)
 
     def test_missing_reason_or_invalid_ci_assertion_is_rejected(self) -> None:
@@ -521,9 +524,7 @@ class LocalQaContractTests(unittest.TestCase):
         )
         return {
             "root": sorted(path.name for path in self.branch.repo.iterdir()),
-            "status": [
-                line for line in status.splitlines() if ".harness/" not in line
-            ],
+            "status": [line for line in status.splitlines() if ".harness/" not in line],
         }
 
     def test_local_qa_leaves_the_checkout_root_unchanged(self) -> None:
@@ -637,14 +638,11 @@ class TicketDiffLocalQaTests(PlanLocalQaFixture):
         )
         commands = ticket_diff_plan_commands(request["verification_plan"])
         self.assertEqual(commands, ["true", "echo pytest services/test_y.py"])
-        self.assertEqual(
-            [check["command"] for check in result["checks_run"]], commands
-        )
+        self.assertEqual([check["command"] for check in result["checks_run"]], commands)
         self.assertNotIn("make verify", result["verification_commands"])
         self.assertEqual(
             (result["state"], result["verification"]), ("completed", "verified")
         )
-
 
     def test_the_runtime_confirms_the_ticket_diff_run_of_the_pair(self) -> None:
         support.runtime_binary()

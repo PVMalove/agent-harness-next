@@ -345,7 +345,11 @@ class RagRuntimeInstall:
 
     def to_dict(self) -> dict[str, object]:
         """Serialize the install summary to a JSON-compatible dictionary."""
-        return {"python": self.python, "group": self.group, "modules": list(self.modules)}
+        return {
+            "python": self.python,
+            "group": self.group,
+            "modules": list(self.modules),
+        }
 
 
 @dataclass(frozen=True)
@@ -776,7 +780,9 @@ def _https_fetch(artifact: ModelArtifact, dest_path: Path) -> None:
         )
 
 
-def install_rag_runtime(source_root: Path, python: str | None = None) -> RagRuntimeInstall:
+def install_rag_runtime(
+    source_root: Path, python: str | None = None
+) -> RagRuntimeInstall:
     """Install the `standards-rag` group of `source_root/uv.lock` into the Python that runs harness.
 
     `check_rag_model` finds the packages on the running interpreter's `sys.path`, so the install
@@ -792,7 +798,10 @@ def install_rag_runtime(source_root: Path, python: str | None = None) -> RagRunt
             "uv is not available on PATH",
             remedy="install uv and retry `harness standards rag-runtime-install`",
         )
-    if not (source_root / "pyproject.toml").is_file() or not (source_root / "uv.lock").is_file():
+    if (
+        not (source_root / "pyproject.toml").is_file()
+        or not (source_root / "uv.lock").is_file()
+    ):
         raise StandardsError(
             f"{source_root} has no pyproject.toml and uv.lock of the harness source checkout",
             remedy="reinstall harness from its source checkout and retry",
@@ -828,20 +837,26 @@ def install_rag_runtime(source_root: Path, python: str | None = None) -> RagRunt
         check=False,
     )
     if probe.returncode != 0:
-        detail = probe.stderr.strip().splitlines()[-1:] or [f"exit code {probe.returncode}"]
+        detail = probe.stderr.strip().splitlines()[-1:] or [
+            f"exit code {probe.returncode}"
+        ]
         raise StandardsError(
             f"{target} cannot import {', '.join(RAG_RUNTIME_MODULES)} after the install: {detail[0]}",
             remedy="check that the uv wheels of uv.lock support this Python version and platform",
         )
     importlib.invalidate_caches()
-    return RagRuntimeInstall(python=target, group=RAG_RUNTIME_GROUP, modules=RAG_RUNTIME_MODULES)
+    return RagRuntimeInstall(
+        python=target, group=RAG_RUNTIME_GROUP, modules=RAG_RUNTIME_MODULES
+    )
 
 
 def _run_uv(argv: list[str], cwd: Path, *, failure: str, remedy: str) -> None:
     """Run one `uv` step of `install_rag_runtime`; its output goes to the terminal."""
     result = subprocess.run(argv, cwd=cwd, check=False)
     if result.returncode != 0:
-        raise StandardsError(f"{failure} (exit code {result.returncode})", remedy=remedy)
+        raise StandardsError(
+            f"{failure} (exit code {result.returncode})", remedy=remedy
+        )
 
 
 def install_rag_model(
@@ -1120,7 +1135,10 @@ def catalog_fingerprint(resolved: Sequence[ResolvedStandard]) -> str:
 
 
 def _item_rel_path(item: ResolvedStandard) -> str:
-    if item.source_kind in {"local", "local-replace"} and item.local_document is not None:
+    if (
+        item.source_kind in {"local", "local-replace"}
+        and item.local_document is not None
+    ):
         return item.local_document.rel_path
     if item.base_document is not None:
         return item.base_document.rel_path
@@ -1130,7 +1148,9 @@ def _item_rel_path(item: ResolvedStandard) -> str:
 
 
 def _strip_priority_marker(text: str) -> str:
-    lines = [line for line in text.splitlines() if line.strip() != LOCAL_PRIORITY_MARKER]
+    lines = [
+        line for line in text.splitlines() if line.strip() != LOCAL_PRIORITY_MARKER
+    ]
     return "\n".join(lines)
 
 
@@ -1147,7 +1167,9 @@ def _extract_sections(item: ResolvedStandard) -> tuple[list[tuple[str, str]], st
             for sec in (*base_parsed.sections, *local_parsed.sections)
             if sec.body.strip()
         ]
-        full_body = f"{item.base_document.body.strip()}\n\n{item.local_document.body.strip()}"
+        full_body = (
+            f"{item.base_document.body.strip()}\n\n{item.local_document.body.strip()}"
+        )
         return sections, full_body
 
     cleaned = _strip_priority_marker(item.effective_markdown)
@@ -1162,7 +1184,9 @@ def _extract_sections(item: ResolvedStandard) -> tuple[list[tuple[str, str]], st
     return sections, body.strip()
 
 
-def _build_excerpt(item: ResolvedStandard, sections: Sequence[tuple[str, str]], body: str) -> str:
+def _build_excerpt(
+    item: ResolvedStandard, sections: Sequence[tuple[str, str]], body: str
+) -> str:
     text = ""
     for heading, sec_body in sections:
         if heading == "Scope" and sec_body.strip():
@@ -1328,7 +1352,9 @@ def rebuild_rag_cache(
 
     prepared = [
         _prepare_document(item)
-        for item in sorted(resolved, key=lambda entry: (entry.id, _item_rel_path(entry)))
+        for item in sorted(
+            resolved, key=lambda entry: (entry.id, _item_rel_path(entry))
+        )
     ]
     all_chunk_texts = [
         chunk_text for doc in prepared for _kind, chunk_text in doc.chunks
@@ -1534,7 +1560,8 @@ def _verify_index_structure(conn: sqlite3.Connection) -> dict[str, str]:
     if quick != [("ok",)]:
         raise ValueError(f"PRAGMA quick_check failed: {quick}")
     manifest = {
-        str(k): str(v) for k, v in conn.execute("SELECT key, value FROM manifest").fetchall()
+        str(k): str(v)
+        for k, v in conn.execute("SELECT key, value FROM manifest").fetchall()
     }
     if manifest.get("schema_version") != RAG_SCHEMA_VERSION:
         raise ValueError(
@@ -1642,7 +1669,9 @@ def search_standards(
             diagnostic=exc.message,
         )
 
-    effective_scale = scale_profile if scale_profile is not None else effective_config.scale_profile
+    effective_scale = (
+        scale_profile if scale_profile is not None else effective_config.scale_profile
+    )
     if effective_scale not in TIER_ORDER:
         return RagSearchResult(
             status="invalid_config",
@@ -1667,7 +1696,9 @@ def search_standards(
             diagnostic="top_k must be >= 1",
         )
     effective_min_sim = (
-        min_similarity if min_similarity is not None else effective_config.rag.min_similarity
+        min_similarity
+        if min_similarity is not None
+        else effective_config.rag.min_similarity
     )
     if not math.isfinite(effective_min_sim) or not (0.0 <= effective_min_sim <= 1.0):
         return RagSearchResult(
@@ -1918,7 +1949,11 @@ def search_standards(
 def _load_config_or_raise(canonical_repo: Path, request_repo: Path) -> StandardsConfig:
     from .config import load_config
 
-    target = request_repo if (request_repo / ".harness/standards.json").is_file() else canonical_repo
+    target = (
+        request_repo
+        if (request_repo / ".harness/standards.json").is_file()
+        else canonical_repo
+    )
     return load_config(target)
 
 
@@ -1960,9 +1995,15 @@ def inspect_rag_index(
         )
     try:
         manifest = _verify_index_structure(conn)
-        doc_count = int(conn.execute("SELECT count(*) FROM standards_docs").fetchone()[0])
-        chunk_count = int(conn.execute("SELECT count(*) FROM standards_chunks").fetchone()[0])
-        fts_count = int(conn.execute("SELECT count(*) FROM standards_fts").fetchone()[0])
+        doc_count = int(
+            conn.execute("SELECT count(*) FROM standards_docs").fetchone()[0]
+        )
+        chunk_count = int(
+            conn.execute("SELECT count(*) FROM standards_chunks").fetchone()[0]
+        )
+        fts_count = int(
+            conn.execute("SELECT count(*) FROM standards_fts").fetchone()[0]
+        )
         matched = int(
             conn.execute(
                 "SELECT count(*) FROM standards_docs d JOIN standards_fts ON d.id = standards_fts.rowid"

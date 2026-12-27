@@ -611,7 +611,9 @@ def ticket_blockers(
     so a blocker past the cap is unseen and a caller deciding on the list must fail closed."""
     body = parse_body(ticket.body)
     keys = {number if number is not None else ref for ref, number, _ in body.blocked_by}
-    keys |= {fact.n if fact.n is not None else fact.ref for fact in ticket.native_blockers}
+    keys |= {
+        fact.n if fact.n is not None else fact.ref for fact in ticket.native_blockers
+    }
     complete = not (
         ticket.blockers_truncated or body.blockers_truncated or len(keys) > BLOCKERS_MAX
     )

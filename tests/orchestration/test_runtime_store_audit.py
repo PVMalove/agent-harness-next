@@ -90,7 +90,9 @@ def _record_sha256(at: str, action: str, details: JsonObject) -> str:
 
 
 def _remedy(result_stderr: str) -> str:
-    return next(line for line in result_stderr.splitlines() if line.startswith("REMEDY:"))
+    return next(
+        line for line in result_stderr.splitlines() if line.startswith("REMEDY:")
+    )
 
 
 def _full(store: Store) -> tuple[int, str]:
@@ -98,7 +100,9 @@ def _full(store: Store) -> tuple[int, str]:
     return result.returncode, result.stderr
 
 
-def test_an_untouched_store_passes_the_ordinary_and_the_full_validation(store: Store) -> None:
+def test_an_untouched_store_passes_the_ordinary_and_the_full_validation(
+    store: Store,
+) -> None:
     ordinary = store.run("ledger", "validate")
     full = store.run("ledger", "validate", "--full")
 
@@ -127,7 +131,9 @@ def test_full_validation_accepts_a_migration_repaired_batch(tmp_path: Path) -> N
 def test_a_record_changed_after_the_checkpoint_covered_it_is_found_by_the_full_check_only(
     store: Store,
 ) -> None:
-    _tamper(store, "UPDATE audit SET details_json = '{\"tampered\":true}' WHERE seq = 1")
+    _tamper(
+        store, "UPDATE audit SET details_json = '{\"tampered\":true}' WHERE seq = 1"
+    )
 
     status = store.run("dispatch", "status")
     ordinary = store.run("ledger", "validate")
@@ -140,7 +146,9 @@ def test_a_record_changed_after_the_checkpoint_covered_it_is_found_by_the_full_c
     assert "audit_record" in stderr
 
 
-def test_a_record_added_after_the_checkpoint_stops_every_ordinary_command(store: Store) -> None:
+def test_a_record_added_after_the_checkpoint_stops_every_ordinary_command(
+    store: Store,
+) -> None:
     seq, chain = _tail(store)
     at = "2026-10-01T00:00:00+00:00"
     details: JsonObject = {"path": "reports/forged.json", "sha256": "0"}
@@ -179,7 +187,9 @@ def test_a_deleted_or_damaged_checkpoint_is_rebuilt_without_an_error(
     assert status.returncode == 0, status.stderr
     assert beat.returncode == 0, beat.stderr
     connection = _database(store)
-    seq, chain = connection.execute("SELECT seq, chain_sha256 FROM audit_checkpoint").fetchone()
+    seq, chain = connection.execute(
+        "SELECT seq, chain_sha256 FROM audit_checkpoint"
+    ).fetchone()
     connection.close()
     assert (seq, chain) == _tail(store)
 
@@ -279,10 +289,14 @@ def test_a_row_that_breaks_a_check_constraint_is_found_by_the_integrity_check(
     assert "integrity_check" in stderr
 
 
-def test_full_validation_fails_when_authority_json_names_another_approval(store: Store) -> None:
+def test_full_validation_fails_when_authority_json_names_another_approval(
+    store: Store,
+) -> None:
     marker = store.repo / STATE_REL / "AUTHORITY.json"
     authority = json.loads(marker.read_text(encoding="utf-8"))
-    marker.write_text(_canonical({**authority, "approved_by": "Mallory"}), encoding="utf-8")
+    marker.write_text(
+        _canonical({**authority, "approved_by": "Mallory"}), encoding="utf-8"
+    )
     before = tree(store.repo / STATE_REL, skip=("runtime.db",))
     dump = _dump(store)
 
@@ -294,7 +308,9 @@ def test_full_validation_fails_when_authority_json_names_another_approval(store:
     assert _dump(store) == dump
 
 
-def test_the_status_of_the_store_names_its_authority_and_the_audit_records(store: Store) -> None:
+def test_the_status_of_the_store_names_its_authority_and_the_audit_records(
+    store: Store,
+) -> None:
     result = store.run("ledger", "status")
 
     assert result.returncode == 0, result.stderr
@@ -313,12 +329,16 @@ def test_the_commands_that_rewrite_the_file_ledger_are_refused_in_the_store_epoc
     result = store.run("ledger", command)
 
     assert result.returncode == 2
-    assert f"`ledger {command}` does not run in the runtime-store epoch" in result.stderr
+    assert (
+        f"`ledger {command}` does not run in the runtime-store epoch" in result.stderr
+    )
     assert tree(store.repo / STATE_REL, skip=("runtime.db",)) == before
     assert _dump(store) == dump
 
 
-def test_full_is_accepted_for_a_file_ledger_and_means_the_ordinary_check(tmp_path: Path) -> None:
+def test_full_is_accepted_for_a_file_ledger_and_means_the_ordinary_check(
+    tmp_path: Path,
+) -> None:
     build_state(tmp_path)
 
     ordinary = coordinator(tmp_path, "ledger", "validate")
@@ -328,13 +348,17 @@ def test_full_is_accepted_for_a_file_ledger_and_means_the_ordinary_check(tmp_pat
     assert json.loads(ordinary.stdout) == json.loads(full.stdout)
 
 
-def test_the_import_leaves_the_file_ledger_in_the_snapshot_unchanged(tmp_path: Path) -> None:
+def test_the_import_leaves_the_file_ledger_in_the_snapshot_unchanged(
+    tmp_path: Path,
+) -> None:
     build_state(tmp_path)
     legacy = tree(tmp_path / STATE_REL)
 
     assert migrate(tmp_path).returncode == 0
 
-    state = tree(tmp_path / STATE_REL, skip=("runtime.db", "AUTHORITY.json", "ledger.json"))
+    state = tree(
+        tmp_path / STATE_REL, skip=("runtime.db", "AUTHORITY.json", "ledger.json")
+    )
     assert {path: data for path, data in state.items() if path in legacy} == {
         path: data for path, data in legacy.items() if path in state
     }

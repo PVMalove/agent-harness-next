@@ -97,7 +97,9 @@ def test_apply_writes_the_changes_onto_the_current_file(tmp_path: Path) -> None:
     draft = _draft(tmp_path)
     draft.set_value("project.json", ("language",), "en")
 
-    message = configuration_writes.apply(tmp_path, configuration_writes.draft_request(draft))
+    message = configuration_writes.apply(
+        tmp_path, configuration_writes.draft_request(draft)
+    )
 
     assert json.loads(path.read_text(encoding="utf-8")) == {**PROJECT, "language": "en"}
     assert "Предыдущая версия" in message
@@ -116,7 +118,9 @@ def test_a_stale_digest_refuses_with_exit_code_3_and_leaves_the_file(
 
     with pytest.raises(StaleConfiguration):
         configuration_writes.apply(tmp_path, request)
-    code = configuration_cli.main(["apply", "--repo", str(tmp_path), "--request", request])
+    code = configuration_cli.main(
+        ["apply", "--repo", str(tmp_path), "--request", request]
+    )
 
     assert code == 3 and path.read_bytes() == before
     assert "другим процессом" in capsys.readouterr().err
@@ -130,7 +134,9 @@ def test_a_missing_file_is_replayed_onto_its_default_document(tmp_path: Path) ->
 
     configuration_writes.apply(tmp_path, configuration_writes.draft_request(draft))
 
-    written = json.loads((tmp_path / ".harness/project.json").read_text(encoding="utf-8"))
+    written = json.loads(
+        (tmp_path / ".harness/project.json").read_text(encoding="utf-8")
+    )
     assert written["language"] == "en" and written["qa_gate_commands"] == []
 
 
@@ -162,7 +168,10 @@ def test_versions_are_saved_without_applying_and_restored_by_digest(
     restore = json.dumps(
         {
             "version": by_description["черновик"],
-            "expected": {"project.json": draft.digests["project.json"], "orchestration.json": ""},
+            "expected": {
+                "project.json": draft.digests["project.json"],
+                "orchestration.json": "",
+            },
         }
     )
     assert "Версия восстановлена" in configuration_writes.restore(tmp_path, restore)
@@ -170,7 +179,10 @@ def test_versions_are_saved_without_applying_and_restored_by_digest(
     with pytest.raises(StaleConfiguration):
         configuration_writes.restore(tmp_path, restore)
     assert configuration_cli.main(["recover", "--repo", str(tmp_path)]) == 0
-    assert configuration_cli.main(["apply", "--repo", str(tmp_path), "--request", "{"]) == 2
+    assert (
+        configuration_cli.main(["apply", "--repo", str(tmp_path), "--request", "{"])
+        == 2
+    )
     capsys.readouterr()
 
 
@@ -178,7 +190,9 @@ def _skill_profiles_request(document: object, expected: str) -> str:
     return json.dumps({"document": document, "expected": expected})
 
 
-def test_skill_profiles_are_written_and_built_once_the_digest_matches(tmp_path: Path) -> None:
+def test_skill_profiles_are_written_and_built_once_the_digest_matches(
+    tmp_path: Path,
+) -> None:
     import hashlib
 
     from tests.console.test_console_skill_profiles_snapshot import CONFIG
@@ -195,7 +209,9 @@ def test_skill_profiles_are_written_and_built_once_the_digest_matches(tmp_path: 
 
     assert json.loads(path.read_text(encoding="utf-8")) == document
     assert path.read_text(encoding="utf-8").endswith("}\n")
-    lock = json.loads((repo / ".harness/skill-profiles.lock.json").read_text(encoding="utf-8"))
+    lock = json.loads(
+        (repo / ".harness/skill-profiles.lock.json").read_text(encoding="utf-8")
+    )
     assert lock["interactive"] == "review"
     assert (repo / ".harness/skill-profiles/core/alpha").is_symlink()
     assert "skill-profiles.lock.json" in message and "harness update" in message
@@ -218,7 +234,12 @@ def test_skill_profiles_with_a_stale_digest_or_a_resolver_error_are_not_written(
 
     digest = hashlib.sha256(before).hexdigest()
     # alpha links ../beta/: a profile without beta fails the resolver.
-    broken = {**CONFIG, "profiles": {**CONFIG["profiles"], "core": {"skills": ["alpha"]}}}  # type: ignore[dict-item]
+    profiles = CONFIG["profiles"]
+    assert isinstance(profiles, dict)
+    broken = {
+        **CONFIG,
+        "profiles": {**profiles, "core": {"skills": ["alpha"]}},
+    }
     with pytest.raises(ValueError, match="beta"):
         write(repo, _skill_profiles_request(broken, digest))
     with pytest.raises(ValueError):
@@ -234,11 +255,20 @@ def test_a_first_skill_profiles_file_expects_no_file(tmp_path: Path) -> None:
     repo = profiled(tmp_path, None)
 
     code = configuration_cli.main(
-        ["skill-profiles", "--repo", str(repo), "--request", _skill_profiles_request(CONFIG, "")]
+        [
+            "skill-profiles",
+            "--repo",
+            str(repo),
+            "--request",
+            _skill_profiles_request(CONFIG, ""),
+        ]
     )
 
     assert code == 0
-    assert json.loads((repo / ".harness/skill-profiles.json").read_text(encoding="utf-8")) == CONFIG
+    assert (
+        json.loads((repo / ".harness/skill-profiles.json").read_text(encoding="utf-8"))
+        == CONFIG
+    )
 
 
 def test_apply_standards_validates_digest_symlink_secrets_and_schema(
@@ -276,14 +306,20 @@ def test_apply_standards_validates_digest_symlink_secrets_and_schema(
 
     # Invalid schema is refused without overwriting the file.
     bad_schema = json.dumps(
-        {"document": {**valid_doc, "scale_profile": "invalid"}, "expected": current_digest}
+        {
+            "document": {**valid_doc, "scale_profile": "invalid"},
+            "expected": current_digest,
+        }
     )
     with pytest.raises(ValueError, match="scale_profile"):
         configuration_writes.apply_standards(tmp_path, bad_schema)
     assert json.loads(target.read_text(encoding="utf-8")) == valid_doc
 
     # Secret value is refused without overwriting the file.
-    secret_doc = {**valid_doc, "rag": {**rag_section, "model": "ghp_123456789012345678901234567890123456"}}
+    secret_doc = {
+        **valid_doc,
+        "rag": {**rag_section, "model": "ghp_123456789012345678901234567890123456"},
+    }
     with pytest.raises(ValueError):
         configuration_writes.apply_standards(
             tmp_path, json.dumps({"document": secret_doc, "expected": current_digest})
@@ -320,4 +356,3 @@ def test_collect_standards_returns_safe_defaults_and_detects_symlink(
     target.symlink_to(outside)
     linked = collect_standards(tmp_path)
     assert linked["problems"]
-

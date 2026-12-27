@@ -97,6 +97,29 @@ def authenticated(headers: Headers, port: int, token: str) -> bool:
     return False
 
 
+def download_authenticated(headers: Headers, port: int, token: str) -> bool:
+    """Auth for same-origin HTTP GET downloads (no Origin header required for browser GET)."""
+    auth = _values(headers, b"authorization")
+    cookies = _values(headers, b"cookie")
+    origin = _values(headers, b"origin")
+    fetch_site = _values(headers, b"sec-fetch-site")
+    if fetch_site and fetch_site not in ([b"same-origin"], [b"none"]):
+        return False
+    if len(auth) == 1 and not cookies:
+        return secrets.compare_digest(auth[0], b"Bearer " + token.encode())
+    if (
+        len(cookies) == 1
+        and not auth
+        and origin in ([], [b"http://" + _loopback(port)])
+    ):
+        parsed = parse_cookies(cookies[0])
+        if parsed is None:
+            return False
+        value = parsed.get(cookie_name(port), parsed.get(LEGACY_COOKIE))
+        return value is not None and secrets.compare_digest(value, token.encode())
+    return False
+
+
 def bootstrap_status(
     headers: Headers, method: bytes, path: str, query: bytes, token: str
 ) -> int | None:

@@ -16,7 +16,11 @@ DOCKER_INFO = {
     "ServerVersion": "27.4.1",
     "CgroupDriver": "systemd",
     "CgroupVersion": "2",
-    "SecurityOptions": ["name=seccomp,profile=builtin", "name=rootless", "name=selinux"],
+    "SecurityOptions": [
+        "name=seccomp,profile=builtin",
+        "name=rootless",
+        "name=selinux",
+    ],
 }
 PODMAN_INFO = {
     "host": {
@@ -75,8 +79,17 @@ def test_podman_info_has_its_own_shape() -> None:
         }
     )
     found = container_inventory("podman", run)
-    assert (found.version, found.cgroup_driver, found.cgroup_version) == ("5.2.0", "systemd", "v2")
-    assert (found.selinux, found.rootless, found.images, found.volumes) == (False, True, 0, 0)
+    assert (found.version, found.cgroup_driver, found.cgroup_version) == (
+        "5.2.0",
+        "systemd",
+        "v2",
+    )
+    assert (found.selinux, found.rootless, found.images, found.volumes) == (
+        False,
+        True,
+        0,
+        0,
+    )
 
 
 def test_every_failed_probe_leaves_its_facts_unknown_with_a_reason() -> None:
@@ -103,10 +116,21 @@ def test_every_failed_probe_leaves_its_facts_unknown_with_a_reason() -> None:
 
 def test_an_info_reply_with_server_errors_or_without_json_is_a_problem() -> None:
     ok = (0, "", "")
-    errors = Fake({"info": (0, json.dumps({"ServerErrors": ["daemon down"]}), ""), "images": ok, "volume": ok})
-    assert container_inventory("docker", errors).info_problem == "docker info: daemon down"
+    errors = Fake(
+        {
+            "info": (0, json.dumps({"ServerErrors": ["daemon down"]}), ""),
+            "images": ok,
+            "volume": ok,
+        }
+    )
+    assert (
+        container_inventory("docker", errors).info_problem == "docker info: daemon down"
+    )
     garbage = Fake({"info": (0, "not json", ""), "images": ok, "volume": ok})
-    assert container_inventory("docker", garbage).info_problem == "docker info: ответ не JSON-объект"
+    assert (
+        container_inventory("docker", garbage).info_problem
+        == "docker info: ответ не JSON-объект"
+    )
 
 
 def test_the_engine_is_the_one_the_access_policy_names(tmp_path: Path) -> None:

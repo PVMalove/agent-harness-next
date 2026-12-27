@@ -157,7 +157,9 @@ def describe_command(
         "reversibility_label": REVERSIBILITY_LABELS[entry.reversibility],
         "needs_confirmation": entry.needs_confirmation,
         "confirmation_reason": CONFIRMATION_REASONS.get(entry.reversibility),
-        "typed_confirmation": entry.typed_confirmation if isinstance(entry, CatalogEntry) else None,
+        "typed_confirmation": entry.typed_confirmation
+        if isinstance(entry, CatalogEntry)
+        else None,
         "read_only": entry.read_only,
         "inputs": list(entry.inputs),
         "plan_required": entry.key in _PLAN_COMMANDS,

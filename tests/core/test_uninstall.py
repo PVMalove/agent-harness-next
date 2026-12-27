@@ -50,7 +50,9 @@ def harness(*args: str) -> subprocess.CompletedProcess[str]:
             code = cli.main()
         except SystemExit as exc:
             code = int(exc.code or 0)
-    return subprocess.CompletedProcess([str(CLI), *args], code, stdout.getvalue(), stderr.getvalue())
+    return subprocess.CompletedProcess(
+        [str(CLI), *args], code, stdout.getvalue(), stderr.getvalue()
+    )
 
 
 def copy_installed_repo(template: Path, destination: Path) -> Path:
@@ -213,7 +215,9 @@ class UninstallTests(unittest.TestCase):
             )
             real_symlink(src, dst, target_is_directory=target_is_directory)
 
-        with mock.patch("tests.core.test_uninstall.os.symlink", side_effect=record_symlink):
+        with mock.patch(
+            "tests.core.test_uninstall.os.symlink", side_effect=record_symlink
+        ):
             copy_installed_repo(self.repo, copied)
 
         if (self.repo / ".agents" / "skills").is_symlink():

@@ -158,7 +158,9 @@ def _runtime(tmp_path: Path) -> Runtime:
     return Runtime(parts.router, tmp_path / "no-build")
 
 
-async def _reply(socket: AsgiWebSocket, request: dict[str, object]) -> dict[str, object]:
+async def _reply(
+    socket: AsgiWebSocket, request: dict[str, object]
+) -> dict[str, object]:
     await socket.send_text(json.dumps({"id": "r", **request}))
     return cast(dict[str, object], json.loads(await socket.receive_text()))
 

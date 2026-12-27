@@ -19,13 +19,16 @@ def _skill(repo: Path, name: str, body: str) -> None:
     root = repo / ".harness/skills" / name
     root.mkdir(parents=True)
     (root / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: Skill {name}.\n---\n{body}\n", encoding="utf-8"
+        f"---\nname: {name}\ndescription: Skill {name}.\n---\n{body}\n",
+        encoding="utf-8",
     )
 
 
 def _config(repo: Path, data: object) -> None:
     (repo / ".harness").mkdir(exist_ok=True)
-    (repo / ".harness/skill-profiles.json").write_text(json.dumps(data), encoding="utf-8")
+    (repo / ".harness/skill-profiles.json").write_text(
+        json.dumps(data), encoding="utf-8"
+    )
 
 
 def _context(repo: Path, capabilities: list[str]) -> HealthContext:
@@ -61,13 +64,18 @@ def test_an_unknown_role_fails_with_backend_orchestration(tmp_path: Path) -> Non
     (roles / "developer.md").write_text("", encoding="utf-8")
     _config(
         tmp_path,
-        {"profiles": {"core": {"skills": ["tdd"]}}, "worker": {"roles": {"wizard": "core"}}},
+        {
+            "profiles": {"core": {"skills": ["tdd"]}},
+            "worker": {"roles": {"wizard": "core"}},
+        },
     )
     result = check_skill_profiles(
         _context(tmp_path, ["engineering-suite", "backend-orchestration"])
     )
     assert result.status == "fail"
-    assert "worker.roles: unknown role 'wizard' (installed: developer)" in result.message
+    assert (
+        "worker.roles: unknown role 'wizard' (installed: developer)" in result.message
+    )
     assert result.fix is not None
 
 

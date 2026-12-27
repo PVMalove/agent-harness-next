@@ -45,9 +45,7 @@ CARRY_FLAGS_HINT = (
     "--carry-architect <architect dispatch id>, --architect-report-sha256 <its report_sha256>, "
     "--architect-confirmed-by and --architect-confirmed-at"
 )
-RUN_ARCHITECT_AGAIN = (
-    "or create the batch without --carry-architect, which runs the architect stage again"
-)
+RUN_ARCHITECT_AGAIN = "or create the batch without --carry-architect, which runs the architect stage again"
 
 
 class ArchitectConfirmation(TypedDict):
@@ -260,7 +258,10 @@ def _reference(
 
 
 def _confirmed_architect(
-    root: Path, source: JsonObject, record: JsonObject, confirmation: ArchitectConfirmation
+    root: Path,
+    source: JsonObject,
+    record: JsonObject,
+    confirmation: ArchitectConfirmation,
 ) -> tuple[JsonObject, list[JsonObject] | None]:
     """The architect report a human confirmed, by reference, and the commit plan it reports,
     validated against the new batch ``record`` (issue #1052).
@@ -342,7 +343,11 @@ def _report_holder(
         ),
         None,
     )
-    if entry is None or entry.get("role") != "architect" or entry.get("state") != "reported":
+    if (
+        entry is None
+        or entry.get("role") != "architect"
+        or entry.get("state") != "reported"
+    ):
         source_id = source.get("batch_id")
         raise CoordinatorError(
             f"{dispatch_id} is not a reported architect dispatch of batch {source_id}",
@@ -405,7 +410,8 @@ def developer_next_action(batch: JsonObject) -> str:
     link = batch.get("supersedes")
     target = link.get("rebase_target_commit") if isinstance(link, dict) else None
     decided = any(
-        item.get("role") == batch_writer_role(batch) and isinstance(item.get("decision"), dict)
+        item.get("role") == batch_writer_role(batch)
+        and isinstance(item.get("decision"), dict)
         for item in batch.get("dispatches", [])
     )
     return "developer-retry" if isinstance(target, str) and not decided else "developer"
@@ -542,7 +548,9 @@ def attach(
         "route": _require_route(ROUTE),
         "previous_role": previous_role,
         "reason_category": None,
-        "next_role": batch_writer_role(record) if architect is not None else "architect",
+        "next_role": batch_writer_role(record)
+        if architect is not None
+        else "architect",
         "next_action": record.get("next_action"),
         "candidate_commit": start,
         "rebase_target_commit": target,

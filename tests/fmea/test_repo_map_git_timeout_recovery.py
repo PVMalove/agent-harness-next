@@ -21,7 +21,9 @@ def _git_read_of_fixed_length(
 ) -> subprocess.CompletedProcess[bytes]:
     if timeout < READ_SECONDS:
         raise subprocess.TimeoutExpired(command, timeout)
-    return subprocess.CompletedProcess(args=command, returncode=0, stdout=b"ok", stderr=b"")
+    return subprocess.CompletedProcess(
+        args=command, returncode=0, stdout=b"ok", stderr=b""
+    )
 
 
 @pytest.mark.fmea

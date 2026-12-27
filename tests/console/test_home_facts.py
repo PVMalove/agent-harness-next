@@ -15,7 +15,12 @@ from harness.console.backend.infrastructure.home_facts import (
     store_facts,
 )
 from harness.console.kernel.i18n_strings import EN
-from harness.console.kernel.home_snapshot import RecentSession, RouteStep, RuntimeFacts, StoreFacts
+from harness.console.kernel.home_snapshot import (
+    RecentSession,
+    RouteStep,
+    RuntimeFacts,
+    StoreFacts,
+)
 from harness.console.kernel.reports import BatchSummary, LedgerView, StageEntry
 from harness.orchestration.core.constants import STATE_REL
 from harness.orchestration.runtime_client import RUNTIME_ERROR_CODES, RuntimeClientError
@@ -44,10 +49,16 @@ def test_file_ledger_reports_schema_generation_and_audit_count(tmp_path: Path) -
     assert store_facts(tmp_path) == StoreFacts("file-ledger", 3, "generation-ab12", 3)
 
 
-def test_runtime_store_reads_generation_cutover_and_the_runtime_audit_count(tmp_path: Path) -> None:
-    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff01", "selected_at": "t"})
+def test_runtime_store_reads_generation_cutover_and_the_runtime_audit_count(
+    tmp_path: Path,
+) -> None:
+    state = _pointer(
+        tmp_path, {"version": 4, "generation": "generation-ff01", "selected_at": "t"}
+    )
     (state / "AUTHORITY.json").write_text(
-        json.dumps({"cutover_at": "2026-11-05T10:00:00Z", "store_id": "s", "snapshot": "x"}),
+        json.dumps(
+            {"cutover_at": "2026-11-05T10:00:00Z", "store_id": "s", "snapshot": "x"}
+        ),
         encoding="utf-8",
     )
     calls: list[tuple[str, object]] = []
@@ -58,12 +69,19 @@ def test_runtime_store_reads_generation_cutover_and_the_runtime_audit_count(tmp_
 
     facts = store_facts(tmp_path, runtime=runtime)
     assert facts == StoreFacts(
-        "runtime-store", 4, "generation-ff01", 11462, cutover_at="2026-11-05T10:00:00Z", reason=""
+        "runtime-store",
+        4,
+        "generation-ff01",
+        11462,
+        cutover_at="2026-11-05T10:00:00Z",
+        reason="",
     )
     assert calls == [("state.validate", {"full": False})]
 
 
-def test_runtime_store_reads_sqlite_wal_user_version_as_db_schema(tmp_path: Path) -> None:
+def test_runtime_store_reads_sqlite_wal_user_version_as_db_schema(
+    tmp_path: Path,
+) -> None:
     import sqlite3
 
     state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff01"})
@@ -76,21 +94,31 @@ def test_runtime_store_reads_sqlite_wal_user_version_as_db_schema(tmp_path: Path
     finally:
         conn.close()
 
-    facts = store_facts(tmp_path, runtime=lambda operation, payload: {"audit_records": 42})
+    facts = store_facts(
+        tmp_path, runtime=lambda operation, payload: {"audit_records": 42}
+    )
     assert facts.schema == 4
     assert facts.db_schema == 9
     assert facts.audit_records == 42
 
 
-def test_runtime_store_with_corrupt_or_missing_db_leaves_db_schema_none(tmp_path: Path) -> None:
+def test_runtime_store_with_corrupt_or_missing_db_leaves_db_schema_none(
+    tmp_path: Path,
+) -> None:
     missing = tmp_path / "missing"
     _pointer(missing, {"version": 4, "generation": "generation-ff01"})
-    assert store_facts(missing, runtime=lambda op, p: {"audit_records": 1}).db_schema is None
+    assert (
+        store_facts(missing, runtime=lambda op, p: {"audit_records": 1}).db_schema
+        is None
+    )
 
     corrupt = tmp_path / "corrupt"
     state = _pointer(corrupt, {"version": 4, "generation": "generation-ff01"})
     (state / "runtime.db").write_bytes(b"not a sqlite database")
-    assert store_facts(corrupt, runtime=lambda op, p: {"audit_records": 1}).db_schema is None
+    assert (
+        store_facts(corrupt, runtime=lambda op, p: {"audit_records": 1}).db_schema
+        is None
+    )
 
 
 def test_file_ledger_ignores_runtime_db_user_version(tmp_path: Path) -> None:
@@ -154,7 +182,9 @@ def test_runtime_db_schema_skips_immutable_fallback_when_wal_or_locked(
     (state / "runtime.db-wal").unlink()
     calls.clear()
 
-    def fail_locked(database: str, *args: object, **kwargs: object) -> sqlite3.Connection:
+    def fail_locked(
+        database: str, *args: object, **kwargs: object
+    ) -> sqlite3.Connection:
         calls.append(database)
         raise sqlite3.OperationalError("database is locked")
 
@@ -226,14 +256,18 @@ def test_a_runtime_that_answers_with_a_refusal_offers_no_start_command(
     _pointer(tmp_path, {"version": 4, "generation": "generation-ff01"})
 
     def runtime(operation: str, payload: dict[str, object]) -> dict[str, object]:
-        raise RuntimeClientError(code, "refused", remedy="see the log", domain="transport")
+        raise RuntimeClientError(
+            code, "refused", remedy="see the log", domain="transport"
+        )
 
     facts = store_facts(tmp_path, runtime=runtime)
     assert code in facts.reason
     assert facts.start_command == ""
 
 
-def test_the_start_command_quotes_a_repository_path_with_a_space(tmp_path: Path) -> None:
+def test_the_start_command_quotes_a_repository_path_with_a_space(
+    tmp_path: Path,
+) -> None:
     repo = tmp_path / "my repo"
     _pointer(repo, {"version": 4, "generation": "generation-ff01"})
 
@@ -252,7 +286,9 @@ def test_an_answering_runtime_or_a_file_ledger_offers_no_start_command(
 ) -> None:
     store = tmp_path / "store"
     _pointer(store, {"version": 4, "generation": "generation-ff01"})
-    answered = store_facts(store, runtime=lambda operation, payload: {"audit_records": 1})
+    answered = store_facts(
+        store, runtime=lambda operation, payload: {"audit_records": 1}
+    )
     files = tmp_path / "files"
     _pointer(files, {"version": 3, "generation": "generation-ab12"})
     assert answered.start_command == ""
@@ -271,12 +307,16 @@ def test_collect_home_skips_runtime_probes_when_dashboard_already_found_runtime_
     monkeypatch.setattr(home_facts, "head_commit", lambda repo: None)
     monkeypatch.setattr(home_facts, "memory_status", lambda repo: None)
     monkeypatch.setattr(
-        home_facts, "project_facts", lambda repo: ProjectFacts("repo", "main", "abc", "")
+        home_facts,
+        "project_facts",
+        lambda repo: ProjectFacts("repo", "main", "abc", ""),
     )
     monkeypatch.setattr(
         home_facts,
         "harness_install",
-        lambda repo: HarnessInstall(True, "2.0.0", 1, 1, 1, ("backend-orchestration",), ()),
+        lambda repo: HarnessInstall(
+            True, "2.0.0", 1, 1, 1, ("backend-orchestration",), ()
+        ),
     )
     dashboard = DashboardData(
         ok=1,
@@ -287,9 +327,7 @@ def test_collect_home_skips_runtime_probes_when_dashboard_already_found_runtime_
         harness_version="2.0.0",
         drift_state="clean",
         active_batches=None,
-        problems=(
-            ("fail", "orchestration.runtime", "runtime не отвечает: no socket"),
-        ),
+        problems=(("fail", "orchestration.runtime", "runtime не отвечает: no socket"),),
     )
 
     def must_not_call(self: RuntimeClient, operation: str, **kwargs: object) -> object:
@@ -373,7 +411,9 @@ def test_recent_sessions_list_the_newest_batches_with_their_route() -> None:
     "error",
     [
         *(
-            RuntimeClientError(code, "refused", remedy="see the log", domain="transport")
+            RuntimeClientError(
+                code, "refused", remedy="see the log", domain="transport"
+            )
             for code in RUNTIME_ERROR_CODES
         ),
         ConnectionResetError("reset"),
@@ -388,7 +428,9 @@ def test_every_runtime_reason_has_an_english_catalog_entry(error: Exception) -> 
 
 
 def test_an_unknown_error_type_is_never_named_raw_in_the_reason() -> None:
-    assert runtime_reason(ConnectionResetError("reset")) == runtime_reason(OSError("io"))
+    assert runtime_reason(ConnectionResetError("reset")) == runtime_reason(
+        OSError("io")
+    )
     assert "Error" not in runtime_reason(ValueError("bad"))
 
 
@@ -425,7 +467,9 @@ def test_active_workers_count_the_launched_and_running_dispatches() -> None:
     assert active_workers(LedgerView()) == 0
 
 
-def _token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, mtime: float | None) -> None:
+def _token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, mtime: float | None
+) -> None:
     from harness.console.backend.infrastructure import home_facts
     from harness.orchestration.runtime_client import RuntimePaths
 
@@ -469,7 +513,9 @@ def test_runtime_start_is_unknown_when_the_runtime_did_not_answer(
     assert runtime_facts(tmp_path, down, runtime_unavailable=True) == RuntimeFacts(None)
 
     def refused(operation: str, payload: dict[str, object]) -> dict[str, object]:
-        raise RuntimeClientError("runtime_unavailable", "no socket", remedy="", domain="x")
+        raise RuntimeClientError(
+            "runtime_unavailable", "no socket", remedy="", domain="x"
+        )
 
     files = StoreFacts("file-ledger", 3, "g", 1)
     assert runtime_facts(tmp_path, files, runtime=refused) == RuntimeFacts(None)
@@ -487,10 +533,14 @@ def test_a_file_ledger_asks_the_runtime_status_once(
         calls.append(operation)
         return {"state": "serving"}
 
-    facts = runtime_facts(tmp_path, StoreFacts("file-ledger", 3, "g", 1), runtime=status)
+    facts = runtime_facts(
+        tmp_path, StoreFacts("file-ledger", 3, "g", 1), runtime=status
+    )
     assert calls == ["status"] and facts.started_at == "2026-11-25T10:35:11+00:00"
     _token(tmp_path / "gone", monkeypatch, mtime=None)
-    missing = runtime_facts(tmp_path, StoreFacts("file-ledger", 3, "g", 1), runtime=status)
+    missing = runtime_facts(
+        tmp_path, StoreFacts("file-ledger", 3, "g", 1), runtime=status
+    )
     assert missing.started_at is None
 
 
@@ -503,7 +553,10 @@ class _Clock:
 
 
 def test_ticket_titles_are_read_once_in_the_background_and_kept() -> None:
-    from harness.console.backend.infrastructure.home_facts import TITLE_TTL_SECONDS, TicketTitles
+    from harness.console.backend.infrastructure.home_facts import (
+        TITLE_TTL_SECONDS,
+        TicketTitles,
+    )
 
     reads: list[tuple[str, ...]] = []
     jobs: list[object] = []
@@ -571,7 +624,9 @@ def test_collect_context_asks_for_the_session_titles_and_counts_the_workers(
     monkeypatch.setattr(home_facts, "project_facts", lambda repo: None)
     monkeypatch.setattr(home_facts, "harness_install", lambda repo: None)
     monkeypatch.setattr(
-        home_facts, "store_facts", lambda repo, **kwargs: StoreFacts("none", None, None, None)
+        home_facts,
+        "store_facts",
+        lambda repo, **kwargs: StoreFacts("none", None, None, None),
     )
     monkeypatch.setattr(
         home_facts, "runtime_facts", lambda repo, store, **kwargs: RuntimeFacts(None)
@@ -584,5 +639,7 @@ def test_collect_context_asks_for_the_session_titles_and_counts_the_workers(
 
     assert [session.title for session in context.recent_sessions] == ["Первый"]
     assert context.active_workers == 1
-    unreadable = home_facts.collect_context(tmp_path, runtime_unavailable=True, titles=titles)
+    unreadable = home_facts.collect_context(
+        tmp_path, runtime_unavailable=True, titles=titles
+    )
     assert unreadable.recent_sessions == () and unreadable.active_workers is None

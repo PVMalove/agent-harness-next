@@ -114,7 +114,9 @@ class VersionProvider:
             raise VersionFileError(f"{label}: cannot read version file") from exc
 
 
-def _structured(name: str, matches: Callable[[str], bool], parse: Parse, locate: Locate) -> VersionProvider:
+def _structured(
+    name: str, matches: Callable[[str], bool], parse: Parse, locate: Locate
+) -> VersionProvider:
     def read_text(text: str) -> str:
         return _require_semver(parse(text)[0])
 
@@ -157,7 +159,9 @@ def _plain_parse(text: str) -> tuple[str, object]:
 
 # TOML: pyproject.toml and Cargo.toml
 
-_TOML_VERSION_LINE = re.compile(r"""(\s*version\s*=\s*)(["'])([^"'\\\r\n]*)\2(\s*(?:#.*)?)""")
+_TOML_VERSION_LINE = re.compile(
+    r"""(\s*version\s*=\s*)(["'])([^"'\\\r\n]*)\2(\s*(?:#.*)?)"""
+)
 
 
 def _toml_load(text: str) -> dict[str, object]:
@@ -167,7 +171,9 @@ def _toml_load(text: str) -> dict[str, object]:
         raise VersionFileError("cannot parse TOML") from exc
 
 
-def _toml_table(data: dict[str, object], table: tuple[str, ...]) -> dict[str, object] | None:
+def _toml_table(
+    data: dict[str, object], table: tuple[str, ...]
+) -> dict[str, object] | None:
     node: object = data
     for key in table:
         if not isinstance(node, dict):
@@ -177,7 +183,9 @@ def _toml_table(data: dict[str, object], table: tuple[str, ...]) -> dict[str, ob
 
 
 def _toml_span(text: str, table: tuple[str, ...]) -> tuple[int, int]:
-    header = re.compile(r"\s*\[\s*" + r"\s*\.\s*".join(map(re.escape, table)) + r"\s*\]\s*(?:#.*)?")
+    header = re.compile(
+        r"\s*\[\s*" + r"\s*\.\s*".join(map(re.escape, table)) + r"\s*\]\s*(?:#.*)?"
+    )
     offset = 0
     inside = False
     for line in text.splitlines(keepends=True):
@@ -192,7 +200,9 @@ def _toml_span(text: str, table: tuple[str, ...]) -> tuple[int, int]:
     raise _cannot_locate()
 
 
-def _toml_document(data: dict[str, object], table: tuple[str, ...]) -> tuple[str, object]:
+def _toml_document(
+    data: dict[str, object], table: tuple[str, ...]
+) -> tuple[str, object]:
     section = _toml_table(data, table)
     if section is None or "version" not in section:
         raise VersionNotFoundError("no version field")
@@ -279,7 +289,12 @@ def _json_locate(text: str) -> tuple[int, int]:
         if char == '"':
             end = _json_string_end(text, index)
             colon = _json_skip_space(text, end)
-            if depth == 1 and colon < len(text) and text[colon] == ":" and json.loads(text[index:end]) == "version":
+            if (
+                depth == 1
+                and colon < len(text)
+                and text[colon] == ":"
+                and json.loads(text[index:end]) == "version"
+            ):
                 value = _json_skip_space(text, colon + 1)
                 if text[value] == '"':
                     value_end = _json_string_end(text, value)
@@ -311,8 +326,14 @@ def _gradle_lines(text: str) -> list[tuple[int, str]]:
     for line in text.splitlines(keepends=True):
         content = line.rstrip("\r\n")
         is_continuation = continued
-        continued = content.endswith("\\") and not content.lstrip().startswith(("#", "!"))
-        if not is_continuation and content.strip() and not content.lstrip().startswith(("#", "!")):
+        continued = content.endswith("\\") and not content.lstrip().startswith(
+            ("#", "!")
+        )
+        if (
+            not is_continuation
+            and content.strip()
+            and not content.lstrip().startswith(("#", "!"))
+        ):
             lines.append((offset, content))
         offset += len(line)
     return lines
@@ -335,7 +356,9 @@ def _gradle_parse(text: str) -> tuple[str, object]:
     offset, match = found[0]
     if match.group(2).endswith("\\"):
         raise _cannot_locate()
-    rest = [content for line_offset, content in _gradle_lines(text) if line_offset != offset]
+    rest = [
+        content for line_offset, content in _gradle_lines(text) if line_offset != offset
+    ]
     return match.group(2), rest
 
 
@@ -374,7 +397,9 @@ def _csproj_shape(element: ElementTree.Element) -> object:
 
 def _csproj_parse(text: str) -> tuple[str, object]:
     root = _csproj_root(text)
-    found = [element for element in root.iter() if _local_name(element.tag) == "Version"]
+    found = [
+        element for element in root.iter() if _local_name(element.tag) == "Version"
+    ]
     if not found:
         raise VersionNotFoundError("no <Version> element")
     if len(found) > 1:
@@ -395,11 +420,30 @@ def _csproj_locate(text: str) -> tuple[int, int]:
 
 PROVIDERS: tuple[VersionProvider, ...] = (
     _structured("plain", lambda name: name == "VERSION", _plain_parse, _plain_span),
-    _structured("pyproject", lambda name: name == "pyproject.toml", _pyproject_parse, _pyproject_locate),
-    _structured("cargo", lambda name: name == MANIFEST_NAME, _cargo_parse, _cargo_locate),
-    _structured("package_json", lambda name: name == "package.json", _json_parse, _json_locate),
-    _structured("gradle", lambda name: name == "gradle.properties", _gradle_parse, _gradle_locate),
-    _structured("csproj", lambda name: name.endswith(".csproj") and name != ".csproj", _csproj_parse, _csproj_locate),
+    _structured(
+        "pyproject",
+        lambda name: name == "pyproject.toml",
+        _pyproject_parse,
+        _pyproject_locate,
+    ),
+    _structured(
+        "cargo", lambda name: name == MANIFEST_NAME, _cargo_parse, _cargo_locate
+    ),
+    _structured(
+        "package_json", lambda name: name == "package.json", _json_parse, _json_locate
+    ),
+    _structured(
+        "gradle",
+        lambda name: name == "gradle.properties",
+        _gradle_parse,
+        _gradle_locate,
+    ),
+    _structured(
+        "csproj",
+        lambda name: name.endswith(".csproj") and name != ".csproj",
+        _csproj_parse,
+        _csproj_locate,
+    ),
 )
 
 
@@ -445,7 +489,9 @@ def resolve_version_files(repo: Path, config: ReleaseConfig) -> VersionResolutio
     else:
         files = detect_version_files(repo)
         if not files:
-            raise NoVersionFileError("no root version file found; set release.version_files in .harness/project.json")
+            raise NoVersionFileError(
+                "no root version file found; set release.version_files in .harness/project.json"
+            )
         if len(files) > 1:
             raise AmbiguousVersionFilesError(files)
     versions: dict[str, str] = {}

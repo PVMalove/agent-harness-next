@@ -73,8 +73,14 @@ def _ledger_version(repo: Path) -> int | None:
     return version if isinstance(version, int) else None
 
 
-def _checkout_binary_candidates(root: Path, *, is_windows: bool | None = None) -> tuple[Path, ...]:
-    windows = (os.name == "nt" or sys.platform == "win32") if is_windows is None else is_windows
+def _checkout_binary_candidates(
+    root: Path, *, is_windows: bool | None = None
+) -> tuple[Path, ...]:
+    windows = (
+        (os.name == "nt" or sys.platform == "win32")
+        if is_windows is None
+        else is_windows
+    )
     base = root / CHECKOUT_BINARY
     if windows and base.suffix.lower() != ".exe":
         return (base.with_suffix(".exe"), base)
@@ -83,12 +89,18 @@ def _checkout_binary_candidates(root: Path, *, is_windows: bool | None = None) -
 
 def _binary(repo: Path, *, is_windows: bool | None = None) -> Path | None:
     """`harness-runtime`: the release build of the checkout, then the one on PATH."""
-    windows = (os.name == "nt" or sys.platform == "win32") if is_windows is None else is_windows
+    windows = (
+        (os.name == "nt" or sys.platform == "win32")
+        if is_windows is None
+        else is_windows
+    )
     for root in (repo, Path(__file__).resolve().parents[1]):
         for built in _checkout_binary_candidates(root, is_windows=windows):
             if built.is_file():
                 return built
-    names = ("harness-runtime.exe", "harness-runtime") if windows else ("harness-runtime",)
+    names = (
+        ("harness-runtime.exe", "harness-runtime") if windows else ("harness-runtime",)
+    )
     for name in names:
         found = shutil.which(name)
         if found:
@@ -108,8 +120,14 @@ def _command(repo: Path, approval: tuple[str, str, str] | None = None) -> str:
 
 def _refusal(result: subprocess.CompletedProcess[str], step: str) -> HarnessError:
     lines = result.stderr.strip().splitlines()
-    remedy = next((line.removeprefix("REMEDY: ") for line in lines if line.startswith("REMEDY:")), "")
-    message = next((line.removeprefix("ERROR: ") for line in lines if line.startswith("ERROR:")), "")
+    remedy = next(
+        (line.removeprefix("REMEDY: ") for line in lines if line.startswith("REMEDY:")),
+        "",
+    )
+    message = next(
+        (line.removeprefix("ERROR: ") for line in lines if line.startswith("ERROR:")),
+        "",
+    )
     return HarnessError(
         f"{step} refused (exit {result.returncode}): {message or result.stderr.strip()}",
         remedy=remedy or "read the output of harness-runtime above",

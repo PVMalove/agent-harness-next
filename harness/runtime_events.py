@@ -199,9 +199,7 @@ def _sync(repo: Path, *, release: bool) -> list[str]:
         before = _read(path, default)
         document, owned = _render(adapter, before, desired, set(previous))
         empty: JsonObject = (
-            {}
-            if adapter.runtime == "antigravity"
-            else {**default, "hooks": {}}
+            {} if adapter.runtime == "antigravity" else {**default, "hooks": {}}
         )
         if before != document and (path.exists() or owned):
             changes.append((path, document, empty))

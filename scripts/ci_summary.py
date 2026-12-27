@@ -394,7 +394,9 @@ def clippy_lines(lines: Iterable[str], prefix: str = "") -> Iterator[str]:
         )
         if level not in {"error", "warning"} or primary is None:
             continue
-        path = "/".join(part for part in (prefix.rstrip("/"), primary["file_name"]) if part)
+        path = "/".join(
+            part for part in (prefix.rstrip("/"), primary["file_name"]) if part
+        )
         code = (message.get("code") or {}).get("code") or level
         yield (
             f"::{level} file={escape_property(path)},line={primary['line_start']},"
@@ -432,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
     annotate.add_argument("junit", nargs="+", type=Path)
     annotate.add_argument("--root", type=Path, help="the checkout the tests ran in")
     clippy = commands.add_parser(
-        "clippy", help="log and annotations of `cargo clippy --message-format=json` on stdin"
+        "clippy",
+        help="log and annotations of `cargo clippy --message-format=json` on stdin",
     )
     clippy.add_argument("--prefix", default="", help="the workspace directory")
     dashboard = commands.add_parser("dashboard", help="one page for the whole run")

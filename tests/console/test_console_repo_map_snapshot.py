@@ -110,7 +110,16 @@ def test_a_payload_off_the_schema_is_refused(
 
 
 def test_a_payload_without_a_field_is_refused() -> None:
-    for field in ("head", "map", "tier", "memory", "parsers", "language_files", "general", "derived_commit"):
+    for field in (
+        "head",
+        "map",
+        "tier",
+        "memory",
+        "parsers",
+        "language_files",
+        "general",
+        "derived_commit",
+    ):
         payload = _wire(repo_map_facts())
         del payload[field]
         with pytest.raises(ValueError):

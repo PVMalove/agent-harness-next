@@ -64,6 +64,7 @@ def summarize_context_package(package: JsonObject) -> ContextPackageSummaryView:
     """Return a typed summary view for a registered Context Package record."""
     return ContextPackageSummaryView.from_package(package)
 
+
 def show_context_package(args: argparse.Namespace) -> JsonObject:
     """Read the package pinned to the immutable dispatch, including historical dispatches."""
     repo = _repo(args)
@@ -187,8 +188,11 @@ def _persist_context_package(
     )
     required = list(dict.fromkeys(starting_files or []))
     if any(
-        not path or "\\" in path or PurePosixPath(path).is_absolute()
-        or ".." in PurePosixPath(path).parts or PurePosixPath(path).as_posix() != path
+        not path
+        or "\\" in path
+        or PurePosixPath(path).is_absolute()
+        or ".." in PurePosixPath(path).parts
+        or PurePosixPath(path).as_posix() != path
         for path in required
     ):
         raise CoordinatorError(
@@ -363,7 +367,9 @@ def register_context_package(args: argparse.Namespace) -> JsonObject:
                     "context package base must match the batch-captured base commit",
                     remedy=f"omit --base-commit, or pass the batch base commit {base}",
                 )
-        expected = _current_developer_candidate(repo, root, batch) or batch["base_commit"]
+        expected = (
+            _current_developer_candidate(repo, root, batch) or batch["base_commit"]
+        )
         if candidate != expected:
             raise CoordinatorError(
                 "candidate commit does not match the current candidate or initial planning snapshot",

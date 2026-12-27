@@ -250,7 +250,9 @@ def test_the_client_module_names_no_container_engine_or_runtime_protocol() -> No
         ('{"a": 1}{"b": 2}', "warn", 0),
     ],
 )
-def test_classify_gives_the_same_answer_as_a_run(stdout: str, stderr: str, code: int) -> None:
+def test_classify_gives_the_same_answer_as_a_run(
+    stdout: str, stderr: str, code: int
+) -> None:
     from harness.console.kernel.coordinator_api import classify
 
     runner = FakeRunner(stdout, stderr, code)
@@ -261,9 +263,7 @@ def test_classify_gives_the_same_answer_as_a_run(stdout: str, stderr: str, code:
 def test_an_api_result_round_trips_through_its_payload() -> None:
     from harness.console.kernel.coordinator_api import ApiResult
 
-    result = ApiResult(
-        Outcome.REFUSED, ("python", "x"), ({"a": [1]},), 2, "err", "out"
-    )
+    result = ApiResult(Outcome.REFUSED, ("python", "x"), ({"a": [1]},), 2, "err", "out")
     payload = json.loads(json.dumps(result.to_payload()))
     assert ApiResult.from_payload(payload) == result
     empty = ApiResult(Outcome.UNAVAILABLE, ())

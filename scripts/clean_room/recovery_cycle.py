@@ -351,9 +351,7 @@ def run(ctx: SimpleNamespace) -> None:
 
     def ledger_bytes() -> dict:
         return {
-            rel_posix(p, state): p.read_bytes()
-            for p in state.rglob("*")
-            if p.is_file()
+            rel_posix(p, state): p.read_bytes() for p in state.rglob("*") if p.is_file()
         }
 
     before = ledger_bytes()

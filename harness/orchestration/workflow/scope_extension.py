@@ -18,7 +18,12 @@ from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
 from harness.orchestration.core.constants import batch_writer_role
 from harness.orchestration.core.scope import effective_allowed_paths, scope_extensions
-from harness.orchestration.core.utils import CoordinatorError, JsonObject, _non_empty, _repo
+from harness.orchestration.core.utils import (
+    CoordinatorError,
+    JsonObject,
+    _non_empty,
+    _repo,
+)
 from harness.orchestration.ledger.ledger_ops import (
     _ledger_lock,
     _load_batch,
@@ -41,7 +46,9 @@ def requested_paths(batch: JsonObject, report: JsonObject) -> list[str]:
     return plan_rules.outside_scope(paths, scope)
 
 
-def check_ceiling(repo: Path, config: JsonObject, batch: JsonObject, paths: list[str]) -> None:
+def check_ceiling(
+    repo: Path, config: JsonObject, batch: JsonObject, paths: list[str]
+) -> None:
     """Refuse an extension that would take the scope beyond the writer's write ceiling."""
     from harness.orchestration.workflow.batch import _reject_role_ceiling_overflow
 
@@ -146,7 +153,9 @@ def extend_scope(args: argparse.Namespace) -> JsonObject:
                 f"batch {args.batch} was planned before explicit scopes and has no allowed_paths",
                 remedy="plan a new batch with --allowed-path for this work",
             )
-        paths = plan_rules.outside_scope(list(dict.fromkeys([*reported, *explicit])), scope)
+        paths = plan_rules.outside_scope(
+            list(dict.fromkeys([*reported, *explicit])), scope
+        )
         if not paths:
             raise CoordinatorError(
                 "nothing to extend: every requested path is already inside the batch scope",

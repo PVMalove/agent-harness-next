@@ -47,11 +47,17 @@ def _needs_text(path: str, version_files: Sequence[str], config: ReleaseConfig) 
 
 
 def _changed_files(
-    repo: Path, base: str, head: str, version_files: Sequence[str], config: ReleaseConfig
+    repo: Path,
+    base: str,
+    head: str,
+    version_files: Sequence[str],
+    config: ReleaseConfig,
 ) -> list[ChangedFile]:
     fork = _git(repo, "merge-base", base, head).strip()
     changes = []
-    for line in _git(repo, "diff", "--name-status", "--no-renames", f"{fork}...{head}").splitlines():
+    for line in _git(
+        repo, "diff", "--name-status", "--no-renames", f"{fork}...{head}"
+    ).splitlines():
         status, path = line.split("\t", 1)
         before = after = None
         if _needs_text(path, version_files, config):
@@ -68,21 +74,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--base", required=True, help="the SHA of the PR target branch")
     parser.add_argument("--head", required=True, help="the SHA of the ticket branch")
-    parser.add_argument("--title-file", type=Path, required=True, help="a file with the PR title")
     parser.add_argument(
-        "--version-file", action="append", required=True, dest="version_files",
+        "--title-file", type=Path, required=True, help="a file with the PR title"
+    )
+    parser.add_argument(
+        "--version-file",
+        action="append",
+        required=True,
+        dest="version_files",
         help="a version file of the repository; repeat for each",
     )
     args = parser.parse_args(argv)
 
     config = ReleaseConfig()
-    changes = _changed_files(args.repo, args.base, args.head, args.version_files, config)
+    changes = _changed_files(
+        args.repo, args.base, args.head, args.version_files, config
+    )
     if changes and all(_is_documentation(change.path) for change in changes):
-        print("changelog-fragment: documentation-only pull request, no fragment required")
+        print(
+            "changelog-fragment: documentation-only pull request, no fragment required"
+        )
         return 0
     title = args.title_file.read_text(encoding="utf-8")
     is_release_cut = RELEASE_TITLE.fullmatch(title.strip()) is not None
-    reasons = check_pull_request(changes, is_release_cut, version_files=args.version_files, config=config)
+    reasons = check_pull_request(
+        changes, is_release_cut, version_files=args.version_files, config=config
+    )
     for reason in reasons:
         print(f"::error::{reason}")
     if reasons:

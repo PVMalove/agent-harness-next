@@ -47,9 +47,7 @@ ANTIGRAVITY_PAYLOAD_KEYS = frozenset(
 EXIT_CODES: Dict[str, int] = {"allow": 0, "warn": 0, "ask": 0, "block": 2}
 
 
-def detect_runtime(
-    event: object, environ: Optional[Mapping[str, str]] = None
-) -> str:
+def detect_runtime(event: object, environ: Optional[Mapping[str, str]] = None) -> str:
     """Identify the active runtime from documented payload and environment signals.
 
     Antigravity CLI uses camelCase protojson payloads (``hookEventName``, ``toolCall``,
@@ -89,7 +87,11 @@ def _normalize_antigravity(parsed: Dict[str, object]) -> bytes:
         normalized["session_id"] = conv_id
     if "cwd" not in normalized:
         workspaces = parsed.get("workspacePaths")
-        if isinstance(workspaces, list) and workspaces and isinstance(workspaces[0], str):
+        if (
+            isinstance(workspaces, list)
+            and workspaces
+            and isinstance(workspaces[0], str)
+        ):
             normalized["cwd"] = workspaces[0]
 
     tool_call = parsed.get("toolCall")
@@ -149,7 +151,9 @@ def normalize_payload(
         tool_input = normalized.get("tool_input")
         if canonical_tool == "Skill" and isinstance(tool_input, dict):
             updated_input = dict(tool_input)
-            if "skill" not in updated_input and isinstance(updated_input.get("name"), str):
+            if "skill" not in updated_input and isinstance(
+                updated_input.get("name"), str
+            ):
                 updated_input["skill"] = updated_input["name"]
             normalized["tool_input"] = updated_input
 
@@ -160,9 +164,7 @@ def normalize_payload(
     return json.dumps(normalized, ensure_ascii=False).encode("utf-8"), True
 
 
-def supports_ask(
-    runtime: str, environ: Optional[Mapping[str, str]] = None
-) -> bool:
+def supports_ask(runtime: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     """Whether ``runtime`` supports interactive ``ask`` responses without hanging headless runs."""
     env = os.environ if environ is None else environ
     if runtime == "claude":
@@ -192,17 +194,27 @@ def render_output(
         # Antigravity workspace hooks fail OPEN on non-zero exit codes; blocking MUST exit 0
         # with strict camelCase JSON `{"decision": "deny", "reason": "..."}` on stdout.
         if decision == "block":
-            reason = response.get("remedy") or response.get("reason_code") or "Blocked by harness hook"
-            body = json.dumps(
-                {"decision": "deny", "reason": str(reason)},
-                ensure_ascii=False,
-            ).encode("utf-8") + b"\n"
+            reason = (
+                response.get("remedy")
+                or response.get("reason_code")
+                or "Blocked by harness hook"
+            )
+            body = (
+                json.dumps(
+                    {"decision": "deny", "reason": str(reason)},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                + b"\n"
+            )
             return body, stderr_out, 0
         if decision == "ask":
-            body = json.dumps(
-                {"decision": "ask", "reason": str(response.get("remedy", ""))},
-                ensure_ascii=False,
-            ).encode("utf-8") + b"\n"
+            body = (
+                json.dumps(
+                    {"decision": "ask", "reason": str(response.get("remedy", ""))},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                + b"\n"
+            )
             return body, stderr_out, 0
         return b"{}\n", stderr_out, 0
 
@@ -210,10 +222,13 @@ def render_output(
         if decision == "block":
             return b"", stderr_out, 2
         if decision == "ask":
-            body = json.dumps(
-                {"decision": "ask", "reason": response.get("remedy", "")},
-                ensure_ascii=False,
-            ).encode("utf-8") + b"\n"
+            body = (
+                json.dumps(
+                    {"decision": "ask", "reason": response.get("remedy", "")},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                + b"\n"
+            )
             return body, stderr_out, 0
         # Allow/warn: Gemini CLI expects valid JSON (e.g. `{}`) on stdout when exiting 0.
         stdout_out = stdout

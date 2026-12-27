@@ -32,6 +32,8 @@ pub struct Shared {
     /// The owners of a runtime the autostart hook started (ADR 0031); a manual runtime never
     /// stops by itself.
     pub lifetime: Arc<crate::lifetime::Lifetime>,
+    /// Live `auto_pilot` controller and read-only `saga_steps` inspection seam (ADR 0054).
+    pub autopilot: Arc<crate::autopilot::AutopilotController>,
 }
 
 /// One `hello` feature of this runtime besides the supervisor's (`supervisor::FEATURES`).
@@ -77,7 +79,7 @@ impl Feature {
 /// The features `hello` lists, in this order, before the supervisor's. `Session::handle` serves
 /// the operations of this table and of `supervisor::FEATURES` only; a unit test checks that it
 /// routes each of them.
-const FEATURES: [Feature; 16] = [
+const FEATURES: [Feature; 20] = [
     // The owners of the runtime (ADR 0031): every runtime answers them, a manual one too.
     Feature::always("status"),
     Feature::always("shutdown"),
@@ -103,6 +105,11 @@ const FEATURES: [Feature; 16] = [
     Feature::of_store("worktree.commit"),
     Feature::of_store("worktree.rebase"),
     Feature::of_store("worktree.merge"),
+    // Live auto_pilot controller and read-only Saga inspection (ADR 0054).
+    Feature::of_store("autopilot.start"),
+    Feature::of_store("autopilot.status"),
+    Feature::of_store("autopilot.stop"),
+    Feature::of_store("saga.status"),
 ];
 
 /// The answer to one frame.
@@ -129,7 +136,71 @@ fn operation_id_of(body: &[u8]) -> String {
         .unwrap_or_default()
 }
 
+fn extract_enrich_ids(request: &Request) -> (Option<&str>, Option<&str>, Option<&str>) {
+    let payload = request.payload.as_ref().and_then(Value::as_object);
+    let field = |name: &str| {
+        payload
+            .and_then(|map| map.get(name))
+            .and_then(Value::as_str)
+    };
+    (
+        request
+            .dispatch_id
+            .as_deref()
+            .or_else(|| field("dispatch_id")),
+        request.batch_id.as_deref().or_else(|| field("batch_id")),
+        field("ticket"),
+    )
+}
+
 fn failure(operation_id: &str, error: ErrorBody, close: bool) -> Reply {
+    failure_with_target("harness.runtime.ipc.session", operation_id, error, close)
+}
+
+fn failure_with_target(target: &str, operation_id: &str, error: ErrorBody, close: bool) -> Reply {
+    macro_rules! emit_failure {
+        ($level:ident, $target:literal, $event:literal, $message:literal) => {
+            tracing::$level!(
+                target: $target,
+                event = $event,
+                correlation_id = %operation_id,
+                code = error.code.as_str(),
+                detail = %error.message,
+                $message
+            )
+        };
+    }
+    let is_error = matches!(
+        error.code,
+        ErrorCode::Internal | ErrorCode::InvariantViolation
+    );
+    let is_worktree = target == "harness.runtime.ipc.worktree";
+    match (is_error, is_worktree) {
+        (true, true) => emit_failure!(
+            error,
+            "harness.runtime.ipc.worktree",
+            "ipc.worktree_error",
+            "IPC worktree operation failed"
+        ),
+        (true, false) => emit_failure!(
+            error,
+            "harness.runtime.ipc.session",
+            "ipc.request_error",
+            "IPC request failed"
+        ),
+        (false, true) => emit_failure!(
+            warn,
+            "harness.runtime.ipc.worktree",
+            "ipc.worktree_refused",
+            "IPC worktree operation refused"
+        ),
+        (false, false) => emit_failure!(
+            warn,
+            "harness.runtime.ipc.session",
+            "ipc.request_refused",
+            "IPC request refused"
+        ),
+    }
     Reply {
         response: Response::error(operation_id, error),
         close,
@@ -162,6 +233,23 @@ impl Session {
             Ok(request) => request,
             Err(err) => return malformed(&operation_id_of(body), &err.to_string()),
         };
+        let (dispatch_id, batch_id, ticket) = extract_enrich_ids(&request);
+        let _span = tracing::info_span!(
+            target: "harness.runtime.ipc.session",
+            "ipc_request",
+            correlation_id = %request.operation_id,
+            operation = %request.operation,
+            dispatch_id = dispatch_id,
+            batch_id = batch_id,
+            ticket = ticket,
+        )
+        .entered();
+        tracing::debug!(
+            target: "harness.runtime.ipc.session",
+            event = "ipc.request_received",
+            operation = %request.operation,
+            "handling IPC request"
+        );
         if request.request_deadline < now_ms {
             return failure(
                 &request.operation_id,
@@ -285,6 +373,18 @@ impl Session {
             "container.remove" => answer(&request, shared.supervisor.container_remove(&request)),
             "qa.run" => answer(&request, shared.supervisor.qa_run(&request)),
             "qa.stop" => answer(&request, shared.supervisor.qa_stop(&request)),
+            "autopilot.start" => autopilot_operation(shared, &request, negotiated.minor, |ctrl| {
+                ctrl.start_epic(request.payload.as_ref(), &request.operation_id)
+            }),
+            "autopilot.status" => {
+                autopilot_operation(shared, &request, negotiated.minor, |ctrl| ctrl.status())
+            }
+            "autopilot.stop" => {
+                autopilot_operation(shared, &request, negotiated.minor, |ctrl| ctrl.stop())
+            }
+            "saga.status" => autopilot_operation(shared, &request, negotiated.minor, |ctrl| {
+                ctrl.saga_status(request.payload.as_ref())
+            }),
             // An operation of the table without a route: a unit test keeps this arm unreachable.
             _ => unknown_operation(&request),
         }
@@ -742,6 +842,34 @@ const _: () = assert!(WORKTREE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
 /// added them (issue #1246).
 const WORKTREE_CHANGE_SINCE_MINOR: u32 = 9;
 const _: () = assert!(WORKTREE_CHANGE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
+/// The protocol minor of `autopilot.start`, `autopilot.status`, `autopilot.stop`, and
+/// `saga.status`: version 11 added them (issue #1654).
+const AUTOPILOT_SINCE_MINOR: u32 = 11;
+const _: () = assert!(AUTOPILOT_SINCE_MINOR <= PROTOCOL_VERSION.minor);
+
+fn autopilot_operation<F>(
+    shared: &Shared,
+    request: &Request,
+    negotiated_minor: u32,
+    serve: F,
+) -> Reply
+where
+    F: FnOnce(&crate::autopilot::AutopilotController) -> Result<Value, ErrorBody>,
+{
+    if negotiated_minor < AUTOPILOT_SINCE_MINOR {
+        return newer_minor(
+            &request.operation_id,
+            &format!("the operation {}", request.operation),
+            "send the request again",
+            negotiated_minor,
+            AUTOPILOT_SINCE_MINOR,
+        );
+    }
+    if shared.state_dir.is_none() {
+        return no_state(&request.operation_id);
+    }
+    answer(request, serve(&shared.autopilot))
+}
 
 /// A `worktree.*` operation: a managed issue worktree that a sandboxed coordinator cannot create,
 /// remove, commit, rebase or merge in itself, because its sandbox mounts `.git/worktrees`
@@ -754,6 +882,13 @@ fn worktree_operation(
     since: u32,
     serve: fn(Option<&Path>, Option<&Value>) -> Result<Value, ErrorBody>,
 ) -> Reply {
+    let _span = tracing::info_span!(
+        target: "harness.runtime.ipc.worktree",
+        "ipc_worktree",
+        operation = %request.operation,
+        correlation_id = %request.operation_id,
+    )
+    .entered();
     if negotiated_minor < since {
         return newer_minor(
             &request.operation_id,
@@ -763,10 +898,15 @@ fn worktree_operation(
             since,
         );
     }
-    answer(
-        request,
-        serve(shared.state_dir.as_deref(), request.payload.as_ref()),
-    )
+    match serve(shared.state_dir.as_deref(), request.payload.as_ref()) {
+        Ok(result) => ok(&request.operation_id, result),
+        Err(error) => failure_with_target(
+            "harness.runtime.ipc.worktree",
+            &request.operation_id,
+            error,
+            false,
+        ),
+    }
 }
 
 /// A client names its repository by a working tree root. The runtime serves the repository, not
@@ -840,6 +980,7 @@ mod tests {
             snapshots: Default::default(),
             supervisor: Default::default(),
             lifetime: Default::default(),
+            autopilot: Default::default(),
         }
     }
 
@@ -929,7 +1070,7 @@ mod tests {
 
         assert_eq!(code(&reply), ErrorCode::ProtocolUnsupported);
         let error = reply.response.error.unwrap();
-        assert_eq!(error.facts["server"], json!({"major": 1, "minor": 10}));
+        assert_eq!(error.facts["server"], json!({"major": 1, "minor": 11}));
         assert!(error.remedy.contains("update harness"));
         assert!(reply.close);
     }
@@ -1210,6 +1351,10 @@ mod tests {
         };
         let outcome = state::migrate::run(&root, &approval).unwrap();
         let mut shared = shared_for(&root);
+        shared.autopilot = Arc::new(crate::autopilot::AutopilotController::new(
+            Some(state_dir.clone()),
+            Some(root.clone()),
+        ));
         shared.state_dir = Some(state_dir);
         (shared, root, outcome.authority.store_id, dir)
     }
@@ -1293,6 +1438,10 @@ mod tests {
             "worktree.commit",
             "worktree.rebase",
             "worktree.merge",
+            "autopilot.start",
+            "autopilot.status",
+            "autopilot.stop",
+            "saga.status",
         ];
         // The supervisor serves its operations where the platform supervises processes.
         if supervisor::Supervisor::supported() {
@@ -1543,5 +1692,88 @@ mod tests {
 
         assert_eq!(code(&reply), ErrorCode::MalformedRequest);
         assert!(!reply.close);
+    }
+
+    #[test]
+    fn autopilot_and_saga_operations_require_protocol_minor_11() {
+        let (shared, root, _, _dir) = serving_a_store();
+        let mut session = authenticated_at(&shared, &root, 10);
+
+        for operation in [
+            "autopilot.start",
+            "autopilot.status",
+            "autopilot.stop",
+            "saga.status",
+        ] {
+            let reply = session.handle(&shared, &worktree_body(operation, json!({})), NOW);
+            assert_eq!(code(&reply), ErrorCode::ProtocolUnsupported, "{operation}");
+            let facts = reply.response.error.unwrap().facts;
+            assert_eq!(facts["negotiated_minor"], 10);
+            assert_eq!(facts["required_minor"], 11);
+        }
+    }
+
+    #[test]
+    fn autopilot_and_saga_operations_refuse_runtime_without_store() {
+        let (shared, root, _dir) = setup();
+        let mut session = authenticated_at(&shared, &root, 11);
+
+        for operation in [
+            "autopilot.start",
+            "autopilot.status",
+            "autopilot.stop",
+            "saga.status",
+        ] {
+            let reply = session.handle(&shared, &worktree_body(operation, json!({})), NOW);
+            assert_eq!(code(&reply), ErrorCode::NotFound, "{operation}");
+            assert!(!reply.close);
+        }
+    }
+
+    #[test]
+    fn autopilot_and_saga_operations_route_through_session_on_serving_store() {
+        let (shared, root, _, _dir) = serving_a_store();
+        let mut session = authenticated_at(&shared, &root, 11);
+
+        let status = session.handle(&shared, &worktree_body("autopilot.status", json!({})), NOW);
+        assert_eq!(status.response.status, Status::Ok);
+        assert_eq!(status.response.result.unwrap()["running"], false);
+
+        let stopped = session.handle(&shared, &worktree_body("autopilot.stop", json!({})), NOW);
+        assert_eq!(stopped.response.status, Status::Ok);
+
+        let sagas = session.handle(&shared, &worktree_body("saga.status", json!({})), NOW);
+        assert_eq!(sagas.response.status, Status::Ok);
+        assert!(sagas.response.result.unwrap()["incomplete_sagas"].is_array());
+
+        let filtered = session.handle(
+            &shared,
+            &worktree_body("saga.status", json!({"contour": "epic_autopilot"})),
+            NOW,
+        );
+        assert_eq!(filtered.response.status, Status::Ok);
+
+        let bad_contour = session.handle(
+            &shared,
+            &worktree_body("saga.status", json!({"contour": "nonexistent"})),
+            NOW,
+        );
+        assert_eq!(code(&bad_contour), ErrorCode::MalformedRequest);
+
+        // Without approval_policy="auto_pilot", autopilot.start is denied cleanly.
+        let denied = session.handle(
+            &shared,
+            &worktree_body(
+                "autopilot.start",
+                json!({
+                    "epic_id": "1590",
+                    "integration_branch": "integration/demo",
+                    "base_branch": "master",
+                    "tickets": [],
+                }),
+            ),
+            NOW,
+        );
+        assert_eq!(code(&denied), ErrorCode::PolicyDenied);
     }
 }

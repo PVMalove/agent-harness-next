@@ -17,7 +17,10 @@ from harness.orchestration import coordinator
 from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow import decisions
-from harness.orchestration.workflow.reports import _validate_report, _validate_reported_commit_plan
+from harness.orchestration.workflow.reports import (
+    _validate_report,
+    _validate_reported_commit_plan,
+)
 from tests.fmea._helpers import assert_fmea as _assert_fmea
 from tests.orchestration import test_coordinator as coordinator_tests
 
@@ -29,7 +32,10 @@ PLAN = [
         "covers": [1],
     }
 ]
-EXTENSION = {"paths": ["harness/registry.py"], "reason": "the service must be registered"}
+EXTENSION = {
+    "paths": ["harness/registry.py"],
+    "reason": "the service must be registered",
+}
 
 
 @pytest.mark.fmea
@@ -97,7 +103,11 @@ def narrow_plan(
     monkeypatch.setattr(
         fixture,
         "_batch_plan",
-        lambda: {**plan, "allowed_path": ["services/**"], "definition_of_done": ["register the service"]},
+        lambda: {
+            **plan,
+            "allowed_path": ["services/**"],
+            "definition_of_done": ["register the service"],
+        },
     )
     try:
         yield fixture
@@ -126,7 +136,9 @@ def narrow_batch(
 
 @pytest.mark.fmea
 def test_scope_extension_pending_recovers_in_the_same_batch(
-    narrow_batch: tuple[coordinator_tests.CoordinatorRetryRoutingTests, str, JsonObject],
+    narrow_batch: tuple[
+        coordinator_tests.CoordinatorRetryRoutingTests, str, JsonObject
+    ],
 ) -> None:
     fixture, batch_id, _ = narrow_batch
 
@@ -134,7 +146,9 @@ def test_scope_extension_pending_recovers_in_the_same_batch(
         fixture._decide(batch_id, "accept")
     _assert_fmea(caught.value, FmeaId.SCOPE_EXTENSION_PENDING)
 
-    extended = coordinator.extend_scope(fixture._args(batch=batch_id, **fixture._approval()))
+    extended = coordinator.extend_scope(
+        fixture._args(batch=batch_id, **fixture._approval())
+    )
     assert extended["batch_id"] == batch_id
     assert extended["added_paths"] == ["harness/registry.py"]
 
@@ -168,11 +182,17 @@ def test_the_auto_policy_extends_the_scope_without_a_human() -> None:
 
         batch = fixture._batch_record(fixture.batch_id)
         decision = batch["dispatches"][0]["decision"]
-        assert (decision["decision"], decision["approved_by"]) == ("accept", "policy:auto")
+        assert (decision["decision"], decision["approved_by"]) == (
+            "accept",
+            "policy:auto",
+        )
         assert batch.get("auto_stop") is None
         assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
         [extension] = batch["scope_extensions"]
-        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+        assert (extension["approver"], extension["approved_by"]) == (
+            "policy",
+            "policy:auto",
+        )
         assert extension["dispatch_id"] == architect["dispatch_id"]
     finally:
         fixture.tearDown()
@@ -204,7 +224,9 @@ def test_a_standalone_auto_decide_extends_the_scope_before_the_commit_plan_gate(
                 "risks": {"status": "present", "details": "the registry is shared"},
             },
         )
-        assert "decision" not in fixture._batch_record(fixture.batch_id)["dispatches"][0]
+        assert (
+            "decision" not in fixture._batch_record(fixture.batch_id)["dispatches"][0]
+        )
 
         decided = fixture._auto_decide()
 
@@ -213,7 +235,10 @@ def test_a_standalone_auto_decide_extends_the_scope_before_the_commit_plan_gate(
         batch = fixture._batch_record(fixture.batch_id)
         assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
         [extension] = batch["scope_extensions"]
-        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+        assert (extension["approver"], extension["approved_by"]) == (
+            "policy",
+            "policy:auto",
+        )
     finally:
         fixture.tearDown()
         fixture.doCleanups()
@@ -265,7 +290,10 @@ def test_auto_decide_retries_a_developer_blocked_on_a_scope_extension(
         assert batch.get("auto_stop") is None
         assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
         [extension] = batch["scope_extensions"]
-        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+        assert (extension["approver"], extension["approved_by"]) == (
+            "policy",
+            "policy:auto",
+        )
         assert extension["dispatch_id"] == developer["dispatch_id"]
         if file_ledger:
             assert any(
@@ -279,7 +307,9 @@ def test_auto_decide_retries_a_developer_blocked_on_a_scope_extension(
         fixture.doCleanups()
 
 
-@pytest.mark.parametrize("extended", [False, True], ids=["no-extension", "extend-scope"])
+@pytest.mark.parametrize(
+    "extended", [False, True], ids=["no-extension", "extend-scope"]
+)
 def test_a_manual_retry_names_requirements_only_once_the_scope_holds_the_extension(
     narrow_plan: coordinator_tests.CoordinatorRetryRoutingTests, extended: bool
 ) -> None:
@@ -298,7 +328,10 @@ def test_a_manual_retry_names_requirements_only_once_the_scope_holds_the_extensi
             candidate,
             changed,
             outcome="blocked",
-            blockers={"status": "present", "details": "harness/registry.py is outside the scope"},
+            blockers={
+                "status": "present",
+                "details": "harness/registry.py is outside the scope",
+            },
             checks_run=fixture._checks(developer, "not_run"),
             scope_extension=EXTENSION,
         ),

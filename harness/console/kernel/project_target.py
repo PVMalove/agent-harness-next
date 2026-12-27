@@ -171,7 +171,9 @@ def installation_entry(target: ProjectTarget, capability: str) -> CatalogEntry:
         raise ValueError("Неизвестная capability")
     # The server job's own entry with the capability filled in, so the shown command and the
     # confirmation are those of the command the server runs.
-    entry = next(item for item in SETUP_COMMANDS if item.key == f"setup-{target.action}")
+    entry = next(
+        item for item in SETUP_COMMANDS if item.key == f"setup-{target.action}"
+    )
     return replace(
         entry,
         argv=tuple(part.replace("{capability}", capability) for part in entry.argv),
@@ -237,10 +239,20 @@ _CONTENTS: dict[tuple[object, ...], dict[str, CapabilityContents]] = {}
 def _contents_key() -> tuple[object, ...]:
     """What changes the contents: the harness version, the catalog and the hook templates."""
     from harness.health.hook_settings import ADAPTERS
-    from harness.package_snapshot import CAPABILITIES_FILE, PROJECT_TEMPLATE_DIR, version
+    from harness.package_snapshot import (
+        CAPABILITIES_FILE,
+        PROJECT_TEMPLATE_DIR,
+        version,
+    )
 
-    files = (CAPABILITIES_FILE, *(PROJECT_TEMPLATE_DIR / item.template for item in ADAPTERS))
-    return (version(), *((stat.st_mtime_ns, stat.st_size) for stat in map(Path.stat, files)))
+    files = (
+        CAPABILITIES_FILE,
+        *(PROJECT_TEMPLATE_DIR / item.template for item in ADAPTERS),
+    )
+    return (
+        version(),
+        *((stat.st_mtime_ns, stat.st_size) for stat in map(Path.stat, files)),
+    )
 
 
 def _wired_hooks() -> int:

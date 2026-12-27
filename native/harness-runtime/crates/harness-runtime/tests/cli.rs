@@ -349,6 +349,7 @@ fn downgrade_to_version_one(store: &Path) {
              CREATE TABLE audit_checkpoint (seq INTEGER NOT NULL, chain_sha256 TEXT NOT NULL) STRICT;
              DROP TABLE generation;
              DROP TABLE executions;
+             DROP TABLE saga_steps;
              DROP TABLE qa_lane;
              CREATE TABLE qa_lane (
                  id            INTEGER PRIMARY KEY CHECK (id = 1),

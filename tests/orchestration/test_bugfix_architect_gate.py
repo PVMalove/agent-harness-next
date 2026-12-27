@@ -20,7 +20,9 @@ class BugfixArchitectGateTests(BugfixBatchBase):
 
         self.assertIn("confirm-cause", refused.exception.message)
 
-    def test_architect_gate_keeps_the_architect_requirement_of_an_ordinary_batch(self) -> None:
+    def test_architect_gate_keeps_the_architect_requirement_of_an_ordinary_batch(
+        self,
+    ) -> None:
         batch_id = self._create_batch()["batch_id"]
 
         with self.assertRaises(CoordinatorError) as refused:

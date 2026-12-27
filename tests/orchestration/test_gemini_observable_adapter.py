@@ -112,16 +112,22 @@ FAKE_OBSERVABLE_ACP = textwrap.dedent(
 )
 
 
-def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, object], Path]:
+def _setup_repo_and_brief(
+    tmp_path: Path,
+) -> tuple[Path, Path, Path, dict[str, object], Path]:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "t@example.com"], cwd=repo, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
     (repo / "README.md").write_text("x\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
 
     inbox = repo / ".harness/.sandboxes/scratch/inbox"
     inbox.mkdir(parents=True)
@@ -146,7 +152,9 @@ def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, o
         script_py = tmp_path / "fake-gemini.py"
         script_py.write_text(FAKE_OBSERVABLE_ACP, encoding="utf-8")
         fake_bin = tmp_path / "fake-gemini.cmd"
-        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        fake_bin.write_text(
+            f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8"
+        )
     else:
         fake_bin = tmp_path / "fake-gemini"
         fake_bin.write_text(FAKE_OBSERVABLE_ACP, encoding="utf-8")
@@ -154,7 +162,9 @@ def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, o
     return repo, brief_path, staging, brief, fake_bin
 
 
-def _args(repo: Path, brief_path: Path, fake_bin: Path, **overrides: object) -> argparse.Namespace:
+def _args(
+    repo: Path, brief_path: Path, fake_bin: Path, **overrides: object
+) -> argparse.Namespace:
     base: dict[str, object] = {
         "repo": str(repo),
         "brief": str(brief_path),
@@ -168,34 +178,50 @@ def _args(repo: Path, brief_path: Path, fake_bin: Path, **overrides: object) -> 
     return argparse.Namespace(**base)
 
 
-def test_dispatch_refuses_console_without_attachment_and_probe_failure(tmp_path: Path) -> None:
+def test_dispatch_refuses_console_without_attachment_and_probe_failure(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
 
     with mock.patch.dict(os.environ, {"HARNESS_CONSOLE_ATTACHED": ""}, clear=False):
-        with pytest.raises(CoordinatorError, match="visible Harness console is required"):
-            gemini_adapter.dispatch(_args(repo, brief_path, fake_bin, visibility="console"), brief)
+        with pytest.raises(
+            CoordinatorError, match="visible Harness console is required"
+        ):
+            gemini_adapter.dispatch(
+                _args(repo, brief_path, fake_bin, visibility="console"), brief
+            )
 
     with mock.patch.object(
         gemini_adapter,
         "probe_worker_resources",
-        return_value={"ready": False, "checks": [{"resource": "inbox", "state": "refused"}]},
+        return_value={
+            "ready": False,
+            "checks": [{"resource": "inbox", "state": "refused"}],
+        },
     ):
         with pytest.raises(CoordinatorError, match="adapter access probe refused"):
             gemini_adapter.dispatch(_args(repo, brief_path, fake_bin), brief)
 
 
-def test_supervised_dispatch_creates_receipt_events_and_terminal(tmp_path: Path) -> None:
+def test_supervised_dispatch_creates_receipt_events_and_terminal(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
     trace_path = tmp_path / "trace.json"
 
     with (
         mock.patch.object(
-            gemini_adapter, "probe_worker_resources", return_value={"ready": True, "checks": []}
+            gemini_adapter,
+            "probe_worker_resources",
+            return_value={"ready": True, "checks": []},
         ),
         mock.patch.object(
             gemini_adapter,
             "_network",
-            return_value={"host": "generativelanguage.googleapis.com", "http_status": 200},
+            return_value={
+                "host": "generativelanguage.googleapis.com",
+                "http_status": 200,
+            },
         ),
         mock.patch.dict(
             os.environ,
@@ -217,15 +243,22 @@ def test_supervised_dispatch_creates_receipt_events_and_terminal(tmp_path: Path)
     terminal_path = Path(str(receipt["terminal_path"]))
     assert events_path.is_file()
     assert terminal_path.is_file()
-    events = [json.loads(line) for line in events_path.read_text(encoding="utf-8").splitlines()]
+    events = [
+        json.loads(line)
+        for line in events_path.read_text(encoding="utf-8").splitlines()
+    ]
     assert any(ev["kind"] == "system" for ev in events)
-    assert any(ev["kind"] == "output" and "Observable done." in ev["text"] for ev in events)
+    assert any(
+        ev["kind"] == "output" and "Observable done." in ev["text"] for ev in events
+    )
     assert any(ev["kind"] == "result" for ev in events)
     terminal = json.loads(terminal_path.read_text(encoding="utf-8"))
     assert terminal["exit_code"] == 0
 
 
-def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path: Path) -> None:
+def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
     trace_path = tmp_path / "trace-perm.json"
     launch_root = repo / ".harness/.sandboxes/logs/workers/launch-test-perm"
@@ -250,18 +283,26 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path:
                 sha = str(req["request_sha256"])
                 if rid == "req-allow":
                     assert req["tool_name"] == "Bash"
-                    runtime_permissions.respond(repo, brief, status, rid, sha, allow=True)
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=True
+                    )
                 elif rid == "req-deny":
                     assert req["tool_name"] == "Write"
-                    runtime_permissions.respond(repo, brief, status, rid, sha, allow=False)
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=False
+                    )
                 elif rid == "req-disallowed":
                     assert req["tool_name"] == "web_fetch"
                     try:
-                        runtime_permissions.respond(repo, brief, status, rid, sha, allow=True)
+                        runtime_permissions.respond(
+                            repo, brief, status, rid, sha, allow=True
+                        )
                     except CoordinatorError as exc:
                         if "outside the approved tool policy" in str(exc):
                             disallowed_rejected.set()
-                    runtime_permissions.respond(repo, brief, status, rid, sha, allow=False)
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=False
+                    )
                 handled.add(rid)
             time.sleep(0.02)
 
@@ -294,7 +335,9 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path:
     }
     decisions = [
         json.loads(line)
-        for line in (launch_root / "control/decisions.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (launch_root / "control/decisions.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
     ]
     assert [(d["request_id"], d["behavior"]) for d in decisions] == [
         ("req-allow", "allow"),
@@ -303,7 +346,9 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path:
     ]
 
 
-def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(tmp_path: Path) -> None:
+def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
 
     class DeadSupervisor:
@@ -312,12 +357,17 @@ def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(tmp_path: 
 
     with (
         mock.patch.object(
-            gemini_adapter, "probe_worker_resources", return_value={"ready": True, "checks": []}
+            gemini_adapter,
+            "probe_worker_resources",
+            return_value={"ready": True, "checks": []},
         ),
         mock.patch.object(
             gemini_adapter,
             "_network",
-            return_value={"host": "generativelanguage.googleapis.com", "http_status": 200},
+            return_value={
+                "host": "generativelanguage.googleapis.com",
+                "http_status": 200,
+            },
         ),
         mock.patch.dict(os.environ, {"HARNESS_OPERATION_ID": ""}, clear=False),
         mock.patch.object(
@@ -329,5 +379,7 @@ def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(tmp_path: 
         ),
         mock.patch.object(subprocess, "Popen", return_value=DeadSupervisor()),
     ):
-        with pytest.raises(gemini_adapter.WorkerOutcomeUnknown, match="exited before launch receipt"):
+        with pytest.raises(
+            gemini_adapter.WorkerOutcomeUnknown, match="exited before launch receipt"
+        ):
             gemini_adapter.dispatch(_args(repo, brief_path, fake_bin), brief)

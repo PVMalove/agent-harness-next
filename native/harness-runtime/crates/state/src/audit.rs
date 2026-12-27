@@ -26,9 +26,17 @@ pub fn chain_sha256(prev: &str, record_sha256: &str) -> String {
     sha256_hex(format!("{prev}{record_sha256}").as_bytes())
 }
 
-/// The actions a record of the chain may name: the closed vocabulary of ADR 0020, section 4, and
-/// one `execution-<state>` per state an execution of the supervisor enters (ADR 0022, section 2).
-pub const ACTIONS: [&str; 15] = [
+/// Sealed saga pivot event recorded when a pivot step completes (ADR 0054).
+pub const ACTION_SAGA_PIVOT: &str = "saga-pivot";
+/// Sealed autopilot stop event (ADR 0054).
+pub const ACTION_AUTOPILOT_STOP: &str = "autopilot-stop";
+/// Sealed autopilot circuit-breaker event (ADR 0054).
+pub const ACTION_AUTOPILOT_BREAKER: &str = "autopilot-breaker";
+
+/// The actions a record of the chain may name: the closed vocabulary of ADR 0020, section 4,
+/// one `execution-<state>` per state an execution of the supervisor enters (ADR 0022, section 2),
+/// and the sealed saga/autopilot events of ADR 0054.
+pub const ACTIONS: [&str; 18] = [
     "legacy-import",
     "import-approval-repair",
     "migration-repair",
@@ -44,6 +52,9 @@ pub const ACTIONS: [&str; 15] = [
     "execution-exited",
     "execution-lost",
     "execution-unknown",
+    ACTION_SAGA_PIVOT,
+    ACTION_AUTOPILOT_STOP,
+    ACTION_AUTOPILOT_BREAKER,
 ];
 
 /// What a check of the chain found wrong, and where.
@@ -324,4 +335,96 @@ pub fn append(connection: &Connection, at: &str, action: &str, details: &Value) 
         rusqlite::params![seq, at, action, details.to_string(), record, prev, chain],
     )?;
     Ok(seq)
+}
+
+fn sealed_event_forbids_path(action: &str) -> bool {
+    matches!(
+        action,
+        ACTION_SAGA_PIVOT | ACTION_AUTOPILOT_STOP | ACTION_AUTOPILOT_BREAKER
+    )
+}
+
+/// Append a sealed audit event in `ACTIONS`, rejecting unknown actions and (for saga/autopilot
+/// events) a top-level `"path"` key that `validate::check_rows` would treat as a row projection
+/// mutation. Moves `audit_checkpoint` when a valid anchor already exists.
+///
+/// # Errors
+/// Returns `invariant_violation` for an unknown action or a forbidden `"path"` key, `store_busy`
+/// when another writer holds the database lock, or a store error.
+pub fn append_sealed(
+    tx: &Connection,
+    at: &str,
+    action: &str,
+    details: &Value,
+) -> std::result::Result<i64, ErrorBody> {
+    if !ACTIONS.contains(&action) {
+        return Err(crate::store_error::invariant(format!(
+            "the action {action:?} is not in the vocabulary of the chain"
+        )));
+    }
+    if sealed_event_forbids_path(action) && details.get("path").is_some() {
+        return Err(crate::store_error::invariant(format!(
+            "sealed audit event {action:?} must not contain a top-level \"path\" key"
+        )));
+    }
+    let has_anchor = anchor(tx)
+        .map_err(|err| Broken::from(err).to_error())?
+        .is_some();
+    let seq = append(tx, at, action, details).map_err(|err| match err {
+        crate::Error::Refused {
+            code: ErrorCode::StoreBusy,
+            message,
+            ..
+        } => crate::write::store_busy(&message),
+        other => {
+            crate::store_error::invariant(format!("the audit record cannot be written: {other}"))
+        }
+    })?;
+    if has_anchor {
+        let chain: String = tx
+            .query_row(
+                "SELECT chain_sha256 FROM audit WHERE seq = ?1",
+                [seq],
+                |row| row.get(0),
+            )
+            .map_err(|err| Broken::from(err).to_error())?;
+        move_checkpoint(tx, seq, &chain).map_err(|err| Broken::from(err).to_error())?;
+    }
+    Ok(seq)
+}
+
+/// Record a sealed `saga-pivot` event when a saga crosses a pivot step.
+///
+/// # Errors
+/// See [`append_sealed`].
+pub fn append_saga_pivot(
+    tx: &Connection,
+    at: &str,
+    details: &Value,
+) -> std::result::Result<i64, ErrorBody> {
+    append_sealed(tx, at, ACTION_SAGA_PIVOT, details)
+}
+
+/// Record a sealed `autopilot-stop` event.
+///
+/// # Errors
+/// See [`append_sealed`].
+pub fn append_autopilot_stop(
+    tx: &Connection,
+    at: &str,
+    details: &Value,
+) -> std::result::Result<i64, ErrorBody> {
+    append_sealed(tx, at, ACTION_AUTOPILOT_STOP, details)
+}
+
+/// Record a sealed `autopilot-breaker` event.
+///
+/// # Errors
+/// See [`append_sealed`].
+pub fn append_autopilot_breaker(
+    tx: &Connection,
+    at: &str,
+    details: &Value,
+) -> std::result::Result<i64, ErrorBody> {
+    append_sealed(tx, at, ACTION_AUTOPILOT_BREAKER, details)
 }

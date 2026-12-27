@@ -61,7 +61,9 @@ def test_every_fmea_reference_in_code_is_in_the_catalog() -> None:
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.title for entry in ENTRIES])
-def test_every_catalog_entry_names_an_existing_fmea_recovery_test(entry: FmeaEntry) -> None:
+def test_every_catalog_entry_names_an_existing_fmea_recovery_test(
+    entry: FmeaEntry,
+) -> None:
     values = {name: getattr(entry, name) for name in FIELDS}
     assert all(values.values()), [name for name, value in values.items() if not value]
 

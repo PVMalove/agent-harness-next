@@ -36,7 +36,9 @@ from tests.orchestration.legacy_state import seed_file_ledger
 HARNESS_ROOT = Path(__file__).resolve().parents[2] / "harness"
 
 
-def test_open_state_repository_selects_backend_by_pointer_version(tmp_path: Path) -> None:
+def test_open_state_repository_selects_backend_by_pointer_version(
+    tmp_path: Path,
+) -> None:
     state = tmp_path / "state"
     state.mkdir()
     assert isinstance(open_state_repository(state), FileStateRepository)
@@ -69,7 +71,9 @@ def test_read_object_is_pure_disk_reader_and_raises_typed_domain_errors(
             "batches/batch-1.json": {"batch_id": "batch-1", "state": "planned"}
         }
         requested = list(paths) if isinstance(paths, (list, tuple)) else []
-        records = {k: v for k, v in all_records.items() if not requested or k in requested}
+        records = {
+            k: v for k, v in all_records.items() if not requested or k in requested
+        }
         return (records, 1, {k: 1 for k in records})
 
     view = state_view.StateView(state, _fetch)
@@ -105,7 +109,9 @@ def test_file_and_runtime_repository_capability_guards(tmp_path: Path) -> None:
     state = tmp_path / "state"
     state.mkdir()
     file_repo = FileStateRepository(state)
-    assert file_repo.observe_execution(tmp_path, "dispatch-1", timeout_seconds=1.0) is None
+    assert (
+        file_repo.observe_execution(tmp_path, "dispatch-1", timeout_seconds=1.0) is None
+    )
     assert file_repo.remove_worktree(tmp_path, tmp_path / "wt") is False
     with pytest.raises(CoordinatorError, match="runtime only"):
         file_repo.require_runtime("runtime only", remedy="migrate")
@@ -150,7 +156,10 @@ def test_lifecycle_ledger_exposes_decomposed_collaborators_and_typed_loaders(
                 dispatch_id=dispatch_id,
                 batch_id=batch_id,
                 state=DispatchState.APPROVED,
-                coordinator_approval={"approved_by": "dev", "approved_at": "2026-12-15T00:00:00Z"},
+                coordinator_approval={
+                    "approved_by": "dev",
+                    "approved_at": "2026-12-15T00:00:00Z",
+                },
             )
         )
         ledger.write_record(
@@ -218,6 +227,7 @@ def test_runtime_state_repository_boundaries_and_error_translation(
         (LedgerSandboxDenied("denied", remedy="outside"), SandboxDeniedError),
         (LedgerError("corrupt", remedy="repair"), CoordinatorError),
     ):
+
         @contextmanager
         def _boom(_ledger: object, err: Exception = raised) -> Iterator[None]:
             raise err

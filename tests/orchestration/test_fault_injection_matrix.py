@@ -77,7 +77,9 @@ def _marked_nodeids() -> set[str]:
     return found
 
 
-def test_the_registry_names_exactly_the_matrix_scenarios_and_the_security_boundaries() -> None:
+def test_the_registry_names_exactly_the_matrix_scenarios_and_the_security_boundaries() -> (
+    None
+):
     assert [scenario.label for scenario in SCENARIOS] == EXPECTED_LABELS
     nodeids = [scenario.nodeid for scenario in SCENARIOS]
     assert len(set(nodeids)) == len(nodeids)
@@ -122,7 +124,9 @@ def test_no_rerun_plugin_is_a_dependency_or_locked() -> None:
     assert RERUN_PLUGINS & locked == set()
 
 
-def test_the_registry_check_ignores_parameters_and_names_a_missing_and_an_extra_test() -> None:
+def test_the_registry_check_ignores_parameters_and_names_a_missing_and_an_extra_test() -> (
+    None
+):
     scenarios = [Scenario("one", "t.py::test_one"), Scenario("two", "t.py::test_two")]
 
     matched = registry_problems(
@@ -203,7 +207,9 @@ def test_the_strict_mode_fails_a_skipped_scenario_and_without_it_the_skip_stays(
     strict = _probe_run(tmp_path, scenarios, required=True)
     relaxed = _probe_run(tmp_path, scenarios, required=False)
 
-    assert strict.returncode == pytest.ExitCode.TESTS_FAILED, strict.stdout + strict.stderr
+    assert strict.returncode == pytest.ExitCode.TESTS_FAILED, (
+        strict.stdout + strict.stderr
+    )
     assert "1 failed" in strict.stdout
     assert "a scenario of the fault-injection matrix may not skip" in strict.stdout
     assert "the runtime binary is missing" in strict.stdout
@@ -223,7 +229,10 @@ def test_the_strict_mode_ends_a_run_that_misses_a_registered_scenario(
 
     output = strict.stdout + strict.stderr
     assert strict.returncode == pytest.ExitCode.TESTS_FAILED, output
-    assert "'a removed scenario' has no selected test test_probe.py::test_removed" in output
+    assert (
+        "'a removed scenario' has no selected test test_probe.py::test_removed"
+        in output
+    )
     assert "may not skip" not in output
 
 
@@ -250,7 +259,9 @@ def test_probe_ignores_vanishing_sibling_during_windows_collection(
     )
     monkeypatch.setenv("PYTEST_PLUGINS", "race_plugin")
 
-    result = _probe_run(probe, [("a probe", "test_probe.py::test_marked")], required=False)
+    result = _probe_run(
+        probe, [("a probe", "test_probe.py::test_marked")], required=False
+    )
 
     assert result.returncode == pytest.ExitCode.OK, result.stdout + result.stderr
     assert "1 skipped" in result.stdout

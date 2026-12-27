@@ -27,7 +27,9 @@ def _repository(path: Path) -> Path:
 
 SITES: dict[str, Callable[[Path], object]] = {
     "context_builder": lambda repo: context_run_git(repo, "rev-parse", "--git-dir"),
-    "gate_runner": lambda repo: gate_run_git(["git", "-C", str(repo), "rev-parse", "--git-dir"]),
+    "gate_runner": lambda repo: gate_run_git(
+        ["git", "-C", str(repo), "rev-parse", "--git-dir"]
+    ),
     "repo_map": lambda repo: repo_map_run_git(repo, 30, "rev-parse", "--git-dir"),
 }
 

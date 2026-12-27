@@ -536,7 +536,9 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
                             compact=True,
                             disabled=True,
                         )
-                        yield Button(icons.REFRESH, id="maintenance-refresh", compact=True)
+                        yield Button(
+                            icons.REFRESH, id="maintenance-refresh", compact=True
+                        )
                     with Vertical(id="maintenance-worktrees"):
                         yield Static("Worktree: …", markup=False)
             with Grid(id="command-body"):
@@ -748,7 +750,9 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
                     else icons.loading("Loading the Harness state…")
                 )
             self.query_one("#harness-state", Static).update(
-                Text(line, style=brand.PALETTE["error" if self._facts_error else "muted"])
+                Text(
+                    line, style=brand.PALETTE["error" if self._facts_error else "muted"]
+                )
             )
             self.query_one("#harness-state").tooltip = None
             self.query_one("#harness-usage", Static).update("")
@@ -764,7 +768,12 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
                     if field[0] in ("Версия", "Состав", "Оркестрация")
                 ]
             else:
-                fields = [("", f"{icons.STATUS_ICONS['skipped']} Харнесс не установлен: нет читаемого lock")]
+                fields = [
+                    (
+                        "",
+                        f"{icons.STATUS_ICONS['skipped']} Харнесс не установлен: нет читаемого lock",
+                    )
+                ]
         for index, (label, value) in enumerate(fields):
             if index:
                 text.append(" · ")
@@ -778,15 +787,15 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
             "drift": f"{icons.STATUS_ICONS['warn']} дрейф есть",
             "missing": f"{icons.STATUS_ICONS['skipped']} дрейф: нет lock",
         }
-        drift = drift_labels.get(facts.drift, f"{icons.STATUS_ICONS['skipped']} дрейф неизвестен")
+        drift = drift_labels.get(
+            facts.drift, f"{icons.STATUS_ICONS['skipped']} дрейф неизвестен"
+        )
         text.append(
             " · " + self._t(drift),
             style=brand.STATUS_COLORS["ok" if facts.drift == "clean" else "warn"],
         )
         tiles = [
-            (self._t(label), self._t(value), "", "")
-            for label, value in fields
-            if label
+            (self._t(label), self._t(value), "", "") for label, value in fields if label
         ]
         tiles.append(
             (
@@ -814,7 +823,9 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
         usage = console_stats.usage_text(view)
         if self.narrow:
             if view.unavailable:
-                usage = f"{icons.STATUS_ICONS['skipped']} Ledger: " + self._t(view.unavailable)
+                usage = f"{icons.STATUS_ICONS['skipped']} Ledger: " + self._t(
+                    view.unavailable
+                )
             else:
                 stats = console_stats.pipeline_stats(view)
                 usage = self._t(
@@ -997,7 +1008,12 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
     def _paint_detail(self) -> None:
         key = self._selected_key
         # Without a selected command the risk and CLI frames and the actions have nothing to show.
-        for widget_id in ("command-risk", "command-cli", "copy-hint", "command-actions"):
+        for widget_id in (
+            "command-risk",
+            "command-cli",
+            "copy-hint",
+            "command-actions",
+        ):
             self.query_one(f"#{widget_id}").display = key is not None
         if key is None:
             self.query_one("#command-detail", Static).update(
@@ -1295,16 +1311,18 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
         )
         self._rendered_run = signature
         if run.phase in ("pending", "running"):
-            status = (
-                f"{icons.STATUS_KIND_ICONS['running']} "
-                + i18n.tr(self._language, "Выполняется…")
+            status = f"{icons.STATUS_KIND_ICONS['running']} " + i18n.tr(
+                self._language, "Выполняется…"
             )
             output = f"$ {run.cli_line}\n{run.output}"
         elif run.phase == "cancelled":
             return
         else:
             status = (
-                (f"{icons.STATUS_ICONS['fail']} " + i18n.tr_text(self._language, run.error))
+                (
+                    f"{icons.STATUS_ICONS['fail']} "
+                    + i18n.tr_text(self._language, run.error)
+                )
                 if run.error
                 else f"{icons.STATUS_ICONS['ok'] if run.returncode == 0 else icons.STATUS_ICONS['fail']} exit {run.returncode}"
             )

@@ -43,8 +43,12 @@ def validate_standards_draft(text: str) -> tuple[dict[str, object] | None, list[
 
 def standards_diff(before: dict[str, object], after: dict[str, object]) -> str:
     """Unified diff between the served `.harness/standards.json` document and the draft."""
-    old_lines = json.dumps(before, indent=2, ensure_ascii=False, sort_keys=True).splitlines()
-    new_lines = json.dumps(after, indent=2, ensure_ascii=False, sort_keys=True).splitlines()
+    old_lines = json.dumps(
+        before, indent=2, ensure_ascii=False, sort_keys=True
+    ).splitlines()
+    new_lines = json.dumps(
+        after, indent=2, ensure_ascii=False, sort_keys=True
+    ).splitlines()
     diff = list(
         difflib.unified_diff(
             old_lines,
@@ -59,7 +63,11 @@ def standards_diff(before: dict[str, object], after: dict[str, object]) -> str:
 
 def standards_rag_summary(project_document: dict[str, object] | None) -> str:
     """Compact summary of `project.json -> standards_rag` for the standards screen."""
-    raw = project_document.get("standards_rag") if isinstance(project_document, dict) else None
+    raw = (
+        project_document.get("standards_rag")
+        if isinstance(project_document, dict)
+        else None
+    )
     if not isinstance(raw, dict):
         return "используются значения по умолчанию"
     return (
@@ -114,13 +122,24 @@ class ConfigurationStandardsScreen(ConsoleShell):
                 yield Static("", id="standards-problems", markup=False)
                 yield Static("", id="standards-rag-summary", markup=False)
                 with Horizontal(classes="actions"):
-                    yield Button("Открыть standards_rag", id="open-standards-rag", compact=True)
+                    yield Button(
+                        "Открыть standards_rag", id="open-standards-rag", compact=True
+                    )
                     yield Button("Обновить", id="refresh-standards", compact=True)
             with SectionCard(title="Редактор JSON", id="standards-editor-card"):
                 yield TextArea("", language="json", id="standards-editor")
                 with Horizontal(classes="actions"):
-                    yield Button("Проверить и показать diff", id="preview-standards", compact=True)
-                    yield Button("Сохранить…", id="save-standards", variant="warning", compact=True)
+                    yield Button(
+                        "Проверить и показать diff",
+                        id="preview-standards",
+                        compact=True,
+                    )
+                    yield Button(
+                        "Сохранить…",
+                        id="save-standards",
+                        variant="warning",
+                        compact=True,
+                    )
             with SectionCard(title="Проверка и diff", id="standards-diff-card"):
                 yield Static("", id="standards-diff", classes="no-i18n", markup=False)
 
@@ -132,7 +151,11 @@ class ConfigurationStandardsScreen(ConsoleShell):
             try:
                 facts = self._gateway.standards_snapshot(force=force)
                 config = self._gateway.snapshot(force=force)
-                doc = config.files["project.json"].document if "project.json" in config.files else None
+                doc = (
+                    config.files["project.json"].document
+                    if "project.json" in config.files
+                    else None
+                )
                 result: tuple[dict[str, object] | None, str, str] = (
                     facts,
                     standards_rag_summary(doc if isinstance(doc, dict) else None),

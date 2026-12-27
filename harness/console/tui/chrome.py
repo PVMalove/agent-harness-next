@@ -72,12 +72,16 @@ class TopBar(Horizontal):
         branch = self._branch
         if branch:
             # The whole branch name whenever it fits; the breadcrumb already ellipsizes first.
-            left_cells = cell_len(f"≡ {brand.MARK} {brand.PRODUCT} {version} · {crumbs}")
+            left_cells = cell_len(
+                f"≡ {brand.MARK} {brand.PRODUCT} {version} · {crumbs}"
+            )
             counter_cells = (
                 cell_len(
                     "  ".join(
                         f"{icons.STATUS_ICONS[status]} {value}"
-                        for status, value in zip(("ok", "warn", "fail", "skipped"), counts)
+                        for status, value in zip(
+                            ("ok", "warn", "fail", "skipped"), counts
+                        )
                     )
                 )
                 if counts
@@ -85,7 +89,9 @@ class TopBar(Horizontal):
             )
             room = self.size.width - 2 - left_cells - counter_cells - 9
             limit = max(len(branch) if room >= len(branch) else room, 14)
-            right += f"[{muted}]{icons.BRANCH} {escape(brand.shorten(branch, limit))}[/]  "
+            right += (
+                f"[{muted}]{icons.BRANCH} {escape(brand.shorten(branch, limit))}[/]  "
+            )
         right += counters
         self.query_one("#topbar-left", Static).update(left)
         self.query_one("#topbar-right", Static).update(right.rstrip())

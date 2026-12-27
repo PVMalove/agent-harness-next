@@ -71,7 +71,11 @@ class FakePort:
         while not cancel.wait(0.01):
             if self.release.is_set():
                 return ADVICE
-        return {"outcome": "fallback", "cause": "refused", "reason": "Запрос ИИ отменён."}
+        return {
+            "outcome": "fallback",
+            "cause": "refused",
+            "reason": "Запрос ИИ отменён.",
+        }
 
 
 def _router(port: FakePort, timeout: float = 5.0) -> RequestRouter:
@@ -174,7 +178,9 @@ def test_concurrent_checks_of_a_provider_share_one_cli_run() -> None:
         statuses = await asyncio.gather(*checks)
         assert sorted(port.checked) == ["claude", "codex"]
         assert port.peak <= 2
-        assert [status["provider"] for status in statuses] == ["codex"] * 6 + ["claude"] * 3
+        assert [status["provider"] for status in statuses] == ["codex"] * 6 + [
+            "claude"
+        ] * 3
         # A finished check is not cached: the next one runs the CLI again.
         await service.check("codex")
         assert sorted(port.checked) == ["claude", "codex", "codex"]
@@ -300,13 +306,55 @@ def test_a_second_ask_is_busy_on_the_connection_and_beyond_the_global_cap() -> N
 @pytest.mark.parametrize(
     "frame",
     [
-        {"type": "advisor.ask", "provider": "codex", "file": "project.json", "path": ["a"]},
-        {"id": 1, "type": "advisor.ask", "provider": "gpt", "file": "project.json", "path": ["a"]},
-        {"id": 1, "type": "advisor.ask", "provider": "codex", "file": "x.json", "path": ["a"]},
-        {"id": 1, "type": "advisor.ask", "provider": "codex", "file": "project.json", "path": []},
-        {"id": 1, "type": "advisor.ask", "provider": "codex", "file": "project.json", "path": ["../x"]},
-        {"id": 1, "type": "advisor.ask", "provider": "codex", "file": "project.json", "path": ["a"] * 9},
-        {"id": 1, "type": "advisor.ask", "provider": "codex", "file": "project.json", "path": ["a"], "value": 1},
+        {
+            "type": "advisor.ask",
+            "provider": "codex",
+            "file": "project.json",
+            "path": ["a"],
+        },
+        {
+            "id": 1,
+            "type": "advisor.ask",
+            "provider": "gpt",
+            "file": "project.json",
+            "path": ["a"],
+        },
+        {
+            "id": 1,
+            "type": "advisor.ask",
+            "provider": "codex",
+            "file": "x.json",
+            "path": ["a"],
+        },
+        {
+            "id": 1,
+            "type": "advisor.ask",
+            "provider": "codex",
+            "file": "project.json",
+            "path": [],
+        },
+        {
+            "id": 1,
+            "type": "advisor.ask",
+            "provider": "codex",
+            "file": "project.json",
+            "path": ["../x"],
+        },
+        {
+            "id": 1,
+            "type": "advisor.ask",
+            "provider": "codex",
+            "file": "project.json",
+            "path": ["a"] * 9,
+        },
+        {
+            "id": 1,
+            "type": "advisor.ask",
+            "provider": "codex",
+            "file": "project.json",
+            "path": ["a"],
+            "value": 1,
+        },
         {"id": 1, "type": "advisor.check", "provider": "codex", "draft": {}},
         {"id": 1, "type": "advisor.check"},
         {"id": 1, "type": "advisor.cancel"},

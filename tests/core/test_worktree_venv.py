@@ -56,19 +56,38 @@ class WorktreeVenvTests(unittest.TestCase):
         os.utime(self.repo / "pyproject.toml", (1_000_000, 1_000_000))
         os.utime(stamp, (2_000_000, 2_000_000))
         self.worktree = self.repo / ".harness/.sandboxes/worktrees/issue-1-demo"
-        git(self.repo, "worktree", "add", "--no-track", "-b", "feature/issue-1-demo",
-            str(self.worktree), "main")
+        git(
+            self.repo,
+            "worktree",
+            "add",
+            "--no-track",
+            "-b",
+            "feature/issue-1-demo",
+            str(self.worktree),
+            "main",
+        )
 
     def run_cli(self) -> tuple[int, dict[str, str]]:
         """Run the CLI command and return its exit code and JSON answer."""
         result = subprocess.run(
-            [sys.executable, "-m", "harness.bin.harness", "worktree-venv",
-             str(self.repo), str(self.worktree)],
-            capture_output=True, text=True, cwd=REPO_ROOT, check=False,
+            [
+                sys.executable,
+                "-m",
+                "harness.bin.harness",
+                "worktree-venv",
+                str(self.repo),
+                str(self.worktree),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO_ROOT,
+            check=False,
         )
         return result.returncode, json.loads(result.stdout)
 
-    def test_same_lock_links_main_venv_and_make_lint_runs_without_bootstrap(self) -> None:
+    def test_same_lock_links_main_venv_and_make_lint_runs_without_bootstrap(
+        self,
+    ) -> None:
         """Совпадающий uv.lock: symlink на venv основного checkout, make lint без bootstrap."""
         code, answer = self.run_cli()
 
@@ -77,7 +96,10 @@ class WorktreeVenvTests(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), self.venv.resolve())
         lint = subprocess.run(
-            ["make", "-s", "lint"], cwd=self.worktree, capture_output=True, text=True,
+            ["make", "-s", "lint"],
+            cwd=self.worktree,
+            capture_output=True,
+            text=True,
             check=False,
         )
         self.assertEqual(lint.stdout.strip(), "lint-ran")
@@ -92,12 +114,16 @@ class WorktreeVenvTests(unittest.TestCase):
 
         self.assertEqual((code, answer["status"]), (1, "refused"))
         self.assertIn("uv.lock", answer["reason"])
-        self.assertIn("UV_PROJECT_ENVIRONMENT=.harness/.venv uv sync --locked", answer["remedy"])
+        self.assertIn(
+            "UV_PROJECT_ENVIRONMENT=.harness/.venv uv sync --locked", answer["remedy"]
+        )
         self.assertFalse((self.worktree / ".harness" / ".venv").is_symlink())
 
     def test_link_not_ignored_by_git_is_rolled_back(self) -> None:
         """Если git не игнорирует .harness/.venv, ссылка удаляется и worktree остаётся чистым."""
-        (self.worktree / ".gitignore").write_text("/.harness/.sandboxes/\n", encoding="utf-8")
+        (self.worktree / ".gitignore").write_text(
+            "/.harness/.sandboxes/\n", encoding="utf-8"
+        )
         git(self.worktree, "commit", "-qam", "test: narrow ignore")
         git(self.repo, "checkout", "-q", "feature/issue-1-demo", "--", ".gitignore")
         git(self.repo, "commit", "-qm", "test: same ignore in main")

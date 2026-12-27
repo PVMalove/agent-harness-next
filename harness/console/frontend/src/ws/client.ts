@@ -22,6 +22,8 @@ import type {
 } from "./protocol.gen";
 import { parseStepsReply } from "./steps";
 import type { StepsEvent } from "./steps";
+import { DEFAULT_LOG_BACKLOG, parseLogsControlReply, parseLogsReply } from "./logs";
+import type { LogsEvent } from "./logs";
 import { parseHomeActivity, parseHomeSnapshot } from "./types";
 import type { HomeActivity, HomeSnapshot } from "./types";
 import { repoMapReader } from "./repoMap";
@@ -223,6 +225,12 @@ export interface ConsoleClient {
       reconnect; a second call on the same connection sends nothing. */
   followSteps(): boolean;
   subscribeSteps(listener: (event: StepsEvent) => void): () => void;
+  /** Follow the structured log stream lazily: one logs.subscribe per connection, resubscribed
+      with cursor after a reconnect. Pause/resume run inline by request_id. */
+  followLogs(): boolean;
+  pauseLogs(): boolean;
+  resumeLogs(): boolean;
+  subscribeLogs(listener: (event: LogsEvent) => void): () => void;
   /** Read a screen snapshot to its end; a newer request of the same key supersedes this one.
       False when no socket is open. */
   requestScreen(request: ScreenRequest): boolean;
@@ -262,6 +270,12 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
   const stepListeners = new Set<(event: StepsEvent) => void>();
   let stepsWanted = false;
   let stepsSubscription: string | null = null;
+  const logListeners = new Set<(event: LogsEvent) => void>();
+  let logsWanted = false;
+  let logsPausedWanted = false;
+  let logsCursor: number | null = null;
+  let logsSubscription: string | null = null;
+  const logsControlRequests = new Set<string>();
   const pending = new Map<string, unknown>();
   let socket: SocketLike | null = null;
   let generation = 0;
@@ -292,6 +306,10 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
     for (const listener of [...stepListeners]) listener(event);
   };
 
+  const emitLogs = (event: LogsEvent) => {
+    for (const listener of [...logListeners]) listener(event);
+  };
+
   const emitScreen = (event: ScreenEvent) => {
     for (const listener of [...screenListeners]) listener(event);
   };
@@ -301,6 +319,25 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
     const request: StepsSubscribeRequest = { type: "steps.subscribe" };
     stepsSubscription = send({ ...request });
     return stepsSubscription !== null;
+  };
+
+  const sendLogsControl = (type: "logs.pause" | "logs.resume"): boolean => {
+    if (logsSubscription === null) return false;
+    const id = send({ type, request_id: logsSubscription });
+    if (id === null) return false;
+    logsControlRequests.add(id);
+    return true;
+  };
+
+  const subscribeLogs = (): boolean => {
+    if (logsSubscription !== null) return true;
+    const body: Record<string, unknown> = { type: "logs.subscribe", backlog: DEFAULT_LOG_BACKLOG };
+    if (logsCursor !== null) body.cursor = logsCursor;
+    logsSubscription = send(body);
+    if (logsSubscription !== null && logsPausedWanted) {
+      sendLogsControl("logs.pause");
+    }
+    return logsSubscription !== null;
   };
 
   const clearPending = () => {
@@ -579,6 +616,36 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
       emitSteps(event ?? { type: "steps-error", code: "invalid", message: "" });
       return;
     }
+    if (reply.type === "logs.subscribe" && id === logsSubscription) {
+      // The stream stays on its id: its first reply clears the timeout.
+      settle(id);
+      if (reply.ok !== true) {
+        logsSubscription = null;
+        const error = (reply as unknown as ErrorReply).error;
+        emitLogs({ type: "logs-error", code: error?.code ?? "unknown", message: error?.message ?? "" });
+        return;
+      }
+      const event = parseLogsReply(reply);
+      if (!event) {
+        emitLogs({ type: "logs-error", code: "invalid", message: "" });
+        return;
+      }
+      if (event.type === "state" || event.type === "entries") logsCursor = event.cursor;
+      emitLogs(event);
+      return;
+    }
+    if ((reply.type === "logs.pause" || reply.type === "logs.resume") && logsControlRequests.has(id)) {
+      logsControlRequests.delete(id);
+      settle(id);
+      if (reply.ok !== true) {
+        const error = (reply as unknown as ErrorReply).error;
+        emitLogs({ type: "logs-error", code: error?.code ?? "unknown", message: error?.message ?? "" });
+        return;
+      }
+      const event = parseLogsControlReply(reply);
+      emitLogs(event ?? { type: "logs-error", code: "invalid", message: "" });
+      return;
+    }
     if (reply.type === "orchestration.subscribe" && id === subscription) {
       settle(id);
       if (reply.ok !== true) {
@@ -627,6 +694,8 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
     latestHome = null;
     subscription = null;
     stepsSubscription = null;
+    logsSubscription = null;
+    logsControlRequests.clear();
     const current = ++generation;
     sequence = 0;
     const previous = socket;
@@ -645,6 +714,7 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
       for (const [jobId, job] of followed) if (!job?.done) subscribeJob(jobId);
       if (jobsWanted) sendJob("job.list", "", {});
       if (stepsWanted) subscribeSteps();
+      if (logsWanted) subscribeLogs();
     };
     next.onmessage = (event) => {
       if (current !== generation || stopped) return;
@@ -666,6 +736,8 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
       advisor.reset();
       socket = null;
       stepsSubscription = null;
+      logsSubscription = null;
+      logsControlRequests.clear();
       attempt += 1;
       emit({ type: "closed", wasOpen, attempt, delayMs: backoff(attempt) });
       scheduleReconnect();
@@ -773,6 +845,22 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
     subscribeSteps(listener) {
       stepListeners.add(listener);
       return () => stepListeners.delete(listener);
+    },
+    followLogs() {
+      logsWanted = true;
+      return subscribeLogs();
+    },
+    pauseLogs() {
+      logsPausedWanted = true;
+      return sendLogsControl("logs.pause");
+    },
+    resumeLogs() {
+      logsPausedWanted = false;
+      return sendLogsControl("logs.resume");
+    },
+    subscribeLogs(listener) {
+      logListeners.add(listener);
+      return () => logListeners.delete(listener);
     },
     requestScreen,
     subscribeScreens(listener) {

@@ -485,7 +485,6 @@ class _StubCheckout:
         return generation / "dispatch-status" / "dispatch-1.json"
 
 
-
 class MainRunTests(_StubCheckout, unittest.TestCase):
     """`main` on a stub checkout of the file-ledger epoch."""
 
@@ -584,8 +583,12 @@ class StoreEpochTests(_StubCheckout, unittest.TestCase):
         with closing(sqlite3.connect(state / "runtime.db")) as db, db:
             db.execute("CREATE TABLE marker (value TEXT)")
             db.execute("INSERT INTO marker VALUES ('store')")
-        self._write(state / "ledger.json", json.dumps({"version": 4, "generation": "g"}))
-        self._write(state / "AUTHORITY.json", json.dumps({"authority": "runtime-store"}))
+        self._write(
+            state / "ledger.json", json.dumps({"version": 4, "generation": "g"})
+        )
+        self._write(
+            state / "AUTHORITY.json", json.dumps({"authority": "runtime-store"})
+        )
 
     def _runtime(self, tmp: Path) -> Path:
         """A stand-in `harness-runtime`: `serve` reports ready and waits, `stop` succeeds."""
@@ -665,7 +668,9 @@ class StoreEpochTests(_StubCheckout, unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertEqual(coordinator["batch list"]["summary"]["status"], "measured")
-        self.assertEqual(coordinator["dispatch heartbeat"]["summary"]["status"], "not_run")
+        self.assertEqual(
+            coordinator["dispatch heartbeat"]["summary"]["status"], "not_run"
+        )
         self.assertEqual(audit["status"], "нет данных")
         self.assertEqual(runs["status"], "нет данных")
         self.assertFalse(copy_left)

@@ -238,13 +238,22 @@ pub fn deny_mounts(roots: &[String], protected: &[PathBuf]) -> Result<(), Vec<De
     let denials: Vec<Denial> = match protected_forms(protected) {
         Ok(forms) => roots
             .iter()
-            .filter_map(|root| check(root, &forms))
+            .filter_map(|root| {
+                let denied = check(root, &forms)?;
+                tracing::warn!(
+                    target: "harness.runtime.engine.policy",
+                    root = %denied.root,
+                    reason = %denied.reason,
+                    "mount policy denied root"
+                );
+                Some(denied)
+            })
             .collect(),
         // Fail closed: a protected path that cannot be placed protects everything.
         Err(relative) => roots
             .iter()
             .filter_map(|root| {
-                denial(
+                let denied = denial(
                     root,
                     format!(
                         "the protected path {} is not absolute, so plan root {root:?} cannot be \
@@ -252,7 +261,14 @@ pub fn deny_mounts(roots: &[String], protected: &[PathBuf]) -> Result<(), Vec<De
                         relative.display()
                     ),
                     PROTECTED_REMEDY.to_owned(),
-                )
+                )?;
+                tracing::error!(
+                    target: "harness.runtime.engine.policy",
+                    root = %denied.root,
+                    reason = %denied.reason,
+                    "mount policy fail-closed due to relative protected path"
+                );
+                Some(denied)
             })
             .collect(),
     };

@@ -32,7 +32,9 @@ def test_a_restore_is_the_gateway_job_with_the_digests_of_the_shown_files(
 
     raw = installed_project(tmp_path)
     client = FakeHomeClient(tmp_path)
-    client.job_result = JobResult("completed", 0, "Версия восстановлена.\n", "", False, None)
+    client.job_result = JobResult(
+        "completed", 0, "Версия восстановлена.\n", "", False, None
+    )
     screen = ConfigurationVersionsScreen(tmp_path, ServerConfiguration(client))
 
     message = screen._restore("v-1", {"project.json": raw, "orchestration.json": None})

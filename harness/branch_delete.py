@@ -44,7 +44,9 @@ def delete_merged_branch(repo: Path, branch: str) -> dict[str, str]:
         raise BranchDeleteRefused("git worktree list failed; the checkouts are unknown")
     for path, checked_out in registered.items():
         if checked_out == branch:
-            raise BranchDeleteRefused(f"branch '{branch}' is checked out in worktree '{path}'")
+            raise BranchDeleteRefused(
+                f"branch '{branch}' is checked out in worktree '{path}'"
+            )
     evidence = _on_origin(checkout, head) or _merged_request(checkout, branch, head)
     if evidence is None:
         raise BranchDeleteRefused(

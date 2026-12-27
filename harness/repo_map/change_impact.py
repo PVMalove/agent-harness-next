@@ -315,9 +315,7 @@ _PATH_DETAILS = {
 }
 
 
-def path_unknown_code(
-    path: str, *, policy: RepoMapPolicy | None = None
-) -> str | None:
+def path_unknown_code(path: str, *, policy: RepoMapPolicy | None = None) -> str | None:
     """Код `unknown`, который следует из одного пути без графа: конфиг сборки или capabilities.
 
     Правило `non-python-file` сюда не входит. Копию правил держит hook `impact-first-touch`
@@ -326,9 +324,7 @@ def path_unknown_code(
     build_globs = (
         policy.build_config_globs if policy is not None else _BUILD_CONFIG_GLOBS
     )
-    cap_globs = (
-        policy.capabilities_globs if policy is not None else _CAPABILITIES_GLOBS
-    )
+    cap_globs = policy.capabilities_globs if policy is not None else _CAPABILITIES_GLOBS
     name = PurePosixPath(path).name
     if name in _BUILD_CONFIG_NAMES or any(
         fnmatch.fnmatchcase(path, pattern) for pattern in build_globs
@@ -524,7 +520,15 @@ class CargoTarget:
         The command runs from the repository root, where rustup does not see the workspace's
         `rust-toolchain.toml`, so a pinned channel is passed as `+<channel>` (issue #1437)."""
         pinned = [f"+{self.toolchain}"] if self.toolchain else []
-        argv = ["cargo", *pinned, "test", "--manifest-path", self.manifest, "-p", self.package]
+        argv = [
+            "cargo",
+            *pinned,
+            "test",
+            "--manifest-path",
+            self.manifest,
+            "-p",
+            self.package,
+        ]
         if self.kind == "test":
             return [*argv, "--test", str(self.name)]
         return [*argv, f"--{self.kind}"]
@@ -655,7 +659,9 @@ def ticket_diff_selection(
 ) -> TicketDiffSelection:
     """The `TicketDiffSelection` of `git diff base..candidate`; each crate is read from `candidate`."""
     timeout = (policy or RepoMapPolicy()).timeout_seconds
-    return _selection_of(repo, candidate, _diff(repo, base, candidate, timeout), timeout)
+    return _selection_of(
+        repo, candidate, _diff(repo, base, candidate, timeout), timeout
+    )
 
 
 def expected_diff_selection(
@@ -679,7 +685,10 @@ def expected_diff_selection(
         ChangedPath("modified", path) for path in expected_files if path not in listed
     ]
     return _selection_of(
-        repo, snapshot, sorted(changed, key=lambda item: (item.path, item.status)), timeout
+        repo,
+        snapshot,
+        sorted(changed, key=lambda item: (item.path, item.status)),
+        timeout,
     )
 
 
@@ -738,7 +747,11 @@ def pytest_testpaths(pyproject: bytes | None) -> tuple[str, ...] | None:
         return None
     options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
     roots = options.get("testpaths") if isinstance(options, dict) else None
-    if not isinstance(roots, list) or not roots or not all(isinstance(r, str) for r in roots):
+    if (
+        not isinstance(roots, list)
+        or not roots
+        or not all(isinstance(r, str) for r in roots)
+    ):
         return None
     return tuple(root.strip("/") for root in roots)
 
@@ -746,7 +759,8 @@ def pytest_testpaths(pyproject: bytes | None) -> tuple[str, ...] | None:
 def under_testpaths(path: str, roots: Sequence[str]) -> bool:
     """Whether `path` lies inside one of the pytest `testpaths` roots (`.` is the whole tree)."""
     return any(
-        root in ("", ".") or path == root or path.startswith(f"{root}/") for root in roots
+        root in ("", ".") or path == root or path.startswith(f"{root}/")
+        for root in roots
     )
 
 

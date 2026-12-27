@@ -24,9 +24,140 @@ use crate::authority::{Epoch, STORE_NAME, epoch};
 use crate::canonical::{canonical_json, sha256_hex};
 use crate::identity::{Identity, Verdict};
 use crate::open::{Access, BUSY, store_open};
+use crate::saga::{self, BeginStep, SagaContour, SagaReplay, StepState};
 use crate::schema;
 use crate::store_error::invariant;
 use crate::write::{failure, sqlite, store_busy};
+
+/// The saga identifier associated with an `executions` row.
+#[must_use]
+pub fn saga_id(execution_id: &str) -> String {
+    format!("execution:{execution_id}")
+}
+
+/// Replay the `saga_steps` journal associated with `execution_id`.
+///
+/// # Errors
+/// Returns `not_found` if no saga steps exist for `execution_id`, or a store error.
+pub fn replay(connection: &Connection, execution_id: &str) -> Result<SagaReplay, ErrorBody> {
+    saga::replay_saga(connection, &saga_id(execution_id))
+}
+
+fn execution_step(kind: &str) -> (SagaContour, &'static str) {
+    match kind {
+        KIND_CONTAINER => (SagaContour::ContainerLaunch, "attach"),
+        KIND_QA => (SagaContour::QaRun, "run_stages"),
+        _ => (SagaContour::TicketBatch, "implement"),
+    }
+}
+
+fn execution_step_payload(execution: &Execution) -> Value {
+    json!({
+        "execution_id": execution.id,
+        "dispatch_id": execution.dispatch_id,
+        "attempt": execution.attempt,
+        "kind": execution.kind,
+        "engine": execution.engine,
+    })
+}
+
+fn upsert_execution_step(
+    tx: &Connection,
+    execution: &Execution,
+    contour: SagaContour,
+    step_name: &str,
+    at: &str,
+) -> Result<saga::SagaStep, ErrorBody> {
+    let sid = saga_id(&execution.id);
+    let key = format!("{sid}:{step_name}");
+    saga::insert_pending(
+        tx,
+        &BeginStep {
+            step_id: &key,
+            saga_id: &sid,
+            contour,
+            step_name,
+            idempotency_key: &key,
+            payload: &execution_step_payload(execution),
+        },
+        at,
+    )
+}
+
+fn sync_insert_saga(tx: &Connection, execution: &Execution, at: &str) -> Result<(), ErrorBody> {
+    let (contour, step_name) = execution_step(&execution.kind);
+    upsert_execution_step(tx, execution, contour, step_name, at)?;
+    Ok(())
+}
+
+fn sync_transition_saga(
+    tx: &Connection,
+    execution: &Execution,
+    change: &Change,
+    at: &str,
+) -> Result<(), ErrorBody> {
+    let (contour, step_name) = execution_step(&execution.kind);
+    let step = upsert_execution_step(tx, execution, contour, step_name, at)?;
+    let state_result = json!({
+        "execution_state": execution.state.as_str(),
+        "container_id": execution.container_id,
+        "exit": execution.exit,
+        "facts": change.facts,
+    });
+    if execution.kind == KIND_CONTAINER {
+        match execution.state {
+            ExecutionState::Running => {
+                if matches!(step.state, StepState::Pending | StepState::Running) {
+                    saga::complete_step(tx, &step, &state_result, at)?;
+                }
+            }
+            ExecutionState::Stopping | ExecutionState::Unknown => {
+                if step.state == StepState::Pending {
+                    saga::mark_running(tx, &step, Some(&state_result), at)?;
+                }
+            }
+            ExecutionState::Exited => {
+                if matches!(step.state, StepState::Pending | StepState::Running) {
+                    saga::complete_step(tx, &step, &state_result, at)?;
+                }
+                let _ = upsert_execution_step(tx, execution, contour, "teardown", at)?;
+            }
+            ExecutionState::Lost => {
+                if matches!(step.state, StepState::Pending | StepState::Running) {
+                    saga::fail_step(tx, &step, &state_result, at)?;
+                }
+                if change.facts.get("teardown").is_some() || change.facts.get("removals").is_some()
+                {
+                    let teardown = upsert_execution_step(tx, execution, contour, "teardown", at)?;
+                    if matches!(teardown.state, StepState::Pending | StepState::Running) {
+                        saga::complete_step(tx, &teardown, &change.facts, at)?;
+                    }
+                }
+            }
+            ExecutionState::Launching => {}
+        }
+        return Ok(());
+    }
+    match execution.state {
+        ExecutionState::Running | ExecutionState::Stopping | ExecutionState::Unknown => {
+            if matches!(step.state, StepState::Pending | StepState::Running) {
+                saga::mark_running(tx, &step, Some(&state_result), at)?;
+            }
+        }
+        ExecutionState::Exited => {
+            if matches!(step.state, StepState::Pending | StepState::Running) {
+                saga::complete_step(tx, &step, &state_result, at)?;
+            }
+        }
+        ExecutionState::Lost => {
+            if matches!(step.state, StepState::Pending | StepState::Running) {
+                saga::fail_step(tx, &step, &state_result, at)?;
+            }
+        }
+        ExecutionState::Launching => {}
+    }
+    Ok(())
+}
 
 /// The directory of the audit path `executions/<id>.json` that names a deleted execution row.
 pub const EXECUTIONS_DIRECTORY: &str = "executions";
@@ -370,6 +501,7 @@ pub fn insert(tx: &Connection, new: &NewExecution<'_>, at: &str) -> Result<Execu
     ))?;
     let execution =
         load(tx, new.id)?.ok_or_else(|| invariant("the new execution is not stored"))?;
+    sync_insert_saga(tx, &execution, at)?;
     record(tx, at, &execution, None, &Value::Null)?;
     Ok(execution)
 }
@@ -442,6 +574,7 @@ pub fn transition(
     }
     let execution =
         load(tx, &current.id)?.ok_or_else(|| invariant("the execution is no longer stored"))?;
+    sync_transition_saga(tx, &execution, &change, at)?;
     record(tx, at, &execution, Some(current.state), &change.facts)?;
     Ok(execution)
 }

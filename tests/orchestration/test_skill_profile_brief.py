@@ -43,7 +43,9 @@ def _profiles_repo(tmp_path: Path, worker: dict[str, object]) -> Path:
 def _config(repo: Path, worker: dict[str, object]) -> None:
     _write(
         repo / skill_profiles.CONFIG_REL,
-        json.dumps({"profiles": {"lean": {"skills": ["beta", "alpha"]}}, "worker": worker}),
+        json.dumps(
+            {"profiles": {"lean": {"skills": ["beta", "alpha"]}}, "worker": worker}
+        ),
     )
 
 
@@ -57,7 +59,9 @@ def _lock(repo: Path) -> dict[str, object]:
 # --- brief_snapshot -------------------------------------------------------------------------
 
 
-def test_a_role_with_a_profile_gets_the_snapshot_of_the_resolved_file(tmp_path: Path) -> None:
+def test_a_role_with_a_profile_gets_the_snapshot_of_the_resolved_file(
+    tmp_path: Path,
+) -> None:
     repo = _profiles_repo(tmp_path, {"roles": {"architect": "lean"}})
     skill_profiles.build(repo, orchestration_enabled=True)
     profile = _lock(repo)["profiles"]["lean"]  # type: ignore[index]
@@ -87,7 +91,9 @@ def test_a_role_without_a_profile_and_default_gets_no_snapshot(tmp_path: Path) -
     assert skill_profiles.brief_snapshot(repo, "developer") is None
 
 
-def test_the_worker_default_applies_to_a_role_without_its_own_profile(tmp_path: Path) -> None:
+def test_the_worker_default_applies_to_a_role_without_its_own_profile(
+    tmp_path: Path,
+) -> None:
     repo = _profiles_repo(tmp_path, {"default": "lean"})
     skill_profiles.build(repo, orchestration_enabled=True)
 
@@ -142,7 +148,9 @@ def test_a_lock_with_a_tampered_profile_digest_is_refused(tmp_path: Path) -> Non
         skill_profiles.brief_snapshot(repo, "architect")
 
 
-def test_an_invalid_configuration_is_refused_with_the_schema_remedy(tmp_path: Path) -> None:
+def test_an_invalid_configuration_is_refused_with_the_schema_remedy(
+    tmp_path: Path,
+) -> None:
     _write(tmp_path / skill_profiles.CONFIG_REL, "{not json")
 
     with pytest.raises(skill_profiles.SkillProfileError) as error:
@@ -154,7 +162,10 @@ def test_an_invalid_configuration_is_refused_with_the_schema_remedy(tmp_path: Pa
 
 
 def _snapshot() -> tuple[dict[str, object], str]:
-    skills = [{"name": "alpha", "sha256": "a" * 64}, {"name": "beta", "sha256": "b" * 64}]
+    skills = [
+        {"name": "alpha", "sha256": "a" * 64},
+        {"name": "beta", "sha256": "b" * 64},
+    ]
     return {"name": "lean", "skills": skills}, skill_profiles.skill_profile_sha256(
         "lean", skills
     )
@@ -242,7 +253,9 @@ def test_the_transition_binds_the_pinned_skill_profile_digest() -> None:
     dispatch = _bound_dispatch()
 
     operational_guards.validate_binding(dispatch, "batch-1")
-    assert dispatch["transition"]["skill_profile_sha256"] == dispatch["skill_profile_sha256"]  # type: ignore[index]
+    transition = dispatch["transition"]
+    assert isinstance(transition, dict)
+    assert transition["skill_profile_sha256"] == dispatch["skill_profile_sha256"]
 
 
 def test_a_substituted_skill_profile_digest_breaks_the_approval_binding() -> None:
@@ -356,7 +369,10 @@ def _architect_brief(tmp_path: Path, repo: Path, issue: int) -> dict[str, object
     worktree = tmp_path / f"worktree-{issue}"
     git(repo, "worktree", "add", "-b", branch, str(worktree), "master")
     state = {"repo": str(repo), "state_dir": str(tmp_path / "state")}
-    approval = {"approved_by": "Malove", "approved_at": datetime.now(timezone.utc).isoformat()}
+    approval = {
+        "approved_by": "Malove",
+        "approved_at": datetime.now(timezone.utc).isoformat(),
+    }
     batch = coordinator.create_batch(
         Namespace(
             **state,

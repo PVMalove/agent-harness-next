@@ -1859,7 +1859,11 @@ def test_authored_round_trips_through_its_payload() -> None:
 
 
 def test_setup_and_preflight_come_from_the_server_and_effects_stay_local() -> None:
-    from harness.console.kernel.coordinator_api import ApiResult, CoordinatorApi, Outcome
+    from harness.console.kernel.coordinator_api import (
+        ApiResult,
+        CoordinatorApi,
+        Outcome,
+    )
     from harness.console.tui.client import RouteFacts, ServerUnavailable
     from harness.console.tui.screens.container_route import (
         AUTHORED_MISSING,

@@ -53,9 +53,12 @@ def test_the_harness_section_lists_the_menu_commands_without_the_update_screen_o
     assert all(command["section"] == "harness" for command in listed)
 
 
-def test_a_description_carries_what_the_confirmation_dialog_needs(tmp_path: Path) -> None:
+def test_a_description_carries_what_the_confirmation_dialog_needs(
+    tmp_path: Path,
+) -> None:
     by_key = {
-        command["command_id"]: command for command in _served(tmp_path).commands("harness")
+        command["command_id"]: command
+        for command in _served(tmp_path).commands("harness")
     }
     hard = by_key["cleanup-hard-apply"]
     assert hard["typed_confirmation"] == "HARD"
@@ -89,7 +92,9 @@ def test_the_label_and_the_confirmation_reason_are_the_kernel_catalog_texts(
     tmp_path: Path,
 ) -> None:
     served = _served(tmp_path)
-    listed = [command for section in COMMAND_SECTIONS for command in served.commands(section)]
+    listed = [
+        command for section in COMMAND_SECTIONS for command in served.commands(section)
+    ]
     classes = {Reversibility(command["reversibility"]) for command in listed}
     assert classes >= {Reversibility.REVERSIBLE, Reversibility.DELETES_LOCAL_DATA}
     for command in listed:
@@ -105,7 +110,8 @@ def test_the_label_and_the_confirmation_reason_are_the_kernel_catalog_texts(
 
 def test_availability_is_computed_for_the_served_project(tmp_path: Path) -> None:
     by_key = {
-        command["command_id"]: command for command in _served(tmp_path).commands("harness")
+        command["command_id"]: command
+        for command in _served(tmp_path).commands("harness")
     }
     unavailable = [key for key, command in by_key.items() if not command["available"]]
     assert unavailable, "a project without the coordinator script lacks its commands"
@@ -113,7 +119,8 @@ def test_availability_is_computed_for_the_served_project(tmp_path: Path) -> None
     coordinator.parent.mkdir(parents=True)
     coordinator.write_text("", encoding="utf-8")
     again = {
-        command["command_id"]: command for command in _served(tmp_path).commands("harness")
+        command["command_id"]: command
+        for command in _served(tmp_path).commands("harness")
     }
     assert any(again[key]["available"] for key in unavailable)
 
@@ -148,8 +155,13 @@ def test_every_section_lists_only_kernel_catalog_entries(tmp_path: Path) -> None
     assert "update-seed-selected" in every
     decisions = {str(c["command_id"]) for c in listed["decisions"]}
     assert decisions == {
-        "batch-approve", "batch-decide", "batch-attention-resolve",
-        "dispatch-propose", "dispatch-create", "native-permission-allow", "native-permission-deny",
+        "batch-approve",
+        "batch-decide",
+        "batch-attention-resolve",
+        "dispatch-propose",
+        "dispatch-create",
+        "native-permission-allow",
+        "native-permission-deny",
     }
     assert not any(
         str(c["command_id"]).startswith(("batch-", "dispatch-", "native-"))
@@ -167,7 +179,9 @@ def test_every_section_lists_only_kernel_catalog_entries(tmp_path: Path) -> None
     ]
     assert not any(
         str(c["command_id"]).startswith("recovery-")
-        for section, commands in listed.items() if section != "recovery" for c in commands
+        for section, commands in listed.items()
+        if section != "recovery"
+        for c in commands
     )
     with pytest.raises(JobRejected) as refused:
         served.commands("coordinator")
@@ -185,10 +199,14 @@ def test_the_update_section_lists_the_three_update_modes_behind_a_confirmation(
         "update-force-managed",
         "update-seed-selected",
     ]
-    assert all(c["needs_confirmation"] is True and c["section"] == "update" for c in update)
+    assert all(
+        c["needs_confirmation"] is True and c["section"] == "update" for c in update
+    )
     assert not any(
         c["command_id"] in {"update", "update-force-managed", "update-seed-selected"}
-        for section, commands in listed.items() if section != "update" for c in commands
+        for section, commands in listed.items()
+        if section != "update"
+        for c in commands
     )
     with pytest.raises(JobRejected) as refused:
         served.start({"command_id": "update", "client": "browser"})
@@ -257,7 +275,11 @@ def test_a_confirmed_mark_delete_runs_the_coordinator_with_the_selector_and_the_
             new_id=iter(("job-1", "job-2")).__next__,
             now=lambda: "t",
         )
-        body = {"command_id": "batch-mark-delete", "values": values, "client": "browser"}
+        body = {
+            "command_id": "batch-mark-delete",
+            "values": values,
+            "client": "browser",
+        }
         with pytest.raises(JobRejected) as unconfirmed:
             served.start(body)
         assert unconfirmed.value.code == "confirmation_required"
@@ -303,7 +325,10 @@ def test_the_catalog_request_answers_once_and_refuses_an_unknown_section_or_fiel
     assert answer["commands"] == served.commands("harness")
     # The cancel warning is the server's own text: its English is the refusal message.
     assert answer["cancel_reason"] == CANCEL_REASON
-    assert CANCEL_REASON == "Отмена останавливает команду; уже внесённые изменения не откатываются."
+    assert (
+        CANCEL_REASON
+        == "Отмена останавливает команду; уже внесённые изменения не откатываются."
+    )
     assert i18n.tr_text("en", CANCEL_REASON) == CANCEL_KEEPS_CHANGES
     for broken in (
         {"id": 2, "type": "job.catalog", "section": "harness", "extra": 1},
@@ -347,13 +372,17 @@ def test_job_stays_running_until_journal_finishes_and_releases_slot_and_listener
         )
         served.on_finished(finished_events.append)
 
-        first = served.start({"command_id": "update", "client": "browser", "confirmed": True})
+        first = served.start(
+            {"command_id": "update", "client": "browser", "confirmed": True}
+        )
         assert await asyncio.to_thread(journal_entered.wait, 5)
         # While the journal write is still running off-loop, observers must still see the job
         # running and the mutation slot held — never a premature "completed" phase.
         assert first.phase == "running"
         with pytest.raises(JobRejected) as busy:
-            served.start({"command_id": "update", "client": "browser", "confirmed": True})
+            served.start(
+                {"command_id": "update", "client": "browser", "confirmed": True}
+            )
         assert busy.value.code == "busy"
         assert finished_events == []
 
@@ -363,7 +392,9 @@ def test_job_stays_running_until_journal_finishes_and_releases_slot_and_listener
         assert first.phase == "completed"
         assert finished_events == ["update"]
 
-        second = served.start({"command_id": "update", "client": "browser", "confirmed": True})
+        second = served.start(
+            {"command_id": "update", "client": "browser", "confirmed": True}
+        )
         assert second.id == "job-2"
         await served.close()
 
