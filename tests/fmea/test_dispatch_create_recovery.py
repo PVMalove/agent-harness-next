@@ -49,13 +49,14 @@ def test_dispatch_candidate_missing_recovers_with_the_candidate_commit(
     fixture, batch_id, candidate = reviewable
 
     error = _refused(
-        lambda: fixture._dispatch(batch_id, "code-review"), FmeaId.DISPATCH_CANDIDATE_MISSING
+        lambda: fixture._dispatch(batch_id, "code-review"),
+        FmeaId.DISPATCH_CANDIDATE_MISSING,
     )
     assert "code-review" in error.message
 
-    assert fixture._dispatch(batch_id, "code-review", candidate=candidate)["brief"]["role"] == (
-        "code-review"
-    )
+    assert fixture._dispatch(batch_id, "code-review", candidate=candidate)["brief"][
+        "role"
+    ] == ("code-review")
 
 
 @pytest.mark.fmea
@@ -66,11 +67,15 @@ def test_dispatch_transition_digest_missing_recovers_with_the_proposed_digest(
     fields = fixture._proposal_fields(batch_id, "code-review", "work", candidate)
 
     error = _refused(
-        lambda: coordinator.create_dispatch(fixture._args(**fields, **fixture._approval())),
+        lambda: coordinator.create_dispatch(
+            fixture._args(**fields, **fixture._approval())
+        ),
         FmeaId.DISPATCH_TRANSITION_DIGEST_MISSING,
     )
     assert "currently proposed:" in error.message
-    digest = fixture._propose(batch_id, "code-review", candidate=candidate)["transition_digest"]
+    digest = fixture._propose(batch_id, "code-review", candidate=candidate)[
+        "transition_digest"
+    ]
 
     created = coordinator.create_dispatch(
         fixture._args(transition_digest=digest, **fields, **fixture._approval())
@@ -90,6 +95,6 @@ def test_dispatch_not_next_action_recovers_with_the_prepared_role(
     )
     assert "code-review" in error.message
 
-    assert fixture._dispatch(batch_id, "code-review", candidate=candidate)["brief"]["role"] == (
-        "code-review"
-    )
+    assert fixture._dispatch(batch_id, "code-review", candidate=candidate)["brief"][
+        "role"
+    ] == ("code-review")

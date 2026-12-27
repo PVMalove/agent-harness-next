@@ -86,14 +86,18 @@ def _api(client: FakeClient) -> ServerCoordinatorApi:
 def test_the_batch_list_is_the_recovery_history_and_loads_as_the_same_history() -> None:
     client = FakeClient()
     history = load_history(_api(client))
-    assert history.batches[0].batch_id == "b-1" and history.batches[0].open_dispatches == 1
+    assert (
+        history.batches[0].batch_id == "b-1" and history.batches[0].open_dispatches == 1
+    )
     assert client.calls == [("recovery", "", ())]
 
 
 def test_status_and_preflight_are_screen_snapshot_reads() -> None:
     client = FakeClient()
     api = _api(client)
-    status = api.call(("recovery", "status"), {"batch": "b-1", "json": True, "skip": ["x"]})
+    status = api.call(
+        ("recovery", "status"), {"batch": "b-1", "json": True, "skip": ["x"]}
+    )
     assert status == STATUS
     preflight = api.call(
         ("dispatch", "preflight"), {"batch": "b-1", "role": "qa", "runtime": "r"}
@@ -105,9 +109,24 @@ def test_status_and_preflight_are_screen_snapshot_reads() -> None:
 @pytest.mark.parametrize(
     ("path", "values", "command_id", "flat"),
     [
-        (("recovery", "reload"), {"batch": "b", "json": True}, "recovery-reload", {"batch": "b", "json": "1"}),
-        (("recovery", "abort"), {"batch": "b", "json": True}, "recovery-abort", {"batch": "b", "json": "1"}),
-        (("recovery", "fix"), {"batch": "b", "json": True}, "recovery-fix", {"batch": "b", "json": "1"}),
+        (
+            ("recovery", "reload"),
+            {"batch": "b", "json": True},
+            "recovery-reload",
+            {"batch": "b", "json": "1"},
+        ),
+        (
+            ("recovery", "abort"),
+            {"batch": "b", "json": True},
+            "recovery-abort",
+            {"batch": "b", "json": "1"},
+        ),
+        (
+            ("recovery", "fix"),
+            {"batch": "b", "json": True},
+            "recovery-fix",
+            {"batch": "b", "json": "1"},
+        ),
         (
             ("recovery", "fix"),
             {"batch": "b", "json": True, "apply": True},
@@ -123,7 +142,10 @@ def test_status_and_preflight_are_screen_snapshot_reads() -> None:
     ],
 )
 def test_recovery_actions_are_server_jobs_and_forward_confirmed_only_when_given(
-    path: tuple[str, ...], values: dict[str, object], command_id: str, flat: dict[str, str]
+    path: tuple[str, ...],
+    values: dict[str, object],
+    command_id: str,
+    flat: dict[str, str],
 ) -> None:
     client = FakeClient()
     api = _api(client)
@@ -142,7 +164,10 @@ def test_a_job_refusal_or_a_lost_connection_is_unavailable_never_raised() -> Non
     client = FakeClient()
     client.failure = ServerError("confirmation_required", "confirm first")
     refused = _api(client).call(("recovery", "resume"), {"batch": "b"})
-    assert refused.outcome is Outcome.UNAVAILABLE and "confirmation_required" in refused.stderr
+    assert (
+        refused.outcome is Outcome.UNAVAILABLE
+        and "confirmation_required" in refused.stderr
+    )
     client.failure = ConnectionLost("gone")
     lost = _api(client).call(("recovery", "status"), {"batch": "b", "json": True})
     assert lost.outcome is Outcome.UNAVAILABLE and lost.stderr == "gone"
@@ -181,7 +206,9 @@ def test_with_a_fallback_only_unserved_paths_reach_its_runner() -> None:
 
     client = FakeClient()
     api = ServerCoordinatorApi(
-        REPO, client, fallback=CoordinatorApi(REPO, runner)  # type: ignore[arg-type]
+        REPO,
+        client,  # type: ignore[arg-type]
+        fallback=CoordinatorApi(REPO, runner),  # type: ignore[arg-type]
     )
     assert api.call(("recovery", "reload"), {"batch": "b"}).ok
     assert api.call(("dispatch", "status")).ok
@@ -192,7 +219,9 @@ def _report_json(fixes: list[str]) -> str:
     from harness.health.model import CheckResult, Report
     from harness.health.report_json import to_json
 
-    report = Report(1, str(REPO), False, [CheckResult("a.b", "core", "fail", "x")], fixes)
+    report = Report(
+        1, str(REPO), False, [CheckResult("a.b", "core", "fail", "x")], fixes
+    )
     return json.dumps(to_json(report))
 
 
@@ -230,9 +259,13 @@ def test_targeted_health_fix_passes_check_id(
     from harness.console.tui.server_api import apply_health_fixes
 
     client = FakeClient()
-    client.job = JobResult("completed", 0, _report_json(["files.skill_registry"]), "", False, None)
+    client.job = JobResult(
+        "completed", 0, _report_json(["files.skill_registry"]), "", False, None
+    )
     report = apply_health_fixes(
-        client, online=online, check_id="files.skill_registry"  # type: ignore[arg-type]
+        client,  # type: ignore[arg-type]
+        online=online,
+        check_id="files.skill_registry",
     )
     assert report.fixes_applied == ["files.skill_registry"]
     key = "diagnostics-online-fix-check" if online else "diagnostics-fix-check"
@@ -274,7 +307,10 @@ def test_the_server_job_runner_sends_the_form_confirmation_and_plan_digest() -> 
     runner = ServerJobRunner(client, entry, {"__plan_digest": "d" * 64})  # type: ignore[arg-type]
     seen: list[tuple[str, str]] = []
     result = runner(["ignored"], cwd=REPO, on_output=lambda c, t: seen.append((c, t)))
-    assert (result.returncode, result.stdout) == (0, "removed") and runner.streams_output
+    assert (result.returncode, result.stdout) == (
+        0,
+        "removed",
+    ) and runner.streams_output
     assert seen == [("stdout", "removed")]
     assert client.calls == [
         ("job", "cleanup-hard-apply", {}, True),
@@ -361,7 +397,9 @@ def test_the_repo_map_is_built_by_a_server_job_for_the_shown_head() -> None:
 
     head = "c" * 40
     client = FakeClient()
-    client.job = JobResult("completed", 0, json.dumps(map_payload(head)), "", False, None)
+    client.job = JobResult(
+        "completed", 0, json.dumps(map_payload(head)), "", False, None
+    )
     built = build_repo_map(client, head)  # type: ignore[arg-type]
     assert isinstance(built, RepoMapView) and built.commit == head
     assert client.calls == [("job", "repo-map-build", {"commit": head}, False)]
@@ -379,7 +417,9 @@ def test_the_repo_map_is_built_by_a_server_job_for_the_shown_head() -> None:
     assert isinstance(refused, str) and "not installed" in refused
 
 
-def test_the_repo_map_screen_neither_reads_its_facts_nor_builds_the_map_itself() -> None:
+def test_the_repo_map_screen_neither_reads_its_facts_nor_builds_the_map_itself() -> (
+    None
+):
     """The screen and its settings pane take HEAD, the cached map, the tier, the parsers, the
     languages and the memory status from the `repo_map.snapshot` reply, and build through
     `build_repo_map`, the server job above."""
@@ -389,7 +429,9 @@ def test_the_repo_map_screen_neither_reads_its_facts_nor_builds_the_map_itself()
 
     def names(module: object) -> set[str]:
         """What the module imports and calls; a data field of the same name is neither."""
-        tree = ast.parse(Path(str(getattr(module, "__file__"))).read_text(encoding="utf-8"))
+        tree = ast.parse(
+            Path(str(getattr(module, "__file__"))).read_text(encoding="utf-8")
+        )
         found = {
             alias.asname or alias.name
             for node in ast.walk(tree)
@@ -428,7 +470,9 @@ def test_a_memory_command_of_the_settings_pane_runs_as_a_server_job() -> None:
         runner = settings_runner(client, entry, local)  # type: ignore[arg-type]
         assert isinstance(runner, ServerJobRunner)
         runner(["harness"], cwd=REPO)
-    assert [call[1] for call in client.calls] == [entry.key for entry in MEMORY_COMMANDS]
+    assert [call[1] for call in client.calls] == [
+        entry.key for entry in MEMORY_COMMANDS
+    ]
     install = parsers_install_entry(["python"])
     kept: object = settings_runner(client, install, local)  # type: ignore[arg-type]
     assert kept is local
@@ -485,7 +529,9 @@ class HelpClient:
         return help_sections(language)
 
 
-def test_the_help_screen_shows_the_guide_of_the_help_snapshot_in_the_console_language() -> None:
+def test_the_help_screen_shows_the_guide_of_the_help_snapshot_in_the_console_language() -> (
+    None
+):
     from harness.console.tui.screens.help import guide_parts
 
     client = HelpClient()
@@ -533,7 +579,9 @@ def test_the_open_project_screen_reads_and_installs_the_served_project_through_t
     assert {"open_project", "setup_runner"} <= called
 
 
-def test_the_selected_seed_update_is_a_confirmed_server_job_with_one_path_per_line() -> None:
+def test_the_selected_seed_update_is_a_confirmed_server_job_with_one_path_per_line() -> (
+    None
+):
     from harness.console.kernel.catalog import UPDATE_SEED_SELECTED
     from harness.console.tui.server_api import ServerJobRunner
 
@@ -601,7 +649,12 @@ def test_the_server_configuration_runs_each_write_as_a_job_confirmed_by_its_clas
 
     assert client.calls == [
         ("job", "configuration-apply", {"request": draft_request(draft)}, True),
-        ("job", "configuration-save-draft", {"request": draft_request(draft, "d")}, False),
+        (
+            "job",
+            "configuration-save-draft",
+            {"request": draft_request(draft, "d")},
+            False,
+        ),
         (
             "job",
             "configuration-save-current",
@@ -640,10 +693,14 @@ def test_a_stale_file_a_failed_write_and_an_oversized_draft_are_refused(
     assert isinstance(draft, ConfigurationDraft)
     client = FakeClient()
     sut = ServerConfiguration(client)  # type: ignore[arg-type]
-    client.job = JobResult("completed", 3, "", "Файл изменён другим процессом\n", False, None)
+    client.job = JobResult(
+        "completed", 3, "", "Файл изменён другим процессом\n", False, None
+    )
     with pytest.raises(StaleConfiguration, match="другим процессом"):
         sut.apply(draft)
-    client.job = JobResult("completed", 2, "", "Исправьте ошибки черновика\n", False, None)
+    client.job = JobResult(
+        "completed", 2, "", "Исправьте ошибки черновика\n", False, None
+    )
     with pytest.raises(ValueError, match="Исправьте ошибки") as failed:
         sut.apply(draft)
     assert not isinstance(failed.value, StaleConfiguration)
@@ -711,7 +768,11 @@ def test_async_run_command_streams_output_and_honours_cancel_without_threads(
 
         sleep_task = asyncio.create_task(
             run_command(
-                [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(30)"],
+                [
+                    sys.executable,
+                    "-c",
+                    "import time; print('ready', flush=True); time.sleep(30)",
+                ],
                 cwd=tmp_path,
                 on_output=on_ready,
                 cancel_event=cancel,

@@ -33,6 +33,8 @@ def test_report_changed_files_mismatch_recovers_with_the_diff_of_commit_sha() ->
         assert caught.value.remedy == entry.recovery
         assert "extra.txt" in caught.value.message
 
-        fixture._submit(brief["dispatch_id"], fixture._developer_report(brief, candidate, changed))
+        fixture._submit(
+            brief["dispatch_id"], fixture._developer_report(brief, candidate, changed)
+        )
     finally:
         fixture.tearDown()

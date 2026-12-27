@@ -92,7 +92,9 @@ class CoordinatorRebaseIntegrationTests(CoordinatorRetryRoutingBase):
             self._args(dispatch=brief["dispatch_id"], remote="origin")
         )
 
-        report = json.loads(self._stored(published["report"]).read_text(encoding="utf-8"))
+        report = json.loads(
+            self._stored(published["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(report["changed_files"], ["services/new.py"])
 
     @file_ledger_source
@@ -134,7 +136,9 @@ class CoordinatorRebaseIntegrationTests(CoordinatorRetryRoutingBase):
             _git(self.worktree, "commit", "-m", "fix: restore the discovery link")
             candidate = _git(self.worktree, "rev-parse", "HEAD")
             base = self._batch_record(self.batch_id)["base_commit"]
-            return candidate, git_utils._changed_files_between(self.repo, base, candidate)
+            return candidate, git_utils._changed_files_between(
+                self.repo, base, candidate
+            )
 
         developer_report = self._developer_report
 
@@ -148,7 +152,9 @@ class CoordinatorRebaseIntegrationTests(CoordinatorRetryRoutingBase):
                 brief,
                 candidate,
                 changed,
-                commit_map=[{"commit_sha": sha, "plan_entry_id": entry} for sha in commits],
+                commit_map=[
+                    {"commit_sha": sha, "plan_entry_id": entry} for sha in commits
+                ],
                 dod_coverage=[{"dod_item": 1, "commits": commits}],
                 divergence_justification="the second commit restores the discovery link",
                 **overrides,
@@ -1161,9 +1167,7 @@ class CoordinatorRebaseIntegrationTests(CoordinatorRetryRoutingBase):
             ),
         )
 
-        preview = self._packet(reason_category="requirements")["route_preview"][
-            "retry"
-        ]
+        preview = self._packet(reason_category="requirements")["route_preview"]["retry"]
         decided = self._decide(self.batch_id, "retry", reason_category="requirements")
 
         self.assertEqual(preview["route"], "rebase-fix-forward")
@@ -1273,4 +1277,3 @@ class CoordinatorRebaseIntegrationTests(CoordinatorRetryRoutingBase):
         )
         self.assertIn("git rebase --onto", refused.exception.remedy)
         self.assertNotIn("report", self._entry(retry["dispatch_id"]))
-

@@ -247,7 +247,10 @@ def _probe_ledger_lock(root: Path) -> tuple[AccessCheckState, str]:
         with LifecycleLedger(root).lock():
             return AccessCheckState.VERIFIED, "lock taken and released"
     except LedgerLockBusy:
-        return AccessCheckState.VERIFIED, "lock held by another operation; the state is writable"
+        return (
+            AccessCheckState.VERIFIED,
+            "lock held by another operation; the state is writable",
+        )
     except LedgerSandboxDenied as exc:
         return AccessCheckState.DENIED, exc.message
     except LedgerError as exc:

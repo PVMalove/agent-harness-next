@@ -41,7 +41,9 @@ def store(tmp_path: Path) -> Iterator[Store]:
 
 
 def _status(store: Store) -> str:
-    record = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
+    record = store_records(store.repo, store.runtime, store.status_path)[
+        store.status_path
+    ]
     return str(record["state"])
 
 
@@ -65,7 +67,9 @@ def test_abandon_closes_the_status_record_of_an_open_dispatch(store: Store) -> N
     assert _status(store) == "abandoned"
 
 
-def test_not_required_cancels_the_status_record_of_an_open_dispatch(store: Store) -> None:
+def test_not_required_cancels_the_status_record_of_an_open_dispatch(
+    store: Store,
+) -> None:
     done = store.run(
         "batch",
         "not-required",

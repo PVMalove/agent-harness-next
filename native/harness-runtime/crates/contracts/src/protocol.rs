@@ -17,7 +17,7 @@ pub struct ProtocolVersion {
 /// The version this build speaks.
 pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion {
     major: 1,
-    minor: 10,
+    minor: 11,
 };
 
 /// The versions a client accepts: from `min` to `max`.

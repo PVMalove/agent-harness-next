@@ -50,7 +50,11 @@ def _bugfix_batch(
     events: list[dict[str, object]] = []
     if rewound:
         dispatches.append(
-            {"dispatch_id": f"{batch_id}-diag2", "role": "diagnostician", "state": "working"}
+            {
+                "dispatch_id": f"{batch_id}-diag2",
+                "role": "diagnostician",
+                "state": "working",
+            }
         )
         events.append(
             {
@@ -188,7 +192,9 @@ def _at(value: object, *keys: str) -> object:
     return value
 
 
-def test_bugfix_reader_returns_kind_stage_red_test_target_and_pair(tmp_path: Path) -> None:
+def test_bugfix_reader_returns_kind_stage_red_test_target_and_pair(
+    tmp_path: Path,
+) -> None:
     found = _bugfix(tmp_path, Store(_bugfix_batch()))
 
     assert found["unavailable"] == ""

@@ -421,7 +421,10 @@ class ReportsScreen(ConsoleShell):
         ledger has no stage yet, or that the filters matched nothing."""
         language = self._language()
         if self.refreshing and not self.view.stages:
-            return Text(icons.loading(i18n.tr(language, "Загрузка…")), style=brand.PALETTE["muted"])
+            return Text(
+                icons.loading(i18n.tr(language, "Загрузка…")),
+                style=brand.PALETTE["muted"],
+            )
         if self.view.unavailable:
             return Text(
                 f"{icons.STATUS_ICONS['fail']} {self.view.unavailable}",
@@ -430,7 +433,9 @@ class ReportsScreen(ConsoleShell):
         if not self.view.stages:
             return Text(
                 f"{icons.STATUS_ICONS['skipped']} "
-                + i18n.tr(language, "Стадий ещё нет: ни один dispatch не записан в ledger"),
+                + i18n.tr(
+                    language, "Стадий ещё нет: ни один dispatch не записан в ledger"
+                ),
                 style=brand.PALETTE["muted"],
             )
         return Text(
@@ -572,12 +577,18 @@ class ReportsScreen(ConsoleShell):
             for label, value in (
                 ("Тикет", Text(entry.ticket, style=f"bold {brand.PALETTE['primary']}")),
                 ("Роль", Text(entry.role, style=f"bold {colour}")),
-                ("Статус", Text(icons.render_status(status, language), style=status.color)),
+                (
+                    "Статус",
+                    Text(icons.render_status(status, language), style=status.color),
+                ),
                 (
                     "Время",
                     Text(at.strftime("%d.%m.%Y %H:%M UTC"))
                     if at
-                    else Text(i18n.tr(language, "время неизвестно"), style=brand.PALETTE["muted"]),
+                    else Text(
+                        i18n.tr(language, "время неизвестно"),
+                        style=brand.PALETTE["muted"],
+                    ),
                 ),
                 ("Batch", Text(entry.batch_id)),
                 ("Dispatch", Text(brand.short_dispatch(entry.dispatch_id))),
@@ -588,7 +599,10 @@ class ReportsScreen(ConsoleShell):
             Group(
                 table,
                 Text(
-                    "\n" + i18n.tr(language, "Enter — отчёт целиком: отчёт, evidence, выводы"),
+                    "\n"
+                    + i18n.tr(
+                        language, "Enter — отчёт целиком: отчёт, evidence, выводы"
+                    ),
                     style=brand.PALETTE["muted"],
                 ),
             )
@@ -739,6 +753,8 @@ _DETAIL_CSS = brand.shell_css("""
 .report-detail.-narrow .page-actions { margin-top: 1; }
 .report-detail.-narrow .page-actions Button:first-child { margin-left: 0; }
 """)
+
+
 def _status_text(status: Status | None, body: str, language: str) -> Text:
     """A line of a report: the status (symbol and label) in its colour, then the text."""
     line = Text()
@@ -877,7 +893,9 @@ class ReportScreen(ConsoleShell):
                         markup=False,
                     )
             qa_stages = self.entry.report.get("qa_stages")
-            raw_qa_stages = qa_stages.get("stages") if isinstance(qa_stages, dict) else None
+            raw_qa_stages = (
+                qa_stages.get("stages") if isinstance(qa_stages, dict) else None
+            )
             if isinstance(raw_qa_stages, list):
                 stage_lines = [
                     f"{s.get('stage_id') or s.get('name') or 'stage'}: {s.get('result') or s.get('status') or 'skip'}"
@@ -971,7 +989,10 @@ class BatchTimelineScreen(ConsoleShell):
         language = self._language()
         timing = console_reports.batch_timing_text(batch, language=language)
         return [
-            ("Состояние", icons.render_status(console_reports.batch_status(batch), language)),
+            (
+                "Состояние",
+                icons.render_status(console_reports.batch_status(batch), language),
+            ),
             ("До PR", timing.removeprefix("до PR: ").removeprefix("to PR: ")),
             (
                 "Начало",
@@ -990,7 +1011,9 @@ class BatchTimelineScreen(ConsoleShell):
         """The kinds of the shown events as their icons and words, under the events."""
         legend = Text("\n")
         legend.append_text(
-            icons.kinds_legend((event.kind for event in self.timeline.events), self._language())
+            icons.kinds_legend(
+                (event.kind for event in self.timeline.events), self._language()
+            )
         )
         return legend
 
@@ -1048,7 +1071,12 @@ class BatchTimelineScreen(ConsoleShell):
                         classes="timeline-event no-i18n",
                         markup=False,
                     )
-                yield Static(self._legend(), id="timeline-legend", classes="no-i18n", markup=False)
+                yield Static(
+                    self._legend(),
+                    id="timeline-legend",
+                    classes="no-i18n",
+                    markup=False,
+                )
 
     def sync_language(self) -> None:
         ConsoleShell.sync_language(self)
@@ -1125,7 +1153,11 @@ class QaLogsScreen(ConsoleShell):
         en = self._language() == "en"
         verdict = console_reports.qa_run_status(run)
         failed = [(command, code) for command, code in run.commands if code != 0]
-        dispatch = brand.short_dispatch(run.dispatch_id) if run.dispatch_id else ("no report" if en else "без отчёта")
+        dispatch = (
+            brand.short_dispatch(run.dispatch_id)
+            if run.dispatch_id
+            else ("no report" if en else "без отчёта")
+        )
         outcome = ("report: " if en else "отчёт: ") + run.outcome
         counts = (
             f"{len(run.commands)} commands, {len(failed)} failed"

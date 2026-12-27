@@ -65,20 +65,29 @@ def _file_tokens(repo: Path, relative: str) -> int:
     return estimate_tokens_for_counts(*utf8_byte_counts((repo / relative).read_bytes()))
 
 
-def _cell(measurement: context_budget.Measurement, runtime: str, scope: str) -> context_budget.Cell:
+def _cell(
+    measurement: context_budget.Measurement, runtime: str, scope: str
+) -> context_budget.Cell:
     return next(
-        cell for cell in measurement.cells if cell.runtime == runtime and cell.scope == scope
+        cell
+        for cell in measurement.cells
+        if cell.runtime == runtime and cell.scope == scope
     )
 
 
 def _rows(cell: context_budget.Cell) -> list[tuple[str, str, int, bool]]:
-    return [(source.kind, source.path, source.tokens, source.hidden) for source in cell.sources]
+    return [
+        (source.kind, source.path, source.tokens, source.hidden)
+        for source in cell.sources
+    ]
 
 
 def test_the_composition_of_each_runtime_follows_a3(tmp_path: Path) -> None:
     _fixture(tmp_path)
 
-    measurement = context_budget.measure(tmp_path, orchestration_enabled=False, home=None)
+    measurement = context_budget.measure(
+        tmp_path, orchestration_enabled=False, home=None
+    )
 
     assert [(cell.runtime, cell.scope) for cell in measurement.cells] == [
         ("claude", "full"),
@@ -91,7 +100,12 @@ def test_the_composition_of_each_runtime_follows_a3(tmp_path: Path) -> None:
         ("instructions", "CLAUDE.md", _file_tokens(tmp_path, "CLAUDE.md"), False),
         ("import", "AGENTS.md", _file_tokens(tmp_path, "AGENTS.md"), False),
         ("import", "docs/guide.md", _file_tokens(tmp_path, "docs/guide.md"), False),
-        ("rule", ".claude/rules/a.md", _file_tokens(tmp_path, ".claude/rules/a.md"), False),
+        (
+            "rule",
+            ".claude/rules/a.md",
+            _file_tokens(tmp_path, ".claude/rules/a.md"),
+            False,
+        ),
         ("skill", ".harness/skills/alpha/SKILL.md", meta("alpha: Skill alpha."), False),
         ("skill", ".harness/skills/hidden/SKILL.md", 0, True),
         ("skill", ".harness/skills/quiet/SKILL.md", meta("quiet: Skill quiet."), False),
@@ -99,9 +113,19 @@ def test_the_composition_of_each_runtime_follows_a3(tmp_path: Path) -> None:
     ]
     assert _rows(_cell(measurement, "codex", "full")) == [
         ("instructions", "AGENTS.md", _file_tokens(tmp_path, "AGENTS.md"), False),
-        ("rule", ".claude/rules/a.md", _file_tokens(tmp_path, ".claude/rules/a.md"), False),
+        (
+            "rule",
+            ".claude/rules/a.md",
+            _file_tokens(tmp_path, ".claude/rules/a.md"),
+            False,
+        ),
         ("skill", ".harness/skills/alpha/SKILL.md", meta("alpha: Skill alpha."), False),
-        ("skill", ".harness/skills/hidden/SKILL.md", meta("hidden: Skill hidden."), False),
+        (
+            "skill",
+            ".harness/skills/hidden/SKILL.md",
+            meta("hidden: Skill hidden."),
+            False,
+        ),
         ("skill", ".harness/skills/quiet/SKILL.md", 0, True),
     ]
     claude = _cell(measurement, "claude", "full")
@@ -121,7 +145,9 @@ def test_hidden_skills_count_only_where_the_runtime_marks_the_hiding(
     )
     monkeypatch.setattr(context_budget, "NATIVE_ADAPTERS", adapters)
 
-    measurement = context_budget.measure(tmp_path, orchestration_enabled=False, home=None)
+    measurement = context_budget.measure(
+        tmp_path, orchestration_enabled=False, home=None
+    )
 
     hidden = [
         source
@@ -155,7 +181,9 @@ def test_profiles_give_a_cell_per_runtime_and_scope_with_the_window_share(
         ),
     )
 
-    measurement = context_budget.measure(tmp_path, orchestration_enabled=True, home=None)
+    measurement = context_budget.measure(
+        tmp_path, orchestration_enabled=True, home=None
+    )
 
     scopes = ["full", "interactive", "worker.default", "worker.roles.developer"]
     assert [(cell.runtime, cell.scope) for cell in measurement.cells] == [
@@ -184,17 +212,30 @@ def test_profiles_give_a_cell_per_runtime_and_scope_with_the_window_share(
     cells = payload["cells"]
     assert isinstance(cells, list) and len(cells) == 16
     first = cells[0]
-    assert first["window_share_percent"] == round(first["total_tokens"] * 100 / 200000, 1)
+    assert first["window_share_percent"] == round(
+        first["total_tokens"] * 100 / 200000, 1
+    )
     assert "профиль wide" in context_budget.render_text(measurement)
 
 
 def test_an_invalid_config_measures_only_the_full_set(tmp_path: Path) -> None:
     _fixture(tmp_path)
-    _write(tmp_path, ".harness/skill-profiles.json", json.dumps({"profiles": {"c": {"skills": ["ghost"]}}}))
+    _write(
+        tmp_path,
+        ".harness/skill-profiles.json",
+        json.dumps({"profiles": {"c": {"skills": ["ghost"]}}}),
+    )
 
-    measurement = context_budget.measure(tmp_path, orchestration_enabled=False, home=None)
+    measurement = context_budget.measure(
+        tmp_path, orchestration_enabled=False, home=None
+    )
 
-    assert [cell.scope for cell in measurement.cells] == ["full", "full", "full", "full"]
+    assert [cell.scope for cell in measurement.cells] == [
+        "full",
+        "full",
+        "full",
+        "full",
+    ]
     assert measurement.config_problems
     assert "не учтены" in context_budget.render_text(measurement)
 
@@ -205,7 +246,11 @@ def test_outside_the_project_is_measured_from_home_and_kept_out_of_the_total(
     repo, home = tmp_path / "repo", tmp_path / "home"
     _fixture(repo)
     _write(home, ".claude/CLAUDE.md", "Personal profile.\n")
-    _write(home, ".claude/skills/mine/SKILL.md", "---\nname: mine\ndescription: Skill mine.\n---\n")
+    _write(
+        home,
+        ".claude/skills/mine/SKILL.md",
+        "---\nname: mine\ndescription: Skill mine.\n---\n",
+    )
     _write(home, ".gemini/GEMINI.md", "Gemini profile.\n")
 
     without_home = context_budget.measure(repo, orchestration_enabled=False, home=None)

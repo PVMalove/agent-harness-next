@@ -175,7 +175,10 @@ def _runtime_unavailable(context: HealthContext) -> Exception | None:
     cached = context._cache.get(_RUNTIME_STATUS_KEY)
     if isinstance(cached, tuple) and len(cached) == 2:
         error = cached[1]
-        if isinstance(error, Exception) and getattr(error, "code", None) == "runtime_unavailable":
+        if (
+            isinstance(error, Exception)
+            and getattr(error, "code", None) == "runtime_unavailable"
+        ):
             return error
     return None
 
@@ -312,7 +315,9 @@ def check_ledger_summary(context: HealthContext) -> CheckResult:
             group="orchestration",
             status="fail",
             message=f"ledger оркестрации недоступен: {state.error}",
-            fix=_serve_fix(context) if state.error_code == "runtime_unavailable" else None,
+            fix=_serve_fix(context)
+            if state.error_code == "runtime_unavailable"
+            else None,
         )
     if state.needs_migration:
         return CheckResult(
@@ -603,7 +608,10 @@ def check_orphaned_worktrees(context: HealthContext) -> CheckResult:
     from harness.storage import sandboxes_root, storage_root
 
     repo = context.repo
-    if _state_repository(repo).is_runtime_store and _runtime_unavailable(context) is not None:
+    if (
+        _state_repository(repo).is_runtime_store
+        and _runtime_unavailable(context) is not None
+    ):
         return CheckResult(
             id=check_id,
             group="orchestration",
@@ -763,7 +771,9 @@ def check_adapters(context: HealthContext) -> CheckResult:
         if not isinstance(expected, str) or not path.is_file():
             problems.append(f"адаптер {relative} не установлен")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-            problems.append(f"адаптер {relative} не совпадает с версией harness {version}")
+            problems.append(
+                f"адаптер {relative} не совпадает с версией harness {version}"
+            )
     if problems:
         return CheckResult(
             id=check_id,
@@ -810,7 +820,9 @@ def _external_needs(repo: Path) -> tuple[set[str], dict[str, set[str]]]:
     plans = config.get("assignment_plans")
     extensions = config.get("extensions")
     policy = config.get("access_policy")
-    docker = isinstance(extensions, dict) and extensions.get("runtime_access") == "docker"
+    docker = (
+        isinstance(extensions, dict) and extensions.get("runtime_access") == "docker"
+    )
     binaries: set[str] = set()
     images: dict[str, set[str]] = {}
     for role, plan in plans.items() if isinstance(plans, dict) else ():
@@ -917,7 +929,9 @@ def check_worker_binaries(context: HealthContext) -> CheckResult:
             message="runtime не сообщает PATH: обновите и перезапустите serve",
             fix=_serve_fix(context),
         )
-    missing = [name for name in _WORKER_BINARIES if _find_binary(name, search_path) is None]
+    missing = [
+        name for name in _WORKER_BINARIES if _find_binary(name, search_path) is None
+    ]
     binaries, images = _external_needs(context.repo)
     required = sorted(binaries.intersection(missing))
     container_problems: list[str] = []
@@ -971,7 +985,9 @@ _REBASER_FILES = (
     ".harness/orchestration/roles/rebaser.md",
     ".harness/orchestration/workflow/rebaser.py",
 )
-_REBASER_FALLBACK = "маршрут rebase недоступен, сдвинутую базу ведёт developer-retry rebase-fix-forward"
+_REBASER_FALLBACK = (
+    "маршрут rebase недоступен, сдвинутую базу ведёт developer-retry rebase-fix-forward"
+)
 _REBASER_STORE_NOTE = "store harness-runtime должен быть собран из той же версии"
 
 
@@ -998,7 +1014,9 @@ def _pinned_without_rebaser(context: HealthContext) -> list[str]:
         pin = effective_runtime(batch)
         if not isinstance(pin, str) or pin in installed:
             continue
-        snapshot = workspace._pinned_runtime_dir(state_root, pin) / "harness" / "orchestration"
+        snapshot = (
+            workspace._pinned_runtime_dir(state_root, pin) / "harness" / "orchestration"
+        )
         batch_id = str(batch.get("batch_id", "?"))
         if not snapshot.is_dir():
             described.append(f"{batch_id} (snapshot не найден)")
@@ -1025,7 +1043,11 @@ def check_rebaser_route(context: HealthContext) -> CheckResult:
     version = context.lock.get("package_version", "?")
     shipped = context.lock.get("files")
     shipped = shipped if isinstance(shipped, dict) else {}
-    missing = [relative for relative in _REBASER_FILES if not (context.repo / relative).is_file()]
+    missing = [
+        relative
+        for relative in _REBASER_FILES
+        if not (context.repo / relative).is_file()
+    ]
     if missing:
         drifted = [relative for relative in missing if relative in shipped]
         if drifted:
@@ -1078,11 +1100,11 @@ def check_rebaser_route(context: HealthContext) -> CheckResult:
         else ""
     )
     if reason == rebaser.AVAILABLE_ZERO_CONFIG:
-        message = "роль rebaser доступна без настройки (zero-config): маршрут rebase работает"
-    elif reason == rebaser.AVAILABLE_ASSIGNED:
         message = (
-            "роль rebaser назначена проектом (assignment_plans.rebaser): маршрут rebase работает"
+            "роль rebaser доступна без настройки (zero-config): маршрут rebase работает"
         )
+    elif reason == rebaser.AVAILABLE_ASSIGNED:
+        message = "роль rebaser назначена проектом (assignment_plans.rebaser): маршрут rebase работает"
     else:
         return CheckResult(
             id=check_id,

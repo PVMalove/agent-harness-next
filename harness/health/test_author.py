@@ -292,7 +292,10 @@ def run_author(
 
         try:
             return antigravity_test_author.run(
-                repo, binary, selection, prompt,
+                repo,
+                binary,
+                selection,
+                prompt,
                 brief=_object(brief) if brief else None,
             )
         except antigravity_test_author.AntigravityRefused as exc:
@@ -306,7 +309,10 @@ def run_author(
 
         try:
             return codex_test_author.run(
-                repo, binary, selection, prompt,
+                repo,
+                binary,
+                selection,
+                prompt,
                 brief=_object(brief) if brief else None,
             )
         except codex_test_author.CodexRefused as exc:
@@ -320,7 +326,10 @@ def run_author(
 
         try:
             return gemini_test_author.run(
-                repo, binary, selection, prompt,
+                repo,
+                binary,
+                selection,
+                prompt,
                 brief=_object(brief) if brief else None,
             )
         except gemini_test_author.GeminiRefused as exc:

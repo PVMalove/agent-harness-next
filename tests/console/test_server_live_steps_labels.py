@@ -94,7 +94,16 @@ def test_every_event_type_and_page_string_has_its_english_text() -> None:
     assert set(EVENT_LABELS) == set(get_args(event))
     for template in EVENT_LABELS.values():
         english = _english(template)
-        for name in ("batch", "dispatch", "from", "to", "decision", "outcome", "stage", "category"):
+        for name in (
+            "batch",
+            "dispatch",
+            "from",
+            "to",
+            "decision",
+            "outcome",
+            "stage",
+            "category",
+        ):
             assert (f"{{{name}}}" in template) == (f"{{{name}}}" in english), template
     for label in PAGE_LABELS:
         _english(label)

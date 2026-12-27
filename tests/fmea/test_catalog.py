@@ -133,7 +133,8 @@ def test_duplicate_title_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    "title", ["", "Git-timeout", "1git", "git timeout", "git--timeout", "git-", "git.timeout"]
+    "title",
+    ["", "Git-timeout", "1git", "git timeout", "git--timeout", "git-", "git.timeout"],
 )
 def test_title_must_be_a_slug(title: str) -> None:
     with pytest.raises(FmeaCatalogError, match=r"\[0\].*title"):
@@ -142,7 +143,11 @@ def test_title_must_be_a_slug(title: str) -> None:
 
 @pytest.mark.parametrize(
     ("title", "name"),
-    [("git-timeout", "GIT_TIMEOUT"), ("lock_busy", "LOCK_BUSY"), ("a1-b2_c3", "A1_B2_C3")],
+    [
+        ("git-timeout", "GIT_TIMEOUT"),
+        ("lock_busy", "LOCK_BUSY"),
+        ("a1-b2_c3", "A1_B2_C3"),
+    ],
 )
 def test_member_name_is_derived_from_title(title: str, name: str) -> None:
     assert member_name(title) == name

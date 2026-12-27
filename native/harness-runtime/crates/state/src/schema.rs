@@ -1,4 +1,5 @@
-//! The schema of the store, version 9 (`PRAGMA user_version = 9`; ADR 0020, sections 3, 4 and 7).
+//! The schema of the store, version 10 (`PRAGMA user_version = 10`; ADR 0020, sections 3, 4 and 7;
+//! ADR 0054).
 //!
 //! Version 2 adds the `operations` table of the idempotent writes (ADR 0021, section 4), a
 //! `revision` to every row that a command may change, the denormalised `execution_state` of a
@@ -17,9 +18,11 @@
 //! one batch without scanning the table, and a filtered `dispatch-status` joins through it (ADR
 //! 0020, section 3). Version 8 adds the `record_collection` index: a read of one collection selects
 //! its records without scanning the table. Version 9 adds the `kind` and `bugfix_stage` columns of
-//! a batch (ADR 0052, section 1): a bugfix batch names both, an ordinary batch neither. A store of
-//! version 1 to 8 is upgraded in place by `upgrade` when the runtime starts or before its first
-//! write.
+//! a batch (ADR 0052, section 1): a bugfix batch names both, an ordinary batch neither. Version 10
+//! adds the `saga_steps` table, indexes, and triggers (ADR 0054): the journaled, replayable saga
+//! step log shared by all seven operational contours, with database-level protection against
+//! rollback after a completed pivot step. A store of version 1 to 9 is upgraded in place by
+//! `upgrade` when the runtime starts or before its first write.
 //!
 //! One table holds one kind of record. A column named like a field of the legacy record (`state`,
 //! `batch_id`, the risk fields of a batch) carries that field when the field has the type the
@@ -39,7 +42,7 @@ use crate::store_error::RESTORE_REMEDY;
 use crate::time::iso_now;
 
 /// The schema version this build writes and the newest it serves.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 macro_rules! audit_checkpoint_table {
     () => {
@@ -222,6 +225,72 @@ BEGIN SELECT RAISE(ABORT, 'the execution state does not allow this transition');
     };
 }
 
+/// The journaled saga step table shared by all seven operational contours (ADR 0054).
+/// `seq` intentionally avoids `AUTOINCREMENT` so SQLite does not create `sqlite_sequence`.
+macro_rules! saga_steps_table {
+    () => {
+        "CREATE TABLE saga_steps (
+    seq               INTEGER PRIMARY KEY,
+    step_id           TEXT NOT NULL UNIQUE,
+    saga_id           TEXT NOT NULL,
+    contour           TEXT NOT NULL CHECK (contour IN (
+        'epic_autopilot', 'ticket_batch', 'container_launch', 'merge_rebase',
+        'qa_run', 'release_cut', 'recovery')),
+    step_name         TEXT NOT NULL,
+    step_kind         TEXT NOT NULL CHECK (step_kind IN ('reversible', 'compensatable', 'pivot')),
+    idempotency_key   TEXT NOT NULL UNIQUE,
+    state             TEXT NOT NULL CHECK (state IN (
+        'pending', 'running', 'completed', 'failed', 'compensating', 'compensated', 'skipped')),
+    attempt           INTEGER NOT NULL DEFAULT 1 CHECK (attempt >= 1),
+    revision          INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    payload_json      TEXT NOT NULL DEFAULT '{}',
+    result_json       TEXT,
+    compensation_json TEXT,
+    error_json        TEXT,
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL,
+    completed_at      TEXT,
+    compensated_at    TEXT,
+    CHECK (step_kind <> 'pivot' OR state NOT IN ('compensating', 'compensated')),
+    CHECK (state <> 'completed' OR completed_at IS NOT NULL),
+    CHECK (state <> 'compensated' OR compensated_at IS NOT NULL)
+) STRICT;
+CREATE INDEX saga_steps_saga_seq ON saga_steps (saga_id, seq);
+CREATE INDEX saga_steps_contour_state ON saga_steps (contour, state);"
+    };
+}
+
+/// The triggers of `saga_steps`: terminal states, allowed transitions, and no post-pivot rollback.
+macro_rules! saga_steps_triggers {
+    () => {
+        "CREATE TRIGGER saga_steps_terminal BEFORE UPDATE ON saga_steps
+WHEN OLD.state IN ('compensated', 'skipped')
+BEGIN SELECT RAISE(ABORT, 'a terminal saga step never changes'); END;
+CREATE TRIGGER saga_steps_transition BEFORE UPDATE OF state ON saga_steps
+WHEN OLD.state <> NEW.state AND NOT (
+       (OLD.state = 'pending' AND NEW.state IN ('running', 'completed', 'failed', 'compensating', 'skipped'))
+    OR (OLD.state = 'running' AND NEW.state IN ('completed', 'failed', 'compensating'))
+    OR (OLD.state = 'failed' AND NEW.state IN ('running', 'compensating', 'skipped'))
+    OR (OLD.state = 'completed' AND NEW.state IN ('compensating'))
+    OR (OLD.state = 'compensating' AND NEW.state IN ('compensated', 'failed')))
+BEGIN SELECT RAISE(ABORT, 'the saga step state does not allow this transition'); END;
+CREATE TRIGGER saga_steps_no_post_pivot_rollback BEFORE UPDATE OF state ON saga_steps
+WHEN NEW.state IN ('compensating', 'compensated') AND (
+       NEW.step_kind = 'pivot'
+    OR EXISTS (
+        SELECT 1 FROM saga_steps
+        WHERE saga_id = NEW.saga_id AND step_kind = 'pivot' AND state = 'completed'))
+BEGIN SELECT RAISE(ABORT, 'rollback after a completed pivot step is forbidden'); END;
+CREATE TRIGGER saga_steps_no_post_pivot_rollback_insert BEFORE INSERT ON saga_steps
+WHEN NEW.state IN ('compensating', 'compensated') AND (
+       NEW.step_kind = 'pivot'
+    OR EXISTS (
+        SELECT 1 FROM saga_steps
+        WHERE saga_id = NEW.saga_id AND step_kind = 'pivot' AND state = 'completed'))
+BEGIN SELECT RAISE(ABORT, 'rollback after a completed pivot step is forbidden'); END;"
+    };
+}
+
 /// The tables, in the order that satisfies the foreign keys.
 pub const SCHEMA: &str = concat!(
     "
@@ -368,6 +437,12 @@ CREATE TABLE audit (
 ",
     executions_table!("executions"),
     executions_triggers!(),
+    "
+
+-- The journaled saga step log shared by all seven contours (ADR 0054).
+",
+    saga_steps_table!(),
+    saga_steps_triggers!(),
     "
 "
 );
@@ -553,6 +628,10 @@ pub fn upgrade(connection: &mut Connection) -> Result<bool> {
         for statement in UPGRADE_8_TO_9 {
             transaction.execute_batch(statement)?;
         }
+    }
+    if from < 10 {
+        transaction.execute_batch(saga_steps_table!())?;
+        transaction.execute_batch(saga_steps_triggers!())?;
     }
     audit::append(
         &transaction,

@@ -165,7 +165,9 @@ def _check_global_skills() -> None:
     grep_contains(start_project, "until the owner confirms")
     grep_contains(start_project, "Prove each layer separately")
     grep_contains(integrate_project, "Audit is read-only")
-    grep_contains(ROOT / "site" / "docs" / "skills" / "implement.md", "module-owned guidance")
+    grep_contains(
+        ROOT / "site" / "docs" / "skills" / "implement.md", "module-owned guidance"
+    )
     grep_contains(
         ROOT / "site" / "docs" / "skills" / "pilot.md",
         "самоотчёт роли не является token telemetry",
@@ -228,7 +230,9 @@ def _check_documentation() -> None:
     check_instructions_enumeration()
     check_site_links()
     check_schema_docs()
-    check_standards_schema(json.loads((ROOT / "harness/project/standards.schema.json").read_bytes()))
+    check_standards_schema(
+        json.loads((ROOT / "harness/project/standards.schema.json").read_bytes())
+    )
     check_standards_catalog()
     check_engineering_override_docs_sync()
     check_engineering_additions_docs_sync()
@@ -276,7 +280,12 @@ def _static_checks(test_env: dict[str, str]) -> None:
     run_ok([sys.executable, str(ROOT / "scripts" / "build_registry.py")], env=test_env)
     run_ok(["git", "-C", str(ROOT), "diff", "--exit-code", "--", "skills/REGISTRY.md"])
     run_ok(
-        [sys.executable, str(ROOT / "scripts" / "fmea_catalog.py"), "generate", "--check"],
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "fmea_catalog.py"),
+            "generate",
+            "--check",
+        ],
         env=test_env,
     )
     run_ok(

@@ -22,7 +22,9 @@ def test_dispatch_not_sendable_recovers_by_sending_only_the_approved_dispatch() 
     batch = _batch(sent, approved)
 
     with pytest.raises(CoordinatorError) as caught:
-        _unsent_entry(batch, {"dispatch_id": "d-1"}, {"state": "dispatched"}, relaunch=False)
+        _unsent_entry(
+            batch, {"dispatch_id": "d-1"}, {"state": "dispatched"}, relaunch=False
+        )
     entry = find_entry(FmeaId.DISPATCH_NOT_SENDABLE)
     assert entry is not None
     assert caught.value.fmea is FmeaId.DISPATCH_NOT_SENDABLE
@@ -30,4 +32,9 @@ def test_dispatch_not_sendable_recovers_by_sending_only_the_approved_dispatch() 
     assert "d-1 is dispatched" in caught.value.message
 
     # Recovery: the dispatched one is waited for; only the approved dispatch is sent.
-    assert _unsent_entry(batch, {"dispatch_id": "d-2"}, {"state": "approved"}, relaunch=False) == approved
+    assert (
+        _unsent_entry(
+            batch, {"dispatch_id": "d-2"}, {"state": "approved"}, relaunch=False
+        )
+        == approved
+    )

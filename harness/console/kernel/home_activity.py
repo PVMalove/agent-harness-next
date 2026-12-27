@@ -49,7 +49,9 @@ _FAILED_OUTCOMES = frozenset({"failed", "blocked"})
 _BEFORE_WORK = frozenset({"proposed", "approved", "dispatched"})
 
 
-def _failed_transition(kind: str, *, before: frozenset[str] | None = None) -> EventPredicate:
+def _failed_transition(
+    kind: str, *, before: frozenset[str] | None = None
+) -> EventPredicate:
     """A move of `kind` into a failed state from a known state (of `before`, when given). A record
     first seen already failed has no previous state: it is history, not a failure of now."""
 
@@ -63,7 +65,10 @@ def _failed_transition(kind: str, *, before: frozenset[str] | None = None) -> Ev
 
 
 def _gate_refused(event: Mapping[str, object]) -> bool:
-    return event.get("event") == "gate.decision" and event.get("decision") in {"block", "fail"}
+    return event.get("event") == "gate.decision" and event.get("decision") in {
+        "block",
+        "fail",
+    }
 
 
 def _qa_failed(event: Mapping[str, object]) -> bool:
@@ -92,7 +97,9 @@ def _never(_event: Mapping[str, object]) -> bool:
 # execution receipts. The IPC, the store writes and the audit chain report no failure of their own
 # in the events, so they never show one.
 _LINK_FAILURES: dict[str, EventPredicate] = {
-    "decision": _any_of(_gate_refused, _kind("auto.stop"), _failed_transition("batch.transition")),
+    "decision": _any_of(
+        _gate_refused, _kind("auto.stop"), _failed_transition("batch.transition")
+    ),
     "typed": _never,
     "write": _never,
     "launch": _failed_transition("dispatch.transition", before=_BEFORE_WORK),

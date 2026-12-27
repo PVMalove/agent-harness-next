@@ -51,7 +51,9 @@ SCHEMA_BREAKS: dict[str, Callable[[JsonObject], None]] = {
     "outcome": lambda r: r.update(outcome="done"),
     "empty_output": lambda r: r.update(output=" "),
     "empty_checks": lambda r: r.update(checks_run=[]),
-    "malformed_check": lambda r: r.update(checks_run=[{"command": "make lint", "result": "pass"}]),
+    "malformed_check": lambda r: r.update(
+        checks_run=[{"command": "make lint", "result": "pass"}]
+    ),
     "empty_evidence": lambda r: r.update(
         checks_run=[{"command": "make lint", "result": "pass", "evidence": " "}]
     ),
@@ -59,7 +61,9 @@ SCHEMA_BREAKS: dict[str, Callable[[JsonObject], None]] = {
         checks_run=[{"command": "make lint", "result": "passed", "evidence": "exit 0"}]
     ),
     "long_evidence": lambda r: r.update(
-        checks_run=[{"command": "make lint", "result": "pass", "evidence": "x" * 100_000}]
+        checks_run=[
+            {"command": "make lint", "result": "pass", "evidence": "x" * 100_000}
+        ]
     ),
     "no_commit": lambda r: r.update(commit_sha="not applicable"),
 }
@@ -81,7 +85,9 @@ def test_report_schema_invalid_recovers_after_the_report_is_corrected(
 def test_report_checks_not_approved_recovers_with_the_approved_commands() -> None:
     other = _broken(
         lambda r: r.update(
-            checks_run=[{"command": "pytest -q", "result": "pass", "evidence": "1 passed"}]
+            checks_run=[
+                {"command": "pytest -q", "result": "pass", "evidence": "1 passed"}
+            ]
         )
     )
 

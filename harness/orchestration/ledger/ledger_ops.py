@@ -138,7 +138,9 @@ def read_state(ledger: LifecycleLedger, repo: Path) -> Iterator[None]:
         yield
 
 
-def _read_store_record(root: Path, relative: str) -> tuple[JsonObject | None, int | None]:
+def _read_store_record(
+    root: Path, relative: str
+) -> tuple[JsonObject | None, int | None]:
     """Read one runtime-store record with its row revision through ``StateRepository``."""
     return open_state_repository(root).read_store_record(relative)
 

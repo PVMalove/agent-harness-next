@@ -66,16 +66,22 @@ def parse_catalog(text: str, source: str) -> tuple[FmeaEntry, ...]:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
-        raise FmeaCatalogError(f"{source}: invalid TOML: {error}", remedy=FORMAT_REMEDY) from error
+        raise FmeaCatalogError(
+            f"{source}: invalid TOML: {error}", remedy=FORMAT_REMEDY
+        ) from error
     unknown = sorted(set(data) - {TABLE})
     if unknown:
         raise FmeaCatalogError(
-            f"{source}: unknown top-level keys: {', '.join(unknown)}", remedy=FORMAT_REMEDY
+            f"{source}: unknown top-level keys: {', '.join(unknown)}",
+            remedy=FORMAT_REMEDY,
         )
     tables = data.get(TABLE, [])
-    if not isinstance(tables, list) or not all(isinstance(table, dict) for table in tables):
+    if not isinstance(tables, list) or not all(
+        isinstance(table, dict) for table in tables
+    ):
         raise FmeaCatalogError(
-            f"{source}: {TABLE} must be an array of tables [[{TABLE}]]", remedy=FORMAT_REMEDY
+            f"{source}: {TABLE} must be an array of tables [[{TABLE}]]",
+            remedy=FORMAT_REMEDY,
         )
     entries: list[FmeaEntry] = []
     for index, table in enumerate(tables):
@@ -87,7 +93,9 @@ def parse_catalog(text: str, source: str) -> tuple[FmeaEntry, ...]:
 def _parse_entry(table: dict[str, object], where: str) -> FmeaEntry:
     unknown = sorted(set(table) - set(FIELDS))
     if unknown:
-        raise FmeaCatalogError(f"{where}: unknown keys: {', '.join(unknown)}", remedy=FORMAT_REMEDY)
+        raise FmeaCatalogError(
+            f"{where}: unknown keys: {', '.join(unknown)}", remedy=FORMAT_REMEDY
+        )
     values: dict[str, str] = {}
     for name in FIELDS:
         value = table.get(name)

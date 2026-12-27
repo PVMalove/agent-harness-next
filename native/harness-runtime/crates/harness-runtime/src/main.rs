@@ -514,10 +514,68 @@ impl Failure {
     /// Print the report and give back the exit code of its kind.
     fn print(&self) -> ExitCode {
         match self {
-            Self::Refused(report) => report.print(EXIT_REFUSED),
-            Self::Failed(report) => report.print(EXIT_FAILED),
+            Self::Refused(report) => {
+                tracing::warn!(
+                    target: "harness.runtime.cli",
+                    event = "cli.refused",
+                    code = report.code.as_str(),
+                    detail = %report.message,
+                    "harness-runtime command refused"
+                );
+                report.print(EXIT_REFUSED)
+            }
+            Self::Failed(report) => {
+                tracing::error!(
+                    target: "harness.runtime.cli",
+                    event = "cli.failed",
+                    code = report.code.as_str(),
+                    detail = %report.message,
+                    "harness-runtime command failed"
+                );
+                report.print(EXIT_FAILED)
+            }
         }
     }
+}
+
+/// Load `logging` from `<repo>/.harness/orchestration.json`, falling back to defaults when the
+/// file is missing, unreadable, or invalid without changing command behavior or exit codes.
+fn load_logging_config(repo: &std::path::Path) -> state::orchestration_config::LoggingConfig {
+    let path = repo.join(".harness").join("orchestration.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return state::orchestration_config::LoggingConfig::default();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return state::orchestration_config::LoggingConfig::default();
+    };
+    state::orchestration_config::parse_orchestration_config(&value).map_or_else(
+        |_| state::orchestration_config::LoggingConfig::default(),
+        |cfg| cfg.logging,
+    )
+}
+
+fn cli_command_name(command: CliCommand) -> &'static str {
+    match command {
+        CliCommand::Serve => "serve",
+        CliCommand::Stop => "stop",
+        CliCommand::Restart => "restart",
+        CliCommand::Migrate => "migrate",
+        CliCommand::Init => "init",
+        CliCommand::Rollback => "rollback",
+        CliCommand::RepairImportApproval => "repair-import-approval",
+        CliCommand::CtrlBreak => "ctrl-break",
+        CliCommand::Autostart(AutostartCmd::Ensure) => "ensure",
+        CliCommand::Autostart(AutostartCmd::Release) => "release",
+    }
+}
+
+/// Initialize the global telemetry subscriber only when `<repo>/.harness` already exists, so
+/// invalid `--repo` arguments never create directories.
+fn init_telemetry(repo: &std::path::Path) -> Option<telemetry::TelemetryHandle> {
+    if !repo.join(".harness").is_dir() {
+        return None;
+    }
+    telemetry::init_global(repo, load_logging_config(repo))
 }
 
 fn serve(args: &Args) -> Result<(), Failure> {
@@ -550,10 +608,22 @@ fn serve(args: &Args) -> Result<(), Failure> {
     state::import_approval::ensure_no_pending(&state_dir)
         .and_then(|()| state::schema::upgrade_store(&state_dir))
         .map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
-    // With the instance lock held, the executions a dead runtime left are adopted or recorded
-    // lost before the first request (ADR 0022, section 2); then the periodic reconcile starts.
+    // With the instance lock held, the executions and incomplete container_launch saga_steps
+    // a dead runtime left are adopted, torn down, or recorded lost before the first request
+    // (ADR 0022, section 2; ADR 0054); then the periodic reconcile starts.
     server.supervisor().reconcile_all();
+    tracing::info!(
+        target: "harness.runtime.serve",
+        "startup reconciliation of executions and saga_steps completed"
+    );
     server.supervisor().start(Arc::clone(&stop));
+    server
+        .autopilot()
+        .maybe_start_daemon(&args.repo, Arc::clone(&stop))
+        .map_err(|err| {
+            stop.store(true, Ordering::Relaxed);
+            Failure::Refused(Report::new(err.code, err.message, err.remedy))
+        })?;
     let ready = json!({
         "status": "ready",
         "socket": server.paths().socket,
@@ -561,6 +631,8 @@ fn serve(args: &Args) -> Result<(), Failure> {
         "repo_id": server.paths().repo_id,
     });
     write_stdout_line(ready).map_err(|err| {
+        stop.store(true, Ordering::Relaxed);
+        server.autopilot().shutdown();
         Failure::Refused(Report::new(
             ErrorCode::Internal,
             format!("cannot report readiness: {err}"),
@@ -568,9 +640,10 @@ fn serve(args: &Args) -> Result<(), Failure> {
         ))
     })?;
     let served = server.serve_until(&stop);
-    // The periodic reconcile ends with the accept loop, also when a `shutdown` or the lifetime of
-    // an owned runtime ended it without the signal.
+    // The periodic reconcile and autopilot daemon end with the accept loop, also when a `shutdown`
+    // or the lifetime of an owned runtime ended it without the signal.
     stop.store(true, Ordering::Relaxed);
+    server.autopilot().shutdown();
     served.map_err(|err| {
         Failure::Failed(Report::new(
             ErrorCode::Internal,
@@ -580,9 +653,9 @@ fn serve(args: &Args) -> Result<(), Failure> {
     })?;
     #[cfg(unix)]
     if server.lifetime().is_exiting() {
-        eprintln!(
-            "harness-runtime: no owner is left and the store is idle; the runtime started by \
-             the autostart hook stops"
+        tracing::info!(
+            target: "harness.runtime.serve",
+            "no owner is left and the store is idle; the runtime started by the autostart hook stops"
         );
     }
     Ok(())
@@ -648,6 +721,11 @@ fn stop(args: &Args) -> Result<Stopped, Failure> {
         match Client::connect(&paths, &repo) {
             Ok(client) => break client,
             Err(ClientError::NotRunning(_)) if Instant::now() < deadline => {
+                tracing::debug!(
+                    target: "harness.runtime.poll.stop",
+                    event = "cli.stop_connect_poll",
+                    "waiting for runtime IPC during stop"
+                );
                 std::thread::sleep(LOCK_POLL);
             }
             Err(err) => return Err(client_failure(err)),
@@ -667,6 +745,11 @@ fn wait_until_free(paths: &RuntimePaths) -> Result<(), Failure> {
         match ipc::hold_instance_lock(paths) {
             Ok(_free) => return Ok(()),
             Err(StartError::AlreadyRunning(_)) if Instant::now() < deadline => {
+                tracing::debug!(
+                    target: "harness.runtime.poll.stop",
+                    event = "cli.stop_lock_poll",
+                    "waiting for runtime instance lock release"
+                );
                 std::thread::sleep(LOCK_POLL);
             }
             Err(StartError::AlreadyRunning(_)) => {
@@ -848,6 +931,15 @@ fn main() -> ExitCode {
             .print(EXIT_REFUSED);
         }
     };
+    let _telemetry = init_telemetry(&args.repo);
+    let correlation_id = format!("cli-{}-{}", std::process::id(), state::time::now_millis());
+    let _cli_span = tracing::info_span!(
+        target: "harness.runtime.cli",
+        "cli_command",
+        command = cli_command_name(args.command),
+        correlation_id = %correlation_id,
+    )
+    .entered();
     match args.command {
         CliCommand::Stop => {
             return stop(&args).map_or_else(|failure| failure.print(), |s| print_stopped(&s));
@@ -857,10 +949,18 @@ fn main() -> ExitCode {
                 return failure.print();
             }
         }
-        CliCommand::Migrate => return migrate(&args),
-        CliCommand::Init => return init(&args),
-        CliCommand::Rollback => return rollback(&args),
-        CliCommand::RepairImportApproval => return repair_import_approval(&args),
+        CliCommand::Migrate => {
+            return migrate(&args);
+        }
+        CliCommand::Init => {
+            return init(&args);
+        }
+        CliCommand::Rollback => {
+            return rollback(&args);
+        }
+        CliCommand::RepairImportApproval => {
+            return repair_import_approval(&args);
+        }
         CliCommand::Serve | CliCommand::CtrlBreak | CliCommand::Autostart(_) => {}
     }
     serve(&args).map_or_else(|failure| failure.print(), |()| ExitCode::SUCCESS)

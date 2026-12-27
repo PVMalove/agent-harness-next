@@ -23,7 +23,10 @@ def _skewed_text(text: str) -> int:
 def _files() -> dict[str, dict[str, object]]:
     return {
         "a.py": {"path": "a.py", "signatures": ["def run(x: int) -> str"]},
-        "docs/описание.md": {"path": "docs/описание.md", "summary": "Русский текст " * 6},
+        "docs/описание.md": {
+            "path": "docs/описание.md",
+            "summary": "Русский текст " * 6,
+        },
         "b.py": {"path": "b.py", "signatures": ["def helper() -> None"]},
         "c.py/модуль": {"path": "c.py/модуль", "signatures": ["def ещё() -> None"]},
     }

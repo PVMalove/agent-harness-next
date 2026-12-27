@@ -45,7 +45,9 @@ def _load_runtime_build() -> ModuleType:
     ]
     for path in candidates:
         if path.is_file():
-            spec = importlib.util.spec_from_file_location("_harness_runtime_build", path)
+            spec = importlib.util.spec_from_file_location(
+                "_harness_runtime_build", path
+            )
             if spec is not None and spec.loader is not None:
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
@@ -56,7 +58,9 @@ def _load_runtime_build() -> ModuleType:
 _RUNTIME_BUILD = _load_runtime_build()
 
 REASON = "runtime-autostart-failed"
-COORDINATOR = re.compile(r"""(?:^|[\s"'=(;&|])([^\s"';&|()]*\.harness/orchestration/coordinator\.py)(?=$|[\s"';&|)])""")
+COORDINATOR = re.compile(
+    r"""(?:^|[\s"'=(;&|])([^\s"';&|()]*\.harness/orchestration/coordinator\.py)(?=$|[\s"';&|)])"""
+)
 OWNER_PART = re.compile(r"[A-Za-z0-9._:-]{1,120}")
 WORKSPACE = _RUNTIME_BUILD.WORKSPACE
 BINARY: str = _RUNTIME_BUILD.BINARY
@@ -162,17 +166,25 @@ MANUAL = (
 def report(kind: str, args: List[str]) -> int:
     """Ответ hook-а по виду исхода."""
     if kind == "sandbox":
-        return _warn(f"hook исполняется в песочнице агента (SANDBOX_RUNTIME=1); {MANUAL}")
+        return _warn(
+            f"hook исполняется в песочнице агента (SANDBOX_RUNTIME=1); {MANUAL}"
+        )
     if kind == "unbuilt":
-        return _warn(f"бинарник {args[0] if args else BINARY} не собран: выполните `{BUILD}`")
+        return _warn(
+            f"бинарник {args[0] if args else BINARY} не собран: выполните `{BUILD}`"
+        )
     if kind == "missing":
-        return _warn(f"бинарник {BINARY} не найден ни в рабочем пространстве, ни в PATH; {MANUAL}")
+        return _warn(
+            f"бинарник {BINARY} не найден ни в рабочем пространстве, ни в PATH; {MANUAL}"
+        )
     if kind == "stale":
         return _warn(
             f"сборка {args[0] if args else BINARY} устарела и не запускается: выполните `{BUILD}`"
         )
     if kind == "git":
-        return _warn(f"не найден основной checkout репозитория {args[0] if args else ''}")
+        return _warn(
+            f"не найден основной checkout репозитория {args[0] if args else ''}"
+        )
     if kind == "foreign":
         return _warn(
             f"coordinator репозитория {args[0] if args else ''} не относится к основному checkout "
@@ -222,7 +234,10 @@ def main(argv: List[str]) -> int:
         return 0
     if argv[:1] == ["report"] and len(argv) >= 2:
         return report(argv[1], argv[2:])
-    print("[internal-error] runtime_autostart.py: parse | binary <main> | report <kind>", file=sys.stderr)
+    print(
+        "[internal-error] runtime_autostart.py: parse | binary <main> | report <kind>",
+        file=sys.stderr,
+    )
     return 0
 
 

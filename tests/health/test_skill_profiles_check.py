@@ -10,7 +10,9 @@ from tests.core.test_uninstall import git, harness
 
 
 def _config(repo: Path, data: object) -> None:
-    (repo / ".harness/skill-profiles.json").write_text(json.dumps(data), encoding="utf-8")
+    (repo / ".harness/skill-profiles.json").write_text(
+        json.dumps(data), encoding="utf-8"
+    )
 
 
 def _checks(repo: Path, *flags: str) -> dict[str, dict[str, object]]:
@@ -34,9 +36,13 @@ def test_a_deleted_profile_directory_is_restored_by_health_fix(tmp_path: Path) -
     repo = tmp_path / "project"
     repo.mkdir()
     git(repo, "init", "-b", "main")
-    assert harness("init", str(repo), "--capability", "engineering-suite").returncode == 0
+    assert (
+        harness("init", str(repo), "--capability", "engineering-suite").returncode == 0
+    )
     mentions = ["diagnosing-bugs", "fast-implement", "implement"]
-    _config(repo, {"profiles": {"core": {"skills": ["tdd"], "ignore_mentions": mentions}}})
+    _config(
+        repo, {"profiles": {"core": {"skills": ["tdd"], "ignore_mentions": mentions}}}
+    )
     assert harness("update", str(repo)).returncode == 0
     assert _isolation_only(_checks(repo)["files.skill_profiles"])
     shutil.rmtree(repo / ".harness/skill-profiles/core")

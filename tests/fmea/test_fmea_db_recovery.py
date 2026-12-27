@@ -21,7 +21,9 @@ def _corrupted(db: Path) -> None:
 
 
 @pytest.mark.fmea
-@pytest.mark.parametrize("break_db", [_missing, _corrupted], ids=["missing", "corrupted"])
+@pytest.mark.parametrize(
+    "break_db", [_missing, _corrupted], ids=["missing", "corrupted"]
+)
 def test_fmea_db_recovers_after_a_rebuild(
     tmp_path: Path, break_db: Callable[[Path], None]
 ) -> None:

@@ -34,7 +34,9 @@ class ChangelogStageTests(BugfixBatchBase):
     ) -> JsonObject:
         """The developer report that maps the red-test commit too: both follow the batch base."""
         base = self._batch_record(self.batch_id)["base_commit"]
-        commits = _git(self.worktree, "rev-list", "--reverse", f"{base}..{candidate}").split()
+        commits = _git(
+            self.worktree, "rev-list", "--reverse", f"{base}..{candidate}"
+        ).split()
         entry = brief["commit_plan"][0]["id"]
         mapping = [{"commit_sha": sha, "plan_entry_id": entry} for sha in commits]
         fields: JsonObject = {
@@ -42,7 +44,9 @@ class ChangelogStageTests(BugfixBatchBase):
             "dod_coverage": [{"dod_item": 1, "commits": [candidate]}],
             "divergence_justification": "the red-test commit of the diagnostician precedes the fix",
         }
-        return super()._developer_report(brief, candidate, changed, **{**fields, **overrides})
+        return super()._developer_report(
+            brief, candidate, changed, **{**fields, **overrides}
+        )
 
     def _stage(self, batch_id: str) -> str:
         return cast(str, self._batch_record(batch_id)["bugfix_stage"])
@@ -66,13 +70,17 @@ class ChangelogStageTests(BugfixBatchBase):
         return str(path)
 
     def _changelog(self, batch_id: str, entry_file: str | None) -> JsonObject:
-        return coordinator.record_changelog(self._args(batch=batch_id, entry_file=entry_file))
+        return coordinator.record_changelog(
+            self._args(batch=batch_id, entry_file=entry_file)
+        )
 
     def _changed(self, batch_id: str, candidate: str) -> list[str]:
         base = self._batch_record(batch_id)["base_commit"]
         return git_utils._changed_files_between(self.repo, base, candidate)
 
-    def test_changelog_stage_follows_the_accepted_review_and_holds_qa_back(self) -> None:
+    def test_changelog_stage_follows_the_accepted_review_and_holds_qa_back(
+        self,
+    ) -> None:
         batch_id, candidate = self._developer_accepted()
         self.assertEqual(self._stage(batch_id), "code-review")
         with self.assertRaises(CoordinatorError):
@@ -116,7 +124,9 @@ class ChangelogStageTests(BugfixBatchBase):
         self._decide(batch_id, "accept")
         self.assertEqual(self._stage(batch_id), "publish")
 
-    def test_changelog_stage_reuses_an_equal_fragment_without_a_second_commit(self) -> None:
+    def test_changelog_stage_reuses_an_equal_fragment_without_a_second_commit(
+        self,
+    ) -> None:
         batch_id, _ = self._submitted_diagnosis(RED_BODY)
         self._red_test(batch_id)
         self._decide(batch_id, "accept")
@@ -124,9 +134,13 @@ class ChangelogStageTests(BugfixBatchBase):
         self._start(brief["dispatch_id"])
         fragment = self.worktree / FRAGMENT
         fragment.parent.mkdir(parents=True, exist_ok=True)
-        fragment.write_text(f"---\nbump: patch\ncategory: Fixed\n---\n\n{ENTRY}\n", encoding="utf-8")
+        fragment.write_text(
+            f"---\nbump: patch\ncategory: Fixed\n---\n\n{ENTRY}\n", encoding="utf-8"
+        )
         candidate, changed = self._developer_commit("x")
-        self._submit(brief["dispatch_id"], self._developer_report(brief, candidate, changed))
+        self._submit(
+            brief["dispatch_id"], self._developer_report(brief, candidate, changed)
+        )
         self._decide(batch_id, "accept")
         self._assess(batch_id, candidate, changed)
         self._reported_review(batch_id, candidate)
@@ -154,9 +168,13 @@ class ChangelogStageTests(BugfixBatchBase):
         self._decide(batch_id, "accept")
         brief = self._dispatch(batch_id, "developer")["brief"]
         self._start(brief["dispatch_id"])
-        (self.worktree / "CHANGELOG.md").write_text("# Changelog\n\n- edit\n", encoding="utf-8")
+        (self.worktree / "CHANGELOG.md").write_text(
+            "# Changelog\n\n- edit\n", encoding="utf-8"
+        )
         candidate, changed = self._developer_commit("x")
-        self._submit(brief["dispatch_id"], self._developer_report(brief, candidate, changed))
+        self._submit(
+            brief["dispatch_id"], self._developer_report(brief, candidate, changed)
+        )
         self._decide(batch_id, "accept")
         self._assess(batch_id, candidate, changed)
         self._reported_review(batch_id, candidate)
@@ -175,7 +193,13 @@ class ChangelogStageTests(BugfixBatchBase):
             candidate,
             standards=(
                 "warning",
-                [{"severity": "warning", "summary": "wrong value", "evidence": "services/x.py:1"}],
+                [
+                    {
+                        "severity": "warning",
+                        "summary": "wrong value",
+                        "evidence": "services/x.py:1",
+                    }
+                ],
             ),
         )
         self._decide(batch_id, "retry", reason_category="code")
@@ -184,7 +208,9 @@ class ChangelogStageTests(BugfixBatchBase):
         self.assertEqual(batch["next_action"], "developer-retry")
         self.assertEqual(batch["bugfix_stage"], "developer")
 
-    def test_an_accepted_verification_moves_the_developer_stage_to_code_review(self) -> None:
+    def test_an_accepted_verification_moves_the_developer_stage_to_code_review(
+        self,
+    ) -> None:
         """#1603: a failed check, a developer retry that changes nothing and a
         verification-infrastructure retry end at an accepted verification of the same writer
         candidate. Its accept must move the stage on, or no code-review dispatch is possible."""
@@ -224,7 +250,9 @@ class ChangelogStageTests(BugfixBatchBase):
             ),
         )
         self._decide(batch_id, "retry", reason_category="verification-infrastructure")
-        verification = self._dispatch(batch_id, "verification", candidate=candidate)["brief"]
+        verification = self._dispatch(batch_id, "verification", candidate=candidate)[
+            "brief"
+        ]
         self._start(verification["dispatch_id"], checkout=self.worktree)
         self._submit(
             verification["dispatch_id"], self._base_report(verification, "verification")

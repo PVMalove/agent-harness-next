@@ -66,8 +66,10 @@ def preflight(repo: Path, brief: Mapping[str, object] | None) -> None:
             for field in ("approved_by", "approved_at")
         ):
             raise GeminiRefused("test_author_config_invalid")
-        if brief.get("access") != "write" or not isinstance(tools, list) or not (
-            "Agent(test-author)" in tools or "Agent" in tools
+        if (
+            brief.get("access") != "write"
+            or not isinstance(tools, list)
+            or not ("Agent(test-author)" in tools or "Agent" in tools)
         ):
             raise GeminiRefused("agent_tool_unavailable")
     problem = isolated_runner.probe(repo, readonly_tests=True)
@@ -75,9 +77,7 @@ def preflight(repo: Path, brief: Mapping[str, object] | None) -> None:
         raise GeminiRefused("isolation_unavailable")
 
 
-def _command(
-    binary: str, selection: Mapping[str, object], policy: Path
-) -> list[str]:
+def _command(binary: str, selection: Mapping[str, object], policy: Path) -> list[str]:
     return [
         binary,
         "-p",
@@ -132,14 +132,13 @@ def _patch(
     )
     if not all(isinstance(value, str) for value in (name, before, after, test_id)):
         raise GeminiRefused("test_proposal_invalid")
-    if (
-        len(before.encode("utf-8")) > LIMIT
-        or len(after.encode("utf-8")) > LIMIT
-    ):
+    if len(before.encode("utf-8")) > LIMIT or len(after.encode("utf-8")) > LIMIT:
         raise GeminiRefused("test_proposal_invalid")
     if not TEST_FILE.fullmatch(name) or {".", ".."}.intersection(name.split("/")):
         raise GeminiRefused("write_outside_test_paths")
-    if not isolated_runner.valid_test_id(test_id) or not test_id.startswith(name + "::"):
+    if not isolated_runner.valid_test_id(test_id) or not test_id.startswith(
+        name + "::"
+    ):
         raise GeminiRefused("test_id_invalid")
     path = repo / name
     settings = isolated_runner.load_settings(repo)
@@ -269,10 +268,18 @@ def main(argv: list[str] | None = None) -> int:
             brief=brief,
         )
     except GeminiRefused as exc:
-        print(json.dumps({"status": "disabled", "reason": str(exc)}, separators=(",", ":")))
+        print(
+            json.dumps(
+                {"status": "disabled", "reason": str(exc)}, separators=(",", ":")
+            )
+        )
         return 3 if args.action == "run" else 0
     except isolated_runner.Refused as exc:
-        print(json.dumps({"status": "disabled", "reason": exc.reason}, separators=(",", ":")))
+        print(
+            json.dumps(
+                {"status": "disabled", "reason": exc.reason}, separators=(",", ":")
+            )
+        )
         return 3 if args.action == "run" else 0
     except (OSError, ValueError, subprocess.TimeoutExpired):
         print('{"status":"disabled","reason":"author_unavailable"}')

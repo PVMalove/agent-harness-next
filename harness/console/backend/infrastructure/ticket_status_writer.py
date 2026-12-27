@@ -25,7 +25,9 @@ TIMEOUT_SECONDS = 30.0
 _NUMBER = re.compile(r"^#?(\d{1,9})$")
 _STATUS = re.compile(r"^status::[a-z][a-z-]{0,40}$")
 # The board reads the field name in any case, so the writer replaces the same line.
-_WORKFLOW = re.compile(r"^\*\*[ \t]*workflow[ \t]*:\*\*[^\r\n]*", re.MULTILINE | re.IGNORECASE)
+_WORKFLOW = re.compile(
+    r"^\*\*[ \t]*workflow[ \t]*:\*\*[^\r\n]*", re.MULTILINE | re.IGNORECASE
+)
 _H1 = re.compile(r"^# [^\r\n]*", re.MULTILINE)
 
 
@@ -50,8 +52,13 @@ def status_command(argv: list[str]) -> bool:
     `gh issue edit` (with `--remove-label`s) or `glab issue update` (with `--unlabel`s), and the
     state read of one issue (`gh issue view --json state`, a GET `glab api` issue path)."""
     if len(argv) < 6 or not argv[3].isdigit():
-        return argv[:2] == ["glab", "api"] and len(argv) == 3 and (
-            re.fullmatch(r"projects/[^/\s?&-][^/\s?&]*/issues/\d{1,9}", argv[2]) is not None
+        return (
+            argv[:2] == ["glab", "api"]
+            and len(argv) == 3
+            and (
+                re.fullmatch(r"projects/[^/\s?&-][^/\s?&]*/issues/\d{1,9}", argv[2])
+                is not None
+            )
         )
     head, repo_flag, rest = argv[:3], argv[4], argv[6:]
     if head == ["gh", "issue", "edit"] and repo_flag == "--repo":
@@ -59,7 +66,10 @@ def status_command(argv: list[str]) -> bool:
             rest[::2].count("--add-label") == 1
         )
     if head == ["glab", "issue", "update"] and repo_flag == "-R":
-        return _pairs(rest, {"--label": 1, "--unlabel": 0}) and rest[::2].count("--label") == 1
+        return (
+            _pairs(rest, {"--label": 1, "--unlabel": 0})
+            and rest[::2].count("--label") == 1
+        )
     if head == ["gh", "issue", "view"] and repo_flag == "--repo":
         return rest == ["--json", "state"]
     return False
@@ -76,24 +86,34 @@ class TrackerStatusWriter:
         timeout: float = TIMEOUT_SECONDS,
     ) -> None:
         self._runner, self._timeout = runner, timeout
-        self._resolve = resolve or (lambda repo: resolve_project_tracker(repo).effective)
+        self._resolve = resolve or (
+            lambda repo: resolve_project_tracker(repo).effective
+        )
 
-    def _run(self, repo: Path, argv: list[str], env: dict[str, str] | None = None) -> str:
+    def _run(
+        self, repo: Path, argv: list[str], env: dict[str, str] | None = None
+    ) -> str:
         if not status_command(argv):
             raise StatusWriteError("refused a command outside the status change")
         result = self._runner(argv, timeout=self._timeout, cwd=repo, env=env)
         if result is None:
-            raise StatusWriteError(f"{argv[0]} is not installed or did not answer in time")
+            raise StatusWriteError(
+                f"{argv[0]} is not installed or did not answer in time"
+            )
         code = getattr(result, "returncode", 1)
         out = str(getattr(result, "stdout", "") or "")
         if code != 0:
             err = str(getattr(result, "stderr", "") or "")
-            raise StatusWriteError(f"{argv[0]}: {(err or out).strip() or f'exit {code}'}")
+            raise StatusWriteError(
+                f"{argv[0]}: {(err or out).strip() or f'exit {code}'}"
+            )
         return out
 
     @staticmethod
     def _remote(tracker: ProjectTracker) -> tuple[str, str]:
-        if tracker.project is None or (tracker.type == "gitlab" and tracker.host is None):
+        if tracker.project is None or (
+            tracker.type == "gitlab" and tracker.host is None
+        ):
             raise StatusWriteError(f"the {tracker.type} project is not configured")
         host = tracker.host or "github.com"
         return host, tracker.project
@@ -116,7 +136,14 @@ class TrackerStatusWriter:
         number = self._number(ticket.ref)
         host, project = self._remote(tracker)
         if tracker.type == "gitlab":
-            argv = ["glab", "issue", "update", number, "-R", f"https://{host}/{project}"]
+            argv = [
+                "glab",
+                "issue",
+                "update",
+                number,
+                "-R",
+                f"https://{host}/{project}",
+            ]
             argv += ["--label", add]
             for label in remove:
                 argv += ["--unlabel", label]
@@ -138,7 +165,11 @@ class TrackerStatusWriter:
             if tracker.type == "gitlab":
                 out = self._run(
                     repo,
-                    ["glab", "api", f"projects/{quote(project, safe='')}/issues/{match[1]}"],
+                    [
+                        "glab",
+                        "api",
+                        f"projects/{quote(project, safe='')}/issues/{match[1]}",
+                    ],
                     {**os.environ, "GITLAB_HOST": host},
                 )
             else:
@@ -178,7 +209,9 @@ def _write_local(repo: Path, ref: str, add: str) -> None:
             text = f"{text[: title.end()]}{eol}{line}{text[title.end() :]}"
         else:
             text = f"{line}{eol}{text}"
-        handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".status-", suffix=".tmp")
+        handle, temporary = tempfile.mkstemp(
+            dir=path.parent, prefix=".status-", suffix=".tmp"
+        )
         try:
             with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
                 out.write(text)

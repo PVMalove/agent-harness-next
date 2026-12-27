@@ -728,7 +728,12 @@ class StatsErrorRemedyTests(unittest.TestCase):
     def test_rate_card_failures(self) -> None:
         for name, text, message, remedy in (
             ("bad.json", "{", "rate card is not valid JSON", "fix the rate card"),
-            ("shape.json", "[]", "rate card must be an object", "top-level models object"),
+            (
+                "shape.json",
+                "[]",
+                "rate card must be an object",
+                "top-level models object",
+            ),
         ):
             with self.subTest(name=name):
                 path = self._write(name, text)

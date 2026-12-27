@@ -17,7 +17,11 @@ from pathlib import Path
 import pytest
 
 from harness.orchestration.core.constants import DispatchState
-from harness.orchestration.ledger.lifecycle import JsonObject, LifecycleLedger, _canonical
+from harness.orchestration.ledger.lifecycle import (
+    JsonObject,
+    LifecycleLedger,
+    _canonical,
+)
 
 from .runtime_store_support import (
     BATCH_ID,
@@ -73,7 +77,9 @@ def test_a_1x_installation_refuses_the_state_after_the_cutover(tmp_path: Path) -
     assert tree(tmp_path / STATE_REL) == legacy_files
 
 
-def test_the_snapshot_is_a_state_a_1x_installation_still_validates(tmp_path: Path) -> None:
+def test_the_snapshot_is_a_state_a_1x_installation_still_validates(
+    tmp_path: Path,
+) -> None:
     build_state(tmp_path)
     report = json.loads(migrate(tmp_path).stdout)
 
@@ -85,7 +91,9 @@ def test_the_snapshot_is_a_state_a_1x_installation_still_validates(tmp_path: Pat
     manifest = load(snapshot / "snapshot-manifest.json")
     files = manifest["files"]
     assert isinstance(files, list)
-    assert {entry["path"] for entry in files if isinstance(entry, dict)} >= {"ledger.json"}
+    assert {entry["path"] for entry in files if isinstance(entry, dict)} >= {
+        "ledger.json"
+    }
 
 
 def test_a_repeated_migrate_reports_already_cut_over_and_changes_no_byte(
@@ -111,7 +119,9 @@ def test_the_cutover_records_the_approval_in_the_anchor_and_in_authority(
 ) -> None:
     build_state(tmp_path)
     approval = _approval(
-        approved_by="Rina", approved_at="2026-10-30T08:15:00+00:00", reason="release 2.0 cutover"
+        approved_by="Rina",
+        approved_at="2026-10-30T08:15:00+00:00",
+        reason="release 2.0 cutover",
     )
     expected = {
         "approved_by": "Rina",
@@ -144,7 +154,9 @@ def test_a_repeat_with_another_approval_is_already_cut_over_and_records_nothing(
 
     again = migrate(
         tmp_path,
-        approval=_approval(approved_by="Rina", reason="a second cutover of the same state"),
+        approval=_approval(
+            approved_by="Rina", reason="a second cutover of the same state"
+        ),
     )
     unapproved = migrate(tmp_path, approval=())
 
@@ -155,11 +167,15 @@ def test_a_repeat_with_another_approval_is_already_cut_over_and_records_nothing(
     assert "[malformed_request]" in unapproved.stderr
     assert load(tmp_path / STATE_REL / "AUTHORITY.json")["approved_by"] == "Malove"
     with closing(_store(tmp_path)) as store:
-        assert store.execute("SELECT * FROM audit ORDER BY seq").fetchall() == audit_before
+        assert (
+            store.execute("SELECT * FROM audit ORDER BY seq").fetchall() == audit_before
+        )
     assert tree(tmp_path / STATE_REL, skip=("runtime.db-",)) == before
 
 
-def test_a_working_dispatch_refuses_with_exit_code_2_and_a_remedy(tmp_path: Path) -> None:
+def test_a_working_dispatch_refuses_with_exit_code_2_and_a_remedy(
+    tmp_path: Path,
+) -> None:
     build_state(tmp_path, second_status=DispatchState.WORKING)
     before = tree(tmp_path / STATE_REL)
 
@@ -180,8 +196,15 @@ def _approval(**fields: str | None) -> tuple[str, ...]:
         "--approved-at": "2026-09-17T00:00:00+00:00",
         "--reason": "cut the scratch state over to the runtime store",
     }
-    values.update({f"--{name.replace('_', '-')}": value for name, value in fields.items()})
-    return tuple(word for flag, value in values.items() if value is not None for word in (flag, value))
+    values.update(
+        {f"--{name.replace('_', '-')}": value for name, value in fields.items()}
+    )
+    return tuple(
+        word
+        for flag, value in values.items()
+        if value is not None
+        for word in (flag, value)
+    )
 
 
 def _assert_refused_without_a_change(
@@ -229,7 +252,9 @@ def test_migrate_with_a_missing_blank_or_impossible_approval_field_refuses_and_c
 ) -> None:
     build_state(tmp_path)
 
-    _assert_refused_without_a_change(tmp_path, _approval(**fields), "malformed_request", named)
+    _assert_refused_without_a_change(
+        tmp_path, _approval(**fields), "malformed_request", named
+    )
 
 
 def test_migrate_approved_by_a_policy_actor_is_denied_and_changes_nothing(
@@ -300,13 +325,17 @@ def test_the_first_audit_record_carries_the_manifest_hash_of_the_legacy_audit(
         (details,) = store.execute(
             "SELECT details_json FROM audit WHERE seq = 1 AND action = 'legacy-import'"
         ).fetchone()
-        stored = store.execute("SELECT path, sha256 FROM import_manifest ORDER BY path").fetchall()
+        stored = store.execute(
+            "SELECT path, sha256 FROM import_manifest ORDER BY path"
+        ).fetchall()
         audit_files = store.execute("SELECT count(*) FROM legacy_audit").fetchone()[0]
     assert json.loads(details)["manifest_sha256"] == report["manifest_sha256"]
     assert stored == sorted(stored)
     assert audit_files == len(stored) > 0
     snapshot = tmp_path / report["snapshot"]
-    manifest = json.loads((snapshot / "import-manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (snapshot / "import-manifest.json").read_text(encoding="utf-8")
+    )
     assert [(entry["path"], entry["sha256"]) for entry in manifest["entries"]] == stored
 
 

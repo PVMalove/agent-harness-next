@@ -421,3 +421,87 @@ pub fn check_export(connection: &Connection, state: &Path, generation: &Generati
     }
     report(differences, "the parity check of the export")
 }
+
+/// Verify golden parity vectors for `.harness/orchestration.json` (`autopilot_policy` and
+/// `logging`) against `crate::orchestration_config`.
+///
+/// # Errors
+/// `Error::Invariant` lists every vector where parsing, defaults, or level resolution differed.
+pub fn check_orchestration_config_vectors(vectors: &[Value]) -> Result<()> {
+    let mut differences = Vec::new();
+    for (index, vector) in vectors.iter().enumerate() {
+        let name = vector
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("unnamed");
+        let Some(config) = vector.get("config") else {
+            differences.push(format!("vector[{index}] ({name}): missing config"));
+            continue;
+        };
+        let expect_valid = vector
+            .get("expect_valid")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        match (
+            expect_valid,
+            crate::orchestration_config::parse_orchestration_config(config),
+        ) {
+            (true, Err(problems)) => {
+                differences.push(format!(
+                    "vector[{index}] ({name}): expected valid, got error(s): {}",
+                    problems.join("; ")
+                ));
+            }
+            (false, Ok(_)) => {
+                differences.push(format!(
+                    "vector[{index}] ({name}): expected invalid, but parser accepted it"
+                ));
+            }
+            (false, Err(problems)) => {
+                if let Some(needle) = vector.get("error_contains").and_then(Value::as_str)
+                    && !problems.iter().any(|problem| problem.contains(needle))
+                {
+                    differences.push(format!(
+                        "vector[{index}] ({name}): error {problems:?} missing {needle:?}"
+                    ));
+                }
+            }
+            (true, Ok(parsed)) => {
+                if let Some(expected) = vector.get("expected_autopilot_policy") {
+                    let actual = crate::orchestration_config::autopilot_policy_to_json(
+                        &parsed.autopilot_policy,
+                    );
+                    if &actual != expected {
+                        differences.push(format!(
+                            "vector[{index}] ({name}): autopilot_policy mismatch: expected {expected}, got {actual}"
+                        ));
+                    }
+                }
+                if let Some(expected) = vector.get("expected_logging") {
+                    let actual = crate::orchestration_config::logging_to_json(&parsed.logging);
+                    if &actual != expected {
+                        differences.push(format!(
+                            "vector[{index}] ({name}): logging mismatch: expected {expected}, got {actual}"
+                        ));
+                    }
+                }
+                if let Some(checks) = vector.get("resolve_levels").and_then(Value::as_array) {
+                    for check in checks {
+                        let ctx = check
+                            .get("source_context")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let want = check.get("expected").and_then(Value::as_str).unwrap_or("");
+                        let got = parsed.logging.resolve_level(ctx).as_str();
+                        if got != want {
+                            differences.push(format!(
+                                "vector[{index}] ({name}): resolve_level({ctx:?}) expected {want:?}, got {got:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    report(differences, "orchestration config parity check")
+}

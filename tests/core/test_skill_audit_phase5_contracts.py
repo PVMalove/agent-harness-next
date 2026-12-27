@@ -12,9 +12,7 @@ from tests.core._skill_helpers import collapsed_text as _text
 ROOT = Path(__file__).resolve().parents[2]
 ENGINEERING = ROOT / "skills/first-party/engineering"
 START_PROJECT = ROOT / "global-skills/start-project"
-LABELS = (
-    "harness/project/instructions/triage-labels.md",
-)
+LABELS = ("harness/project/instructions/triage-labels.md",)
 TYPE_LABELS = (
     "type::bug",
     "type::feature",

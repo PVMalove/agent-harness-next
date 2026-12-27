@@ -36,7 +36,9 @@ class MachineStateBoundaryTests(unittest.TestCase):
         """ADR 0048: a closed batch and its dispatches are marked for deletion by state."""
         self.assertEqual(BatchState("deleting"), BatchState.DELETING)
         self.assertEqual(DispatchState("deleting"), DispatchState.DELETING)
-        restored = DispatchStatusRecord.from_dict({"state": "deleting", "dispatches": []})
+        restored = DispatchStatusRecord.from_dict(
+            {"state": "deleting", "dispatches": []}
+        )
         self.assertIs(restored.state, DispatchState.DELETING)
 
     def test_each_declared_state_round_trips_as_a_typed_value(self) -> None:
@@ -168,7 +170,11 @@ class RetryVocabularyBoundaryTests(unittest.TestCase):
         }
         # Named without their structured proof, these reach no route of their own: nothing proves a
         # code defect, so a code-review is refused a developer retry (an unproven failure).
-        unproven = {RetryReason.UNKNOWN, RetryReason.TOOLING, RetryReason.CONTEXT_PRESSURE}
+        unproven = {
+            RetryReason.UNKNOWN,
+            RetryReason.TOOLING,
+            RetryReason.CONTEXT_PRESSURE,
+        }
         for reason in RetryReason:
             with self.subTest(reason=reason):
                 if reason in unproven:

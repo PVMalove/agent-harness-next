@@ -201,11 +201,17 @@ def test_analytics_come_from_the_ledger_and_round_trip() -> None:
 
 
 def _timed(
-    batch_id: str, role: str, started: str, reported: str = "", body: JsonObject | None = None
+    batch_id: str,
+    role: str,
+    started: str,
+    reported: str = "",
+    body: JsonObject | None = None,
 ) -> StageEntry:
     dispatch = f"d-{batch_id}-{role}-{started}"
     report = (
-        ReportEntry(dispatch, batch_id, f"#{batch_id}", role, "completed", reported, body or {})
+        ReportEntry(
+            dispatch, batch_id, f"#{batch_id}", role, "completed", reported, body or {}
+        )
         if reported
         else None
     )
@@ -226,12 +232,25 @@ def test_unknown_rework_share_and_flow_efficiency_come_from_the_ledger() -> None
         batches=[
             _batch("a", "mystery", "2026-11-06T06:00:00+00:00"),
             _batch(
-                "b", "completed", "2026-11-06T00:00:00+00:00", pr="2026-11-06T10:00:00+00:00"
+                "b",
+                "completed",
+                "2026-11-06T00:00:00+00:00",
+                pr="2026-11-06T10:00:00+00:00",
             ),
         ],
         stages=[
-            _timed("b", "developer", "2026-11-06T01:00:00+00:00", "2026-11-06T03:00:00+00:00"),
-            _timed("b", "developer", "2026-11-06T04:00:00+00:00", "2026-11-06T05:00:00+00:00"),
+            _timed(
+                "b",
+                "developer",
+                "2026-11-06T01:00:00+00:00",
+                "2026-11-06T03:00:00+00:00",
+            ),
+            _timed(
+                "b",
+                "developer",
+                "2026-11-06T04:00:00+00:00",
+                "2026-11-06T05:00:00+00:00",
+            ),
             _timed("b", "qa", "2026-11-06T06:00:00+00:00", "2026-11-06T07:00:00+00:00"),
         ],
     )
@@ -239,7 +258,10 @@ def test_unknown_rework_share_and_flow_efficiency_come_from_the_ledger() -> None
     assert (kpi.unknown, kpi.batches, kpi.rework_batches) == (1, 2, 1)
     # Four worker hours out of a ten-hour cycle.
     assert kpi.flow_efficiency_pct == 40
-    assert pipeline_kpi(LedgerView(batches=view.batches[:1]), NOW).flow_efficiency_pct is None
+    assert (
+        pipeline_kpi(LedgerView(batches=view.batches[:1]), NOW).flow_efficiency_pct
+        is None
+    )
 
 
 def test_role_analytics_findings_heartbeats_and_gate_latency() -> None:
@@ -262,9 +284,18 @@ def test_role_analytics_findings_heartbeats_and_gate_latency() -> None:
     view = LedgerView(
         batches=[_batch("b", "active", "2026-11-06T00:00:00+00:00")],
         stages=[
-            _timed("b", "developer", "2026-11-06T01:00:00+00:00", "2026-11-06T02:00:00+00:00"),
             _timed(
-                "b", "code-review", "2026-11-06T02:10:00+00:00", "2026-11-06T02:40:00+00:00", review
+                "b",
+                "developer",
+                "2026-11-06T01:00:00+00:00",
+                "2026-11-06T02:00:00+00:00",
+            ),
+            _timed(
+                "b",
+                "code-review",
+                "2026-11-06T02:10:00+00:00",
+                "2026-11-06T02:40:00+00:00",
+                review,
             ),
             open_stage,
         ],
@@ -280,7 +311,10 @@ def test_role_analytics_findings_heartbeats_and_gate_latency() -> None:
     analytics = pipeline_analytics(view, NOW)
     assert analytics.flow["current_by_role"] == {"qa": 1}
     assert analytics.flow["aging_by_role"] == {"qa:m15_60": 1}
-    assert analytics.flow["stage_p50_by_role"] == {"code-review": 1800, "developer": 3600}
+    assert analytics.flow["stage_p50_by_role"] == {
+        "code-review": 1800,
+        "developer": 3600,
+    }
     assert analytics.flow["wait_p50_by_role"] == {"code-review": 600, "qa": 31800}
     assert analytics.quality["findings_by_severity"] == {"warning": 2, "info": 1}
     assert analytics.runtime["heartbeat_age_p95_seconds"] == 3 * 3600
@@ -312,17 +346,26 @@ def _evidence_view() -> LedgerView:
     report, "s1" whose run predates its own QA dispatch, "s2" whose run predates a later developer
     report, and "m" without a QA report."""
     stages = [
-        _timed("p", "developer", "2026-11-06T01:00:00+00:00", "2026-11-06T02:00:00+00:00"),
-        _timed("p", "code-review", "2026-11-06T02:10:00+00:00", "2026-11-06T02:30:00+00:00"),
+        _timed(
+            "p", "developer", "2026-11-06T01:00:00+00:00", "2026-11-06T02:00:00+00:00"
+        ),
+        _timed(
+            "p", "code-review", "2026-11-06T02:10:00+00:00", "2026-11-06T02:30:00+00:00"
+        ),
         _timed("p", "qa", "2026-11-06T03:00:00+00:00", "2026-11-06T04:00:00+00:00"),
         _timed("s1", "qa", "2026-11-06T03:00:00+00:00", "2026-11-06T04:00:00+00:00"),
         _timed("s2", "qa", "2026-11-06T03:00:00+00:00", "2026-11-06T04:00:00+00:00"),
-        _timed("s2", "developer", "2026-11-06T04:10:00+00:00", "2026-11-06T05:00:00+00:00"),
-        _timed("m", "developer", "2026-11-06T01:00:00+00:00", "2026-11-06T02:00:00+00:00"),
+        _timed(
+            "s2", "developer", "2026-11-06T04:10:00+00:00", "2026-11-06T05:00:00+00:00"
+        ),
+        _timed(
+            "m", "developer", "2026-11-06T01:00:00+00:00", "2026-11-06T02:00:00+00:00"
+        ),
     ]
     view = LedgerView(
         batches=[
-            _batch(name, "active", "2026-11-06T00:00:00+00:00") for name in ("p", "s1", "s2", "m")
+            _batch(name, "active", "2026-11-06T00:00:00+00:00")
+            for name in ("p", "s1", "s2", "m")
         ],
         stages=stages,
         qa_runs=[
@@ -337,10 +380,14 @@ def _evidence_view() -> LedgerView:
 
 def test_the_evidence_matrix_has_one_qa_run_definition_per_batch() -> None:
     rows = {row.batch_id: row for row in evidence_matrix(_evidence_view())}
-    assert rows["p"] == EvidenceRow("p", "#p", "present", "present", "present", "present")
+    assert rows["p"] == EvidenceRow(
+        "p", "#p", "present", "present", "present", "present"
+    )
     assert rows["s1"].qa_run == "stale" and rows["s1"].developer == "missing"
     assert rows["s2"].qa_run == "stale" and rows["s2"].developer == "present"
-    assert rows["m"] == EvidenceRow("m", "#m", "present", "missing", "missing", "missing")
+    assert rows["m"] == EvidenceRow(
+        "m", "#m", "present", "missing", "missing", "missing"
+    )
     assert {(row.receipt, row.publish) for row in rows.values()} == {("none", "none")}
     assert list(rows) == ["p", "s1", "s2", "m"]
 
@@ -352,9 +399,13 @@ def test_the_stale_evidence_kpi_counts_the_stale_cells_of_the_matrix() -> None:
     assert evidence_matrix(LedgerView(unavailable="none")) == ()
 
 
-def _decided(batch_id: str, reported: str, approved: str) -> tuple[StageEntry, JsonObject]:
+def _decided(
+    batch_id: str, reported: str, approved: str
+) -> tuple[StageEntry, JsonObject]:
     stage = _timed(batch_id, "qa", reported, reported)
-    return stage, {"coordinator_decisions": [{"decision": "accept", "approved_at": approved}]}
+    return stage, {
+        "coordinator_decisions": [{"decision": "accept", "approved_at": approved}]
+    }
 
 
 def test_the_gate_latency_trend_is_hourly_over_the_last_day() -> None:
@@ -366,13 +417,18 @@ def test_the_gate_latency_trend_is_hourly_over_the_last_day() -> None:
         _decided("d", "2026-11-05T10:00:00+00:00", "2026-11-05T11:00:00+00:00"),
     ]
     view = LedgerView(
-        batches=[_batch(name, "active", "2026-11-05T00:00:00+00:00") for name in "abcd"],
+        batches=[
+            _batch(name, "active", "2026-11-05T00:00:00+00:00") for name in "abcd"
+        ],
         stages=[stage for stage, _ in pairs],
         _batch_records={stage.batch_id: record for stage, record in pairs},
     )
     view.reports.extend(stage.report for stage, _ in pairs if stage.report)
     analytics = pipeline_analytics(view, NOW)
-    p50, p95 = analytics.gates["latency_p50_by_hour"], analytics.gates["latency_p95_by_hour"]
+    p50, p95 = (
+        analytics.gates["latency_p50_by_hour"],
+        analytics.gates["latency_p95_by_hour"],
+    )
     assert isinstance(p50, list) and isinstance(p95, list)
     assert len(p50) == len(p95) == 24
     assert (p50[23], p95[23]) == (600, 1800)

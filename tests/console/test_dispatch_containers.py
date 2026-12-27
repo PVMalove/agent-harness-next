@@ -71,7 +71,12 @@ def test_a_dispatch_without_an_execution_section_is_not_a_container() -> None:
 
 def test_an_external_worker_supervised_without_images_is_not_a_container() -> None:
     view = _view(
-        ("d-1", _record("developer", execution=EXECUTION), "working", "2026-11-16T10:01:00Z")
+        (
+            "d-1",
+            _record("developer", execution=EXECUTION),
+            "working",
+            "2026-11-16T10:01:00Z",
+        )
     )
     assert container_payload(view) == {"containers": [], "counts": {}}
 

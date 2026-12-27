@@ -12,7 +12,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Collection,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -105,7 +112,8 @@ class LiveSteps:
         # batch -> (its state and the states of its dispatches when counted, the counts): a
         # dispatch's count changes only with its report, so only with a state of the batch.
         self._counts: dict[
-            str, tuple[tuple[str, tuple[tuple[str, str], ...]], Mapping[str, int] | None]
+            str,
+            tuple[tuple[str, tuple[tuple[str, str], ...]], Mapping[str, int] | None],
         ] = {}
         self._settle_port = settled
         self._timing = timing

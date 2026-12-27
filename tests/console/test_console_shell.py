@@ -249,7 +249,9 @@ def test_the_shell_screens_carry_no_local_colours_top_bar_or_number_keys() -> No
         keys = [b.key if isinstance(b, Binding) else b[0] for b in own]
         assert "escape" not in keys, screen_class
 
-    screens = Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    screens = (
+        Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    )
     names = (
         "dashboard",
         "harness",
@@ -280,7 +282,9 @@ def test_the_shell_screens_carry_no_local_colours_top_bar_or_number_keys() -> No
 def test_reports_and_repo_map_leave_back_and_breakpoints_to_the_shell() -> None:
     """Esc and the narrow layout belong to the shell: these screens add neither a back key nor
     breakpoints of their own (the build confirmation is a modal, with its own cancel)."""
-    screens = Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    screens = (
+        Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    )
     for name, modals in (("reports", 0), ("repo_map", 1), ("repo_map_settings", 0)):
         source = (screens / f"{name}.py").read_text(encoding="utf-8")
         assert source.count('Binding("escape"') == modals, f"{name}: an Esc binding"
@@ -290,7 +294,9 @@ def test_reports_and_repo_map_leave_back_and_breakpoints_to_the_shell() -> None:
 
 def test_reports_and_repo_map_show_no_demo_data_from_the_mockups() -> None:
     """The mockups' sample values (ids, commits, paths, counts) are not in the screens' sources."""
-    screens = Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    screens = (
+        Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    )
     demo = (
         "85abd57e",
         "generation-1e1684b3",
@@ -308,13 +314,23 @@ def test_reports_and_repo_map_show_no_demo_data_from_the_mockups() -> None:
             assert value not in source, f"{name}: the mockup's sample {value!r}"
 
 
-def test_every_screen_that_opens_the_wizard_hands_it_the_console_server_client() -> None:
+def test_every_screen_that_opens_the_wizard_hands_it_the_console_server_client() -> (
+    None
+):
     """The wizard writes the served project through the server; only «Открыть проект» may open it
     without a client, for a project the server does not serve."""
     import ast
 
-    screens = Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
-    for name in ("dashboard", "container_route", "recovery", "repo_map_settings", "project_setup"):
+    screens = (
+        Path(__file__).resolve().parents[2] / "harness" / "console" / "tui" / "screens"
+    )
+    for name in (
+        "dashboard",
+        "container_route",
+        "recovery",
+        "repo_map_settings",
+        "project_setup",
+    ):
         tree = ast.parse((screens / f"{name}.py").read_text(encoding="utf-8"))
         calls = [
             node
@@ -371,7 +387,14 @@ def test_the_palette_offers_only_keys_maximize_screenshot_restart_and_quit() -> 
 
     textual = [
         SystemCommand(title, "", lambda: None)
-        for title in ("Theme", "Quit", "Keys", "Maximize", "Screenshot", "Language / Язык")
+        for title in (
+            "Theme",
+            "Quit",
+            "Keys",
+            "Maximize",
+            "Screenshot",
+            "Language / Язык",
+        )
     ]
     assert [command.title for command in palette_commands(textual)] == [
         "Quit",

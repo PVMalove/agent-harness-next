@@ -24,7 +24,9 @@ WORKFLOW = ROOT / ".github" / "workflows" / "verify.yml"
 ADR_0023 = "docs/adr/0023-incremental-verification.md"
 ADR_0026 = "docs/adr/0026-harness-next-consolidation.md"
 PLAYBOOK = "harness/orchestration/playbook.md"
-SKILL = "skills/first-party/engineering/to-pull-requests/references/integration-route.md"
+SKILL = (
+    "skills/first-party/engineering/to-pull-requests/references/integration-route.md"
+)
 SKILL_RU = "site/docs/skills/to-pull-requests.md"
 AMENDMENT_DATE = "2026-11-07"
 AMENDMENT = re.compile(rf"^#{{2,4}} .*Поправка.*{AMENDMENT_DATE}", re.MULTILINE)
@@ -39,16 +41,25 @@ def _text(relative: str) -> str:
 def _code_names() -> dict[str, str]:
     """The names of the policy as the code and the workflow define them."""
     flag = next(
-        field for field in contract.VERIFICATION_PLAN_POLICY_FIELDS if field.endswith("_selection")
+        field
+        for field in contract.VERIFICATION_PLAN_POLICY_FIELDS
+        if field.endswith("_selection")
     )
-    selection = next(value for value in VERIFICATION_PLAN_SELECTIONS if value.startswith("ticket"))
+    selection = next(
+        value for value in VERIFICATION_PLAN_SELECTIONS if value.startswith("ticket")
+    )
     light_jobs = re.findall(
         rf"^  ([a-z-]+{re.escape(ci_source.LIGHT_CHECK_SUFFIX)}):\s*$",
         WORKFLOW.read_text(encoding="utf-8"),
         re.MULTILINE,
     )
     reason = next(item for item in ci_source.REASONS if item.startswith("light_"))
-    return {"flag": flag, "selection": selection, "job": light_jobs[0], "reason": reason}
+    return {
+        "flag": flag,
+        "selection": selection,
+        "job": light_jobs[0],
+        "reason": reason,
+    }
 
 
 class TicketTestsPolicyDocsTest(unittest.TestCase):

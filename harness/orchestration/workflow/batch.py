@@ -1315,7 +1315,8 @@ def _mark_batch_deleting(
             return "skipped", {"batch_id": batch_id, "state": state}
         moment = utils._now()
         live = [
-            dispatch for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
+            dispatch
+            for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
         ]
         for entry in batch.get("dispatches", []):
             if not _settled(entry):
@@ -1442,7 +1443,9 @@ def _purge_one(
                     remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
                 )
             batch_record = _load_batch(root, batch_id)
-            statuses = view.collection(DispatchStatusRecord.directory, batch_id=batch_id)
+            statuses = view.collection(
+                DispatchStatusRecord.directory, batch_id=batch_id
+            )
             dispatches = view.collection(DispatchRecord.directory, batch_id=batch_id)
             for relative in sorted(statuses) + sorted(dispatches):
                 ledger.delete(records / relative, reason=PURGE_REASON)
@@ -1450,7 +1453,8 @@ def _purge_one(
             if state_view.exists(plan):
                 ledger.delete(plan, reason=PURGE_REASON)
             ledger.delete(
-                records / BatchRecord.directory / f"{batch_id}.json", reason=PURGE_REASON
+                records / BatchRecord.directory / f"{batch_id}.json",
+                reason=PURGE_REASON,
             )
             flow_execution.release_flow_pins(repo, batch_record)
     except RuntimeClientError as exc:

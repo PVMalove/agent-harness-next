@@ -85,6 +85,11 @@ async function mockSocket(page: Page) {
         send(ws, { id, type, snapshot_id: 1, text, next: text.length, done: true, ...cache });
       } else if (type === "decisions.snapshot") {
         send(ws, { id, type, snapshot: { version: 1, items: [], total: 0, unavailable: false } });
+      } else if (type === "logs.subscribe") {
+        send(ws, { id, type, kind: "state", cursor: 0, paused: false, runtime_source: "available", runtime_reason: null });
+        send(ws, { id, type, kind: "entries", cursor: 0, dropped: 0, entries: [] });
+      } else if (type === "logs.pause" || type === "logs.resume") {
+        send(ws, { id, type, paused: type === "logs.pause" });
       } else if (type === "job.catalog") {
         send(ws, { id, type, ...(request.section === "recovery" ? RECOVERY_CATALOG : { commands: [], cancel_reason: "" }) });
       } else if (type === "job.list") {

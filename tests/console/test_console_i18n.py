@@ -365,10 +365,30 @@ def test_state_labels_cover_the_ledger_and_screen_states_in_both_languages() -> 
     from harness.console.kernel.i18n_strings import STATE_LABELS
 
     for state in (
-        "abandoned", "active", "approved", "awaiting_approval", "awaiting-approval", "blocked",
-        "cancelled", "completed", "current", "dispatched", "fail", "failed", "missing", "ok",
-        "outdated", "pass", "pending", "published", "reported", "running", "skipped", "unknown",
-        "warn", "working",
+        "abandoned",
+        "active",
+        "approved",
+        "awaiting_approval",
+        "awaiting-approval",
+        "blocked",
+        "cancelled",
+        "completed",
+        "current",
+        "dispatched",
+        "fail",
+        "failed",
+        "missing",
+        "ok",
+        "outdated",
+        "pass",
+        "pending",
+        "published",
+        "reported",
+        "running",
+        "skipped",
+        "unknown",
+        "warn",
+        "working",
     ):
         ru, en = STATE_LABELS[state]
         assert any("а" <= char <= "я" for char in ru.lower()), state
@@ -389,5 +409,9 @@ def test_the_web_catalog_ships_check_titles_and_state_labels() -> None:
     from harness.console.kernel.i18n_strings import STATE_LABELS
 
     shipped = json.loads(web_catalog.render())
-    assert shipped["titles"] == {key: {"ru": ru, "en": en} for key, (ru, en) in TITLES.items()}
-    assert shipped["states"] == {key: {"ru": ru, "en": en} for key, (ru, en) in STATE_LABELS.items()}
+    assert shipped["titles"] == {
+        key: {"ru": ru, "en": en} for key, (ru, en) in TITLES.items()
+    }
+    assert shipped["states"] == {
+        key: {"ru": ru, "en": en} for key, (ru, en) in STATE_LABELS.items()
+    }

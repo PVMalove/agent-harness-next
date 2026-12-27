@@ -652,7 +652,10 @@ class RecoveryTests(unittest.TestCase):
         refusals: dict[str, Callable[[], object]] = {
             "resume-stop --restart": lambda: coordinator.resume_stopped_batch(
                 self._args(
-                    batch=batch["batch_id"], restart=True, note="restart", **self._approval()
+                    batch=batch["batch_id"],
+                    restart=True,
+                    note="restart",
+                    **self._approval(),
                 )
             ),
             "resume-stop": lambda: coordinator.resume_stopped_batch(
@@ -660,7 +663,10 @@ class RecoveryTests(unittest.TestCase):
             ),
             "rewind": lambda: coordinator.rewind_batch(
                 self._args(
-                    batch=batch["batch_id"], to="developer", note="rewind", **self._approval()
+                    batch=batch["batch_id"],
+                    to="developer",
+                    note="rewind",
+                    **self._approval(),
                 )
             ),
             "dispatch cancel": lambda: coordinator.cancel_dispatch(
@@ -1279,7 +1285,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self._skill_session(brief["dispatch_id"]).exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
-    def test_a_skill_session_without_the_installed_adapter_refuses_the_cancel(self) -> None:
+    def test_a_skill_session_without_the_installed_adapter_refuses_the_cancel(
+        self,
+    ) -> None:
         self._track_discovery_links()
         batch = self._create_batch()
         self._accepted_architect(batch["batch_id"])
@@ -1304,7 +1312,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self._discovery_links(), switched)
 
     @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
-    def test_resume_stop_restores_the_skill_session_links_of_a_crashed_adapter(self) -> None:
+    def test_resume_stop_restores_the_skill_session_links_of_a_crashed_adapter(
+        self,
+    ) -> None:
         self._track_discovery_links()
         batch, old = self._failed_launch()
         before = self._discovery_links()
@@ -1355,7 +1365,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self._skill_session(brief["dispatch_id"]).exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
-    def test_recovery_of_a_live_worker_refuses_and_leaves_its_skill_session(self) -> None:
+    def test_recovery_of_a_live_worker_refuses_and_leaves_its_skill_session(
+        self,
+    ) -> None:
         self._track_discovery_links()
         batch = self._create_batch()
         brief = self._dispatch(batch["batch_id"], "architect")["brief"]
@@ -1389,7 +1401,9 @@ class RecoveryTests(unittest.TestCase):
         """A target project's shape on master: tracked discovery links and one installed skill."""
         skill = self.repo / ".harness/skills/alpha/SKILL.md"
         skill.parent.mkdir(parents=True)
-        skill.write_text("---\nname: alpha\ndescription: Alpha.\n---\n", encoding="utf-8")
+        skill.write_text(
+            "---\nname: alpha\ndescription: Alpha.\n---\n", encoding="utf-8"
+        )
         for relative in skill_session.DISCOVERY_LINKS:
             link = self.repo / relative
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -1777,7 +1791,9 @@ class RecoveryTests(unittest.TestCase):
     def _ledger_bytes(self) -> dict[str, bytes]:
         # SQLite WAL and shared-memory bytes can change during reads. Compare the actual
         # records and artifacts instead, keeping the 1.x file-ledger check byte-for-byte.
-        root = self._store_records() if self._store_records is not None else self.state_dir
+        root = (
+            self._store_records() if self._store_records is not None else self.state_dir
+        )
         return {
             str(p.relative_to(root)): p.read_bytes()
             for p in root.rglob("*")
@@ -2857,9 +2873,7 @@ class RecoveryTests(unittest.TestCase):
         )
         self._accepted_architect(batch_id)
         self._blocked_developer(batch_id)
-        self._decide(
-            batch_id, "retry", reason_category="verification-infrastructure"
-        )
+        self._decide(batch_id, "retry", reason_category="verification-infrastructure")
         self.assertTrue(coordinator.validate_ledger(self._args())["valid"])
         coordinator.rewind_batch(
             self._args(
@@ -3266,7 +3280,9 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), content, path.name)
         self.assertTrue(coordinator.validate_ledger(self._args())["valid"])
 
-    def _registered_candidate_after_verification(self, batch_id: str) -> tuple[str, list[str]]:
+    def _registered_candidate_after_verification(
+        self, batch_id: str
+    ) -> tuple[str, list[str]]:
         """A blocked developer candidate retried as verification-infrastructure, then verified,
         accepted and risk-assessed: the registered candidate carries an active risk assessment."""
         self._accepted_architect(batch_id)

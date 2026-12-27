@@ -33,7 +33,13 @@ def test_the_diagnostician_contract_names_both_routes_and_every_report_field() -
 
     assert "`rca::done`" in manifest
     assert "`/diagnosing-bugs`" in manifest
-    for field in ("`red_test", "`root_cause", "`commit_plan`", "`context_seeds`", "`test_paths`"):
+    for field in (
+        "`red_test",
+        "`root_cause",
+        "`commit_plan`",
+        "`context_seeds`",
+        "`test_paths`",
+    ):
         assert field in manifest, field
 
 
@@ -42,7 +48,12 @@ def test_the_documents_describe_the_bugfix_exception_to_the_architect_rule() -> 
         "playbook": _text(ROOT / "harness" / "orchestration" / "playbook.md"),
         "architect": _text(ROLES / "architect.md"),
         "skill": _text(
-            ROOT / "skills" / "first-party" / "engineering" / "diagnosing-bugs" / "SKILL.md"
+            ROOT
+            / "skills"
+            / "first-party"
+            / "engineering"
+            / "diagnosing-bugs"
+            / "SKILL.md"
         ),
     }
 

@@ -28,7 +28,10 @@ def _release_module() -> ModuleType:
         order = (
             (Path(".harness/release/__init__.py"), Path("harness/release/__init__.py"))
             if rel_parts and rel_parts[0] == ".harness"
-            else (Path("harness/release/__init__.py"), Path(".harness/release/__init__.py"))
+            else (
+                Path("harness/release/__init__.py"),
+                Path(".harness/release/__init__.py"),
+            )
         )
         for relative in order:
             path = parent / relative
@@ -38,7 +41,10 @@ def _release_module() -> ModuleType:
             repo_root = harness_root.parent
             if str(repo_root) not in sys.path:
                 sys.path.insert(0, str(repo_root))
-            if harness_root.name != "harness" or not (harness_root / "__init__.py").is_file():
+            if (
+                harness_root.name != "harness"
+                or not (harness_root / "__init__.py").is_file()
+            ):
                 spec = importlib.machinery.ModuleSpec("harness", None, is_package=True)
                 spec.submodule_search_locations = [str(harness_root)]
                 sys.modules["harness"] = importlib.util.module_from_spec(spec)
@@ -56,10 +62,14 @@ def _plan(release: ModuleType, repo: Path) -> tuple[dict[str, object], object]:
     resolution = release.resolve_version_files(repo, config)
     found = release.read_fragments(repo / config.fragments_dir)
     if not found:
-        raise release.NoFragmentsError(f"{config.fragments_dir}: no changelog fragments; nothing to release")
+        raise release.NoFragmentsError(
+            f"{config.fragments_dir}: no changelog fragments; nothing to release"
+        )
     plan = {
         "current": resolution.version,
-        "version": release.next_version(resolution.version, (fragment.bump for _, fragment in found)),
+        "version": release.next_version(
+            resolution.version, (fragment.bump for _, fragment in found)
+        ),
         "version_files": list(resolution.files),
         "changelog": config.changelog,
         "fragments": [
@@ -76,7 +86,9 @@ def _plan(release: ModuleType, repo: Path) -> tuple[dict[str, object], object]:
     return plan, config
 
 
-def _apply(release: ModuleType, repo: Path, version: str, date: datetime.date) -> dict[str, object]:
+def _apply(
+    release: ModuleType, repo: Path, version: str, date: datetime.date
+) -> dict[str, object]:
     plan, config = _plan(release, repo)
     if plan["version"] != version:
         raise release.ReleaseError(
@@ -108,15 +120,21 @@ def _date(value: str) -> datetime.date:
     try:
         return datetime.date.fromisoformat(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"invalid date {value!r}; expected YYYY-MM-DD") from exc
+        raise argparse.ArgumentTypeError(
+            f"invalid date {value!r}; expected YYYY-MM-DD"
+        ) from exc
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    plan_parser = commands.add_parser("plan", help="print the computed version and fragments")
+    plan_parser = commands.add_parser(
+        "plan", help="print the computed version and fragments"
+    )
     plan_parser.add_argument("--repo", type=Path, required=True)
-    apply_parser = commands.add_parser("apply", help="assemble the section and bump version files")
+    apply_parser = commands.add_parser(
+        "apply", help="assemble the section and bump version files"
+    )
     apply_parser.add_argument("--repo", type=Path, required=True)
     apply_parser.add_argument("--version", required=True)
     apply_parser.add_argument("--date", type=_date, default=None)
@@ -128,7 +146,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             result, _ = _plan(release, repo)
         else:
-            result = _apply(release, repo, args.version, args.date or datetime.date.today())
+            result = _apply(
+                release, repo, args.version, args.date or datetime.date.today()
+            )
     except ValueError as exc:
         print(f"release_cut: {exc}", file=sys.stderr)
         return 1

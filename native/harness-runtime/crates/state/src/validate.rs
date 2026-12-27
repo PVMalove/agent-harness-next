@@ -419,3 +419,22 @@ pub fn validate(state: &Path, full: bool) -> Result<Value, ErrorBody> {
         "warnings": warnings,
     }))
 }
+
+/// Validate a parsed `.harness/orchestration.json` document against the mirrored contract
+/// without touching `policy.rs` (`ledger validate`) or SQLite.
+///
+/// # Errors
+/// Returns `invariant_violation` listing every rejected field and expected type or value.
+pub fn validate_orchestration_config(
+    value: &Value,
+) -> Result<crate::orchestration_config::OrchestrationConfig, ErrorBody> {
+    crate::orchestration_config::parse_orchestration_config(value).map_err(|problems| {
+        ErrorBody::new(
+            ErrorCode::InvariantViolation,
+            FailureDomain::Tooling,
+            false,
+            problems.join("; "),
+            "fix the invalid fields in .harness/orchestration.json",
+        )
+    })
+}

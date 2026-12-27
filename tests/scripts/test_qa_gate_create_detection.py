@@ -17,7 +17,9 @@ HOOKS = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks"
 
 @pytest.fixture(scope="module")
 def pr_commands() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("pr_commands_1321", HOOKS / "pr_commands.py")
+    spec = importlib.util.spec_from_file_location(
+        "pr_commands_1321", HOOKS / "pr_commands.py"
+    )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # its dataclasses resolve their module by name
@@ -47,7 +49,7 @@ CREATES = [
     # A quoted heredoc body ends at its delimiter even after a `\` line: the next line runs.
     "cat <<'EOF'\nx\\\nEOF\ngh pr create --head feature/x --fill\nEOF",
     # Outside the strict subset (`$`, a group): decided as before the parse.
-    "echo \"$X\" && gh pr create --fill",
+    'echo "$X" && gh pr create --fill',
     # An unclosed quote leaves the text unparsed: fail closed.
     "echo 'unclosed && gh pr create --fill",
 ]
@@ -68,12 +70,16 @@ DATA = [
 
 
 @pytest.mark.parametrize("command", CREATES)
-def test_a_command_that_creates_a_pr_is_gated(pr_commands: ModuleType, command: str) -> None:
+def test_a_command_that_creates_a_pr_is_gated(
+    pr_commands: ModuleType, command: str
+) -> None:
     assert pr_commands.creates_pr(command) is True
 
 
 @pytest.mark.parametrize("command", DATA)
-def test_create_text_as_data_is_not_gated(pr_commands: ModuleType, command: str) -> None:
+def test_create_text_as_data_is_not_gated(
+    pr_commands: ModuleType, command: str
+) -> None:
     assert pr_commands.creates_pr(command) is False
 
 
@@ -90,8 +96,18 @@ def _require(project: Path, command: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_the_hook_passes_data_and_blocks_a_create_without_a_qa_pass(tmp_path: Path) -> None:
-    git = ["git", "-C", str(tmp_path), "-c", "user.email=t@example.invalid", "-c", "user.name=t"]
+def test_the_hook_passes_data_and_blocks_a_create_without_a_qa_pass(
+    tmp_path: Path,
+) -> None:
+    git = [
+        "git",
+        "-C",
+        str(tmp_path),
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "user.name=t",
+    ]
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
 

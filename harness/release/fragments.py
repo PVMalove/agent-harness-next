@@ -15,7 +15,15 @@ from pathlib import Path
 from .versions import SEMVER_PATTERN, ReleaseError
 
 BUMPS = ("patch", "minor", "major")
-CATEGORIES = ("Breaking Changes", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+CATEGORIES = (
+    "Breaking Changes",
+    "Added",
+    "Changed",
+    "Deprecated",
+    "Removed",
+    "Fixed",
+    "Security",
+)
 FRAGMENT_NAME = re.compile(r"([1-9][0-9]*)\.md")
 README = "README.md"
 _FIELD = re.compile(r"(bump|category): (.+)")
@@ -51,15 +59,21 @@ def parse_fragment(text: str, name: str) -> Fragment:
     issue = _issue(name)
     lines = text.splitlines()
     if len(lines) < 4 or lines[0] != "---" or lines[3] != "---":
-        raise FragmentError(f"{name}: front-matter must be '---', bump, category, '---'")
+        raise FragmentError(
+            f"{name}: front-matter must be '---', bump, category, '---'"
+        )
     fields: dict[str, str] = {}
     for line in lines[1:3]:
         match = _FIELD.fullmatch(line)
         if not match or match.group(1) in fields:
-            raise FragmentError(f"{name}: front-matter must hold exactly 'bump: ' and 'category: '")
+            raise FragmentError(
+                f"{name}: front-matter must hold exactly 'bump: ' and 'category: '"
+            )
         fields[match.group(1)] = match.group(2).strip()
     if fields["bump"] not in BUMPS:
-        raise FragmentError(f"{name}: unknown bump {fields['bump']!r}; expected one of {', '.join(BUMPS)}")
+        raise FragmentError(
+            f"{name}: unknown bump {fields['bump']!r}; expected one of {', '.join(BUMPS)}"
+        )
     if fields["category"] not in CATEGORIES:
         raise FragmentError(
             f"{name}: unknown category {fields['category']!r}; expected one of {', '.join(CATEGORIES)}"
@@ -69,7 +83,9 @@ def parse_fragment(text: str, name: str) -> Fragment:
         raise FragmentError(f"{name}: fragment text is empty")
     if not body.startswith("- "):
         raise FragmentError(f"{name}: fragment text must start with a '- ' list entry")
-    return Fragment(issue=issue, bump=fields["bump"], category=fields["category"], text=body)
+    return Fragment(
+        issue=issue, bump=fields["bump"], category=fields["category"], text=body
+    )
 
 
 def validate_fragment(path: Path) -> Fragment:
@@ -81,7 +97,9 @@ def validate_fragment(path: Path) -> Fragment:
     return parse_fragment(text, path.name)
 
 
-def write_fragment(directory: Path, issue: int, bump: str, category: str, text: str) -> Path:
+def write_fragment(
+    directory: Path, issue: int, bump: str, category: str, text: str
+) -> Path:
     """Write `directory/<issue>.md`, replacing an existing fragment of the same issue."""
     name = f"{issue}.md"
     rendered = f"---\nbump: {bump}\ncategory: {category}\n---\n\n{text.strip()}\n"
@@ -108,7 +126,9 @@ def next_version(current: str, bumps: Iterable[str]) -> str:
     """Raise `current` by the highest level in `bumps`."""
     match = SEMVER_PATTERN.fullmatch(current)
     if not match or match.group(4) is not None or match.group(5) is not None:
-        raise ReleaseError(f"version {current!r} must be X.Y.Z without pre-release or build")
+        raise ReleaseError(
+            f"version {current!r} must be X.Y.Z without pre-release or build"
+        )
     levels = list(bumps)
     if not levels:
         raise ReleaseError("no bump levels to apply")

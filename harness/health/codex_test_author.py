@@ -18,7 +18,9 @@ LIMIT = 128 * 1024
 TEST_FILE = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+")
 RESPONSE_SCHEMA = {
     "type": "object",
-    "properties": {key: {"type": "string"} for key in ("path", "before", "after", "test_id")},
+    "properties": {
+        key: {"type": "string"} for key in ("path", "before", "after", "test_id")
+    },
     "required": ["path", "before", "after", "test_id"],
     "additionalProperties": False,
 }
@@ -33,7 +35,11 @@ def preflight(repo: Path, brief: Mapping[str, object] | None) -> None:
         raise CodexRefused("runtime_unavailable")
     root = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
-        cwd=repo, capture_output=True, text=True, timeout=10, check=False,
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
     )
     if root.returncode or Path(root.stdout.strip()).resolve() != repo:
         raise CodexRefused("checkout_mismatch")
@@ -48,8 +54,10 @@ def preflight(repo: Path, brief: Mapping[str, object] | None) -> None:
             for field in ("approved_by", "approved_at")
         ):
             raise CodexRefused("test_author_config_invalid")
-        if brief.get("access") != "write" or not isinstance(tools, list) or not (
-            "Agent(test-author)" in tools or "Agent" in tools
+        if (
+            brief.get("access") != "write"
+            or not isinstance(tools, list)
+            or not ("Agent(test-author)" in tools or "Agent" in tools)
         ):
             raise CodexRefused("agent_tool_unavailable")
     problem = isolated_runner.probe(repo, readonly_tests=True)
@@ -61,32 +69,67 @@ def _command(
     binary: str, selection: Mapping[str, object], schema: Path, response: Path
 ) -> list[str]:
     return [
-        binary, "--ask-for-approval", "never", "exec",
-        "--strict-config", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+        binary,
+        "--ask-for-approval",
+        "never",
+        "exec",
+        "--strict-config",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--ephemeral",
         "--skip-git-repo-check",
-        "--disable", "shell_tool", "--disable", "hooks", "--disable", "multi_agent",
-        "--disable", "apps", "--disable", "plugins",
-        "-c", 'web_search="disabled"', "-c", "mcp_servers={}",
-        "-c", 'default_permissions="test-author"',
-        "-c", 'permissions.test-author.filesystem={":minimal"="read",":workspace_roots"="read"}',
-        "-c", 'shell_environment_policy.inherit="none"',
-        "--model", str(selection["model"]),
-        "-c", f'model_reasoning_effort="{selection["effort"]}"',
-        "--output-schema", str(schema),
-        "--output-last-message", str(response),
+        "--disable",
+        "shell_tool",
+        "--disable",
+        "hooks",
+        "--disable",
+        "multi_agent",
+        "--disable",
+        "apps",
+        "--disable",
+        "plugins",
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        "mcp_servers={}",
+        "-c",
+        'default_permissions="test-author"',
+        "-c",
+        'permissions.test-author.filesystem={":minimal"="read",":workspace_roots"="read"}',
+        "-c",
+        'shell_environment_policy.inherit="none"',
+        "--model",
+        str(selection["model"]),
+        "-c",
+        f'model_reasoning_effort="{selection["effort"]}"',
+        "--output-schema",
+        str(schema),
+        "--output-last-message",
+        str(response),
         "-",
     ]
 
 
-def _patch(repo: Path, response: object, brief: Mapping[str, object] | None) -> tuple[str, str]:
-    if not isinstance(response, dict) or set(response) != {"path", "before", "after", "test_id"}:
+def _patch(
+    repo: Path, response: object, brief: Mapping[str, object] | None
+) -> tuple[str, str]:
+    if not isinstance(response, dict) or set(response) != {
+        "path",
+        "before",
+        "after",
+        "test_id",
+    }:
         raise CodexRefused("test_proposal_invalid")
-    name, before, after, test_id = (response[key] for key in ("path", "before", "after", "test_id"))
+    name, before, after, test_id = (
+        response[key] for key in ("path", "before", "after", "test_id")
+    )
     if not all(isinstance(value, str) for value in (name, before, after, test_id)):
         raise CodexRefused("test_proposal_invalid")
     if not TEST_FILE.fullmatch(name) or {".", ".."}.intersection(name.split("/")):
         raise CodexRefused("write_outside_test_paths")
-    if not isolated_runner.valid_test_id(test_id) or not test_id.startswith(name + "::"):
+    if not isolated_runner.valid_test_id(test_id) or not test_id.startswith(
+        name + "::"
+    ):
         raise CodexRefused("test_id_invalid")
     path = repo / name
     settings = isolated_runner.load_settings(repo)
@@ -104,10 +147,18 @@ def _patch(repo: Path, response: object, brief: Mapping[str, object] | None) -> 
             not string_list(allowed) or not paths_inside([name], allowed)
         ):
             raise CodexRefused("write_outside_test_paths")
-    if not after.endswith("\n") or (before and not before.endswith("\n")) or before == after:
+    if (
+        not after.endswith("\n")
+        or (before and not before.endswith("\n"))
+        or before == after
+    ):
         raise CodexRefused("test_proposal_invalid")
     exists = path.exists()
-    actual = path.read_bytes() if exists and path.is_file() and path.stat().st_size <= LIMIT else None
+    actual = (
+        path.read_bytes()
+        if exists and path.is_file() and path.stat().st_size <= LIMIT
+        else None
+    )
     if (exists and actual != before.encode("utf-8")) or (not exists and before):
         raise CodexRefused("test_proposal_stale")
     patch = "".join(
@@ -132,7 +183,9 @@ def run(
 ) -> int:
     # Keep the scratch outside a project-local TMPDIR; Windows has no /tmp.
     scratch_root = None if os.name == "nt" else "/tmp"
-    with tempfile.TemporaryDirectory(prefix="harness-codex-author-", dir=scratch_root) as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="harness-codex-author-", dir=scratch_root
+    ) as directory:
         scratch = Path(directory)
         schema = scratch / "schema.json"
         response = scratch / "answer.json"
@@ -145,8 +198,12 @@ def run(
                 "(empty for a new file), the complete updated text, and one pytest node ID. "
                 "Use a final newline in the updated text.\n\n" + prompt
             ),
-            cwd=scratch, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=240, check=False,
+            cwd=scratch,
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=240,
+            check=False,
         )
         if result.returncode or not response.is_file() or response.is_symlink():
             raise CodexRefused("author_unavailable")
@@ -160,9 +217,14 @@ def run(
             raise CodexRefused("test_proposal_invalid") from None
     patch, test_id = _patch(repo, answer, brief)
     applied = subprocess.run(
-        ["git", "apply", "--no-index", "-"], input=patch,
-        cwd=repo, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        timeout=10, check=False,
+        ["git", "apply", "--no-index", "-"],
+        input=patch,
+        cwd=repo,
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+        check=False,
     )
     if applied.returncode:
         raise CodexRefused("test_proposal_stale")

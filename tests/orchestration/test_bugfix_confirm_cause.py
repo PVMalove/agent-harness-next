@@ -17,7 +17,9 @@ CAUSE = "The parser drops the last line."
 
 
 class ConfirmCauseTests(BugfixBatchBase):
-    def _rca_file(self, root_cause: str = CAUSE, labels: list[str] | None = None) -> str:
+    def _rca_file(
+        self, root_cause: str = CAUSE, labels: list[str] | None = None
+    ) -> str:
         path = Path(self.tmp) / "ticket-rca.json"
         path.write_text(
             json.dumps(
@@ -61,7 +63,9 @@ class ConfirmCauseTests(BugfixBatchBase):
         self.assertIsInstance(stop, dict)
         return cast(JsonObject, stop)
 
-    def test_confirm_cause_auto_accepts_a_root_cause_equal_to_the_ticket_rca(self) -> None:
+    def test_confirm_cause_auto_accepts_a_root_cause_equal_to_the_ticket_rca(
+        self,
+    ) -> None:
         self._patch_config(approval_policy="auto")
         batch_id = self._red_diagnosis()
 
@@ -120,7 +124,6 @@ class ConfirmCauseTests(BugfixBatchBase):
         decision = self._batch_record(batch_id)["dispatches"][-1]["decision"]
         self.assertEqual(decision["cause_confirmation"]["mode"], "human")
         self.assertIsNone(decision["cause_confirmation"]["rca_match"])
-
 
     def test_confirm_cause_auto_retries_the_diagnosis_of_a_green_red_test(self) -> None:
         self._patch_config(approval_policy="auto")

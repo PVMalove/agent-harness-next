@@ -48,7 +48,9 @@ class CleanupTests(unittest.TestCase):
         git(self.repo, "add", ".gitignore")
         git(self.repo, "commit", "-m", "test: initial fixture")
 
-    def test_soft_keeps_pending_worker_report_but_can_remove_recorded_staging(self) -> None:
+    def test_soft_keeps_pending_worker_report_but_can_remove_recorded_staging(
+        self,
+    ) -> None:
         root = self.repo / ".harness"
         inbox = root / ".sandboxes" / "scratch" / "inbox"
         inbox.mkdir(parents=True)
@@ -416,7 +418,15 @@ class CleanupTests(unittest.TestCase):
         """Проверить, что при недоступном runtime превью и факты worktree называют runtime."""
         self._add_origin()
         tree = self._worktrees_dir() / "issue-4-four"
-        git(self.repo, "worktree", "add", "-b", "feature/issue-4-four", str(tree), "HEAD")
+        git(
+            self.repo,
+            "worktree",
+            "add",
+            "-b",
+            "feature/issue-4-four",
+            str(tree),
+            "HEAD",
+        )
         state = self.repo / ".harness" / "orchestration" / "state"
         state.mkdir(parents=True, exist_ok=True)
         (state / "ledger.json").write_text(
@@ -483,7 +493,9 @@ class CleanupTests(unittest.TestCase):
         git(self.repo, "push", "-u", "origin", branch)
         return tree
 
-    def test_hard_removes_a_clean_pushed_worktree_of_the_agent_application(self) -> None:
+    def test_hard_removes_a_clean_pushed_worktree_of_the_agent_application(
+        self,
+    ) -> None:
         """Проверить, что hard cleanup удаляет worktree из `.claude/worktrees` и его ветку."""
         self._add_origin()
         branch = "feature/issue-5-five"
@@ -527,7 +539,9 @@ class CleanupTests(unittest.TestCase):
 
     def test_hard_keeps_an_empty_directory_that_a_live_sandbox_mounts(self) -> None:
         """Каталог, занятый точкой монтирования живой сессии, остаётся с причиной."""
-        mounted = self.repo / ".harness" / ".sandboxes" / "worktrees" / "issue-9-mounted"
+        mounted = (
+            self.repo / ".harness" / ".sandboxes" / "worktrees" / "issue-9-mounted"
+        )
         mounted.mkdir(parents=True)
         real_ismount = os.path.ismount
         with mock.patch(
@@ -563,7 +577,15 @@ class CleanupTests(unittest.TestCase):
     def _store_worktree(self) -> Path:
         """Создать worktree в репозитории, где authority — runtime store."""
         tree = self._worktrees_dir() / "issue-7-seven"
-        git(self.repo, "worktree", "add", "-b", "feature/issue-7-seven", str(tree), "HEAD")
+        git(
+            self.repo,
+            "worktree",
+            "add",
+            "-b",
+            "feature/issue-7-seven",
+            str(tree),
+            "HEAD",
+        )
         state = self.repo / ".harness" / "orchestration" / "state"
         state.mkdir(parents=True, exist_ok=True)
         (state / "ledger.json").write_text(
@@ -577,9 +599,7 @@ class CleanupTests(unittest.TestCase):
         """Проверить, что при runtime store удаление идёт через `worktree.remove`, а не через git."""
         tree = self._store_worktree()
         with mock.patch("harness.cleanup.RuntimeClient") as client:
-            cleanup._remove_registered_worktree(
-                self.repo, self.repo / ".harness", tree
-            )
+            cleanup._remove_registered_worktree(self.repo, self.repo / ".harness", tree)
         call = client.return_value.call.call_args
         self.assertEqual(call.args, ("worktree.remove",))
         self.assertEqual(call.kwargs["payload"], {"path": str(tree)})
@@ -594,7 +614,9 @@ class CleanupTests(unittest.TestCase):
         for code in ("unknown_operation", "protocol_unsupported"):
             with self.subTest(code=code):
                 if not tree.exists():
-                    git(self.repo, "worktree", "add", str(tree), "feature/issue-7-seven")
+                    git(
+                        self.repo, "worktree", "add", str(tree), "feature/issue-7-seven"
+                    )
                 with mock.patch("harness.cleanup.RuntimeClient") as client:
                     client.return_value.call.side_effect = RuntimeClientError(
                         code, "old runtime", remedy="update", domain="tooling"

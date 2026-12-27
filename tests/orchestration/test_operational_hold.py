@@ -117,12 +117,16 @@ def test_a_released_record_keeps_no_hold() -> None:
         _record(batch_id="batch-other"),
         _record(state="suspended"),
         _record(failure=None),
-        _record(failure={"code": "integrity-failure", "step": "hold:parked", "message": "x"}),
+        _record(
+            failure={"code": "integrity-failure", "step": "hold:parked", "message": "x"}
+        ),
         _record(failure={"code": "integrity-failure", "step": "hold:unknown-value"}),
         {"contract": operational_hold.HOLD_CONTRACT, "batch_id": BATCH},
     ],
 )
-def test_a_record_outside_the_contract_is_an_unreadable_hold(record: JsonObject) -> None:
+def test_a_record_outside_the_contract_is_an_unreadable_hold(
+    record: JsonObject,
+) -> None:
     with pytest.raises(operational_hold.UnreadableHold):
         operational_hold.of_record(BATCH, record, 1)
 
@@ -136,14 +140,23 @@ def test_the_hold_refusal_keeps_its_code_step_and_remedy() -> None:
     assert isinstance(error, CoordinatorError)
     assert error.code == "integrity-failure"
     assert error.step == "hold:unknown-value"
-    assert error.diagnostics == {"batch_id": BATCH, "reason": "unknown-value", "revision": 4}
+    assert error.diagnostics == {
+        "batch_id": BATCH,
+        "reason": "unknown-value",
+        "revision": 4,
+    }
     assert f"batch {BATCH} is held (unknown-value)" in error.message
     assert "recovery resume" in error.remedy
 
 
 def test_an_unreadable_hold_is_not_releasable_and_names_no_resume() -> None:
     held = operational_hold.Hold(
-        BATCH, "unreadable-record", "integrity-failure", "hold:unreadable-record", "x", None
+        BATCH,
+        "unreadable-record",
+        "integrity-failure",
+        "hold:unreadable-record",
+        "x",
+        None,
     )
 
     assert not held.releasable
@@ -169,7 +182,9 @@ def test_the_file_ledger_epoch_keeps_no_hold(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("act", ["hold", "release"])
-def test_the_file_ledger_epoch_refuses_to_hold_or_release(tmp_path: Path, act: str) -> None:
+def test_the_file_ledger_epoch_refuses_to_hold_or_release(
+    tmp_path: Path, act: str
+) -> None:
     with pytest.raises(CoordinatorError) as caught:
         if act == "hold":
             operational_hold.hold(tmp_path, BATCH, "unknown-value", "x")
@@ -199,7 +214,9 @@ Build = Callable[[Path], tuple[Path, dict[str, str]]]
 
 
 class Make(Protocol):
-    def __call__(self, *, report: bool = ..., build: Build | None = ...) -> Recovery: ...
+    def __call__(
+        self, *, report: bool = ..., build: Build | None = ...
+    ) -> Recovery: ...
 
 
 @pytest.fixture
@@ -260,7 +277,9 @@ def _rows(recovery: Recovery, *collections: str) -> dict[str, Document]:
     )
     records = answer["records"]
     assert isinstance(records, dict)
-    return {path: record for path, record in records.items() if isinstance(record, dict)}
+    return {
+        path: record for path, record in records.items() if isinstance(record, dict)
+    }
 
 
 def _released(recovery: Recovery, *approval: str) -> Document:

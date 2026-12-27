@@ -207,7 +207,9 @@ def test_claude_refuses_task_input_without_a_successful_native_bash_result(
         + f"Path({str(repo / 'unexpected-task')!r}).touch()\n",
     )
 
-    result, _ = run_in_own_group(dispatch, "--claude-bin", str(binary), changes=SUPERVISED)
+    result, _ = run_in_own_group(
+        dispatch, "--claude-bin", str(binary), changes=SUPERVISED
+    )
 
     assert result.returncode == 1
     assert "write probe refused: /worker/.git" in result.stderr
@@ -235,7 +237,10 @@ def test_claude_starts_detached_with_stdin_prompt_in_worker_checkout(
 ) -> None:
     repo, worker, _ = dispatch
     evidence = repo / "started.json"
-    body = CLAUDE_PROBE + f"Path({str(evidence)!r}).write_text(json.dumps(dict(pid=os.getpid(), parent=os.getppid(), session=os.getsid(0), cwd=os.getcwd(), prompt=prompt, args=sys.argv[1:])))\ntime.sleep(30)\n"
+    body = (
+        CLAUDE_PROBE
+        + f"Path({str(evidence)!r}).write_text(json.dumps(dict(pid=os.getpid(), parent=os.getppid(), session=os.getsid(0), cwd=os.getcwd(), prompt=prompt, args=sys.argv[1:])))\ntime.sleep(30)\n"
+    )
     binary = fake_runtime(repo, body)
     try:
         started = time.monotonic()
@@ -300,8 +305,7 @@ def test_claude_supervised_runs_the_worker_in_the_foreground_and_returns_its_cod
     evidence = repo / "started.json"
     body = (
         CLAUDE_PROBE
-        +
-        f"Path({str(evidence)!r}).write_text(json.dumps(dict(pgid=os.getpgid(0), "
+        + f"Path({str(evidence)!r}).write_text(json.dumps(dict(pgid=os.getpgid(0), "
         "cwd=os.getcwd(), prompt=prompt, args=sys.argv[1:])))\n"
         'print(\'{"type":"system"}\', flush=True)\n'
         "sys.exit(7)\n"
@@ -808,7 +812,11 @@ def test_codex_writer_can_commit_without_editing_git_config_or_hooks(
         assert mode(path) == "read", path
     if linked:
         assert mode(worker / ".git") == "read"
-        for path in (common / "index", common / "HEAD", common / "worktrees/other/index"):
+        for path in (
+            common / "index",
+            common / "HEAD",
+            common / "worktrees/other/index",
+        ):
             assert mode(path) == "read", path
 
 
@@ -892,7 +900,9 @@ def test_codex_refuses_to_send_the_task_if_the_native_write_probe_fails(
 @pytest.mark.parametrize("access", ("write", "read-only"))
 @pytest.mark.parametrize("nested", (False, True))
 def test_codex_native_probe_respects_role_and_sibling_worktree(
-    dispatch: tuple[Path, Path, dict[str, object]], access: str, nested: bool,
+    dispatch: tuple[Path, Path, dict[str, object]],
+    access: str,
+    nested: bool,
 ) -> None:
     repo, main, brief = dispatch
     if nested:
@@ -905,12 +915,25 @@ def test_codex_native_probe_respects_role_and_sibling_worktree(
     sibling = parent / "sibling"
     for checkout in (worker, sibling):
         subprocess.run(
-            ["git", "-C", str(main), "worktree", "add", "-b", checkout.name, str(checkout)],
-            check=True, capture_output=True,
+            [
+                "git",
+                "-C",
+                str(main),
+                "worktree",
+                "add",
+                "-b",
+                checkout.name,
+                str(checkout),
+            ],
+            check=True,
+            capture_output=True,
         )
     brief["access"] = access
     incoming = Path(str(brief["report_staging_path"])).parent
-    check_dirs = [repo / ".harness/.sandboxes" / part for part in ("runs/qa", "runs/tests", "logs")]
+    check_dirs = [
+        repo / ".harness/.sandboxes" / part
+        for part in ("runs/qa", "runs/tests", "logs")
+    ]
     for directory in (*check_dirs, repo / ".harness/orchestration/state"):
         directory.mkdir(parents=True)
     git_dir, sibling_git_dir = (
@@ -919,29 +942,44 @@ def test_codex_native_probe_respects_role_and_sibling_worktree(
         ).strip()
         for path in (worker, sibling)
     )
-    server = codex_worker.AppServer(codex_worker.worker_command(brief, repo, worker), worker)
+    server = codex_worker.AppServer(
+        codex_worker.worker_command(brief, repo, worker), worker
+    )
 
     try:
-        server.request("initialize", {
-            "clientInfo": {"name": "harness-write-probe-smoke", "version": "1"},
-            "capabilities": {"experimentalApi": True},
-        })
+        server.request(
+            "initialize",
+            {
+                "clientInfo": {"name": "harness-write-probe-smoke", "version": "1"},
+                "capabilities": {"experimentalApi": True},
+            },
+        )
         server.send({"method": "initialized", "params": {}})
 
         def probe(*paths: Path | str) -> dict[str, object]:
-            result: dict[str, object] = server.request("command/exec", {
-                "command": [sys.executable, str(CODEX_ADAPTER.with_name("worker_write_probe.py")),
-                            *map(str, paths)],
-                "permissionProfile": "harness-worker",
-                "cwd": str(worker),
-                "timeoutMs": 5000,
-            })
+            result: dict[str, object] = server.request(
+                "command/exec",
+                {
+                    "command": [
+                        sys.executable,
+                        str(CODEX_ADAPTER.with_name("worker_write_probe.py")),
+                        *map(str, paths),
+                    ],
+                    "permissionProfile": "harness-worker",
+                    "cwd": str(worker),
+                    "timeoutMs": 5000,
+                },
+            )
             return result
 
         own_paths = [worker, Path(git_dir)]
         result = probe(incoming, *check_dirs, *(own_paths if access == "write" else []))
         assert result["exitCode"] == 0, result
-        denied = [sibling, Path(sibling_git_dir), *(own_paths if access == "read-only" else [])]
+        denied = [
+            sibling,
+            Path(sibling_git_dir),
+            *(own_paths if access == "read-only" else []),
+        ]
         for path in denied:
             result = probe(path)
             assert result["exitCode"] == 1, result
@@ -1291,7 +1329,9 @@ class _SubprocessWith:
         self.replaced = replaced
 
     def __getattr__(self, name: str) -> object:
-        return self.replaced[name] if name in self.replaced else getattr(subprocess, name)
+        return (
+            self.replaced[name] if name in self.replaced else getattr(subprocess, name)
+        )
 
 
 class StuckProcess:
@@ -1377,7 +1417,8 @@ def test_writer_probe_refuses_read_only_common_git_storage_of_a_linked_worktree(
     linked = main.parent / "linked"
     subprocess.run(
         ["git", "-C", str(main), "worktree", "add", "-b", "linked", str(linked)],
-        check=True, capture_output=True,
+        check=True,
+        capture_output=True,
     )
     common = main / ".git"
     incoming = Path(str(brief["report_staging_path"])).parent
@@ -1386,8 +1427,14 @@ def test_writer_probe_refuses_read_only_common_git_storage_of_a_linked_worktree(
     (common / shared).chmod(0o555)
     try:
         result = subprocess.run(
-            [sys.executable, str(ROOT / "harness/adapters/worker_write_probe.py"), *targets],
-            capture_output=True, text=True, check=False,
+            [
+                sys.executable,
+                str(ROOT / "harness/adapters/worker_write_probe.py"),
+                *targets,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
         )
     finally:
         (common / shared).chmod(0o755)
@@ -1461,22 +1508,29 @@ def test_claude_detached_returns_after_a_slow_successful_probe(
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executable and process group")
 def test_claude_creates_runner_and_cache_directories_on_a_fresh_install(
-    dispatch: tuple[Path, Path, dict[str, object]], tmp_path: Path,
+    dispatch: tuple[Path, Path, dict[str, object]],
+    tmp_path: Path,
 ) -> None:
     repo, _, _ = dispatch
     cache = tmp_path / "fresh-cache/uv"
-    binary = fake_runtime(repo, CLAUDE_RUNS_PROBE.replace("DELAY", "0") + "sys.exit(0)\n")
+    binary = fake_runtime(
+        repo, CLAUDE_RUNS_PROBE.replace("DELAY", "0") + "sys.exit(0)\n"
+    )
     runs = repo / ".harness/.sandboxes/runs"
     assert not runs.exists()
 
     result, _ = run_in_own_group(
-        dispatch, "--claude-bin", str(binary),
+        dispatch,
+        "--claude-bin",
+        str(binary),
         changes={
             **SUPERVISED,
             "allowed_tools": ["Read", "Bash", "Edit", "Agent(test-author)"],
-            "runtime_access": {"filesystem": [
-                {"resource": "cache", "access": "write", "path": str(cache)},
-            ]},
+            "runtime_access": {
+                "filesystem": [
+                    {"resource": "cache", "access": "write", "path": str(cache)},
+                ]
+            },
         },
     )
 
@@ -1486,14 +1540,17 @@ def test_claude_creates_runner_and_cache_directories_on_a_fresh_install(
 
 
 def test_claude_refuses_a_symlinked_check_directory(
-    dispatch: tuple[Path, Path, dict[str, object]], tmp_path: Path,
+    dispatch: tuple[Path, Path, dict[str, object]],
+    tmp_path: Path,
 ) -> None:
     repo, _, _ = dispatch
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (repo / ".harness/.sandboxes/runs").symlink_to(elsewhere, target_is_directory=True)
     result, _ = run_in_own_group(
-        dispatch, "--claude-bin", "/fake/claude",
+        dispatch,
+        "--claude-bin",
+        "/fake/claude",
         changes={**SUPERVISED, "allowed_tools": ["Read", "Bash", "Agent(test-author)"]},
     )
     assert result.returncode == 1
@@ -1505,7 +1562,10 @@ def test_claude_dry_run_creates_no_check_directory(
 ) -> None:
     repo, _, _ = dispatch
     result = invoke(
-        dispatch, "--dry-run", "--claude-bin", "/fake/claude",
+        dispatch,
+        "--dry-run",
+        "--claude-bin",
+        "/fake/claude",
         changes={"allowed_tools": ["Read", "Bash", "Agent(test-author)"]},
     )
     assert result.returncode == 0, result.stderr
@@ -1527,7 +1587,9 @@ def test_claude_probe_failure_names_its_cause_without_secrets(
     )
     os.environ["FAKE_API_TOKEN"] = "s3cr3t-value-123"
     try:
-        result, _ = run_in_own_group(dispatch, "--claude-bin", str(binary), changes=SUPERVISED)
+        result, _ = run_in_own_group(
+            dispatch, "--claude-bin", str(binary), changes=SUPERVISED
+        )
     finally:
         del os.environ["FAKE_API_TOKEN"]
 
@@ -1551,7 +1613,9 @@ def test_claude_reports_a_denied_bash_probe_from_the_result_event(
         "    'permission_denials': [{'tool_name': 'Bash', 'tool_use_id': 'x',\n"
         "                            'tool_input': {'command': 'echo private'}}]}), flush=True)\n",
     )
-    result, _ = run_in_own_group(dispatch, "--claude-bin", str(binary), changes=SUPERVISED)
+    result, _ = run_in_own_group(
+        dispatch, "--claude-bin", str(binary), changes=SUPERVISED
+    )
     assert result.returncode == 1
     assert "PreToolUse hook blocked the command" in result.stderr
     assert "denied the Bash tool" in result.stderr
@@ -1569,7 +1633,9 @@ def test_claude_reports_the_runtime_stderr_when_it_exits_before_the_probe(
         "print('Error: invalid settings in .claude/settings.json', file=sys.stderr, flush=True)\n"
         "sys.exit(3)\n",
     )
-    result, _ = run_in_own_group(dispatch, "--claude-bin", str(binary), changes=SUPERVISED)
+    result, _ = run_in_own_group(
+        dispatch, "--claude-bin", str(binary), changes=SUPERVISED
+    )
     assert result.returncode == 3
     assert "exited with 3 before the native write probe finished" in result.stderr
     assert "invalid settings in .claude/settings.json" in result.stderr
@@ -1579,9 +1645,15 @@ def test_claude_refuses_a_tool_policy_without_plain_bash_up_front(
     dispatch: tuple[Path, Path, dict[str, object]],
 ) -> None:
     result = invoke(
-        dispatch, "--dry-run", "--claude-bin", "/fake/claude",
-        changes={"role": "code-review", "access": "read-only",
-                 "allowed_tools": ["Read", "Grep", "Bash(git diff:*)"]},
+        dispatch,
+        "--dry-run",
+        "--claude-bin",
+        "/fake/claude",
+        changes={
+            "role": "code-review",
+            "access": "read-only",
+            "allowed_tools": ["Read", "Grep", "Bash(git diff:*)"],
+        },
     )
     assert result.returncode == 1
     assert "plain Bash" in result.stderr

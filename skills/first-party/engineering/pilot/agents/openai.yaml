@@ -1,0 +1,6 @@
+interface:
+  display_name: "Pilot"
+  short_description: "Start, inspect, or stop an epic in auto_pilot mode"
+  default_prompt: "Use $pilot to start, inspect, or stop the epic in auto_pilot mode through harness-runtime and coordinator.py."
+policy:
+  allow_implicit_invocation: false

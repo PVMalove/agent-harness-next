@@ -50,7 +50,9 @@ class WorkerOutcomeUnknown(CoordinatorError):
 
 
 class AdapterCallable(Protocol):
-    def __call__(self, args: argparse.Namespace, brief: JsonObject, /) -> JsonObject: ...
+    def __call__(
+        self, args: argparse.Namespace, brief: JsonObject, /
+    ) -> JsonObject: ...
 
 
 class ResourceProbe(Protocol):

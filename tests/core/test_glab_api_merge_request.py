@@ -26,7 +26,9 @@ API_CREATE = (
     "-f source_branch=feature/issue-7-demo -f target_branch=main -f title='fix: demo' "
     "-F description=@{path}"
 )
-MR_CREATE = "glab mr create -R group/demo --target-branch main --description-file {path}"
+MR_CREATE = (
+    "glab mr create -R group/demo --target-branch main --description-file {path}"
+)
 
 
 def _pr_commands() -> ModuleType:
@@ -66,7 +68,10 @@ def test_the_api_description_file_meets_the_description_file_check(
     ("command", "heads"),
     [
         (API_CREATE.format(path="b.md"), {"feature/issue-7-demo"}),
-        ("glab api projects/7/merge_requests -f source_branch=b -F description=@b.md", {"b"}),
+        (
+            "glab api projects/7/merge_requests -f source_branch=b -F description=@b.md",
+            {"b"},
+        ),
         ("glab api --method POST projects/7/merge_requests", {""}),
     ],
 )

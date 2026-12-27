@@ -243,7 +243,9 @@ def test_worker_context_probe_keeps_the_exact_filesystem_refusal(
 @pytest.mark.parametrize(
     "inside_worker", [False, True], ids=["coordinator", "inside-a-worker"]
 )
-@pytest.mark.parametrize("panel_open", [False, True], ids=["panel-closed", "panel-open"])
+@pytest.mark.parametrize(
+    "panel_open", [False, True], ids=["panel-closed", "panel-open"]
+)
 def test_native_permission_uses_control_frames_without_extra_model_messages(
     adapter_worker: recovery_tests.RecoveryTests,
     reachable_endpoint: str,
@@ -322,7 +324,9 @@ def test_native_permission_uses_control_frames_without_extra_model_messages(
         import asyncio
         import socket
         from harness.console.tui.app import HarnessConsoleApp
-        from harness.console.tui.screens.worker_observation import WorkerObservationScreen
+        from harness.console.tui.screens.worker_observation import (
+            WorkerObservationScreen,
+        )
         from textual.widgets import Select
 
         def no_network(_socket: socket.socket, address: object) -> None:
@@ -417,4 +421,6 @@ def test_developer_prompt_carries_the_core_developer_skill_line(tmp_path: Path) 
 
     assert line in claude_code._prompt(args, brief)
     for role in ("architect", "code-review"):
-        assert "Developer skill:" not in claude_code._prompt(args, {**brief, "role": role})
+        assert "Developer skill:" not in claude_code._prompt(
+            args, {**brief, "role": role}
+        )

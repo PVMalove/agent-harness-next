@@ -21,7 +21,9 @@ from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow import delivery
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "harness" / "console" / "backend" / "infrastructure" / "native_permission.py"
+SCRIPT = (
+    ROOT / "harness" / "console" / "backend" / "infrastructure" / "native_permission.py"
+)
 SHA = "0123456789abcdef" * 4
 DISPATCH = "dispatch-3ab1639f-18a3-4856-93f3-511c5b1c61dd"
 VALUES = {"dispatch": DISPATCH, "request_id": "request-1", "request_sha256": SHA}
@@ -149,5 +151,3 @@ def test_main_requires_exactly_one_answer(tmp_path: Path) -> None:
         native_permission.main(argv)
     with pytest.raises(SystemExit):
         native_permission.main([*argv, "--allow", "--deny"])
-
-

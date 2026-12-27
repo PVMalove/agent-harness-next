@@ -137,7 +137,14 @@ def test_project_schema_enforces_pr_checklist_max_items_and_test_id_contains() -
 def test_shipped_schemas_only_use_supported_validation_keywords() -> None:
     from harness.configuration_schema import SUPPORTED_SCHEMA_KEYWORDS
 
-    metadata_keywords = {"$schema", "title", "description", "default", "definitions", "$defs"}
+    metadata_keywords = {
+        "$schema",
+        "title",
+        "description",
+        "default",
+        "definitions",
+        "$defs",
+    }
     allowed = SUPPORTED_SCHEMA_KEYWORDS | metadata_keywords
 
     def collect_keywords(node: object, *, in_map: bool = False) -> set[str]:
@@ -171,4 +178,6 @@ def test_shipped_schemas_only_use_supported_validation_keywords() -> None:
         # orchestration.schema.json has a non-schema default/example object inside properties;
         # walking `properties` values above skips property names already.
         unsupported = used - allowed
-        assert not unsupported, f"{schema_path.name} uses unsupported keywords: {sorted(unsupported)}"
+        assert (
+            not unsupported
+        ), f"{schema_path.name} uses unsupported keywords: {sorted(unsupported)}"

@@ -66,12 +66,18 @@ def test_diagnostics_tui_blocks_manual_check_and_confirms_targeted_fix(
     try:
         screen._show_check(manual)
         assert widgets["#fix-selected-check"].disabled is True
-        assert "Автофикс недоступен" in str(widgets["#check-fix-status"].update.call_args[0][0])
+        assert "Автофикс недоступен" in str(
+            widgets["#check-fix-status"].update.call_args[0][0]
+        )
 
         captured: list[tuple[object, bool, bool]] = []
-        screen._run_health = lambda run, *, online=False, fix_run=False: captured.append(  # type: ignore[method-assign]
-            (run, online, fix_run)
-        )
+
+        def _fake_run_health(
+            run: object, *, online: bool = False, fix_run: bool = False
+        ) -> None:
+            captured.append((run, online, fix_run))
+
+        screen._run_health = _fake_run_health  # type: ignore[method-assign]
 
         screen._on_fix_selected_pressed()
         assert screen._confirming_check_id is None
@@ -82,7 +88,9 @@ def test_diagnostics_tui_blocks_manual_check_and_confirms_targeted_fix(
         assert widgets["#fix-selected-check"].disabled is False
         screen._on_fix_selected_pressed()
         assert screen._confirming_check_id == "files.skill_registry"
-        confirmation_text = str(widgets["#diagnostics-confirmation"].update.call_args[0][0])
+        confirmation_text = str(
+            widgets["#diagnostics-confirmation"].update.call_args[0][0]
+        )
         assert "--fix --check files.skill_registry" in confirmation_text
         assert not captured
 

@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from .changelog import KEEP_A_CHANGELOG, AssembledRelease, ChangelogFormat, KeepAChangelog, assemble_release
+from .changelog import (
+    KEEP_A_CHANGELOG,
+    AssembledRelease,
+    ChangelogFormat,
+    KeepAChangelog,
+    assemble_release,
+)
 from .config import (
     FALLBACK_PROJECT_CONFIG_REL,
     PROJECT_CONFIG_REL,

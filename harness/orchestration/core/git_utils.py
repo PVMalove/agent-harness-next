@@ -110,7 +110,10 @@ def git_failure(message: str, detail: str, *, remedy: str) -> CoordinatorError:
         return CoordinatorError(message, remedy=remedy)
     if category == REMOTE_UNREACHABLE:
         return GitAccessError(
-            message, fmea=FmeaId.GIT_REMOTE_UNREACHABLE, category=category, detail=detail
+            message,
+            fmea=FmeaId.GIT_REMOTE_UNREACHABLE,
+            category=category,
+            detail=detail,
         )
     return GitAccessError(
         message, remedy=_ACCESS_REMEDY[category], category=category, detail=detail
@@ -273,7 +276,15 @@ def _nul_separated_paths(output: str) -> list[str]:
 
 def _commit_changed_files(repo: Path, commit: str) -> list[str]:
     output = _git(
-        repo, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", commit, "--"
+        repo,
+        "diff-tree",
+        "--root",
+        "--no-commit-id",
+        "--name-only",
+        "-r",
+        "-z",
+        commit,
+        "--",
     )
     return _nul_separated_paths(output)
 
@@ -294,7 +305,9 @@ def _git_is_ancestor(repo: Path, base: str, candidate: str) -> bool:
 
 
 def _changed_files_between(repo: Path, base: str, candidate: str) -> list[str]:
-    output = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, candidate, "--")
+    output = _git(
+        repo, "diff", "--name-only", "--no-renames", "-z", base, candidate, "--"
+    )
     return _nul_separated_paths(output)
 
 

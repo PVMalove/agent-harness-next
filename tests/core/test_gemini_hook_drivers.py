@@ -179,12 +179,16 @@ def test_gemini_write_file_and_replace_normalize_for_file_hooks(tmp_path: Path) 
             payload,
             {"GEMINI_PROJECT_DIR": str(repo), "CLAUDE_PROJECT_DIR": str(repo)},
         )
-        assert done.returncode == 2, f"{tool_name} must be blocked by protect-hook-policy"
+        assert (
+            done.returncode == 2
+        ), f"{tool_name} must be blocked by protect-hook-policy"
         verdict = json.loads(done.stderr.decode("utf-8").strip().splitlines()[-1])
         assert verdict["decision"] == "block"
 
 
-def test_gemini_malformed_payload_fails_closed_for_critical_hook(tmp_path: Path) -> None:
+def test_gemini_malformed_payload_fails_closed_for_critical_hook(
+    tmp_path: Path,
+) -> None:
     repo = _setup_hook_project(tmp_path)
     done = _run_envelope(
         repo,
@@ -229,7 +233,12 @@ def test_gemini_driver_normalization_for_activate_skill_and_after_agent() -> Non
     stop_norm = json.loads(stop_bytes.decode("utf-8"))
     assert stop_norm["hook_event_name"] == "Stop"
 
-    assert hook_drivers.supports_ask("gemini", {"GEMINI_PROJECT_DIR": "/repo", "CLAUDE_PROJECT_DIR": "/repo"}) is False
+    assert (
+        hook_drivers.supports_ask(
+            "gemini", {"GEMINI_PROJECT_DIR": "/repo", "CLAUDE_PROJECT_DIR": "/repo"}
+        )
+        is False
+    )
     assert hook_drivers.supports_ask("claude", {"CLAUDE_PROJECT_DIR": "/repo"}) is True
 
 
@@ -255,13 +264,17 @@ def test_gemini_template_agrees_with_hook_catalog_and_excludes_after_tool() -> N
             continue
         supported = supported_tools(spec, GEMINI_SUPPORT, "gemini")
         for tool in spec.tools:
-            assert is_wired(template, spec, tool, runtime="gemini") == (tool in supported), (
+            assert is_wired(template, spec, tool, runtime="gemini") == (
+                tool in supported
+            ), (
                 spec.hook_id,
                 tool,
             )
 
 
-def test_runtime_events_preserves_gemini_guards_and_user_sections(tmp_path: Path) -> None:
+def test_runtime_events_preserves_gemini_guards_and_user_sections(
+    tmp_path: Path,
+) -> None:
     repo = tmp_path / "repo"
     (repo / ".harness").mkdir(parents=True)
     (repo / ".gemini").mkdir(parents=True)
@@ -296,11 +309,14 @@ def test_runtime_events_preserves_gemini_guards_and_user_sections(tmp_path: Path
     assert after_sync["customUserSection"] == {"keep": True}
     assert after_sync["contextFileName"] == "GEMINI.md"
     # Guards remain intact.
-    wired, total, missing = critical_wiring(after_sync, GEMINI_SUPPORT, runtime="gemini")
+    wired, total, missing = critical_wiring(
+        after_sync, GEMINI_SUPPORT, runtime="gemini"
+    )
     assert missing == () and wired == total == 8
     # Lifecycle commands added to native Gemini events.
     assert any(
-        "echo start-gemini" in str(entry) for entry in after_sync["hooks"]["SessionStart"]
+        "echo start-gemini" in str(entry)
+        for entry in after_sync["hooks"]["SessionStart"]
     )
     assert any(
         "echo end-gemini" in str(entry) for entry in after_sync["hooks"]["SessionEnd"]
@@ -309,7 +325,9 @@ def test_runtime_events_preserves_gemini_guards_and_user_sections(tmp_path: Path
         "echo stop-gemini" in str(entry) for entry in after_sync["hooks"]["AfterAgent"]
     )
     # Ownership recorded.
-    lock = json.loads((repo / ".harness/runtime-events.lock.json").read_text(encoding="utf-8"))
+    lock = json.loads(
+        (repo / ".harness/runtime-events.lock.json").read_text(encoding="utf-8")
+    )
     assert len(lock["gemini"]) == 3
 
     # Release removes lifecycle entries while preserving guards and user fields.
@@ -319,7 +337,9 @@ def test_runtime_events_preserves_gemini_guards_and_user_sections(tmp_path: Path
     assert after_release["theme"] == "dark"
     assert after_release["customUserSection"] == {"keep": True}
     assert after_release["hooks"] == template["hooks"]
-    lock_after = json.loads((repo / ".harness/runtime-events.lock.json").read_text(encoding="utf-8"))
+    lock_after = json.loads(
+        (repo / ".harness/runtime-events.lock.json").read_text(encoding="utf-8")
+    )
     assert "gemini" not in lock_after
 
 
@@ -335,7 +355,10 @@ def test_hook_drivers_maps_agree_with_runtime_contract() -> None:
     from harness.health.runtime_contract import GEMINI_CANONICAL_TO_NATIVE
     from harness.project.hooks import hook_drivers
 
-    for (canon_event, canon_tool), (native_event, native_tool) in GEMINI_CANONICAL_TO_NATIVE:
+    for (canon_event, canon_tool), (
+        native_event,
+        native_tool,
+    ) in GEMINI_CANONICAL_TO_NATIVE:
         assert hook_drivers.GEMINI_EVENT_MAP[native_event] == canon_event
         if native_tool != "*":
             assert hook_drivers.GEMINI_TOOL_MAP[native_tool] == canon_tool

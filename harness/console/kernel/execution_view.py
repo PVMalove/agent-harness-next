@@ -66,12 +66,18 @@ def execution_summary(
         container_id=_clip(text(execution.get("container_id")), ID_BYTES),
         deadline=_clip(text(execution.get("execution_deadline")), ID_BYTES),
         observed_at=_clip(text(observation.get("observed_at")), ID_BYTES),
-        exit_code=code if isinstance(code, int) and not isinstance(code, bool) else None,
+        exit_code=code
+        if isinstance(code, int) and not isinstance(code, bool)
+        else None,
         stopped_by=_clip(text(exit_.get("stopped_by")), ID_BYTES),
         oom_killed=oom if isinstance(oom, bool) else None,
         teardown=""
         if teardown is None
-        else ("removed" if removed is True else _clip(text(teardown.get("state")) or "recorded", ID_BYTES)),
+        else (
+            "removed"
+            if removed is True
+            else _clip(text(teardown.get("state")) or "recorded", ID_BYTES)
+        ),
         stderr_tail=tuple(
             _clip(line, MESSAGE_BYTES) for line in stderr_tail[-MAX_STDERR_LINES:]
         ),

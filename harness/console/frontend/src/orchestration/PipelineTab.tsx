@@ -336,7 +336,7 @@ export function BatchIsland({
   data: OrchestrationSnapshot;
   selected: string;
   onSelect: (batch: string) => void;
-  onOpen: (tab: "containers" | "gates", batch: string) => void;
+  onOpen: (tab: "containers" | "gates" | "logs", batch: string) => void;
   now?: number;
 }) {
   const { t, duration, state: stateText } = useI18n();
@@ -402,6 +402,9 @@ export function BatchIsland({
                     </button>
                     <button type="button" onClick={() => onOpen("gates", batch.batch_id)}>
                       Recovery
+                    </button>
+                    <button type="button" onClick={() => onOpen("logs", batch.batch_id)}>
+                      {t("Логи")}
                     </button>
                   </span>
                 </div>

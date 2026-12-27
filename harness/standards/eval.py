@@ -219,9 +219,7 @@ def load_golden_dataset(dataset_path: Path) -> tuple[GoldenQuery, ...]:
         )
         assert expected is not None
         forbidden = (
-            _parse_str_list(
-                entry.get("forbidden_ids"), ctx=ctx, field="forbidden_ids"
-            )
+            _parse_str_list(entry.get("forbidden_ids"), ctx=ctx, field="forbidden_ids")
             or ()
         )
         overlap = set(expected) & set(forbidden)
@@ -371,8 +369,7 @@ def evaluate_standards_rag(
     mean_recall = {k: recall_sums[k] / total for k in ks}
     mean_noise = noise_sum / total
     vector_ok = not require_vector or (
-        engines_used.get("fts5_fallback", 0) == 0
-        and engines_used.get("none", 0) == 0
+        engines_used.get("fts5_fallback", 0) == 0 and engines_used.get("none", 0) == 0
     )
     gate_passed = (
         mean_recall[5] >= min_recall

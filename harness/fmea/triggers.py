@@ -56,7 +56,9 @@ def main_checkout(repo: Path) -> Path:
         if not text.startswith("gitdir:"):
             return repo
         gitdir = (repo / text.removeprefix("gitdir:").strip()).resolve()
-        common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        common = (
+            gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()
+        ).resolve()
     except (OSError, ValueError):
         return repo
     return common.parent if common.name == ".git" else repo
@@ -76,7 +78,9 @@ def _append(root: Path, record: Mapping[str, object]) -> None:
     except FileNotFoundError:
         pass
     with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+        handle.write(
+            json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        )
 
 
 def _root(repo: Path) -> Path | None:
@@ -109,7 +113,11 @@ def record_error(
         if root is None:
             return
         code = getattr(exc, "code", None)
-        code = code if isinstance(code, str) and _CODE.fullmatch(code) else type(exc).__name__
+        code = (
+            code
+            if isinstance(code, str) and _CODE.fullmatch(code)
+            else type(exc).__name__
+        )
         if exc.fmea is None:
             # ADR 0046: an error without FMEA stops at once, so no recovery ever follows it.
             _append(
@@ -146,8 +154,14 @@ def record_error(
             known = json.loads(marker.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             known = []
-        opened = [item for item in known if isinstance(item, str)] if isinstance(known, list) else []
-        marker.write_text(json.dumps(list(dict.fromkeys([*opened, fmea]))), encoding="utf-8")
+        opened = (
+            [item for item in known if isinstance(item, str)]
+            if isinstance(known, list)
+            else []
+        )
+        marker.write_text(
+            json.dumps(list(dict.fromkeys([*opened, fmea]))), encoding="utf-8"
+        )
     except (OSError, ValueError, RuntimeError):
         pass  # The journal has no authority over the command.
 
@@ -169,8 +183,13 @@ def record_success(repo: Path, *, source: str, command: str) -> None:
             if isinstance(fmea, str):
                 _append(
                     root,
-                    {"kind": "recovery", "source": source, "command": command, "fmea": fmea,
-                     "at": _now()},
+                    {
+                        "kind": "recovery",
+                        "source": source,
+                        "command": command,
+                        "fmea": fmea,
+                        "at": _now(),
+                    },
                 )
     except (OSError, ValueError, RuntimeError):
         pass  # The journal has no authority over the command.

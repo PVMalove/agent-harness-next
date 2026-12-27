@@ -19,9 +19,7 @@ def _create_followup_batch(branch: PublishedBranch) -> tuple[str, str]:
     """Create and approve a follow-up batch on an already-published branch."""
     fx = branch.fixture
     batch = coordinator.create_batch(branch.args(**fx._batch_plan()))
-    coordinator.approve_batch(
-        branch.args(batch=batch["batch_id"], **fx._approval())
-    )
+    coordinator.approve_batch(branch.args(batch=batch["batch_id"], **fx._approval()))
     batch_id = str(batch["batch_id"])
     fx.batch_id = batch_id
     return batch_id, str(batch["branch_start_commit"])
@@ -114,9 +112,7 @@ def test_verification_route_empty_risk_diff_recovers_with_superseding_batch() ->
         )
         superseding_id = str(superseding["batch_id"])
         fx.batch_id = superseding_id
-        coordinator.approve_batch(
-            branch.args(batch=superseding_id, **fx._approval())
-        )
+        coordinator.approve_batch(branch.args(batch=superseding_id, **fx._approval()))
         assert rebase.batch_base(branch.repo, superseding) != oob_commit
 
         # With superseding batch_base == integration_base, a blocked developer on oob_commit
@@ -194,9 +190,9 @@ def test_followup_batch_with_own_commit_still_uses_verification_route_on_unchang
             "verification",
             "verification",
         )
-        verification = fx._dispatch(
-            followup_id, "verification", candidate=candidate
-        )["brief"]
+        verification = fx._dispatch(followup_id, "verification", candidate=candidate)[
+            "brief"
+        ]
         fx._start(verification["dispatch_id"], checkout=fx.worktree)
         fx._submit(
             verification["dispatch_id"],

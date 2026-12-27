@@ -26,7 +26,10 @@ from ._console_repo_map_fixture import map_payload
 
 BATCH = "batch-1"
 EMPTY: dict[str, list[str]] = {
-    "imports": [], "imported_by": [], "references": [], "referenced_by": [],
+    "imports": [],
+    "imported_by": [],
+    "references": [],
+    "referenced_by": [],
 }
 GRAPH = {
     "a.py": {**EMPTY, "imports": ["b.py"]},
@@ -38,8 +41,13 @@ MEMORY = {
     "status": "ok",
     "diagnostic": "",
     "pointers": [
-        {"path": "docs/adr/0008.md", "source_type": "adr", "title": "Repo Map",
-         "inclusion_reason": "literal relevance", "source_hash": "x"}
+        {
+            "path": "docs/adr/0008.md",
+            "source_type": "adr",
+            "title": "Repo Map",
+            "inclusion_reason": "literal relevance",
+            "source_hash": "x",
+        }
     ],
 }
 
@@ -53,7 +61,9 @@ def general_map(paths: list[str]) -> RepoMapView:
     """A cached general map of a full commit that lists `paths`."""
     view = parse_map(map_payload("c" * 40), origin="кэш")
     assert not isinstance(view, str)
-    return replace(view, files=tuple(MapFile(path, (), "ok") for path in paths), built_at=1.5e9)
+    return replace(
+        view, files=tuple(MapFile(path, (), "ok") for path in paths), built_at=1.5e9
+    )
 
 
 def read(repo: Path, batch: str, dispatch: str) -> dict[str, object] | None:
@@ -85,11 +95,21 @@ def _project(tmp_path: Path) -> Path:
             ],
         },
     )
-    _record(state, "dispatches/d-dev.json",
-            {"dispatch_id": "d-dev", "role": "developer", "state": "reported",
-             "context_package_id": "cp-old"})
-    _record(state, "dispatches/d-qa.json",
-            {"dispatch_id": "d-qa", "role": "qa", "state": "working"})
+    _record(
+        state,
+        "dispatches/d-dev.json",
+        {
+            "dispatch_id": "d-dev",
+            "role": "developer",
+            "state": "reported",
+            "context_package_id": "cp-old",
+        },
+    )
+    _record(
+        state,
+        "dispatches/d-qa.json",
+        {"dispatch_id": "d-qa", "role": "qa", "state": "working"},
+    )
     for package_id, commit in (("cp-old", "c0"), ("cp-new", "c1")):
         _record(
             state,
@@ -104,8 +124,16 @@ def _project(tmp_path: Path) -> Path:
                 "estimated_tokens": 1200,
                 "size_bytes": 4800,
                 "starting_files": [
-                    {"path": "a.py", "reason": "changed in diff (modified)", "utility_score": 8},
-                    {"path": "t.py", "reason": "explicit read input at pinned snapshot", "utility_score": 11},
+                    {
+                        "path": "a.py",
+                        "reason": "changed in diff (modified)",
+                        "utility_score": 8,
+                    },
+                    {
+                        "path": "t.py",
+                        "reason": "explicit read input at pinned snapshot",
+                        "utility_score": 11,
+                    },
                 ],
                 "symbol_graph": GRAPH,
                 "related_tests": ["t.py"],
@@ -129,51 +157,137 @@ def test_the_map_of_a_dispatch_groups_its_files_by_graph_step(tmp_path: Path) ->
 
     assert payload is not None
     assert sorted(path.stat().st_mtime_ns for path in repo.rglob("*.json")) == before
-    assert {key: payload[key] for key in (
-        "batch_id", "dispatch_id", "role", "context_package_id", "base_commit",
-        "candidate_commit", "created_at", "schema_version", "tier", "parser",
-        "degradation_reason",
-    )} == {
-        "batch_id": BATCH, "dispatch_id": "d-dev", "role": "developer",
-        "context_package_id": "cp-old", "base_commit": "b0", "candidate_commit": "c0",
-        "created_at": "2026-12-01T00:00:00+00:00", "schema_version": 3, "tier": "full",
-        "parser": "bundle", "degradation_reason": "parser bundle applied",
+    assert {
+        key: payload[key]
+        for key in (
+            "batch_id",
+            "dispatch_id",
+            "role",
+            "context_package_id",
+            "base_commit",
+            "candidate_commit",
+            "created_at",
+            "schema_version",
+            "tier",
+            "parser",
+            "degradation_reason",
+        )
+    } == {
+        "batch_id": BATCH,
+        "dispatch_id": "d-dev",
+        "role": "developer",
+        "context_package_id": "cp-old",
+        "base_commit": "b0",
+        "candidate_commit": "c0",
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "schema_version": 3,
+        "tier": "full",
+        "parser": "bundle",
+        "degradation_reason": "parser bundle applied",
     }
     assert payload["seeds"] == {"changed": 1, "required": 1, "memory": 1}
     assert payload["steps"] == [
-        {"step": 0, "files": [
-            {"path": "a.py", "seed": "changed", "reason": "changed in diff (modified)", "via": None, "utility_score": 8},
-            {"path": "t.py", "seed": "required", "reason": "explicit read input at pinned snapshot",
-             "via": None, "utility_score": None},
-        ]},
-        {"step": 1, "files": [
-            {"path": "b.py", "seed": None, "reason": None, "via": {
-                "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}, "utility_score": None},
-        ]},
-        {"step": 2, "files": [
-            {"path": "c.py", "seed": None, "reason": None, "via": {
-                "path": "b.py", "edge": "imports", "kind": "import", "confidence": "high"}, "utility_score": None},
-        ]},
+        {
+            "step": 0,
+            "files": [
+                {
+                    "path": "a.py",
+                    "seed": "changed",
+                    "reason": "changed in diff (modified)",
+                    "via": None,
+                    "utility_score": 8,
+                },
+                {
+                    "path": "t.py",
+                    "seed": "required",
+                    "reason": "explicit read input at pinned snapshot",
+                    "via": None,
+                    "utility_score": None,
+                },
+            ],
+        },
+        {
+            "step": 1,
+            "files": [
+                {
+                    "path": "b.py",
+                    "seed": None,
+                    "reason": None,
+                    "via": {
+                        "path": "a.py",
+                        "edge": "imports",
+                        "kind": "import",
+                        "confidence": "high",
+                    },
+                    "utility_score": None,
+                },
+            ],
+        },
+        {
+            "step": 2,
+            "files": [
+                {
+                    "path": "c.py",
+                    "seed": None,
+                    "reason": None,
+                    "via": {
+                        "path": "b.py",
+                        "edge": "imports",
+                        "kind": "import",
+                        "confidence": "high",
+                    },
+                    "utility_score": None,
+                },
+            ],
+        },
     ]
     # Schema version 3 records no reference kind: its confidence is unknown.
-    assert payload["outside"] == [{"path": "far.py", "via": {
-        "path": "c.py", "edge": "references", "kind": "name-ref", "confidence": "unknown"}}]
+    assert payload["outside"] == [
+        {
+            "path": "far.py",
+            "via": {
+                "path": "c.py",
+                "edge": "references",
+                "kind": "name-ref",
+                "confidence": "unknown",
+            },
+        }
+    ]
     assert payload["outside_truncated"] is False
-    assert payload["edge_confidence"] == {"high": 3, "medium": 0, "low": 0, "unknown": 1}
-    assert (payload["selection"], payload["excluded"], payload["general"]) == (None, [], None)
+    assert payload["edge_confidence"] == {
+        "high": 3,
+        "medium": 0,
+        "low": 0,
+        "unknown": 1,
+    }
+    assert (payload["selection"], payload["excluded"], payload["general"]) == (
+        None,
+        [],
+        None,
+    )
     assert payload["related_tests"] == ["t.py"]
     assert payload["memory"] == {
         "status": "ok",
         "diagnostic": "",
-        "pointers": [{"path": "docs/adr/0008.md", "source_type": "adr", "title": "Repo Map",
-                      "inclusion_reason": "literal relevance"}],
+        "pointers": [
+            {
+                "path": "docs/adr/0008.md",
+                "source_type": "adr",
+                "title": "Repo Map",
+                "inclusion_reason": "literal relevance",
+            }
+        ],
     }
     assert payload["budgets"] == {
         "repo_map_max_tokens": 4000,
         "repo_map_tokens": None,
         "package_max_tokens": None,
-        "map_tokens": estimate_tokens(json.dumps(GRAPH, ensure_ascii=False, sort_keys=True)),
-        "memory_tokens": estimate_tokens(json.dumps(MEMORY, ensure_ascii=False, sort_keys=True)),
+        "map_tokens": estimate_tokens(
+            json.dumps(GRAPH, ensure_ascii=False, sort_keys=True)
+        ),
+        "memory_tokens": estimate_tokens(
+            json.dumps(MEMORY, ensure_ascii=False, sort_keys=True)
+        ),
         "package_tokens": 1200,
         "package_bytes": 4800,
         "symbol_graph_depth": None,
@@ -190,7 +304,9 @@ def test_an_empty_dispatch_selects_the_newest_package_and_unknown_ones_are_absen
 
     assert newest is not None
     assert (newest["context_package_id"], newest["dispatch_id"], newest["role"]) == (
-        "cp-new", None, None,
+        "cp-new",
+        None,
+        None,
     )
     assert read(repo, BATCH, "d-qa") is None  # no package recorded
     assert read(repo, BATCH, "d-other") is None  # not a dispatch of the batch
@@ -209,9 +325,13 @@ def test_the_reply_is_one_uncached_page(tmp_path: Path) -> None:
         assert len(raw.encode("utf-8")) < MESSAGE_LIMIT
         return cast(dict[str, object], json.loads(raw))
 
-    reply = asyncio.run(ask({"type": "context_package.map", "batch": BATCH, "dispatch_id": "d-dev"}))
+    reply = asyncio.run(
+        ask({"type": "context_package.map", "batch": BATCH, "dispatch_id": "d-dev"})
+    )
     newest = asyncio.run(ask({"type": "context_package.map", "batch": BATCH}))
-    missing = asyncio.run(ask({"type": "context_package.map", "batch": BATCH, "dispatch_id": "d-qa"}))
+    missing = asyncio.run(
+        ask({"type": "context_package.map", "batch": BATCH, "dispatch_id": "d-qa"})
+    )
     malformed = asyncio.run(ask({"type": "context_package.map"}))
 
     assert isinstance(REPLIES.validate_python(reply), PagedReply)
@@ -223,8 +343,12 @@ def test_the_reply_is_one_uncached_page(tmp_path: Path) -> None:
 
 
 V5_GRAPH = {
-    "a.py": {**EMPTY, "imports": ["b.py"], "references": ["c.py", "d.py"],
-             "ambiguous_references": ["d.py"]},
+    "a.py": {
+        **EMPTY,
+        "imports": ["b.py"],
+        "references": ["c.py", "d.py"],
+        "ambiguous_references": ["d.py"],
+    },
     "b.py": {**EMPTY, "imported_by": ["a.py"]},
     "c.py": {**EMPTY, "referenced_by": ["a.py"], "references": ["far.py"]},
     "d.py": {**EMPTY, "referenced_by": ["a.py"], "ambiguous_referenced_by": ["a.py"]},
@@ -288,30 +412,84 @@ def v5_project(tmp_path: Path, selection: dict[str, object] = SELECTION) -> Path
     return repo
 
 
-def test_a_v5_package_names_each_edge_confidence_and_the_files_left_out(tmp_path: Path) -> None:
+def test_a_v5_package_names_each_edge_confidence_and_the_files_left_out(
+    tmp_path: Path,
+) -> None:
     repo = v5_project(tmp_path)
 
     payload = read(repo, BATCH, "")
 
     assert payload is not None
-    assert payload["steps"][1] == {"step": 1, "files": [  # type: ignore[index]
-        {"path": "b.py", "seed": None, "reason": None, "via": {
-            "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}, "utility_score": None},
-        {"path": "c.py", "seed": None, "reason": None, "via": {
-            "path": "a.py", "edge": "references", "kind": "unique-name-ref",
-            "confidence": "medium"}, "utility_score": None},
-        {"path": "d.py", "seed": None, "reason": None, "via": {
-            "path": "a.py", "edge": "references", "kind": "ambiguous-name-ref",
-            "confidence": "low"}, "utility_score": None},
-    ]}
-    assert payload["outside"] == [{"path": "far.py", "via": {
-        "path": "c.py", "edge": "references", "kind": "unique-name-ref", "confidence": "medium"}}]
-    assert payload["edge_confidence"] == {"high": 1, "medium": 2, "low": 1, "unknown": 0}
+    steps = payload["steps"]
+    assert isinstance(steps, list)
+    assert steps[1] == {
+        "step": 1,
+        "files": [
+            {
+                "path": "b.py",
+                "seed": None,
+                "reason": None,
+                "via": {
+                    "path": "a.py",
+                    "edge": "imports",
+                    "kind": "import",
+                    "confidence": "high",
+                },
+                "utility_score": None,
+            },
+            {
+                "path": "c.py",
+                "seed": None,
+                "reason": None,
+                "via": {
+                    "path": "a.py",
+                    "edge": "references",
+                    "kind": "unique-name-ref",
+                    "confidence": "medium",
+                },
+                "utility_score": None,
+            },
+            {
+                "path": "d.py",
+                "seed": None,
+                "reason": None,
+                "via": {
+                    "path": "a.py",
+                    "edge": "references",
+                    "kind": "ambiguous-name-ref",
+                    "confidence": "low",
+                },
+                "utility_score": None,
+            },
+        ],
+    }
+    assert payload["outside"] == [
+        {
+            "path": "far.py",
+            "via": {
+                "path": "c.py",
+                "edge": "references",
+                "kind": "unique-name-ref",
+                "confidence": "medium",
+            },
+        }
+    ]
+    assert payload["edge_confidence"] == {
+        "high": 1,
+        "medium": 2,
+        "low": 1,
+        "unknown": 0,
+    }
     # An older package blamed every file outside the Repo Map on the budget: its reason is unknown,
     # and its `unreachable` counted the `no-path` files.
     assert payload["selection"] == {
-        "policy_allowed": 7, "policy_excluded": 2, "repo_map_files": 5, "included": 4,
-        "budget_excluded": None, "unreachable": None, "no_path": 1,
+        "policy_allowed": 7,
+        "policy_excluded": 2,
+        "repo_map_files": 5,
+        "included": 4,
+        "budget_excluded": None,
+        "unreachable": None,
+        "no_path": 1,
         "excluded_truncated": False,
     }
     assert payload["excluded"] == [{"path": "lone.py", "reason": "no-path"}]
@@ -320,15 +498,22 @@ def test_a_v5_package_names_each_edge_confidence_and_the_files_left_out(tmp_path
     assert (budgets["repo_map_tokens"], budgets["package_max_tokens"]) == (None, None)
 
 
-def test_a_package_with_repo_map_reasons_serves_them_and_both_budgets(tmp_path: Path) -> None:
+def test_a_package_with_repo_map_reasons_serves_them_and_both_budgets(
+    tmp_path: Path,
+) -> None:
     repo = v5_project(tmp_path, REASONED_SELECTION)
 
     payload = read(repo, BATCH, "")
 
     assert payload is not None
     assert payload["selection"] == {
-        "policy_allowed": 7, "policy_excluded": 2, "repo_map_files": 5, "included": 4,
-        "budget_excluded": 1, "unreachable": 1, "no_path": 1,
+        "policy_allowed": 7,
+        "policy_excluded": 2,
+        "repo_map_files": 5,
+        "included": 4,
+        "budget_excluded": 1,
+        "unreachable": 1,
+        "no_path": 1,
         "excluded_truncated": False,
     }
     assert payload["excluded"] == REASONED_SELECTION["excluded"]
@@ -341,7 +526,9 @@ def test_a_package_with_repo_map_reasons_serves_them_and_both_budgets(tmp_path: 
     )
 
 
-def test_the_task_map_is_compared_with_the_general_map_of_its_commit(tmp_path: Path) -> None:
+def test_the_task_map_is_compared_with_the_general_map_of_its_commit(
+    tmp_path: Path,
+) -> None:
     repo = v5_project(tmp_path)
     asked: list[str] = []
     general = general_map(["a.py", "b.py", "z.py"])
@@ -387,8 +574,18 @@ def test_utility_score_validation_and_formatting() -> None:
                 {
                     "step": 0,
                     "files": [
-                        {"path": "a.py", "seed": "changed", "reason": "r", "utility_score": 9},
-                        {"path": "b.py", "seed": "required", "reason": "r", "utility_score": None},
+                        {
+                            "path": "a.py",
+                            "seed": "changed",
+                            "reason": "r",
+                            "utility_score": 9,
+                        },
+                        {
+                            "path": "b.py",
+                            "seed": "required",
+                            "reason": "r",
+                            "utility_score": None,
+                        },
                     ],
                 },
                 {

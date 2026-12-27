@@ -24,7 +24,9 @@ def test_release_defaults_without_release_object(tmp_path: Path) -> None:
 
 
 def test_release_reads_listed_version_files(tmp_path: Path) -> None:
-    _write_project(tmp_path, {"release": {"version_files": ["harness/VERSION", "pyproject.toml"]}})
+    _write_project(
+        tmp_path, {"release": {"version_files": ["harness/VERSION", "pyproject.toml"]}}
+    )
 
     assert _release(tmp_path).version_files == ("harness/VERSION", "pyproject.toml")
 

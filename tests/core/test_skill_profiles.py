@@ -55,12 +55,21 @@ def _tree() -> dict[str, dict[str, bytes]]:
             "worker.default: unknown profile 'x'",
         ),
         (
-            {"profiles": {"core": {"skills": ["alpha"]}}, "budget": {"total_tokens": 0}},
+            {
+                "profiles": {"core": {"skills": ["alpha"]}},
+                "budget": {"total_tokens": 0},
+            },
             "budget.total_tokens: must be an integer >= 1",
         ),
-        ({"context_window_tokens": True}, "context_window_tokens: must be an integer >= 1"),
         (
-            {"profiles": {"core": {"skills": ["alpha"]}}, "budget": {"profiles": {"x": 5}}},
+            {"context_window_tokens": True},
+            "context_window_tokens: must be an integer >= 1",
+        ),
+        (
+            {
+                "profiles": {"core": {"skills": ["alpha"]}},
+                "budget": {"profiles": {"x": 5}},
+            },
             "budget.profiles: unknown profile 'x'",
         ),
     ],
@@ -83,11 +92,18 @@ def test_validate_config_reports_each_schema_problem(
             "profiles.core.skills: invalid name 'alpha\\n'",
         ),
         (
-            {"profiles": {"core": {"skills": ["alpha"], "ignore_mentions": ["beta\n"]}}},
+            {
+                "profiles": {
+                    "core": {"skills": ["alpha"], "ignore_mentions": ["beta\n"]}
+                }
+            },
             "profiles.core.ignore_mentions: invalid name 'beta\\n'",
         ),
         (
-            {"profiles": {"core": {"skills": ["alpha"]}}, "worker": {"roles": {"qa\n": "core"}}},
+            {
+                "profiles": {"core": {"skills": ["alpha"]}},
+                "worker": {"roles": {"qa\n": "core"}},
+            },
             "worker.roles: invalid name 'qa\\n'",
         ),
     ],
@@ -136,9 +152,10 @@ def test_validate_config_rejects_a_non_object() -> None:
 
 def test_scan_dependencies_splits_hard_references_from_soft_mentions() -> None:
     files = {"SKILL.md": b"see [x](../dep/SKILL.md) then /other"}
-    assert skill_profiles.scan_dependencies(
-        "me", files, {"me", "dep", "other"}
-    ) == (frozenset({"dep"}), frozenset({"other"}))
+    assert skill_profiles.scan_dependencies("me", files, {"me", "dep", "other"}) == (
+        frozenset({"dep"}),
+        frozenset({"other"}),
+    )
 
 
 def test_scan_dependencies_ignores_paths_self_and_unknown_names() -> None:
@@ -225,9 +242,10 @@ def test_resolve_builds_the_resolved_structure_and_role_lookup() -> None:
     resolved = resolution.resolved
     assert resolved["schema"] == 1
     assert resolved["interactive"] == "full"
-    assert resolved["config_sha256"] == hashlib.sha256(
-        skill_profiles.canonical_json(config)
-    ).hexdigest()
+    assert (
+        resolved["config_sha256"]
+        == hashlib.sha256(skill_profiles.canonical_json(config)).hexdigest()
+    )
     assert [entry["name"] for entry in resolved["profiles"]["full"]["skills"]] == [
         "alpha",
         "beta",
@@ -272,7 +290,10 @@ def test_resolve_ignores_environment_variables_naming_another_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = {
-        "profiles": {"core": {"skills": ["gamma"]}, "other": {"skills": ["alpha", "beta"]}},
+        "profiles": {
+            "core": {"skills": ["gamma"]},
+            "other": {"skills": ["alpha", "beta"]},
+        },
         "interactive": "core",
         "worker": {"default": "core"},
     }
@@ -300,7 +321,9 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
     profile = schema["definitions"]["profile"]
     assert set(profile["properties"]) == {"skills", "ignore_mentions"}
     assert profile["required"] == ["skills"]
-    assert schema["definitions"]["name"]["pattern"] == skill_profiles.NAME_PATTERN.pattern
+    assert (
+        schema["definitions"]["name"]["pattern"] == skill_profiles.NAME_PATTERN.pattern
+    )
     assert set(schema["properties"]["worker"]["properties"]) == {"default", "roles"}
     assert set(schema["properties"]["budget"]["properties"]) == {
         "total_tokens",
@@ -325,23 +348,31 @@ def test_planned_skills_and_roles_come_from_the_package_and_project_skills(
         ".harness/orchestration/roles/developer.md": b"",
         ".harness/orchestration/roles/references/developer-retry.md": b"",
     }
-    skills = skill_profiles.planned_skills(tmp_path, package, previous_managed={"stale"})
+    skills = skill_profiles.planned_skills(
+        tmp_path, package, previous_managed={"stale"}
+    )
     assert skills == {
         "alpha": {"SKILL.md": ALPHA, "references/x.md": b"x"},
         "own": {"SKILL.md": b"own"},
     }
     assert skill_profiles.planned_roles(package) == frozenset({"developer"})
-    assert skill_profiles.planned_roles({".harness/skills/alpha/SKILL.md": ALPHA}) is None
+    assert (
+        skill_profiles.planned_roles({".harness/skills/alpha/SKILL.md": ALPHA}) is None
+    )
 
 
 def test_preflight_without_a_config_returns_none(tmp_path: Path) -> None:
     assert skill_profiles.preflight(tmp_path, {}, previous_managed=set()) is None
 
 
-def test_preflight_remedy_names_only_files_of_the_target_project(tmp_path: Path) -> None:
+def test_preflight_remedy_names_only_files_of_the_target_project(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / skill_profiles.CONFIG_REL
     config.parent.mkdir(parents=True)
-    config.write_text(json.dumps({"profiles": {"core": {"skills": []}}}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"profiles": {"core": {"skills": []}}}), encoding="utf-8"
+    )
 
     with pytest.raises(skill_profiles.SkillProfileError) as raised:
         skill_profiles.preflight(tmp_path, {}, previous_managed=set())

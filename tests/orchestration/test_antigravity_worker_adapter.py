@@ -20,14 +20,18 @@ from harness.orchestration.adapters import antigravity as antigravity_observable
 def _brief(tmp_path: Path, *, read_only: bool = False) -> Brief:
     staging = tmp_path / "staging" / "report.json"
     staging.parent.mkdir(parents=True, exist_ok=True)
-    tools = ["Read", "Grep", "Glob", "Bash"] if read_only else [
-        "Read",
-        "Grep",
-        "Glob",
-        "Bash",
-        "Edit",
-        "Write",
-    ]
+    tools = (
+        ["Read", "Grep", "Glob", "Bash"]
+        if read_only
+        else [
+            "Read",
+            "Grep",
+            "Glob",
+            "Bash",
+            "Edit",
+            "Write",
+        ]
+    )
     return cast(
         Brief,
         {
@@ -61,7 +65,9 @@ def test_worker_command_never_uses_dangerously_skip_permissions(tmp_path: Path) 
     assert "--dangerously-skip-permissions" not in cmd
 
 
-def test_evaluate_permission_enforces_probe_and_readonly_staging(tmp_path: Path) -> None:
+def test_evaluate_permission_enforces_probe_and_readonly_staging(
+    tmp_path: Path,
+) -> None:
     ro_brief = _brief(tmp_path, read_only=True)
     staging = Path(ro_brief["report_staging_path"])
 
@@ -150,7 +156,9 @@ for line in sys.stdin:
             perm_reply = json.loads(sys.stdin.readline())
             assert perm_reply["result"]["outcome"]["optionId"] == "allow_once"
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call_update", "status": "completed", "rawOutput": """ + json.dumps(worker_write_probe.SUCCESS) + """}
+                "update": {"sessionUpdate": "tool_call_update", "status": "completed", "rawOutput": """
+        + json.dumps(worker_write_probe.SUCCESS)
+        + """}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
         else:
@@ -181,9 +189,13 @@ for line in sys.stdin:
 
 
 def test_observable_adapter_tool_normalization_and_option_selection() -> None:
-    assert antigravity_observable._normalize_tool_name({"name": "run_command"}) == "Bash"
+    assert (
+        antigravity_observable._normalize_tool_name({"name": "run_command"}) == "Bash"
+    )
     assert antigravity_observable._normalize_tool_name({"name": "edit_file"}) == "Edit"
-    assert antigravity_observable._normalize_tool_name({"name": "find_by_name"}) == "Glob"
+    assert (
+        antigravity_observable._normalize_tool_name({"name": "find_by_name"}) == "Glob"
+    )
     assert (
         antigravity_observable._select_option_id(
             {"options": [{"optionId": "allow_once", "kind": "allow_once"}]},
@@ -200,7 +212,9 @@ def test_observable_adapter_tool_normalization_and_option_selection() -> None:
     )
 
 
-def test_worker_helpers_resolve_tools_directories_and_staging_guards(tmp_path: Path) -> None:
+def test_worker_helpers_resolve_tools_directories_and_staging_guards(
+    tmp_path: Path,
+) -> None:
     brief = _brief(tmp_path)
     brief["allowed_tools"] = ["Read", "run_command", "Agent(test-author)", 123]  # type: ignore[list-item]
     brief["runtime_access"] = {
@@ -210,7 +224,9 @@ def test_worker_helpers_resolve_tools_directories_and_staging_guards(tmp_path: P
         ]
     }
     assert antigravity_worker.supervised(brief) is True
-    assert antigravity_worker.is_read_only(cast(Brief, {"allowed_tools": "bad"})) is True
+    assert (
+        antigravity_worker.is_read_only(cast(Brief, {"allowed_tools": "bad"})) is True
+    )
     tools = antigravity_worker.allowed_antigravity_tools(brief)
     assert {"read_file", "list_dir", "run_command"} <= tools
     assert antigravity_worker.check_directories(brief) == [tmp_path / "cache"]
@@ -229,9 +245,15 @@ def test_worker_helpers_resolve_tools_directories_and_staging_guards(tmp_path: P
             local_bin.write_text("", encoding="utf-8")
             assert antigravity_worker.resolve_agy("agy-local") == str(local_bin)
 
-    assert antigravity_worker._extract_tool_name({"toolCallId": "edit_file__1"}) == "edit_file"
+    assert (
+        antigravity_worker._extract_tool_name({"toolCallId": "edit_file__1"})
+        == "edit_file"
+    )
     assert antigravity_worker._extract_tool_name({}) == ""
-    assert antigravity_worker._extract_shell_command({"args": {"command": "pytest"}}) == "pytest"
+    assert (
+        antigravity_worker._extract_shell_command({"args": {"command": "pytest"}})
+        == "pytest"
+    )
     assert antigravity_worker._extract_shell_command({"title": "echo hi"}) == "echo hi"
     paths = antigravity_worker._extract_tool_paths(
         {
@@ -243,14 +265,21 @@ def test_worker_helpers_resolve_tools_directories_and_staging_guards(tmp_path: P
     )
     assert paths == ["a.py", "b.py", "c.py", "d.py"]
 
-    assert antigravity_worker._extract_observed_model({"model": "gemini-4-neon-high"}) == "gemini-4-neon-high"
+    assert (
+        antigravity_worker._extract_observed_model({"model": "gemini-4-neon-high"})
+        == "gemini-4-neon-high"
+    )
     assert antigravity_worker._extract_observed_model({}) == ""
 
-    probe_cmd = antigravity_worker.native_write_probe(brief, tmp_path, [tmp_path / "cache"])
+    probe_cmd = antigravity_worker.native_write_probe(
+        brief, tmp_path, [tmp_path / "cache"]
+    )
     assert "worker_write_probe.py" in probe_cmd
 
 
-def test_serve_turn_handles_task_permissions_notifications_and_errors(tmp_path: Path) -> None:
+def test_serve_turn_handles_task_permissions_notifications_and_errors(
+    tmp_path: Path,
+) -> None:
     fake_server = tmp_path / "fake_agy_task_perms.py"
     fake_server.write_text(
         """
@@ -277,7 +306,9 @@ for line in sys.stdin:
             }}), flush=True)
             assert json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"] == "proceed_once"
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call_update", "status": "completed", "rawOutput": """ + json.dumps(worker_write_probe.SUCCESS) + """}
+                "update": {"sessionUpdate": "tool_call_update", "status": "completed", "rawOutput": """
+        + json.dumps(worker_write_probe.SUCCESS)
+        + """}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
         else:
@@ -325,47 +356,80 @@ for line in sys.stdin:
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code == 0
-    assert any(e["kind"] == "tool" and e["text"] == "read_file: demo.py" for e in events)
-    assert any(e["kind"] == "tool-result" and e["text"] == "print('hi')" for e in events)
+    assert any(
+        e["kind"] == "tool" and e["text"] == "read_file: demo.py" for e in events
+    )
+    assert any(
+        e["kind"] == "tool-result" and e["text"] == "print('hi')" for e in events
+    )
     assert any(e["kind"] == "output" and e["text"] == "task complete" for e in events)
     assert any(e["kind"] == "result" and e["text"] == "task complete" for e in events)
     assert not any("Turn end_turn" in e.get("text", "") for e in events)
     assert not any("hidden" in e.get("text", "") for e in events)
 
 
-def test_format_tool_summary_and_extract_tool_output_cover_all_shapes(tmp_path: Path) -> None:
+def test_format_tool_summary_and_extract_tool_output_cover_all_shapes(
+    tmp_path: Path,
+) -> None:
     inside = tmp_path / "src" / "app.py"
     inside.parent.mkdir(parents=True)
     inside.write_text("x = 1\n", encoding="utf-8")
 
     # Shell command, relative path inside worktree, query/pattern, title fallback, empty.
-    assert antigravity_worker._format_tool_summary(
-        {"rawInput": {"CommandLine": "git status"}}, "run_command", tmp_path
-    ) == "git status"
-    assert antigravity_worker._format_tool_summary(
-        {"rawInput": {"Path": str(inside)}}, "read_file", tmp_path
-    ) == "src/app.py"
-    assert antigravity_worker._format_tool_summary(
-        {"rawInput": {"Query": "needle"}}, "grep_search", tmp_path
-    ) == "needle"
-    assert antigravity_worker._format_tool_summary(
-        {"title": "Inspect config"}, "custom_tool", tmp_path
-    ) == "Inspect config"
-    assert antigravity_worker._format_tool_summary(
-        {"title": "custom_tool"}, "custom_tool", tmp_path
-    ) == ""
+    assert (
+        antigravity_worker._format_tool_summary(
+            {"rawInput": {"CommandLine": "git status"}}, "run_command", tmp_path
+        )
+        == "git status"
+    )
+    assert (
+        antigravity_worker._format_tool_summary(
+            {"rawInput": {"Path": str(inside)}}, "read_file", tmp_path
+        )
+        == "src/app.py"
+    )
+    assert (
+        antigravity_worker._format_tool_summary(
+            {"rawInput": {"Query": "needle"}}, "grep_search", tmp_path
+        )
+        == "needle"
+    )
+    assert (
+        antigravity_worker._format_tool_summary(
+            {"title": "Inspect config"}, "custom_tool", tmp_path
+        )
+        == "Inspect config"
+    )
+    assert (
+        antigravity_worker._format_tool_summary(
+            {"title": "custom_tool"}, "custom_tool", tmp_path
+        )
+        == ""
+    )
 
     # Output extraction: str, dict output, dict exit_code, content list, empty.
     assert antigravity_worker._extract_tool_output({"rawOutput": "ok"}) == "ok"
-    assert antigravity_worker._extract_tool_output({"rawOutput": {"stdout": "done"}}) == "done"
-    assert antigravity_worker._extract_tool_output({"rawOutput": {"exit_code": 0}}) == "exit_code=0"
-    assert antigravity_worker._extract_tool_output({"content": [{"text": "hello"}]}) == "hello"
+    assert (
+        antigravity_worker._extract_tool_output({"rawOutput": {"stdout": "done"}})
+        == "done"
+    )
+    assert (
+        antigravity_worker._extract_tool_output({"rawOutput": {"exit_code": 0}})
+        == "exit_code=0"
+    )
+    assert (
+        antigravity_worker._extract_tool_output({"content": [{"text": "hello"}]})
+        == "hello"
+    )
     assert antigravity_worker._extract_tool_output({}) == ""
 
 
 def test_serve_turn_reports_early_exit_failure_in_receipt(tmp_path: Path) -> None:
     crashing = tmp_path / "crash_agy.py"
-    crashing.write_text("import sys; sys.stderr.write('boom\\n'); raise SystemExit(7)\n", encoding="utf-8")
+    crashing.write_text(
+        "import sys; sys.stderr.write('boom\\n'); raise SystemExit(7)\n",
+        encoding="utf-8",
+    )
     brief = _brief(tmp_path)
     events: list[dict[str, str]] = []
     receipt = tmp_path / "crash-receipt.json"
@@ -464,7 +528,9 @@ for line in sys.stdin:
     assert "exit_code=127" in err
     assert "No such file or directory" in err
     fmea_id, fmea_title = antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA
-    assert f"REMEDY: {antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY}" in err
+    assert (
+        f"REMEDY: {antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY}" in err
+    )
     assert f"FMEA: {fmea_id} ({fmea_title})" in err
     saved = json.loads(receipt.read_text(encoding="utf-8"))
     assert saved["ready"] is False
@@ -520,5 +586,3 @@ for line in sys.stdin:
     assert "sk-supersecretvalue123456" not in err
     fmea_id, fmea_title = antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA
     assert f"FMEA: {fmea_id} ({fmea_title})" in err
-
-

@@ -95,7 +95,9 @@ class Project:
     ) -> subprocess.CompletedProcess[str]:
         """Run the hook as a PR-creating Bash call; the linked worktree has no project dir."""
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-        payload = {"tool_input": {"command": command or f"gh pr create --head {branch}"}}
+        payload = {
+            "tool_input": {"command": command or f"gh pr create --head {branch}"}
+        }
         return subprocess.run(
             [sys.executable, str(HOOK), "require"],
             cwd=self.linked,

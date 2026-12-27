@@ -798,6 +798,209 @@ fn container_observe_reports_the_engine_facts_and_denies_a_protected_root() {
     assert!(repo.engine.calls().is_empty());
 }
 
+#[test]
+fn crash_mid_container_launch_recovers_orphaned_objects_via_saga_steps() {
+    let repo = Repo::new("crash-mid-launch", 3600);
+    // Add an egress host so launch creates internal network, egress network, sidecar, and worker.
+    repo.rewrite_brief(|brief| {
+        brief["runtime_access"]["network"]["hosts"] = json!(["api.example.com"]);
+        brief["runtime_access"]["container"]["proxy_image"] = json!("harness-proxy:local");
+        brief["runtime_images"]["proxy"] = json!(WORKER_PIN);
+        common::bind_approval(brief);
+    });
+    repo.engine
+        .answer(
+            &[
+                "podman",
+                "image",
+                "inspect",
+                "--format",
+                "{{.Id}}",
+                "harness-proxy:local",
+            ],
+            Answer::success(WORKER_PIN.trim_start_matches("sha256:")),
+        )
+        .answer(&["podman", "network", "create"], Answer::success("net-id"))
+        .answer(&["podman", "network", "connect"], Answer::success(""))
+        .answer(&["podman", "network", "rm"], Answer::success(""))
+        .answer(&["podman", "ps"], Answer::success(""))
+        .answer(&["podman", "network", "ls"], Answer::success(""));
+
+    let crashing_engine = Arc::new(DiesAt {
+        scripted: Arc::clone(&repo.engine),
+        verb: "start",
+        armed: AtomicBool::new(true),
+    });
+    let crashing = repo.supervisor_on(Vec::new(), Arc::clone(&crashing_engine) as Arc<dyn Engine>);
+
+    let crashed = catch_unwind(AssertUnwindSafe(|| repo.launch(&crashing)));
+    assert!(crashed.is_err(), "simulated crash must unwind launch");
+
+    let exec = repo.execution().expect("intent execution persisted");
+    assert_eq!(exec.state, ExecutionState::Launching);
+    assert!(exec.container_id.is_none());
+    let before_audit: i64 = repo
+        .store()
+        .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+
+    // Verify saga_steps persisted the attempted network + egress + sidecar before crash.
+    let replay_before = executions::replay(&repo.store(), &exec.id).unwrap();
+    assert!(
+        replay_before
+            .steps
+            .iter()
+            .any(|s| s.step_name == "create_network"),
+        "{replay_before:?}"
+    );
+    assert!(
+        replay_before
+            .steps
+            .iter()
+            .any(|s| s.step_name == "start_sidecar"),
+        "{replay_before:?}"
+    );
+
+    // Restarted supervisor reconciles, tears down orphaned objects newest first, and compensates.
+    repo.engine.clear();
+    let restarted = repo.supervisor(Vec::new());
+    restarted.reconcile_all();
+
+    let after = repo.execution().unwrap();
+    assert_eq!(after.state, ExecutionState::Lost);
+    let calls = repo.engine.calls();
+    assert!(
+        calls.contains(&vec![
+            "podman".to_owned(),
+            "rm".to_owned(),
+            "--force".to_owned(),
+            format!("harness-{DISPATCH}-proxy"),
+        ]),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&vec![
+            "podman".to_owned(),
+            "network".to_owned(),
+            "rm".to_owned(),
+            format!("harness-{DISPATCH}-egress-net"),
+        ]),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&vec![
+            "podman".to_owned(),
+            "network".to_owned(),
+            "rm".to_owned(),
+            format!("harness-{DISPATCH}-net"),
+        ]),
+        "{calls:?}"
+    );
+
+    let replay_after = executions::replay(&repo.store(), &exec.id).unwrap();
+    for step in &replay_after.steps {
+        if matches!(
+            step.step_name.as_str(),
+            "create_network" | "start_sidecar" | "start_worker"
+        ) {
+            assert_eq!(step.state, state::saga::StepState::Compensated, "{step:?}");
+        }
+    }
+    assert!(
+        replay_after
+            .steps
+            .iter()
+            .any(|s| s.step_name == "teardown" && s.state == state::saga::StepState::Completed),
+        "{replay_after:?}"
+    );
+
+    let after_audit: i64 = repo
+        .store()
+        .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        after_audit,
+        before_audit + 1,
+        "only execution-lost is added to audit, never ordinary saga steps"
+    );
+}
+
+#[test]
+fn reconcile_recovers_orphaned_standalone_container_launch_saga() {
+    let repo = Repo::new("standalone-orphan", 3600);
+    let mut conn = repo.store();
+    let tx = state::saga::begin(&mut conn).unwrap();
+    let saga_id = "standalone:orphan-1";
+    for (step_name, obj_kind, obj_name) in [
+        ("create_network", "network", "harness-orphan-net"),
+        ("start_sidecar", "container", "harness-orphan-proxy"),
+        ("start_worker", "container", "harness-orphan"),
+    ] {
+        let key = format!("{saga_id}:{step_name}:{obj_name}");
+        let step = match state::saga::begin_step(
+            &tx,
+            &state::saga::BeginStep {
+                step_id: &key,
+                saga_id,
+                contour: state::saga::SagaContour::ContainerLaunch,
+                step_name,
+                idempotency_key: &key,
+                payload: &json!({
+                    "engine": "podman",
+                    "object_kind": obj_kind,
+                    "object_name": obj_name,
+                }),
+            },
+            "2026-10-01T00:00:01+00:00",
+        )
+        .unwrap()
+        {
+            state::saga::BeginOutcome::Started(s) => s,
+            other => panic!("{other:?}"),
+        };
+        if step_name == "create_network" {
+            state::saga::complete_step(&tx, &step, &json!({}), "2026-10-01T00:00:02+00:00")
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let before_audit: i64 = conn
+        .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+
+    repo.engine
+        .answer(&["podman", "network", "rm"], Answer::success(""))
+        .answer(&["podman", "rm"], Answer::success(""));
+
+    let supervisor = repo.supervisor(Vec::new());
+    supervisor.reconcile_all();
+
+    let calls = repo.engine.calls();
+    assert_eq!(
+        calls,
+        [
+            vec!["podman", "rm", "--force", "harness-orphan"],
+            vec!["podman", "rm", "--force", "harness-orphan-proxy"],
+            vec!["podman", "network", "rm", "harness-orphan-net"],
+        ]
+    );
+    let replay = state::saga::replay_saga(&conn, saga_id).unwrap();
+    for step in &replay.steps {
+        if step.step_name == "teardown" {
+            assert_eq!(step.state, state::saga::StepState::Completed);
+        } else {
+            assert_eq!(step.state, state::saga::StepState::Compensated);
+        }
+    }
+    let after_audit: i64 = conn
+        .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        after_audit, before_audit,
+        "standalone teardown adds no audit rows"
+    );
+}
+
 const FOREIGN_ID: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 const PROXY_ID: &str = "89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 

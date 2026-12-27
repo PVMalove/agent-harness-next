@@ -309,7 +309,9 @@ def test_change_impact_uses_repo_map_policy_globs() -> None:
         capabilities_globs=("catalog/*.json",),
     )
     assert path_unknown_code("ci/build.yml", policy=custom) == UNKNOWN_BUILD_CONFIG
-    assert path_unknown_code("catalog/items.json", policy=custom) == UNKNOWN_CAPABILITIES
+    assert (
+        path_unknown_code("catalog/items.json", policy=custom) == UNKNOWN_CAPABILITIES
+    )
     assert path_unknown_code(".github/ci.yml", policy=custom) is None
 
 

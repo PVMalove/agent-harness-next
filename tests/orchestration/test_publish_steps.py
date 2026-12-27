@@ -52,7 +52,16 @@ class PublishStepsTests(unittest.TestCase):
         steps = _steps(self.branch.repo, brief)
         self.assertEqual(
             [kind for kind, _ in steps],
-            ["system", "tool", "tool-result", "tool", "tool-result", "tool", "tool-result", "result"],
+            [
+                "system",
+                "tool",
+                "tool-result",
+                "tool",
+                "tool-result",
+                "tool",
+                "tool-result",
+                "result",
+            ],
         )
         self.assertIn(candidate[:12], steps[0][1])
         self.assertEqual(
@@ -65,7 +74,13 @@ class PublishStepsTests(unittest.TestCase):
     def test_a_refused_publish_logs_the_refusal_as_an_error(self) -> None:
         brief, _ = self._publish_brief()
         # The remote is gone: the push, or a check before it, refuses the publish.
-        _git(self.branch.repo, "remote", "set-url", "origin", str(self.branch.repo / "missing.git"))
+        _git(
+            self.branch.repo,
+            "remote",
+            "set-url",
+            "origin",
+            str(self.branch.repo / "missing.git"),
+        )
 
         with self.assertRaises(CoordinatorError) as refused:
             coordinator.publish_dispatch(

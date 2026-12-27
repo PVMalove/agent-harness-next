@@ -97,7 +97,12 @@ _FIELDS: dict[str, frozenset[str]] = {
 }
 # The replies that carry whether they came from the cache and how old it is.
 _CACHED_TYPES = frozenset(
-    {TASK_BOARD_SPECS_REQUEST, MAINTENANCE_REQUEST, RECOVERY_VIEW_REQUEST, ROUTE_VIEW_REQUEST}
+    {
+        TASK_BOARD_SPECS_REQUEST,
+        MAINTENANCE_REQUEST,
+        RECOVERY_VIEW_REQUEST,
+        ROUTE_VIEW_REQUEST,
+    }
     | {kind for kind in _FIELDS if kind.endswith(".snapshot")}
 )
 SCREEN_TYPES = frozenset(_FIELDS)
@@ -262,7 +267,10 @@ def _ok(request_id: str | int | None, kind: str, **fields: object) -> str:
 
 
 def _page_reply(
-    request_id: str | int | None, kind: str, body: dict[str, object], screens: ScreenService
+    request_id: str | int | None,
+    kind: str,
+    body: dict[str, object],
+    screens: ScreenService,
 ) -> str:
     try:
         snapshot_id, offset = _count(body, "snapshot_id"), _count(body, "offset")

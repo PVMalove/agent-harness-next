@@ -4,7 +4,7 @@
    the server's `batch_deletable` (#1355); a session is one row of status icon, role, dispatch,
    runtime and log kind, the commits it made (`⎇ N`: the roster's count, or the batch's commits once
    they were read) and its run time. Only observed facts: a quiet dispatch is not reported as stopped. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Loading } from "../ds";
 import { Icon } from "../icons";
@@ -51,6 +51,33 @@ const CHIPS: ["all" | Exclude<SessionStatus, "other">, string][] = [
   ["blocked", "Заблокировано"],
   ["awaiting", "Ждёт решения"],
 ];
+
+const COLLAPSED_BATCHES_KEY = "harness-console-collapsed-batches";
+
+function loadCollapsedBatches(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_BATCHES_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((item): item is string => typeof item === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsedBatches(collapsed: ReadonlySet<string>): void {
+  try {
+    window.localStorage.setItem(COLLAPSED_BATCHES_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    // Storage may be unavailable in private browsing or restricted contexts.
+  }
+}
+
+function downloadFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const match = /filename="([^"]+)"/i.exec(header) ?? /filename=([^\s;]+)/i.exec(header);
+  return match?.[1] || fallback;
+}
 
 export function StepFilters({
   dispatches,
@@ -108,6 +135,46 @@ export function StepFilters({
     (role) => role !== "developer" || dispatches.some((entry) => dispatchRole(entry) === "developer"),
   );
   const list = useRef<HTMLDivElement | null>(null);
+  const [collapsedBatches, setCollapsedBatches] = useState<Set<string>>(loadCollapsedBatches);
+  const [downloadingBatch, setDownloadingBatch] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const toggleBatch = (batchKey: string) => {
+    setCollapsedBatches((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchKey)) next.delete(batchKey);
+      else next.add(batchKey);
+      saveCollapsedBatches(next);
+      return next;
+    });
+  };
+  const downloadBatch = async (batchId: string) => {
+    setDownloadError(null);
+    setDownloadingBatch(batchId);
+    try {
+      const response = await fetch(`/api/batches/${encodeURIComponent(batchId)}/logs.zip`, {
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setDownloadError(
+          t("Не удалось скачать логи batch {batch}: HTTP {status}", { batch: batchId, status: response.status }),
+        );
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = downloadFilename(response.headers.get("content-disposition"), `batch-${batchId}-logs.zip`);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setDownloadError(t("Не удалось скачать логи batch {batch}: ошибка сети", { batch: batchId }));
+    } finally {
+      setDownloadingBatch((current) => (current === batchId ? null : current));
+    }
+  };
   useEffect(() => {
     if (!current) return;
     const row = list.current?.querySelector<HTMLElement>(`[data-dispatch="${CSS.escape(current)}"]`);
@@ -192,6 +259,11 @@ export function StepFilters({
         </div>
       </div>
       {confirm}
+      {downloadError ? (
+        <p className="ds-aa-notice ds-aa-tone-err" role="alert" id="batch-download-notice">
+          {downloadError}
+        </p>
+      ) : null}
       <div ref={list} className="ds-aa-list" id="work-list" data-scroll="list" tabIndex={0} role="region" aria-label={t("Сессии")}>
         {shown.length === 0 ? (
           loading ? (
@@ -208,10 +280,23 @@ export function StepFilters({
               const deleting = !direct && item.batch_state === "deleting";
               const created = shortMoment(item.batch_created_at);
               const target = batchTarget(item, roster);
+              const collapsed = collapsedBatches.has(batchKey);
+              const batchLabel = item.batch_id || group.ticket || batchKey;
               return (
                 <div key={batchKey} className="ds-aa-batch" data-batch-group={batchKey} data-fast-implement={direct ? "true" : undefined}>
                   <div className="ds-aa-batch-head" data-batch-title title={item.branch || item.batch_id || "/fast-implement"}>
                     <span className="ds-aa-batch-l">
+                      <button
+                        type="button"
+                        className="ds-aa-batch-toggle"
+                        data-batch-toggle={batchKey}
+                        aria-expanded={!collapsed}
+                        aria-label={collapsed ? t("Развернуть batch {batch}", { batch: batchLabel }) : t("Свернуть batch {batch}", { batch: batchLabel })}
+                        title={collapsed ? t("Развернуть batch {batch}", { batch: batchLabel }) : t("Свернуть batch {batch}", { batch: batchLabel })}
+                        onClick={() => toggleBatch(batchKey)}
+                      >
+                        <Icon name="chevron" />
+                      </button>
                       <b data-task-title>{group.ticket || t("Без задачи")}</b>
                       {direct ? (
                         <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
@@ -230,22 +315,38 @@ export function StepFilters({
                         </span>
                       ) : null}
                     </span>
-                    {onMarkDelete && !direct ? (
-                      <button
-                        type="button"
-                        className="ds-aa-trash"
-                        data-trash="batch"
-                        data-target={item.batch_id}
-                        disabled={!target.enabled}
-                        aria-label={t("Пометить batch {batch} на удаление", { batch: item.batch_id })}
-                        title={target.enabled ? t("Пометить batch {batch} на удаление", { batch: item.batch_id }) : t("Удалить можно только закрытый batch")}
-                        onClick={() => onMarkDelete(target)}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    ) : null}
+                    <span className="ds-aa-batch-actions">
+                      {!direct && item.batch_id ? (
+                        <button
+                          type="button"
+                          className="ds-aa-download"
+                          data-download="batch"
+                          data-target={item.batch_id}
+                          disabled={downloadingBatch === item.batch_id}
+                          aria-label={t("Скачать логи batch {batch}", { batch: item.batch_id })}
+                          title={t("Скачать полный лог batch {batch} (.zip)", { batch: item.batch_id })}
+                          onClick={() => void downloadBatch(item.batch_id)}
+                        >
+                          <Icon name="download" />
+                        </button>
+                      ) : null}
+                      {onMarkDelete && !direct ? (
+                        <button
+                          type="button"
+                          className="ds-aa-trash"
+                          data-trash="batch"
+                          data-target={item.batch_id}
+                          disabled={!target.enabled}
+                          aria-label={t("Пометить batch {batch} на удаление", { batch: item.batch_id })}
+                          title={target.enabled ? t("Пометить batch {batch} на удаление", { batch: item.batch_id }) : t("Удалить можно только закрытый batch")}
+                          onClick={() => onMarkDelete(target)}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      ) : null}
+                    </span>
                   </div>
-                  {item.dispatches.map((entry) => {
+                  {collapsed ? null : item.dispatches.map((entry) => {
                     const on = filter.dispatch === entry.dispatch_id;
                     const shownHere = on || current === entry.dispatch_id;
                     const state = sessionStatus(entry);

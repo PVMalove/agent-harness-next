@@ -144,7 +144,9 @@ def _jobs() -> dict[str, str]:
 
 def _needs(job: str) -> set[str]:
     """The `needs` of a job: one name or an inline list."""
-    found = re.search(r"^    needs:\s*(\[[^\]]*\]|[a-z][a-z0-9-]*)\s*$", job, flags=re.MULTILINE)
+    found = re.search(
+        r"^    needs:\s*(\[[^\]]*\]|[a-z][a-z0-9-]*)\s*$", job, flags=re.MULTILINE
+    )
     if found is None:
         return set()
     return {item.strip() for item in found[1].strip("[]").split(",") if item.strip()}
@@ -184,7 +186,9 @@ def _atom(text: str, event: str, base_ref: str, head_ref: str = TICKET_HEAD) -> 
     return value != negated
 
 
-def _runs(condition: str | None, event: str, base_ref: str, head_ref: str = TICKET_HEAD) -> bool:
+def _runs(
+    condition: str | None, event: str, base_ref: str, head_ref: str = TICKET_HEAD
+) -> bool:
     """Whether a job with ``condition`` runs for the event, by the grammar the workflow uses."""
     if condition is None:
         return True
@@ -292,21 +296,38 @@ class LightPathTests(unittest.TestCase):
             with self.subTest(job=name):
                 job = jobs[name]
                 self.assertIn("./.github/actions/verify-test-group", job)
-                self.assertIn("group: unit" if name.endswith("unit") else "group: integration", job)
-                self.assertIn("windows-latest" if "windows" in name else "ubuntu-latest", job)
+                self.assertIn(
+                    "group: unit" if name.endswith("unit") else "group: integration",
+                    job,
+                )
+                self.assertIn(
+                    "windows-latest" if "windows" in name else "ubuntu-latest", job
+                )
         # Each group defines its targets once, in the Linux job; the Windows job reuses the anchor.
-        for group, target in (("unit", "tests/core"), ("integration", "tests/orchestration")):
+        for group, target in (
+            ("unit", "tests/core"),
+            ("integration", "tests/orchestration"),
+        ):
             with self.subTest(group=group):
-                self.assertIn(f"targets: &{group}-targets", jobs[f"verify-linux-{group}"])
-                self.assertIn(f"--pytest-target {target}", jobs[f"verify-linux-{group}"])
-                self.assertIn(f"targets: *{group}-targets", jobs[f"verify-windows-{group}"])
+                self.assertIn(
+                    f"targets: &{group}-targets", jobs[f"verify-linux-{group}"]
+                )
+                self.assertIn(
+                    f"--pytest-target {target}", jobs[f"verify-linux-{group}"]
+                )
+                self.assertIn(
+                    f"targets: *{group}-targets", jobs[f"verify-windows-{group}"]
+                )
 
     def test_platform_groups_cover_every_test_package_under_tests(self) -> None:
         jobs = _jobs()
         configured: set[str] = set()
         for group in ("unit", "integration"):
             configured.update(
-                re.findall(r"--pytest-target\s+(tests/[A-Za-z0-9_/-]+)", jobs[f"verify-linux-{group}"])
+                re.findall(
+                    r"--pytest-target\s+(tests/[A-Za-z0-9_/-]+)",
+                    jobs[f"verify-linux-{group}"],
+                )
             )
         actual = {
             f"tests/{entry.name}"
@@ -392,14 +413,19 @@ class StageTests(unittest.TestCase):
         for name in (BUILD_JOB, LIGHT_JOB, "runtime-ipc-windows"):
             with self.subTest(job=name):
                 self.assertIn("    env: *rust-line-tables\n", jobs[name])
-        manifest = (ROOT / "native/harness-runtime/Cargo.toml").read_text(encoding="utf-8")
+        manifest = (ROOT / "native/harness-runtime/Cargo.toml").read_text(
+            encoding="utf-8"
+        )
         self.assertNotIn("line-tables-only", manifest)
 
     def test_the_failed_tests_of_each_suite_become_annotations(self) -> None:
         jobs = _jobs()
 
         self.assertIn("scripts/ci_summary.py annotate", jobs["verify"])
-        self.assertIn("Summarize grouped tests", (ROOT / ".github/actions/verify-test-group/action.yml").read_text())
+        self.assertIn(
+            "Summarize grouped tests",
+            (ROOT / ".github/actions/verify-test-group/action.yml").read_text(),
+        )
 
 
 class FullPathTests(unittest.TestCase):
@@ -422,7 +448,9 @@ class FullPathTests(unittest.TestCase):
         self.assertIn("-m docker_smoke", jobs["docker-smoke"])
         self.assertIn("-m fault_injection", jobs["fault-injection"])
 
-    def test_the_windows_job_runs_grouped_tests_and_clean_room_on_a_pull_request(self) -> None:
+    def test_the_windows_job_runs_grouped_tests_and_clean_room_on_a_pull_request(
+        self,
+    ) -> None:
         job = _jobs()["verify-windows"]
 
         # The test matrix row confirms the named groups; clean-room remains its own matrix row.
@@ -513,14 +541,20 @@ class ChangelogFragmentJobTests(unittest.TestCase):
             with self.subTest(head_ref=head_ref):
                 self.assertFalse(_runs(condition, "pull_request", "master", head_ref))
 
-    def test_the_job_passes_the_version_files_of_this_repository_explicitly(self) -> None:
+    def test_the_job_passes_the_version_files_of_this_repository_explicitly(
+        self,
+    ) -> None:
         job = _jobs()[FRAGMENT_JOB]
 
         self.assertIn("python -m scripts.check_changelog_fragment", job)
-        self.assertIn("--version-file harness/VERSION --version-file pyproject.toml", job)
+        self.assertIn(
+            "--version-file harness/VERSION --version-file pyproject.toml", job
+        )
         self.assertNotIn(".harness/project.json", job)
 
-    def test_the_job_reads_the_title_from_the_event_file_and_the_whole_history(self) -> None:
+    def test_the_job_reads_the_title_from_the_event_file_and_the_whole_history(
+        self,
+    ) -> None:
         job = _jobs()[FRAGMENT_JOB]
 
         self.assertNotIn("github.event.pull_request.title", job)

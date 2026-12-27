@@ -17,7 +17,11 @@ from pathlib import Path
 from harness.orchestration.core import utils
 from harness.orchestration.core.git_utils import _git
 from harness.orchestration.core.utils import CoordinatorError, JsonObject, _repo
-from harness.orchestration.ledger.ledger_ops import _ledger_lock, _load_batch, _state_root
+from harness.orchestration.ledger.ledger_ops import (
+    _ledger_lock,
+    _load_batch,
+    _state_root,
+)
 from harness.orchestration.ledger.lifecycle import LifecycleLedger
 from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.worktree_lifecycle import (
@@ -55,7 +59,9 @@ def _ticket_number(batch: JsonObject) -> int:
 
 def _release_config(repo: Path) -> ReleaseConfig:
     try:
-        project = json.loads((repo / ".harness" / "project.json").read_text(encoding="utf-8"))
+        project = json.loads(
+            (repo / ".harness" / "project.json").read_text(encoding="utf-8")
+        )
         if not isinstance(project, dict):
             raise ValueError("project.json must hold an object")
         return parse_release(project)
@@ -90,7 +96,9 @@ def _require_stage(batch: JsonObject) -> None:
         )
 
 
-def _changed(worktree: Path, base: str, head: str, paths: set[str], fragments: str) -> list[ChangedFile]:
+def _changed(
+    worktree: Path, base: str, head: str, paths: set[str], fragments: str
+) -> list[ChangedFile]:
     """The ``base..head`` diff entries, with their texts for the changelog, versions and fragments."""
     changes: list[ChangedFile] = []
     listing = _git(worktree, "diff", "--name-status", "--no-renames", base, head)
@@ -102,7 +110,9 @@ def _changed(worktree: Path, base: str, head: str, paths: set[str], fragments: s
             continue
         before = _git(worktree, "show", f"{base}:{path}") if status != "A" else None
         after = _git(worktree, "show", f"{head}:{path}") if status != "D" else None
-        changes.append(ChangedFile(path=path, status=status, before=before, after=after))
+        changes.append(
+            ChangedFile(path=path, status=status, before=before, after=after)
+        )
     return changes
 
 
@@ -119,12 +129,18 @@ def _require_release_files_unchanged(
             "with one common version, and run batch changelog again",
         ) from exc
     diff = _changed(
-        worktree, base, reviewed, {config.changelog, *version_files}, config.fragments_dir
+        worktree,
+        base,
+        reviewed,
+        {config.changelog, *version_files},
+        config.fragments_dir,
     )
     no_fragment = f"{config.fragments_dir}: no changelog fragment"
     reasons = [
         reason
-        for reason in check_pull_request(diff, False, version_files=version_files, config=config)
+        for reason in check_pull_request(
+            diff, False, version_files=version_files, config=config
+        )
         if not reason.startswith(no_fragment)
     ]
     if reasons:
@@ -147,7 +163,9 @@ def _entry_text(args: argparse.Namespace, fragment: Path, issue: int) -> str:
             ) from exc
     elif fragment.is_file():
         try:
-            text = parse_fragment(fragment.read_text(encoding="utf-8"), fragment.name).text
+            text = parse_fragment(
+                fragment.read_text(encoding="utf-8"), fragment.name
+            ).text
         except (OSError, UnicodeDecodeError, FragmentError) as exc:
             raise CoordinatorError(
                 f"the fragment {fragment.name} of the candidate is unreadable: {exc}",
@@ -214,7 +232,9 @@ def record_changelog(args: argparse.Namespace) -> JsonObject:
         try:
             write_fragment(worktree / config.fragments_dir, issue, BUMP, CATEGORY, text)
         except FragmentError as exc:
-            raise CoordinatorError(f"the changelog entry is invalid: {exc}", remedy=ENTRY_REMEDY) from exc
+            raise CoordinatorError(
+                f"the changelog entry is invalid: {exc}", remedy=ENTRY_REMEDY
+            ) from exc
         written = fragment.read_bytes()
         candidate = reviewed if written == before else _commit(repo, worktree, relative)
         batch.setdefault("bugfix_changelogs", []).append(

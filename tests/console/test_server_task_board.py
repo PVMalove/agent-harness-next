@@ -166,7 +166,9 @@ def _ledger(repo: Path) -> LedgerView:
     )
 
 
-def _runtime(tmp_path: Path, tracker: Tracker, jobs: JobService | None = None) -> Runtime:
+def _runtime(
+    tmp_path: Path, tracker: Tracker, jobs: JobService | None = None
+) -> Runtime:
     facts, clock = Facts(), Clock()
     board = TaskBoardService(
         tmp_path,
@@ -401,14 +403,20 @@ def _move(
     }
 
 
-def test_every_card_carries_its_moves_by_the_status_change_rules(tmp_path: Path) -> None:
+def test_every_card_carries_its_moves_by_the_status_change_rules(
+    tmp_path: Path,
+) -> None:
     tracker = Tracker()
-    tracker.nodes.append(_node(911, ["afk", "status::blocked"], body="## What to build\nx\n"))
+    tracker.nodes.append(
+        _node(911, ["afk", "status::blocked"], body="## What to build\nx\n")
+    )
     runtime = _runtime(tmp_path, tracker)
 
     async def scenario() -> None:
         async with AsgiWebSocket(create_app(runtime), PORT, TOKEN) as socket:
-            _, board = await _read(socket, {"type": "task_board.snapshot", "spec": "#862"})
+            _, board = await _read(
+                socket, {"type": "task_board.snapshot", "spec": "#862"}
+            )
             moves = {
                 ref: cast(list[dict[str, object]], card["moves"])
                 for ref, card in _cards(board).items()

@@ -39,7 +39,13 @@ def _request(repo: Path, enabled: bool) -> str:
     digests = cast(dict[str, str], snapshot["config_digests"])
     return json.dumps(
         {
-            "changes": [{"file": "project.json", "path": ["memory", "enabled"], "value": enabled}],
+            "changes": [
+                {
+                    "file": "project.json",
+                    "path": ["memory", "enabled"],
+                    "value": enabled,
+                }
+            ],
             "expected": {"project.json": digests["project.json"]},
             "description": "Включить функцию «Память проекта»",
         },
