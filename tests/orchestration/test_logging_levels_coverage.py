@@ -315,7 +315,10 @@ def test_orchestration_guards_log_warn_or_error_and_redact_secrets(
 
 def test_changelog_fragment_1597_matches_adr_0053_format() -> None:
     fragment = REPO_ROOT / "changelog.d" / "1597.md"
-    assert fragment.is_file()
+    if not fragment.is_file():
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        assert "(#1597)" in changelog
+        return
     text = fragment.read_text(encoding="utf-8")
     match = re.match(
         r"\A---\nbump: (patch|minor|major)\ncategory: (Breaking Changes|Added|Changed|Deprecated|Removed|Fixed|Security)\n---\n\n- \*\*\[[^\]]+\]:\*\* .+ \(#1597\)\n\Z",
