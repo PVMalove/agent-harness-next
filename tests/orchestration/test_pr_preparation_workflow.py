@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,8 +20,9 @@ from tests.orchestration.legacy_state import seed_file_ledger
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
-APPROVAL_TS = "2026-12-26T12:00:00+00:00"
-NEW_APPROVAL_TS = "2026-12-26T12:05:00+00:00"
+_NOW = datetime.now(UTC)
+APPROVAL_TS = (_NOW - timedelta(minutes=10)).isoformat()
+NEW_APPROVAL_TS = (_NOW - timedelta(minutes=5)).isoformat()
 PR_DISPATCH_1 = "dispatch-11750000-0000-0000-0000-000000000001"
 PR_DISPATCH_2 = "dispatch-11750000-0000-0000-0000-000000000002"
 BATCH_ID = "batch-11750000-0000-0000-0000-000000000001"
