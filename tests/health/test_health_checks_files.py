@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
+from harness import worktree_profiles
+from harness.adapters import worktree_profile_lock
 from harness.health import project_files
 from harness.health.checks import files as checks
 from harness.health.context import HealthContext
+from tests.health._helpers import make_profile_checkouts
 
 _PROJECT_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "harness" / "project"
 
@@ -780,3 +784,224 @@ def test_validate_project_data_rejects_empty_qa_command_and_non_finite_story_poi
             sp_problems,
         )
         assert any("story_points.hours" in p for p in sp_problems)
+
+
+_FLOW_CONFIG: dict[str, object] = {
+    "version": 1,
+    "default_flow": "standard",
+    "flows": {
+        "standard": {
+            "start": "developer",
+            "stages": {"developer": {"kind": "role", "role": "developer", "on": {"completed": "end"}}},
+        }
+    },
+}
+
+
+def _flow_repo(repo: Path, config: object, *, roles: bool = True) -> Path:
+    (repo / ".harness").mkdir(parents=True, exist_ok=True)
+    (repo / ".harness/flows.json").write_text(json.dumps(config), encoding="utf-8")
+    if roles:
+        roles_dir = repo / ".harness/orchestration/roles"
+        roles_dir.mkdir(parents=True)
+        (roles_dir / "developer.md").write_text("# developer\n", encoding="utf-8")
+    return repo
+
+
+def test_check_flows_ok_without_the_file_keeps_the_builtin_pipeline(tmp_path: Path) -> None:
+    result = checks.check_flows(_context(tmp_path, lock=_NO_CAPABILITY_LOCK))
+
+    assert (result.id, result.group, result.status) == ("files.flows", "files", "ok")
+    assert "встроенный pipeline" in result.message
+
+
+def test_check_flows_ok_on_a_valid_file(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, _FLOW_CONFIG)
+
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+
+    assert result.status == "ok"
+    assert "standard" in result.message
+
+
+def test_check_flows_fails_on_an_invalid_file(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, {**_FLOW_CONFIG, "default_flow": "nightly"})
+
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+
+    assert result.status == "fail"
+    assert "default_flow: unknown flow 'nightly'" in result.message
+    assert result.fix is not None and ".harness/flows.json" in result.fix.text
+
+
+def test_check_flows_fails_without_role_manifests(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, _FLOW_CONFIG, roles=False)
+
+    result = checks.check_flows(_context(repo, lock=_NO_CAPABILITY_LOCK))
+
+    assert result.status == "fail"
+    assert "backend-orchestration" in result.message
+
+
+def test_check_flows_is_registered_after_the_context_budget() -> None:
+    from harness.health import registry
+
+    ids = [check_id for check_id, _ in registry.REGISTRY]
+    assert ids[ids.index("files.context_budget") + 1] == "files.flows"
+
+
+def test_check_flows_validates_project_role_required_resources_and_collisions(
+    tmp_path: Path,
+) -> None:
+    project_roles = tmp_path / ".harness/roles"
+    project_roles.mkdir(parents=True)
+    (project_roles / "auditor.md").write_text(
+        "---\nname: auditor\nmode: read-only\ntools:\n  - Read\nrequired_resources:\n  - skill:sec\n---\n",
+        encoding="utf-8",
+    )
+    repo = _flow_repo(
+        tmp_path,
+        {
+            "version": 1,
+            "default_flow": "main",
+            "flows": {
+                "main": {
+                    "start": "audit",
+                    "stages": {"audit": {"kind": "role", "role": "auditor", "on": {"completed": "end"}}},
+                }
+            },
+        },
+    )
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+    assert result.status == "fail"
+    assert "requires a profile" in result.message
+
+    (project_roles / "developer.md").write_text(
+        "---\nname: developer\nmode: read-only\ntools:\n  - Read\n---\n",
+        encoding="utf-8",
+    )
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+    assert result.status == "fail"
+    assert "collides with built-in" in result.message
+
+
+# --- files.worktree_profile (#1167) ------------------------------------------------------------
+
+
+@pytest.fixture
+def profile_checkouts(tmp_path: Path) -> tuple[Path, Path]:
+    if os.name == "nt":
+        pytest.skip("POSIX symlinks without Developer Mode")
+    return make_profile_checkouts(tmp_path)
+
+
+def _apply(checkouts: tuple[Path, Path]) -> Path:
+    main, worktree = checkouts
+    worktree_profiles.apply_profile(main, worktree, "full")
+    return worktree
+
+
+def test_check_worktree_profile_skips_without_a_profile(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    main, worktree = profile_checkouts
+    for repo in (main, worktree):
+        result = checks.check_worktree_profile(_context(repo))
+        assert result.id == "files.worktree_profile"
+        assert result.status == "skipped"
+        assert "полный набор" in result.message
+
+
+def test_check_worktree_profile_ok_for_a_settled_profile(
+    profile_checkouts: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    (home / ".claude/skills").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    worktree = _apply(profile_checkouts)
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "ok"
+    assert "full" in result.message
+    assert "~/.claude/skills (claude) — есть" in result.message
+    assert "~/.agents/skills (codex, gemini) — нет" in result.message
+    assert "не изолирует" in result.message
+    assert "изоляция не гарантирована для runtime claude" in result.message
+
+
+def test_check_worktree_profile_warns_on_user_entries(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+    (worktree / ".claude/rules/seed.md").write_text("# User rule\n", encoding="utf-8")
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "warn"
+    assert ".claude/rules/seed.md" in result.message
+    assert result.fix is not None and result.fix.command is None
+
+
+def test_check_worktree_profile_fails_on_damage_with_a_reapply_command(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    main, _ = profile_checkouts
+    worktree = _apply(profile_checkouts)
+    (worktree / ".claude/skills/alpha").unlink()
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "fail"
+    assert ".claude/skills/alpha" in result.message
+    assert result.fix is not None and result.fix.command is not None
+    assert "worktree-profile" in result.fix.command
+    assert str(main) in result.fix.command and "--profile full" in result.fix.command
+
+
+def test_check_worktree_profile_fails_on_an_interrupted_switch(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+    git_dir = worktree_profile_lock.git_dir(worktree)
+    assert git_dir is not None
+    (git_dir / worktree_profile_lock.JOURNAL_NAME).write_text("{}", encoding="utf-8")
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "fail"
+    assert result.fix is not None and result.fix.command is not None
+    assert result.fix.command.endswith("--recover")
+
+
+def test_check_worktree_profile_fails_on_an_unreadable_manifest(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+    git_dir = worktree_profile_lock.git_dir(worktree)
+    assert git_dir is not None
+    (git_dir / worktree_profile_lock.MANIFEST_NAME).write_text("[", encoding="utf-8")
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "fail"
+    assert result.fix is not None and result.fix.command is None
+
+
+def test_check_discovery_links_accepts_profile_roots(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+
+    result = checks.check_discovery_links(_context(worktree))
+
+    assert result.status == "ok", result.message
+    assert "files.worktree_profile" in result.message
+
+
+def test_check_discovery_links_still_fails_in_a_worktree_without_a_profile(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    _, worktree = profile_checkouts
+
+    assert checks.check_discovery_links(_context(worktree)).status == "fail"

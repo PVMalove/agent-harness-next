@@ -165,6 +165,53 @@ class RemoveTreeTest(unittest.TestCase):
 
         self.assertFalse(root.exists())
 
+    def test_removes_read_only_snapshot_directories(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        snapshot = root / "resource-snapshots" / "abc123"
+        skill_dir = snapshot / "skills" / "alpha"
+        skill_dir.mkdir(parents=True)
+        skill_file = skill_dir / "SKILL.md"
+        skill_file.write_text("# alpha\n", encoding="utf-8")
+        provenance = snapshot / "provenance.json"
+        provenance.write_text("{}\n", encoding="utf-8")
+        os.chmod(skill_file, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+        os.chmod(provenance, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+        os.chmod(skill_dir, stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP)
+        os.chmod(
+            snapshot / "skills",
+            stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP,
+        )
+        os.chmod(snapshot, stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP)
+
+        verify.remove_tree(root)
+
+        self.assertFalse(root.exists())
+
+    def test_removes_read_only_tree_without_following_symlinks(self) -> None:
+        if os.name == "nt":
+            self.skipTest("POSIX symlinks without Developer Mode")
+        root = Path(tempfile.mkdtemp())
+        outside = Path(tempfile.mkdtemp())
+        try:
+            target = outside / "keep.txt"
+            target.write_text("keep", encoding="utf-8")
+            os.chmod(target, stat.S_IREAD)
+            snapshot = root / "snap"
+            snapshot.mkdir()
+            (snapshot / "link").symlink_to(target)
+            os.chmod(snapshot, stat.S_IRUSR | stat.S_IXUSR)
+
+            verify.remove_tree(root)
+
+            self.assertFalse(root.exists())
+            self.assertTrue(target.exists())
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), stat.S_IREAD)
+        finally:
+            if outside.exists():
+                for entry in outside.iterdir():
+                    os.chmod(entry, stat.S_IREAD | stat.S_IWRITE)
+                verify.remove_tree(outside)
+
 
 class VerifyStageTimingTest(unittest.TestCase):
     def test_successful_stage_reports_its_name_and_duration(self) -> None:

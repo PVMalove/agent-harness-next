@@ -65,6 +65,10 @@ policy и память. `orchestration.json` описывает, как coordina
 - `.harness/skill-profiles.json`: необязательные профили скиллов для main checkout и внешних
   worker-ов и бюджет стартового контекста. Профили собирает `harness update`, проверяют
   `files.skill_profiles` и `files.context_budget`.
+- `.harness/flows.json`: необязательный каталог ресурсов, именованные профили и графы flow с
+  версией `1`. Без файла действует встроенный pipeline. Harness файл не создаёт, и `harness update`
+  его не перезаписывает. Файл проверяют `files.flows` и команда `harness flows`. Подробности — в
+  разделе [«Flow проекта»](#flows) ниже.
 - `.harness/hook-policy.json`: его генерирует установщик, вручную файл не правят. Дрейф показывает
   `hooks.policy`, исправляет `harness update`. Формат и проверка описаны в
   [установке hooks](../../hooks/install-and-update.md).
@@ -82,6 +86,67 @@ policy и память. `orchestration.json` описывает, как coordina
 Они описаны на страницах [«Профили скиллов»](skill-profiles.md), [«Интеграции»](integrations.md),
 [«Секреты и токены»](secrets.md) и [«Зависимости и окружение»](environment.md).
 
+## Flow проекта {#flows}
+
+`.harness/flows.json` описывает, через какие стадии проходит задача. Файл задаёт контракт и его
+проверку; исполнять граф harness пока не умеет, поэтому файл не меняет работу coordinator.
+
+```json
+{
+  "$schema": "./flows.schema.json",
+  "version": 1,
+  "default_flow": "standard",
+  "resources": {
+    "tdd": {"kind": "skill", "source": {"type": "local", "path": ".harness/skills/tdd"}}
+  },
+  "profiles": {"backend": {"resources": ["tdd"]}},
+  "flows": {
+    "standard": {
+      "start": "developer",
+      "stages": {
+        "developer": {"kind": "role", "role": "developer", "profile": "backend", "max_visits": 3, "on": {"completed": "review"}},
+        "review": {"kind": "role", "role": "code-review", "max_visits": 3, "on": {"completed": "approve", "changes_requested": "developer"}},
+        "approve": {"kind": "gate", "gate": "human-approval", "on": {"approved": "end", "rejected": "halt"}}
+      }
+    }
+  }
+}
+```
+
+- `version` обязателен и равен `1`; другое значение валидатор отклоняет.
+- `resources` — каталог ресурсов: `kind` — `skill`, `rule` или `agent`, `source` — один из трёх
+  видов:
+  - `{"type": "local", "path": ...}` — путь внутри проекта. Путь остаётся внутри проекта и после
+    разрешения символических ссылок, иначе профиль не применяется.
+  - `{"type": "installed", "name": ...}` — установленный ресурс main checkout:
+    `.harness/skills/<name>/`, `.claude/rules/<name>.md` или `.claude/agents/<name>.md`.
+  - `{"type": "git", "url": ..., "commit": ..., "path": ...}` — ресурс из Git-репозитория,
+    закреплённый полным commit ID из 40 или 64 шестнадцатеричных символов в нижнем регистре.
+    Ветка, тег и сокращённый ID не принимаются. `path` — путь ресурса внутри репозитория без `..`.
+    `url` принимает только `https://`, `ssh://`, `file://` и форму `user@host:path`; логин, пароль
+    или токен в URL, а также query и fragment валидатор отклоняет. Авторизацию выполняет
+    настроенный credential helper Git, поэтому секреты не попадают в `flows.json`. Git submodules и
+    Git LFS не поддерживаются.
+- `profiles` — именованные наборы ресурсов; каждый id должен быть в `resources`, повторы
+  запрещены. Пустой массив `"resources": []` задаёт явно пустой профиль: его применение к worktree
+  не показывает агенту ни одного ресурса и не возвращает полный набор.
+- `flows` — графы. У flow есть стадия `start` и `stages`, не больше 64. Стадия `role` называет
+  установленную роль из `.harness/orchestration/roles/` и, по желанию, профиль. Стадия `gate`
+  сейчас поддерживает только `human-approval`.
+- `on` связывает исход стадии с целью. Исходы роли: `completed`, `changes_requested`, `blocked`,
+  `failed`; исходы gate: `approved`, `rejected`. Цель — стадия того же flow, `end` или `halt`.
+  Переход для `completed` или `approved` обязателен, а исход без перехода означает `halt`.
+- Стадия на цикле обязана иметь `max_visits` от 1 до 100, поэтому любой цикл конечен. Стадия,
+  недостижимая от `start`, считается ошибкой.
+- `default_flow` обязателен и называет flow из `flows`. Явный выбор flow важнее `default_flow`,
+  но файл всё равно проверяется целиком: отсутствующий или неизвестный `default_flow` даёт ошибку
+  до запуска.
+
+`harness flows <repo> [--flow NAME]` проверяет файл и печатает выбранный flow в JSON; без файла
+команда печатает `{"source": "builtin"}`. `harness health` показывает тот же результат в проверке
+`files.flows`. Role-стадиям нужны role manifests capability `backend-orchestration`; без них обе
+проверки сообщают об этом явной ошибкой.
+
 ## Где лежат схемы
 
 - `.harness/project.schema.json`: схема `project.json`. В самом файле стоит `"$schema": "./project.schema.json"`.
@@ -89,6 +154,7 @@ policy и память. `orchestration.json` описывает, как coordina
   `"$schema": "./orchestration/orchestration.schema.json"`.
 - `.harness/skill-profiles.schema.json`: схема `skill-profiles.json`. В файле стоит
   `"$schema": "./skill-profiles.schema.json"`.
+- `.harness/flows.schema.json`: схема `flows.json`. В файле стоит `"$schema": "./flows.schema.json"`.
 - `.harness/orchestration.example.json`: управляемый пример полной конфигурации. Его дрейф
   показывает `harness diff`.
 

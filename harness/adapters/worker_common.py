@@ -21,10 +21,11 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, NotRequired, Protocol, TypedDict
 
 if TYPE_CHECKING:
-    from . import worker_write_probe
+    from . import modern_web_guidance, worker_write_probe
 elif __package__:
-    from . import worker_write_probe
+    from . import modern_web_guidance, worker_write_probe
 else:
+    import modern_web_guidance  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
 
 
@@ -64,6 +65,7 @@ class Brief(TypedDict):
     runtime_access: NotRequired[dict[str, object]]
     execution: NotRequired[dict[str, object]]
     context_package_summary: NotRequired[dict[str, object] | None]
+    flow_stage: NotRequired[dict[str, object] | None]
 
 
 class WorkerExited(ValueError):
@@ -93,12 +95,33 @@ DEVELOPER_SKILL_INSTRUCTION = (
 # outside the hashed orchestration package, so this repeats the literal of
 # harness/orchestration/core/worker_contract.py; a parity test keeps both equal.
 CONTRACT_ROLES_RELATIVE = ".harness/orchestration/roles"
+PROJECT_ROLES_RELATIVE = ".harness/roles"
 CONTRACT_RULES_RELATIVE = ".claude/rules"
 CONTRACT_INSTRUCTION = (
     "Contracts: before task work, read the common role contract {roles}/common.md and your role "
     "contract {roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
     "and Russian report text by {rules}/technical-russian.md."
 )
+PROJECT_CONTRACT_INSTRUCTION = (
+    "Contracts: before task work, read the common role contract {roles}/common.md and your role "
+    "contract {project_roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
+    "and Russian report text by {rules}/technical-russian.md."
+)
+
+
+def contract_instruction(repo: Path, role: str) -> str:
+    """Return the contract-reading line pointing built-in roles to orchestration/roles and project roles to .harness/roles."""
+    builtin_roles = (repo / CONTRACT_ROLES_RELATIVE).resolve()
+    project_roles = (repo / PROJECT_ROLES_RELATIVE).resolve()
+    rules = (repo / CONTRACT_RULES_RELATIVE).resolve()
+    if not (builtin_roles / f"{role}.md").is_file() and (project_roles / f"{role}.md").is_file():
+        return PROJECT_CONTRACT_INSTRUCTION.format(
+            roles=builtin_roles,
+            project_roles=project_roles,
+            rules=rules,
+            role=role,
+        )
+    return CONTRACT_INSTRUCTION.format(roles=builtin_roles, rules=rules, role=role)
 
 HOST_START = """\
 You are the {role} worker for dispatch {dispatch_id}.
@@ -172,6 +195,40 @@ report staging path.
 """
 
 
+UNSLOP_FIX_INSTRUCTION = (
+    "Unslop fix profile: apply skill:unslop only to Unslop findings in carried_items. "
+    "Task requirements (definition_of_done, prohibited_changes) and the project's documented "
+    "design system always take precedence over aesthetic rules from skill:unslop. "
+    "Never edit the pinned upstream SKILL.md snapshot manually."
+)
+
+
+UNSLOP_SKILL_LINK_PATHS: frozenset[str] = frozenset(
+    {".claude/skills/unslop", ".agents/skills/unslop"}
+)
+
+
+def unslop_skill_links(links: object) -> list[str]:
+    """Return link keys that target the pinned skill:unslop directory."""
+    if not isinstance(links, Mapping):
+        return []
+    return [
+        rel
+        for rel in links
+        if isinstance(rel, str)
+        and rel.replace("\\", "/").rstrip("/") in UNSLOP_SKILL_LINK_PATHS
+    ]
+
+
+def unslop_fix_instruction(brief: Mapping[str, object]) -> str:
+    """Return the Unslop fix-profile instruction iff a frontend-developer stage links skill:unslop."""
+    if brief.get("role") != "frontend-developer":
+        return ""
+    flow_stage = brief.get("flow_stage")
+    links = flow_stage.get("links") if isinstance(flow_stage, Mapping) else None
+    return UNSLOP_FIX_INSTRUCTION if unslop_skill_links(links) else ""
+
+
 def build_worker_prompt(
     brief: Brief,
     brief_path: Path,
@@ -182,6 +239,7 @@ def build_worker_prompt(
     container: bool = False,
     include_foreground_rule: bool = True,
     adapter_file: Path | None = None,
+    mwg_cli: modern_web_guidance.InstalledCli | None = None,
 ) -> str:
     """Build the standardized external worker prompt for host or container execution."""
     cli = " ".join(
@@ -216,14 +274,7 @@ def build_worker_prompt(
             else HOST_CONTEXT.format(cli=cli, dispatch_id=brief["dispatch_id"])
         ),
     )
-    prompt += (
-        CONTRACT_INSTRUCTION.format(
-            roles=(repo / CONTRACT_ROLES_RELATIVE).resolve(),
-            rules=(repo / CONTRACT_RULES_RELATIVE).resolve(),
-            role=brief["role"],
-        )
-        + "\n"
-    )
+    prompt += contract_instruction(repo, brief["role"]) + "\n"
     if brief["role"] == "developer":
         prompt += (
             DEVELOPER_SKILL_INSTRUCTION.format(
@@ -231,6 +282,12 @@ def build_worker_prompt(
             )
             + "\n"
         )
+    mwg_line = modern_web_guidance.prompt_instruction(repo, brief, mwg_cli)
+    if mwg_line:
+        prompt += mwg_line + "\n"
+    unslop_line = unslop_fix_instruction(brief)
+    if unslop_line:
+        prompt += unslop_line + "\n"
     if (
         container
         and adapter_file is not None
@@ -411,7 +468,8 @@ def read_context_section(args: argparse.Namespace) -> int:
     brief = json.loads(Path(args.brief).read_bytes())
     dispatch_id = brief["dispatch_id"]
     if (
-        brief.get("role") != "code-review"
+        brief.get("role")
+        not in {"code-review", "review-standards", "review-spec", "review-unslop"}
         or not (brief.get("context_package_summary") or {}).get("review_focus")
         or not re.fullmatch(r"dispatch-[a-zA-Z0-9-]+", dispatch_id)
     ):

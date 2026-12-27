@@ -19,6 +19,7 @@ from typing import get_args
 import pytest
 
 import harness.orchestration
+from harness import flows
 from harness.orchestration import (
     contract,
     coordinator,
@@ -312,6 +313,7 @@ def test_the_fields_that_drive_no_automatic_decision() -> None:
         "worktree.session_runtime",
         "worktree.session_network_access",
         "pipeline.rewind_stage",
+        "flow.gate_outcome",
         "review.spec.criteria.status",
         "diagnostic.code",
         "diagnostic.severity",
@@ -671,6 +673,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     "dispatch.purpose": {"DISPATCH_PURPOSES": constants.DISPATCH_PURPOSES},
     "pipeline.role": {"roles/*.md": ROLE_STEMS},
     "pipeline.rewind_stage": {"recovery.REWIND_STAGES": recovery.REWIND_STAGES},
+    "flow.gate_outcome": {"flows.GATE_OUTCOMES": flows.GATE_OUTCOMES},
+    "flow.review_gate_outcome": {
+        "constants.REVIEW_GATE_OUTCOMES": constants.REVIEW_GATE_OUTCOMES
+    },
     "batch.decision": {"DECISIONS": constants.DECISIONS},
     "coordinator.decision": {"COORDINATOR_DECISIONS": constants.COORDINATOR_DECISIONS},
     "retry.reason": {
@@ -726,6 +732,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     },
     "report.evidence_status": {"EvidenceStatus": constants.EvidenceStatus},
     "review.severity": {"REVIEW_SEVERITIES": constants.REVIEW_SEVERITIES},
+    "review.axis": {"REVIEW_AXES": constants.REVIEW_AXES},
+    "review.visual_evidence_source": {
+        "VISUAL_EVIDENCE_SOURCES": constants.VISUAL_EVIDENCE_SOURCES
+    },
     "review.spec.criteria.status": {
         "SPEC_CRITERION_STATUSES": constants.SPEC_CRITERION_STATUSES
     },
@@ -936,6 +946,9 @@ SCHEMA_BINDINGS = {
     "/properties/repo_map_policy/properties/min_tier_by_role/properties/architect": _TIER,
     "/properties/repo_map_policy/properties/min_tier_by_role/properties/developer": _TIER,
     "/properties/repo_map_policy/properties/min_tier_by_role/properties/code-review": _TIER,
+    "/properties/repo_map_policy/properties/min_tier_by_role/properties/review-standards": _TIER,
+    "/properties/repo_map_policy/properties/min_tier_by_role/properties/review-spec": _TIER,
+    "/properties/repo_map_policy/properties/min_tier_by_role/properties/review-unslop": _TIER,
     "/properties/auto_retry_min_severity": "config.auto_retry_min_severity",
     "/properties/verification_plan_policy/properties/stages/items/properties/kind": (
         "verification_plan.stage_kind"
@@ -967,7 +980,7 @@ CLI_BINDINGS: dict[CommandOption, tuple[str, str]] = {
     (("batch", "create"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "preflight"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "list"), "--state"): ("batch.state", EQUAL),
-    (("batch", "rewind"), "--to"): ("pipeline.rewind_stage", EQUAL),
+    (("batch", "gate"), "--outcome"): ("flow.gate_outcome", EQUAL),
     (("batch", "decide"), "--decision"): ("batch.decision", EQUAL),
     (("batch", "decide"), "--reason-category"): ("retry.reason", EQUAL),
     (("batch", "decide"), "--retry-role"): ("pipeline.role", SUBSET),
@@ -1641,7 +1654,7 @@ def test_unknown_enum_keys_name_the_allowed_keys() -> None:
             "(allowed: read-only, write)",
             f"orchestration tool_policy.roles names unknown entry 'Developer' (allowed: {roles})",
             "orchestration repo_map_policy.min_tier_by_role names unknown role 'QA' "
-            "(allowed: architect, code-review, developer)",
+            "(allowed: architect, code-review, developer, review-spec, review-standards, review-unslop)",
             f"access_policy.roles has unknown name 'dev' (allowed: {roles})",
             "access_policy.operations has unknown name 'push' (allowed: git, publish, qa)",
         ]
@@ -1697,8 +1710,8 @@ REQUIRED_ARGS: dict[tuple[str, ...], list[str]] = {
     ],
     ("batch", "preflight"): ["--ticket", "#1", "--definition-of-done", "done"],
     ("batch", "list"): [],
-    ("batch", "rewind"): [
-        *("--batch", "b", "--approved-by", "a", "--approved-at", "t", "--note", "n")
+    ("batch", "gate"): [
+        *("--batch", "b", "--approved-by", "a", "--approved-at", "t")
     ],
     ("batch", "decide"): [
         *("--batch", "b", "--decision", "retry", "--approved-by", "a"),

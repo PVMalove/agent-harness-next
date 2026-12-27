@@ -441,9 +441,14 @@ def run(ctx: SimpleNamespace) -> None:
         "database-migrations.md",
         "developer.md",
         "diagnostician.md",
+        "frontend-developer.md",
         "messaging-integration.md",
+        "pr-preparation.md",
         "qa.md",
         "rebaser.md",
+        "review-spec.md",
+        "review-standards.md",
+        "review-unslop.md",
         "verification.md",
     }
     actual_role_files = {
@@ -717,6 +722,7 @@ def run(ctx: SimpleNamespace) -> None:
                     "independent-verification",
                     "database-migrations",
                     "messaging-integration",
+                    "frontend-development",
                     "conflict-resolution",
                     "code-review",
                 ],

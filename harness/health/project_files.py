@@ -181,12 +181,16 @@ def relative_path(value: object, *, label: str) -> Path:
 
 def frontmatter_metadata(path: Path) -> tuple[str, str]:
     """Извлечь имя и описание навыка из YAML-заголовка файла SKILL.md."""
-    text = path.read_text(encoding="utf-8")
-    if not text.startswith("---\n"):
-        raise ValueError(f"missing YAML frontmatter: {path}")
+    return frontmatter_text_metadata(path.read_text(encoding="utf-8"), str(path))
+
+
+def frontmatter_text_metadata(text: str, where: str) -> tuple[str, str]:
+    """Извлечь имя и описание из YAML-заголовка текста; `where` называет источник в ошибке."""
+    if not text.startswith(("---\n", "---\r\n")):
+        raise ValueError(f"missing YAML frontmatter: {where}")
     sections = text.split("---", 2)
     if len(sections) < 3:
-        raise ValueError(f"unterminated YAML frontmatter: {path}")
+        raise ValueError(f"unterminated YAML frontmatter: {where}")
     frontmatter = sections[1]
 
     fields: dict[str, str] = {}
@@ -214,7 +218,7 @@ def frontmatter_metadata(path: Path) -> tuple[str, str]:
     name = fields.get("name", "")
     description = fields.get("description", "")
     if not name or not description:
-        raise ValueError(f"missing frontmatter name or description: {path}")
+        raise ValueError(f"missing frontmatter name or description: {where}")
     return name, description
 
 
@@ -887,17 +891,18 @@ def release_detection_warning(repo: Path) -> str | None:
     """Предупредить, если автоопределение файла версии в корне неоднозначно или сломано.
 
     Возвращает `None`, когда `.harness/project.json` отсутствует, не разбирается или задаёт
-    `release.version_files`: тогда автоопределение не используется.
+    `release.version_files` (включая fallback `docs/settings/project.json`): тогда
+    автоопределение не используется.
     """
     from harness.release import ReleaseError, detect_version_files
-    from harness.release.config import parse_release
+    from harness.release.config import load_release_config
 
     try:
         raw = read_config_file(repo / ".harness/project.json")
         if raw is None:
             return None
         data = json.loads(raw)
-        if not isinstance(data, dict) or parse_release(data).version_files is not None:
+        if not isinstance(data, dict) or load_release_config(repo).version_files is not None:
             return None
     except JSON_READ_ERRORS:
         return None
@@ -1167,7 +1172,9 @@ def validate_orchestration_config(repo: Path, problems: list[str]) -> None:
         )
     problems.extend(
         health_problems(
-            repo / ORCHESTRATION_CONFIG_REL, repo / ".harness/orchestration/roles"
+            repo / ORCHESTRATION_CONFIG_REL,
+            repo / ".harness/orchestration/roles",
+            project_roles_root=repo / ".harness/roles",
         )
     )
 

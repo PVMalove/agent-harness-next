@@ -85,8 +85,11 @@
       "fmea",
       "json_types.py",
       "skill_profiles.py",
+      "flows.py",
+      "builtin_flows.py",
       "context_budget.py",
       "project/skill-profiles.schema.json",
+      "project/flows.schema.json",
       "health",
       "memory",
       "release"
@@ -100,6 +103,9 @@
     ],
     "resources": [
       "orchestration",
+      "resource_snapshots.py",
+      "worktree_profiles.py",
+      "worktree_skills.py",
       "diagnostics.py",
       "public_metadata.py",
       "configuration_schema.py",

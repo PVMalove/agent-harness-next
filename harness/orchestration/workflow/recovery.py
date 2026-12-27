@@ -9,7 +9,11 @@ from typing import cast
 from harness.orchestration import operational_hold
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
-from harness.orchestration.core.constants import SPECIALIST_WRITER_ROLES
+from harness.orchestration.core.constants import (
+    PR_PREPARATION_ROLE,
+    REVIEW_AXIS_ROLES,
+    SPECIALIST_WRITER_ROLES,
+)
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -58,10 +62,12 @@ STAGE_RANKS = {
     "risk-assessment": 2,
     "verification": 3,
     "code-review": 4,
+    **dict.fromkeys(REVIEW_AXIS_ROLES, 4),
     # The rebaser carries the reviewed candidate onto a moved base before QA (issue #1010).
     "rebase": 4,
     "rebaser": 4,
     "qa": 5,
+    PR_PREPARATION_ROLE: 6,
     "publish": 6,
 }
 # A rewind at or before verification retires the risk assessments of the active chain.
@@ -278,11 +284,21 @@ STOPPED_STATES = frozenset({"paused", "blocked", "failed"})
 
 def stopped_route(batch: JsonObject) -> str | None:
     """The existing audited event that recovers a stopped batch, as ``batch resume-stop`` itself
-    chooses it: ``resume-stop`` for an environment stop of an active dispatch or for a pending
-    report, ``rewind`` for any other stop (a human then names the gate); ``None`` when the batch
-    is not stopped.  Recovery never invents another lifecycle event (issue #684)."""
+    chooses it: ``resume-stop`` for an environment stop of an active dispatch, a pending report,
+    or a blocked flow stage awaiting resolution; ``rewind`` for any other stop (a human then
+    names the gate); ``None`` when the batch is not stopped."""
     if batch.get("state") not in STOPPED_STATES or terminal(batch):
         return None
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        flow_state = batch.get("flow_state")
+        if (
+            isinstance(flow_state, dict)
+            and flow_state.get("status") == "halted"
+            and flow_state.get("halt_reason") in flow_execution.RESUMABLE_HALT_REASONS
+        ):
+            return "resume-stop"
     entries = active_dispatches(batch)
     stop = _stop_to_resume(batch)
     if entries and (not stop or stop.get("reason") in ENVIRONMENT_REASONS):
@@ -470,6 +486,11 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
         batch = _load_batch(root, args.batch)
         operational_hold.require_no_hold(root, args.batch)
         _validate_batch_integrity(root, batch)
+        from harness.orchestration.workflow import flow_execution
+
+        if flow_execution.has_flow(batch):
+            flow_execution.check_resume_allowed(batch)
+            flow_execution.verify_recovery_snapshots(repo, batch)
         _recoverable(batch)
         if (repeated := _repeated_resume(batch)) is not None:
             return _recovery_result(batch, repeated)
@@ -491,7 +512,38 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
         before = batch["state"]
         retired: list[str] = []
         source_id = None
-        if entry is not None and (
+        flow_decision: JsonObject | None = None
+        flow_state = batch.get("flow_state") if flow_execution.has_flow(batch) else None
+        if (
+            isinstance(flow_state, dict)
+            and flow_state.get("status") == "halted"
+            and flow_state.get("halt_reason") in flow_execution.RESUMABLE_HALT_REASONS
+        ):
+            halt_details = flow_state.get("halt_details")
+            source_id = (
+                halt_details.get("dispatch_id")
+                if isinstance(halt_details, dict)
+                and isinstance(halt_details.get("dispatch_id"), str)
+                else None
+            )
+            retried = flow_execution.prepare_stage_retry(
+                batch,
+                moment=approver["approved_at"],
+                approver=approver["approved_by"],
+                note=note,
+                dispatch_id=source_id,
+                gate_kind="recovery",
+                gate_name="resume-stop",
+                decision="resume-stop",
+                identity_kind="human",
+            )
+            flow_decision = cast(JsonObject | None, retried.get("flow_decision"))
+            evidence = {
+                "stop": stop,
+                "stage_retry": retried["stage_retry"],
+                "flow_decision": flow_decision,
+            }
+        elif entry is not None and (
             not stop or stop.get("reason") in ENVIRONMENT_REASONS
         ):
             source_id = entry["dispatch_id"]
@@ -535,23 +587,32 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
             evidence=evidence,
             dispatch_id=source_id,
         )
+        resume_decision: JsonObject = {
+            "decision": "resume-stop",
+            **approver,
+            "note": note,
+            "dispatch_id": source_id,
+            "routing": {
+                "route": "environmental-restart"
+                if source_id and flow_decision is None
+                else "rewind",
+                "candidate_commit": event["snapshot_commit"],
+                "recovery_event_sha256": event["record_sha256"],
+            },
+        }
+        if flow_decision is not None:
+            resume_decision["gate"] = flow_decision["gate"]
+            resume_decision["timestamp"] = flow_decision["timestamp"]
+            resume_decision["identity"] = flow_decision["identity"]
+            resume_decision["run_context"] = flow_decision["run_context"]
+            resume_decision["reason"] = flow_decision["reason"]
         _record_recovery(
             ledger,
             repo,
             batch,
             event,
             retired,
-            {
-                "decision": "resume-stop",
-                **approver,
-                "note": note,
-                "dispatch_id": source_id,
-                "routing": {
-                    "route": "environmental-restart" if source_id else "rewind",
-                    "candidate_commit": event["snapshot_commit"],
-                    "recovery_event_sha256": event["record_sha256"],
-                },
-            },
+            resume_decision,
         )
         return _recovery_result(batch, event)
 
@@ -640,12 +701,41 @@ def _stage_rank(root: Path, entry: JsonObject) -> int:
     ]
 
 
+def _bugfix_rewind_target(batch: JsonObject, target: str) -> str | None:
+    """The stage a rewind of a bugfix batch moves ``bugfix_stage`` back to, or ``None``.
+
+    Validated before the first ledger write so an unsupported stage rewind (for example
+    ``publish`` to ``code-review``) fails without modifying the batch."""
+    from harness.orchestration.ledger.records import LedgerError
+    from harness.orchestration.ledger.state_machine import BugfixStageMachine
+
+    stage = batch.get("bugfix_stage")
+    bugfix_meta = batch.get("bugfix")
+    if not isinstance(stage, str) or not isinstance(bugfix_meta, dict):
+        return None
+    bugfix_target = str(bugfix_meta["target"])
+    order = [item.value for item in BugfixStageMachine.stages(bugfix_target)]
+    if target not in order or stage not in order:
+        return None
+    if order.index(target) >= order.index(stage):
+        return None
+    try:
+        BugfixStageMachine.move(stage, target, bugfix_target)
+    except LedgerError as exc:
+        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    return target
+
+
 def _known_candidate(
     repo: Path, root: Path, batch: JsonObject, entries: list[JsonObject]
 ) -> str | None:
     """The writer's commit: a validated report or committed checkpoint is progress, not acceptance."""
-    from harness.orchestration.core.constants import batch_writer_role
+    from harness.orchestration.core.constants import (
+        ACCEPTED_DECISIONS,
+        batch_writer_role,
+    )
     from harness.orchestration.core.git_utils import _candidate_commit
+    from harness.orchestration.workflow import rebaser
     from harness.orchestration.workflow.history import (
         _current_developer_candidate,
         _latest_checkpoint_for_dispatch,
@@ -653,11 +743,24 @@ def _known_candidate(
     )
 
     candidate = _current_developer_candidate(repo, root, batch)
+    writer_roles = {
+        batch_writer_role(batch),
+        "conflict-resolver",
+        rebaser.REBASER_ROLE,
+    }
     for entry in reversed(entries):
         if (
-            entry.get("role") in {batch_writer_role(batch), "conflict-resolver"}
+            entry.get("role") in writer_roles
             and entry.get("purpose", "work") == "work"
         ):
+            decision = entry.get("decision")
+            if (
+                isinstance(decision, dict)
+                and decision.get("decision") in ACCEPTED_DECISIONS
+            ):
+                # ``_current_developer_candidate`` already reflects the accepted rebaser or
+                # changelog commit on top of the reviewed candidate (#1661).
+                break
             if entry.get("report"):
                 report = _pending_report(root, batch, entry)
                 candidate = _candidate_commit(repo, report["commit_sha"])
@@ -719,11 +822,6 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
 
     approver, note = human_approval(args), _note(args)
     target = getattr(args, "to", None)
-    if target not in REWIND_STAGES:
-        raise CoordinatorError(
-            "unknown rewind gate", remedy=f"choose --to from {', '.join(REWIND_STAGES)}"
-        )
-    target_rank = STAGE_RANKS[target]
     repo = _repo(args)
     root = _state_root(args, repo)
     ledger = LifecycleLedger(root)
@@ -732,6 +830,96 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         batch = _load_batch(root, args.batch)
         operational_hold.require_no_hold(root, args.batch)
         _validate_batch_integrity(root, batch)
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(batch)
+        if is_flow:
+            flow_execution.verify_recovery_snapshots(repo, batch)
+            if not isinstance(target, str):
+                raise CoordinatorError(
+                    "unknown rewind stage",
+                    remedy="pass --to naming a reached stage of the pinned flow",
+                )
+            _recoverable(batch)
+            _no_live_worker(root, batch, repo=repo)
+            _restore_skill_sessions(repo, batch)
+            if isinstance(batch.get("worktree"), str):
+                flow_execution.verify_clean_worktree(repo, batch["worktree"])
+            before = batch["state"]
+            moment = utils._now()
+            superseded = flow_execution.supersede_delivery_evidence(
+                batch, reason="rewind", superseded_at=moment, target_stage=target
+            )
+            next_action = flow_execution.prepare_rewind(
+                batch,
+                target,
+                moment=moment,
+                approver=approver["approved_by"],
+                note=note,
+                reason=note,
+            )
+            flow_decision = flow_execution.last_decision_context(batch)
+            retired = _abandon_open_dispatches(ledger, root, batch, moment)
+            batch["state"] = (
+                "awaiting-approval" if batch.get("coordinator_approval") else "planned"
+            )
+            batch["next_action"] = next_action
+            batch.pop("required_next_role", None)
+            batch.pop("environmental_restart", None)
+            flow_evidence: JsonObject = {
+                "superseded_dispatches": superseded,
+                "superseded_risks": [],
+                "writer_start_commit": None,
+                "retired_dispatches": retired,
+                "target": target,
+            }
+            if flow_decision is not None:
+                flow_evidence["flow_decision"] = flow_decision
+            flow_evidence.update(
+                approval.resume_evidence(args, core_config._config(repo), batch)
+            )
+            batch["manual_recovery"] = True
+            upgrade_runtime(repo, root, batch, flow_evidence)
+            event = append_event(
+                root,
+                batch,
+                kind="rewind",
+                before=before,
+                approver=approver,
+                note=note,
+                evidence=flow_evidence,
+            )
+            rewind_decision: JsonObject = {
+                "decision": "rewind",
+                **approver,
+                "note": note,
+                "next_role": next_action,
+                "routing": {
+                    "route": "rewind",
+                    "candidate_commit": None,
+                    "recovery_event_sha256": event["record_sha256"],
+                },
+            }
+            if flow_decision is not None:
+                rewind_decision["gate"] = flow_decision["gate"]
+                rewind_decision["timestamp"] = flow_decision["timestamp"]
+                rewind_decision["identity"] = flow_decision["identity"]
+                rewind_decision["run_context"] = flow_decision["run_context"]
+                rewind_decision["reason"] = flow_decision["reason"]
+            _record_recovery(
+                ledger,
+                repo,
+                batch,
+                event,
+                retired,
+                rewind_decision,
+            )
+            return {**_recovery_result(batch, event), "next_action": next_action}
+        if target not in REWIND_STAGES:
+            raise CoordinatorError(
+                "unknown rewind gate", remedy=f"choose --to from {', '.join(REWIND_STAGES)}"
+            )
+        target_rank = STAGE_RANKS[target]
         _recoverable(batch)
         _no_live_worker(root, batch, repo=repo)
         _restore_skill_sessions(repo, batch)
@@ -748,6 +936,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 "rewind cannot skip forward to an unreached gate",
                 remedy="choose architect or a gate this batch has reached, then pass the normal approvals and prerequisites",
             )
+        bugfix_rewind_to = _bugfix_rewind_target(batch, target)
         verification_candidate = None
         if target == "verification":
             verification_candidate = _latest_registered_verification_candidate(
@@ -872,4 +1061,10 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 },
             },
         )
+        if bugfix_rewind_to is not None:
+            from harness.orchestration.workflow import bugfix
+
+            bugfix.move_stage_locked(
+                ledger, batch, bugfix_rewind_to, approver=approver, reason=note
+            )
         return {**_recovery_result(batch, event), "next_action": target}

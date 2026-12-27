@@ -204,6 +204,22 @@ def _run_policy_chain(
                 )
                 return result
             if not prior_decision:
+                from harness.orchestration.workflow import flow_execution
+
+                if flow_execution.has_flow(state["batch"]):
+                    verdict = flow_execution.assess_retry_safety(
+                        repo,
+                        root,
+                        state["batch"],
+                        state["dispatch"],
+                        status=state["status"],
+                        report=state["report"],
+                    )
+                    if not verdict.safe:
+                        raise CoordinatorError(
+                            f"flow automatic retry refused ({verdict.reason}): {verdict.details}",
+                            remedy="resolve the blocker or ambiguous external outcome manually before retrying",
+                        )
                 decide_batch(
                     argparse.Namespace(
                         repo=str(repo),
@@ -290,15 +306,34 @@ def _run_policy_chain(
             return result
 
         report = state["report"]
-        assessed = report.get("role") in RISK_ASSESSED_ROLES
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(state["batch"])
+        is_builtin_backend = flow_execution.is_builtin_backend_flow(state["batch"])
+        assessed = ((not is_flow) or is_builtin_backend) and (
+            report.get("role") in RISK_ASSESSED_ROLES
+        )
+        candidate = _assessed_candidate(state) if assessed else None
+        already_assessed = (
+            is_builtin_backend
+            and isinstance(candidate, str)
+            and any(
+                isinstance(item, dict) and item.get("candidate_commit") == candidate
+                for item in state["batch"].get("risk_assessments", [])
+            )
+        )
         if not assessed:
             steps[step] = ChainStepStatus.NOT_APPLICABLE
         elif (
-            state["following"] or state["batch"].get("next_action") != "risk-assessment"
+            state["following"]
+            or already_assessed
+            or (
+                not is_builtin_backend
+                and state["batch"].get("next_action") != "risk-assessment"
+            )
         ):
             steps[step] = ChainStepStatus.ALREADY_DONE
         else:
-            candidate = _assessed_candidate(state)
             changed_files = report["changed_files"]
             if report.get("role") == "verification":
                 # Nor a diff of its own: measure the pinned candidate as risk assess does.
@@ -316,7 +351,9 @@ def _run_policy_chain(
                     base_commit=None,
                     changed_file=changed_files,
                     developer_trigger=report.get("risk_triggers", []),
-                    _expected_next_action="risk-assessment",
+                    _expected_next_action=None
+                    if is_builtin_backend
+                    else "risk-assessment",
                 )
             )
             steps[step] = ChainStepStatus.DONE
@@ -325,9 +362,48 @@ def _run_policy_chain(
             state = _chain_state(root, dispatch_id)
         next_action = state["batch"].get("next_action")
         result["next_action"] = next_action
+        flow_next_stage = (
+            flow_execution.current_stage(state["batch"])
+            if is_flow
+            and state["batch"].get("flow_state", {}).get("status") == "running"
+            else None
+        )
         if state["following"]:
             steps[step] = ChainStepStatus.ALREADY_DONE
             result["next_dispatch_id"] = state["following"][0]["dispatch_id"]
+        elif is_flow:
+            if (
+                flow_next_stage is not None
+                and flow_next_stage.get("kind") == "role"
+                and flow_execution.stage_purpose(flow_next_stage) == "work"
+                and isinstance(flow_next_stage.get("role"), str)
+            ):
+                dispatch = state["dispatch"]
+                role = str(flow_next_stage["role"])
+                prepared = create_dispatch(
+                    argparse.Namespace(
+                        repo=str(repo),
+                        state_dir=state_dir,
+                        batch=batch_id,
+                        role=role,
+                        runtime=None
+                        if role in SPECIALIST_WRITER_ROLES
+                        else dispatch.get("resolved_runtime"),
+                        purpose="work",
+                        candidate_commit=None,
+                        delta_review_of=None,
+                        model=dispatch.get("resolved_model"),
+                        effort=dispatch.get("resolved_effort"),
+                        propose=False,
+                        transition_digest=None,
+                        approved_by=None,
+                        approved_at=None,
+                    )
+                )
+                steps[step] = ChainStepStatus.DONE
+                result["next_dispatch_id"] = prepared["dispatch_id"]
+            else:
+                steps[step] = ChainStepStatus.NOT_APPLICABLE
         elif next_action == "developer" or (
             next_action == "qa"
             and policy in {"low_risk", "auto"}

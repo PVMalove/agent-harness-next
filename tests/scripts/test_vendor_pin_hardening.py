@@ -64,3 +64,46 @@ def test_an_unlisted_snapshot_file_fails(
         vendor_pin._check_checksums()
 
     assert "SHA256SUMS" in str(raised.value.code)
+
+
+def _mwg_pin_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+    mwg_dir = tmp_path / "third_party" / "modern-web-guidance"
+    adapter_pin = tmp_path / "harness" / "adapters" / "modern_web_guidance_pin.json"
+    mwg_dir.mkdir(parents=True)
+    adapter_pin.parent.mkdir(parents=True)
+    license_bytes = b"Apache-2.0 fixture\n"
+    pin_bytes = (
+        f'{{"license_sha256": "{hashlib.sha256(license_bytes).hexdigest()}"}}\n'
+    ).encode("utf-8")
+    (mwg_dir / "PIN.json").write_bytes(pin_bytes)
+    adapter_pin.write_bytes(pin_bytes)
+    (mwg_dir / "LICENSE").write_bytes(license_bytes)
+    (mwg_dir / "UPSTREAM.lock").write_text("revision: abc\n", encoding="utf-8")
+    (mwg_dir / "THIRD_PARTY_NOTICES").write_text("notices\n", encoding="utf-8")
+    monkeypatch.setattr(vendor_pin, "MWG_MANIFEST_DIR", mwg_dir)
+    monkeypatch.setattr(vendor_pin, "MWG_ADAPTER_PIN", adapter_pin)
+    return mwg_dir, adapter_pin, mwg_dir / "LICENSE"
+
+
+def test_mwg_pin_parity_and_license_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mwg_pin_tree(tmp_path, monkeypatch)
+    vendor_pin.check_modern_web_guidance_pin()
+
+
+def test_mwg_pin_fails_on_adapter_drift_or_bad_license(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, adapter_pin, lic = _mwg_pin_tree(tmp_path, monkeypatch)
+    adapter_pin.write_text('{"license_sha256": "drift"}\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="modern_web_guidance_pin.json"):
+        vendor_pin.check_modern_web_guidance_pin()
+
+    _mwg_pin_tree(tmp_path / "second", monkeypatch)
+    (tmp_path / "second" / "third_party" / "modern-web-guidance" / "LICENSE").write_text(
+        "tampered\n", encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match="LICENSE"):
+        vendor_pin.check_modern_web_guidance_pin()
+    assert lic.is_file()

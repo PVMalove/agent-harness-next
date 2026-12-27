@@ -49,8 +49,12 @@ pub const CLOSED_BATCH_STATES: [&str; 4] = ["completed", "not-required", "abando
 pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
 
 /// `BATCH_WRITER_ROLES`: the roles a batch names as its `writer_role`.
-pub const BATCH_WRITER_ROLES: [&str; 3] =
-    ["developer", "database-migrations", "messaging-integration"];
+pub const BATCH_WRITER_ROLES: [&str; 4] = [
+    "developer",
+    "database-migrations",
+    "messaging-integration",
+    "frontend-developer",
+];
 
 /// `BATCH_KINDS`: the kinds a batch names as its `kind` (ADR 0052, section 1). A batch without
 /// `kind` is an ordinary batch.
@@ -70,7 +74,7 @@ pub const BUGFIX_STAGES: [&str; 8] = [
 ];
 
 /// `BUGFIX_REWIND_STAGES`: the only stages a bugfix batch moves back to.
-pub const BUGFIX_REWIND_STAGES: [&str; 2] = ["diagnose", "developer"];
+pub const BUGFIX_REWIND_STAGES: [&str; 3] = ["diagnose", "developer", "qa"];
 
 /// `BUGFIX_QA_SCOPES`: the QA scopes of a bugfix batch.
 pub const BUGFIX_QA_SCOPES: [&str; 2] = ["ticket-impact", "full"];
@@ -260,7 +264,7 @@ pub const AUTO_EVIDENCE_DECISION: [&str; 9] = [
 pub const AUTO_EVIDENCE_CARRY_OVER: [&str; 2] = ["carried_item_ids", "report_sha256"];
 
 /// `AUTO_STOP_REASONS` of the category `budget-exhausted`.
-pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 7] = [
+pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 8] = [
     "retry_policy.max_developer_retries",
     "continuation_policy.max_continuations",
     "continuation_policy.max_rate_limit_resumes",
@@ -268,6 +272,7 @@ pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 7] = [
     "tooling-retry-repeated",
     "narrowed-retry-repeated",
     "review-retry-repeated",
+    "flow.max_visits",
 ];
 
 /// `AUTO_STOP_REASONS` of the category `integrity-failure`.
@@ -283,7 +288,7 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 9] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 13] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
@@ -292,6 +297,10 @@ pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 9] = [
     "verification-plan-failure",
     "review-late-findings",
     "review-deferred-evidence",
+    "flow.human-approval",
+    "flow.halted",
+    "flow.blocked",
+    "flow.retry-unsafe",
     "cause-confirmation-required",
 ];
 
@@ -306,7 +315,7 @@ pub const AUTO_STOP_FIELDS: [&str; 6] = [
 ];
 
 /// `AUTO_REPORT_FIELDS`, sorted.
-pub const AUTO_REPORT_FIELDS: [&str; 19] = [
+pub const AUTO_REPORT_FIELDS: [&str; 20] = [
     "accepted_risks",
     "batch_id",
     "branch",
@@ -326,6 +335,7 @@ pub const AUTO_REPORT_FIELDS: [&str; 19] = [
     "schema_version",
     "stop",
     "ticket",
+    "unenforced_restrictions",
 ];
 
 /// `EVENT_FIELDS` of a recovery event, sorted.

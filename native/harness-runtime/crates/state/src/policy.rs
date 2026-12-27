@@ -45,6 +45,28 @@ const REMEDY: &str = "restore the record from a backup or the snapshot of instal
 
 /// The field a plan written before explicit scopes did not have.
 const WITHOUT_SCOPE: &str = "allowed_paths";
+/// Legacy 19-field `AUTO_REPORT_FIELDS` before `unenforced_restrictions` (#1170).
+const LEGACY_AUTO_REPORT_FIELDS: [&str; 19] = [
+    "accepted_risks",
+    "batch_id",
+    "branch",
+    "budget",
+    "candidate_commit",
+    "commit_plan",
+    "decisions",
+    "dod_coverage",
+    "findings",
+    "next_human_action",
+    "outcome",
+    "qa",
+    "record_sha256",
+    "recorded_at",
+    "retries",
+    "review",
+    "schema_version",
+    "stop",
+    "ticket",
+];
 
 fn fail<T>(message: impl Into<String>) -> std::result::Result<T, String> {
     Err(message.into())
@@ -873,8 +895,12 @@ fn auto_records(batch: &Object) -> Check {
         }
     }
     if let Some(report) = batch.get("auto_report") {
-        let report = sealed_record(report, &AUTO_REPORT_FIELDS)
-            .map_err(|problem| auto_error("auto_report", problem))?;
+        let fields: &[&str] = match report.as_object() {
+            Some(obj) if exact_keys(obj, &LEGACY_AUTO_REPORT_FIELDS) => &LEGACY_AUTO_REPORT_FIELDS,
+            _ => &AUTO_REPORT_FIELDS,
+        };
+        let report =
+            sealed_record(report, fields).map_err(|problem| auto_error("auto_report", problem))?;
         if field(report, "batch_id") != field(batch, "batch_id")
             || field(report, "stop") != field(batch, "auto_stop")
         {
@@ -945,12 +971,16 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
         "communication_policy",
         "allowed_paths",
         "writer_role",
+        "flow_contract",
         // ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
         "bugfix",
     ] {
         if batch.contains_key(key) != plan.contains_key(key) {
             return fail("batch record is incomplete");
         }
+    }
+    if field(batch, "flow_contract") != field(plan, "flow_contract") {
+        return fail("batch flow_contract does not match its immutable plan");
     }
     if field(batch, "allowed_paths") != field(plan, "allowed_paths")
         || field(batch, "writer_role") != field(plan, "writer_role")
@@ -1034,6 +1064,232 @@ pub fn scope_extensions(batch: &Object) -> Check {
                 "scope extension policy denied"
             );
             return fail(reason);
+        }
+    }
+    Ok(())
+}
+
+/// A replaced batch keeps its pinned `flow_contract` unchanged: never added, removed or altered.
+pub fn flow_contract_immutable(before: &Object, after: &Object) -> Check {
+    if before.get("flow_contract") != after.get("flow_contract") {
+        return fail(
+            "batch flow_contract is immutable: it cannot be added, removed or modified after creation",
+        );
+    }
+    Ok(())
+}
+
+const FLOW_HALT_REASONS: [&str; 5] = [
+    "max_visits_exhausted",
+    "terminal_halt",
+    "unmapped_outcome",
+    "blocked_awaiting_resolution",
+    "ambiguous_external_outcome",
+];
+
+fn check_monotonic_u64_map(
+    label: &str,
+    old_map: Option<&Map<String, Value>>,
+    new_map: &Map<String, Value>,
+    min_value: u64,
+) -> Check {
+    for (stage, val) in new_map {
+        let Some(num) = val.as_u64() else {
+            return fail(format!(
+                "batch flow_state {label}.{stage} must be an integer"
+            ));
+        };
+        if num < min_value {
+            return fail(format!(
+                "batch flow_state {label}.{stage} must be >= {min_value}"
+            ));
+        }
+        if let Some(prev) = old_map.and_then(|m| m.get(stage)).and_then(Value::as_u64)
+            && num < prev
+        {
+            return fail(format!(
+                "batch flow_state {label}.{stage} cannot decrease ({prev} -> {num})"
+            ));
+        }
+    }
+    if let Some(prev_map) = old_map {
+        for stage in prev_map.keys() {
+            if !new_map.contains_key(stage) {
+                return fail(format!(
+                    "batch flow_state {label}.{stage} cannot be removed"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Enforce invariants on `batch.flow_state` across replacements (issue #1169).
+pub fn flow_state_invariants(before: &Object, after: &Object) -> Check {
+    let Some(new_val) = after.get("flow_state") else {
+        return Ok(());
+    };
+    let Some(new_state) = new_val.as_object() else {
+        return fail("batch flow_state must be an object");
+    };
+    let old_state = before.get("flow_state").and_then(Value::as_object);
+
+    let halt_reason = field(new_state, "halt_reason");
+    if !halt_reason.is_null() {
+        let valid = halt_reason
+            .as_str()
+            .is_some_and(|r| FLOW_HALT_REASONS.contains(&r));
+        if !valid {
+            return fail(format!(
+                "batch flow_state has invalid halt_reason {}",
+                python_repr(halt_reason)
+            ));
+        }
+    }
+
+    if let Some(new_visits) = new_state.get("visits").and_then(Value::as_object) {
+        let old_visits = old_state
+            .and_then(|s| s.get("visits"))
+            .and_then(Value::as_object);
+        check_monotonic_u64_map("visits", old_visits, new_visits, 1)?;
+    }
+    if let Some(new_retries) = new_state.get("stage_retries").and_then(Value::as_object) {
+        let old_retries = old_state
+            .and_then(|s| s.get("stage_retries"))
+            .and_then(Value::as_object);
+        check_monotonic_u64_map("stage_retries", old_retries, new_retries, 0)?;
+    }
+
+    let old_candidate = old_state
+        .and_then(|s| s.get("candidate_commit"))
+        .and_then(Value::as_str);
+    let pinned_candidate = new_state.get("candidate_commit").and_then(Value::as_str);
+    if let Some(Value::Array(findings)) = new_state.get("review_gate_findings") {
+        for entry in findings {
+            let Some(obj) = entry.as_object() else {
+                return fail("batch flow_state review_gate_findings entries must be objects");
+            };
+            let Some(source) = obj.get("source").and_then(Value::as_object) else {
+                return fail(
+                    "batch flow_state review_gate_findings entries must carry source object",
+                );
+            };
+            let kind_ok = source.get("kind").and_then(Value::as_str) == Some("review-finding");
+            let axis_ok = source
+                .get("axis")
+                .and_then(Value::as_str)
+                .is_some_and(|axis| matches!(axis, "standards" | "spec" | "unslop"));
+            if !kind_ok || !axis_ok {
+                return fail(
+                    "batch flow_state review_gate_findings source must have kind 'review-finding' and axis in standards|spec|unslop",
+                );
+            }
+        }
+        if !findings.is_empty()
+            && let (Some(prev), Some(next)) = (old_candidate, pinned_candidate)
+            && prev != next
+        {
+            return fail(
+                "batch flow_state review_gate_findings must be cleared when candidate_commit changes",
+            );
+        }
+    }
+    if let Some(Value::Array(evidence)) = new_state.get("delivery_evidence") {
+        for entry in evidence {
+            let Some(obj) = entry.as_object() else {
+                return fail("batch flow_state delivery_evidence entries must be objects");
+            };
+            if let Some(expected) = pinned_candidate
+                && obj.get("candidate_commit").and_then(Value::as_str) != Some(expected)
+            {
+                return fail(
+                    "batch flow_state delivery_evidence candidate_commit does not match pinned candidate_commit",
+                );
+            }
+            if obj.get("kind").and_then(Value::as_str) == Some("pr-confirmation") {
+                if obj.get("outcome").and_then(Value::as_str) != Some("approved") {
+                    return fail("batch flow_state pr-confirmation requires outcome 'approved'");
+                }
+                let approved_by = obj
+                    .get("approved_by")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if approved_by.is_empty() || approved_by.starts_with("policy:") {
+                    return fail(
+                        "batch flow_state pr-confirmation requires a non-empty human approved_by (not policy:*)",
+                    );
+                }
+                let payload_sha = obj
+                    .get("pr_payload_sha256")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if payload_sha.is_empty() {
+                    return fail(
+                        "batch flow_state pr-confirmation requires a non-empty pr_payload_sha256",
+                    );
+                }
+                let report_sha = obj
+                    .get("report_sha256")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if report_sha.is_empty() {
+                    return fail(
+                        "batch flow_state pr-confirmation requires a non-empty report_sha256",
+                    );
+                }
+                let conf_commit = obj
+                    .get("candidate_commit")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                let conf_dispatch = obj
+                    .get("dispatch_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if conf_commit.is_empty() || conf_dispatch.is_empty() {
+                    return fail(
+                        "batch flow_state pr-confirmation requires candidate_commit and dispatch_id",
+                    );
+                }
+                let matches_prep = evidence.iter().any(|other| {
+                    other.as_object().is_some_and(|prep| {
+                        prep.get("kind").and_then(Value::as_str) == Some("pr-preparation")
+                            && prep.get("outcome").and_then(Value::as_str) == Some("accepted")
+                            && prep.get("candidate_commit").and_then(Value::as_str)
+                                == Some(conf_commit)
+                            && prep.get("dispatch_id").and_then(Value::as_str)
+                                == Some(conf_dispatch)
+                            && prep.get("report_sha256").and_then(Value::as_str) == Some(report_sha)
+                            && prep.get("pr_payload_sha256").and_then(Value::as_str)
+                                == Some(payload_sha)
+                    })
+                });
+                if !matches_prep {
+                    return fail(
+                        "batch flow_state pr-confirmation must reference an active accepted pr-preparation entry with the same candidate_commit, dispatch_id, report_sha256, and pr_payload_sha256",
+                    );
+                }
+            }
+        }
+    }
+
+    for key in ["history", "superseded_delivery_evidence"] {
+        let old_list = old_state
+            .and_then(|s| s.get(key))
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let new_list = new_state
+            .get(key)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        if new_list.len() < old_list.len() || new_list[..old_list.len()] != *old_list {
+            return fail(format!(
+                "batch flow_state {key} is append-only: earlier entries changed or vanished"
+            ));
         }
     }
     Ok(())
@@ -1128,6 +1384,22 @@ mod tests {
         let mut human_less = extension(&["a/**"]);
         human_less["approver"] = Value::from("robot");
         assert!(scope_extensions(&batch_with(vec![human_less])).is_err());
+    }
+
+    #[test]
+    fn flow_contract_is_immutable_on_batch_replace() {
+        let mut legacy = Object::new();
+        legacy.insert("batch_id".to_owned(), json!("batch-1"));
+        let mut with_flow = legacy.clone();
+        with_flow.insert("flow_contract".to_owned(), json!({"flow_name": "a"}));
+        let mut altered_flow = legacy.clone();
+        altered_flow.insert("flow_contract".to_owned(), json!({"flow_name": "b"}));
+
+        assert!(flow_contract_immutable(&legacy, &legacy).is_ok());
+        assert!(flow_contract_immutable(&with_flow, &with_flow).is_ok());
+        assert!(flow_contract_immutable(&legacy, &with_flow).is_err());
+        assert!(flow_contract_immutable(&with_flow, &legacy).is_err());
+        assert!(flow_contract_immutable(&with_flow, &altered_flow).is_err());
     }
 
     #[test]
@@ -1245,5 +1517,387 @@ mod tests {
         assert!(!is_safe_id(&json!("batch-")));
         assert!(!is_safe_id(&json!("other-00")));
         assert!(!is_safe_id(&json!(7)));
+    }
+
+    #[test]
+    fn flow_state_invariants_reject_delivery_evidence_commit_mismatch() {
+        let contract = json!({
+            "schema_version": 1,
+            "contract_sha256": "0".repeat(64),
+        });
+        let before = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let after = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [
+                    {
+                        "kind": "review-axis",
+                        "role_or_gate": "review-unslop",
+                        "candidate_commit": "b".repeat(40),
+                    }
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let err = flow_state_invariants(&before, &after).unwrap_err();
+        assert!(
+            err.contains("delivery_evidence candidate_commit does not match"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn flow_state_invariants_require_clearing_review_gate_findings_on_candidate_change() {
+        let contract = json!({
+            "schema_version": 1,
+            "contract_sha256": "0".repeat(64),
+        });
+        let finding = json!({
+            "item_id": "review-finding-1",
+            "source": {
+                "kind": "review-finding",
+                "axis": "unslop",
+            },
+            "summary": "Fix contrast",
+            "files": ["src/Button.tsx"],
+            "expected_evidence": "src/Button.tsx:1",
+        });
+        let before = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [finding],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let after_stale = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "b".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [finding],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let err = flow_state_invariants(&before, &after_stale).unwrap_err();
+        assert!(
+            err.contains("review_gate_findings must be cleared"),
+            "unexpected error: {err}"
+        );
+
+        let after_cleared = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "b".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(flow_state_invariants(&before, &after_cleared).is_ok());
+
+        let after_bad_axis = json!({
+            "flow_contract": contract,
+            "flow_state": {
+                "candidate_commit": "a".repeat(40),
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "review_gate_findings": [{
+                    "item_id": "review-finding-1",
+                    "source": {"kind": "review-finding", "axis": "unknown"},
+                }],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let axis_err = flow_state_invariants(&before, &after_bad_axis).unwrap_err();
+        assert!(
+            axis_err.contains("review_gate_findings source must have"),
+            "unexpected error: {axis_err}"
+        );
+    }
+
+    #[test]
+    fn flow_state_invariants_enforce_pr_confirmation_contract() {
+        let sha = "a".repeat(40);
+        let report_sha = "b".repeat(64);
+        let payload_sha = "c".repeat(64);
+        let before = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+
+        let prep = json!({
+            "kind": "pr-preparation",
+            "candidate_commit": sha,
+            "dispatch_id": "dispatch-1",
+            "report_sha256": report_sha,
+            "pr_payload_sha256": payload_sha,
+            "outcome": "accepted",
+        });
+
+        let valid_after = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(flow_state_invariants(&before, &valid_after).is_ok());
+
+        let policy_actor = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "policy:auto",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &policy_actor)
+                .unwrap_err()
+                .contains("human approved_by")
+        );
+
+        let missing_sha = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": "",
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &missing_sha)
+                .unwrap_err()
+                .contains("pr_payload_sha256")
+        );
+
+        let orphan_conf = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &orphan_conf)
+                .unwrap_err()
+                .contains("active accepted pr-preparation")
+        );
+
+        let bad_conf_outcome = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "rejected",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &bad_conf_outcome)
+                .unwrap_err()
+                .contains("outcome")
+        );
+
+        let missing_report_sha = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": "",
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &missing_report_sha)
+                .unwrap_err()
+                .contains("report_sha256")
+        );
+
+        let bad_prep_outcome = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    {
+                        "kind": "pr-preparation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "rejected",
+                    },
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": report_sha,
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &bad_prep_outcome)
+                .unwrap_err()
+                .contains("active accepted pr-preparation")
+        );
+
+        let mismatched_report_sha = json!({
+            "flow_state": {
+                "candidate_commit": sha,
+                "delivery_evidence": [
+                    prep,
+                    {
+                        "kind": "pr-confirmation",
+                        "candidate_commit": sha,
+                        "dispatch_id": "dispatch-1",
+                        "report_sha256": "d".repeat(64),
+                        "pr_payload_sha256": payload_sha,
+                        "outcome": "approved",
+                        "approved_by": "alice",
+                    },
+                ],
+                "superseded_delivery_evidence": [],
+                "history": [],
+            },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        assert!(
+            flow_state_invariants(&before, &mismatched_report_sha)
+                .unwrap_err()
+                .contains("active accepted pr-preparation")
+        );
     }
 }

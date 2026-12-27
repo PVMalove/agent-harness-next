@@ -37,6 +37,8 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.storage import storage_path
 from harness.orchestration.core import config as core_config
+from harness.orchestration.core import role_compatibility
+from harness.adapters import modern_web_guidance
 from harness.orchestration.core.developer_skill import developer_skill
 from harness.orchestration.core.logging_context import (
     extract_enrich_fields,
@@ -53,6 +55,7 @@ from harness.orchestration.core.config import (
 from harness.orchestration.core.constants import (
     LIVE_DISPATCH_STATES,
     REVIEW_CONTEXT_PREFIX,
+    REVIEW_ROLES,
     ROLE_TRANSPORTS,
     RUNTIME_PATH_PREFIXES,
 )
@@ -98,7 +101,7 @@ from harness.orchestration.ledger.lifecycle import (
 )
 from harness.orchestration.runtime_attestation import ISSUE_WORKTREE_WRITER_ROLES
 from harness.orchestration.worker_observation import PROTOCOL
-from harness.orchestration.workflow import execution_reaction, preserved_progress
+from harness.orchestration.workflow import execution_reaction, flow_execution, preserved_progress
 from harness.orchestration.workflow import startup as worker_startup
 from harness.orchestration.workflow.attention import _flag_stale_dispatch
 from harness.orchestration.workflow.history import (
@@ -429,6 +432,8 @@ class _Handoff:
     access_evidence: JsonObject
     # The installed developer skill a developer worker is told to read (#1161); None otherwise.
     developer_skill: JsonObject | None = None
+    modern_web_guidance_cli: JsonObject | None = None
+    unenforced_restrictions: tuple[JsonObject, ...] = ()
 
 
 def send_dispatch(args: argparse.Namespace) -> JsonObject:
@@ -443,6 +448,13 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
             handoff = _reserve_handoff(args, repo, root, ledger, transport, adapter)
         # Reserve this handoff before launching. A concurrent send is now refused, and a worker
         # may acquire the ledger lock for its self-report while the adapter is still returning.
+        for item in handoff.unenforced_restrictions:
+            print(
+                f"warning: unenforced role restriction [{item['code']}] "
+                f"{item['restriction']} ({item['runtime']}/{item['transport']}): {item['reason']}",
+                file=sys.stderr,
+                flush=True,
+            )
         access_evidence, adapter_receipt, execution_receipt = _launch(
             repo, root, ledger, handoff
         )
@@ -454,6 +466,11 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         "transport": handoff.transport,
         **({"adapter_receipt": adapter_receipt} if adapter_receipt else {}),
         **({"execution": execution_receipt} if execution_receipt else {}),
+        **(
+            {"unenforced_restrictions": list(handoff.unenforced_restrictions)}
+            if handoff.unenforced_restrictions
+            else {}
+        ),
         "brief": str(handoff.brief_path),
         "expected_model": dispatch["resolved_model"],
         "worker_worktree": handoff.launch["worktree"],
@@ -464,6 +481,11 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         **(
             {"developer_skill": handoff.developer_skill}
             if handoff.developer_skill is not None
+            else {}
+        ),
+        **(
+            {"modern_web_guidance_cli": handoff.modern_web_guidance_cli}
+            if handoff.modern_web_guidance_cli is not None
             else {}
         ),
         **(
@@ -565,6 +587,51 @@ def _reserve_handoff(
         require_committable_worktree(repo, dispatch["worktree"])
     # A developer is told to read the installed skill: refuse before anything is recorded.
     skill = developer_skill(repo) if dispatch.get("role") == "developer" else None
+    mwg_cli: JsonObject | None = None
+    if modern_web_guidance.requires_mwg(dispatch):
+        try:
+            mwg_cli = modern_web_guidance.handoff_metadata(
+                modern_web_guidance.verify_cli(repo)
+            )
+        except modern_web_guidance.ModernWebGuidanceError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    is_flow = flow_execution.has_flow(batch)
+    if is_flow:
+        role_manifest = flow_execution.pinned_role_manifest(batch, dispatch["role"])
+        role_source = flow_execution.pinned_role_source(batch, dispatch["role"]) or "builtin"
+    else:
+        role_manifest, role_source = core_config._role_with_source(repo, dispatch["role"])
+    if role_manifest is None:
+        role_manifest, role_source = core_config._role_with_source(repo, dispatch["role"])
+    compat = role_compatibility.evaluate(
+        role_name=dispatch["role"],
+        role_manifest=role_manifest,
+        role_source=role_source,
+        runtime=str(dispatch.get("resolved_runtime") or ""),
+        transport=transport,
+        allowed_tools=cast(list[str], dispatch.get("allowed_tools") or []),
+        write_paths=cast(list[str], dispatch.get("write_paths") or []),
+        access_mode=str((plan or {}).get("mode", "inherit")) if isinstance(plan, dict) else "inherit",
+        profile_resources=role_compatibility.profile_resource_pairs(
+            batch, cast(dict[str, object] | None, dispatch.get("flow_stage"))
+        ),
+    )
+    if compat.hard_errors:
+        raise CoordinatorError(
+            "; ".join(compat.hard_errors),
+            remedy="fix the role manifest, stage profile resources, or runtime selection before sending",
+        )
+    restrictions = tuple(
+        cast(
+            list[JsonObject],
+            dispatch.get("unenforced_restrictions") or list(compat.unenforced_restrictions),
+        )
+    )
+    if is_flow:
+        flow_execution.require_single_worktree_dispatch(
+            root, Path(launch["worktree"]), dispatch, batch
+        )
+        flow_execution.apply_stage_profile(repo, Path(launch["worktree"]), dispatch, batch)
     if transport == "in-process":
         require_in_process_artifacts(repo, root, role=dispatch["role"], prepare=True)
     brief_path = _worker_brief_path(repo, root, dispatch)
@@ -599,6 +666,8 @@ def _reserve_handoff(
         adapter_preflight=adapter_preflight,
         access_evidence=access_evidence,
         developer_skill=skill,
+        modern_web_guidance_cli=mwg_cli,
+        unenforced_restrictions=restrictions,
     )
     if not relaunch and entry is not None:
         # The guard above proved this is the batch's own entry for the dispatch.
@@ -631,6 +700,22 @@ def _mark_dispatched(
     command = handoff.command
     entry["state"] = "dispatched"
     sent_at = utils._now()
+    if handoff.unenforced_restrictions:
+        entry["unenforced_restrictions"] = list(handoff.unenforced_restrictions)
+        if flow_execution.has_flow(batch):
+            flow_state = cast(JsonObject, batch["flow_state"])
+            stage = dispatch.get("flow_stage")
+            flow_state.setdefault("history", []).append(
+                {
+                    "event": "launch_warnings",
+                    "dispatch_id": dispatch["dispatch_id"],
+                    "stage_id": stage.get("stage_id") if isinstance(stage, dict) else None,
+                    "runtime": dispatch.get("resolved_runtime"),
+                    "transport": handoff.transport,
+                    "unenforced_restrictions": list(handoff.unenforced_restrictions),
+                    "at": sent_at,
+                }
+            )
     _safe_id(dispatch["dispatch_id"], "dispatch")
     _replace_record(
         ledger,
@@ -662,6 +747,42 @@ def _select_checkout(
     args: argparse.Namespace, repo: Path, dispatch: JsonObject
 ) -> JsonObject:
     """The verified worker checkout; a code-review checkout is pinned at its candidate."""
+    if "flow_stage" in dispatch:
+        expected_wt = Path(dispatch["worktree"]).resolve()
+        arg_wt = getattr(args, "worktree", None)
+        arg_co = getattr(args, "checkout", None)
+        if arg_wt and Path(arg_wt).resolve() != expected_wt:
+            raise CoordinatorError(
+                f"flow stage dispatch must run in the batch worktree '{expected_wt}', "
+                f"not '{Path(arg_wt).resolve()}'",
+                remedy=f"omit --worktree or pass --worktree {expected_wt}",
+            )
+        if arg_co and Path(arg_co).resolve() != expected_wt:
+            raise CoordinatorError(
+                f"flow stage dispatch must use the batch worktree '{expected_wt}' as --checkout, "
+                f"not '{Path(arg_co).resolve()}'",
+                remedy=f"omit --checkout or pass --checkout {expected_wt}",
+            )
+        worker_path = str(expected_wt)
+        launch = verified_checkout(
+            repo,
+            {**dispatch, "worker_worktree": str(expected_wt)},
+            worker_path,
+        )
+        if isinstance(dispatch.get("candidate_commit"), str):
+            from harness.orchestration.workflow import flow_execution
+
+            flow_execution.verify_clean_worktree(
+                repo, expected_wt, expected_commit=dispatch["candidate_commit"]
+            )
+        if dispatch["role"] in REVIEW_ROLES:
+            _validate_checkout(
+                expected_wt,
+                dispatch["candidate_commit"],
+                dispatch["review_base"],
+                dispatch["review_scope"],
+            )
+        return launch
     worker_path = getattr(args, "worktree", None) or (
         args.checkout if dispatch["role"] == "code-review" else dispatch["worktree"]
     )

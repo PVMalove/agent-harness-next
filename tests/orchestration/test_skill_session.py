@@ -456,6 +456,9 @@ ADAPTER_FILES = (
     "worker_common.py",
     "worker_write_probe.py",
     "skill_session.py",
+    "worktree_profile_lock.py",
+    "modern_web_guidance.py",
+    "modern_web_guidance_pin.json",
 )
 ISOLATED_RUN = """\
 import json, runpy, sys
@@ -596,7 +599,11 @@ def start_adapter(
         stderr=subprocess.PIPE,
         text=True,
         start_new_session=True,
-        env={**os.environ, **(environ or {})},
+        # A container QA run sets HARNESS_EXECUTOR=docker; the adapter must not inherit it.
+        env={
+            **{key: value for key, value in os.environ.items() if key != "HARNESS_EXECUTOR"},
+            **(environ or {}),
+        },
     )
 
 

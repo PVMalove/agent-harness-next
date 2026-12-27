@@ -800,7 +800,7 @@ digest. При `human_approval_gate: "tty"` запрос подтвержден�
 Без `repo_map_policy.min_tier` и `min_tier_by_role` деградация Repo Map никогда не блокирует
 dispatch: остаётся только необязывающее предупреждение. `repo_map_policy` может содержать
 `min_tier` (общий минимум для репозитория) и `min_tier_by_role` (переопределение по роли, ключи
-только `architect`, `developer`, `code-review`). Тогда порядок такой: override роли, затем
+только `architect`, `developer`, `code-review`, `review-standards`, `review-spec`, `review-unslop`). Тогда порядок такой: override роли, затем
 `min_tier`, затем отсутствие gate. Если для роли задан минимум, а tier закреплённого Context Package
 ниже требуемого (порядок уровней по ADR 0008: `minimal` < `full`), coordinator отклоняет и
 `dispatch propose`, и `dispatch create` ещё до approval. Причина называет роль, фактический и

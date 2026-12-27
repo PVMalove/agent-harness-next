@@ -42,16 +42,17 @@ from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
-    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
 elif __name__ == "__main__":
     sys.dont_write_bytecode = True
     # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import modern_web_guidance  # type: ignore[import-not-found]
     import skill_session  # type: ignore[import-not-found]
     import worker_common  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
 else:
-    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
 
 STARTUP_CHECK_SECONDS = 3
 WRITE_PROBE_TIMEOUT_SECONDS = 45
@@ -164,6 +165,7 @@ def build_prompt(
     worktree: Path,
     sha: str,
     timeout_seconds: int = DEFAULT_FOREGROUND_TIMEOUT_SECONDS,
+    mwg_cli: modern_web_guidance.InstalledCli | None = None,
 ) -> str:
     cli = " ".join(
         shlex.quote(part)
@@ -191,14 +193,7 @@ def build_prompt(
         if container
         else HOST_CONTEXT.format(cli=cli, dispatch_id=brief["dispatch_id"]),
     )
-    prompt += (
-        CONTRACT_INSTRUCTION.format(
-            roles=(repo / CONTRACT_ROLES_RELATIVE).resolve(),
-            rules=(repo / CONTRACT_RULES_RELATIVE).resolve(),
-            role=brief["role"],
-        )
-        + "\n"
-    )
+    prompt += worker_common.contract_instruction(repo, brief["role"]) + "\n"
     if brief["role"] == "developer":
         prompt += (
             DEVELOPER_SKILL_INSTRUCTION.format(
@@ -206,6 +201,12 @@ def build_prompt(
             )
             + "\n"
         )
+    mwg_line = modern_web_guidance.prompt_instruction(repo, brief, mwg_cli)
+    if mwg_line:
+        prompt += mwg_line + "\n"
+    unslop_line = worker_common.unslop_fix_instruction(brief)
+    if unslop_line:
+        prompt += unslop_line + "\n"
     if container and (brief.get("context_package_summary") or {}).get("review_focus"):
         read_context = shlex.join(
             [
@@ -637,7 +638,20 @@ def start(args: argparse.Namespace) -> int:
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
     timeout_seconds = foreground_timeout_seconds(repo)
-    prompt = build_prompt(brief, brief_path, repo, worktree, sha, timeout_seconds)
+    skip = skill_session.skip_reason(brief, os.environ)
+    if skip is not None:
+        print(f"claude worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
+    flow_stage = brief.get("flow_stage")
+    skill_session.require_profile_settled(
+        repo,
+        worktree,
+        role_profile=skip is None and "skill_profile" in brief,
+        expected_flow_stage=flow_stage if isinstance(flow_stage, dict) else None,
+    )
+    mwg_cli = modern_web_guidance.require_worker_ready(repo, worktree, brief)
+    prompt = build_prompt(
+        brief, brief_path, repo, worktree, sha, timeout_seconds, mwg_cli=mwg_cli
+    )
     if args.extra_prompt_file:
         prompt += "\n" + Path(args.extra_prompt_file).read_text(encoding="utf-8")
     binary = resolve_claude(args.claude_bin)
@@ -648,13 +662,6 @@ def start(args: argparse.Namespace) -> int:
         "prompt": prompt,
         "timeout_seconds": timeout_seconds,
     }
-    skip = skill_session.skip_reason(brief, os.environ)
-    if skip is not None:
-        print(
-            f"claude worker: skill profile not applied: {skip}",
-            file=sys.stderr,
-            flush=True,
-        )
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)
@@ -663,7 +670,7 @@ def start(args: argparse.Namespace) -> int:
     # A fresh install has no runner or cache directory yet; the probe must find them.
     worker_write_probe.prepare_directories(directories)
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
-    with skill_session.exit_on_sigterm():
+    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

@@ -32,7 +32,9 @@ INFRASTRUCTURE_PATTERNS = (
     (
         "network",
         r"connection (?:reset|refused|aborted|closed)|\beconn\w*|network (?:error|unreachable)"
-        r"|temporary failure in name resolution|tls handshake|broken pipe",
+        r"|temporary failure in name resolution|tls handshake|broken pipe"
+        r"|dns error|failed to lookup address information|tunnel error"
+        r"|could not resolve host|name or service not known",
     ),
     (
         "runtime-crash",

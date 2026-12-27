@@ -69,7 +69,10 @@ Only after the first confirmation:
 1. Run `release_cut.py apply --repo . --version X.Y.Z`. It recomputes the version and refuses a different
    one: then the fragments changed after the confirmation, so stop and start again at step 2 on a
    fresh branch. On success it has written the section `## [X.Y.Z] - <date>` into the changelog,
-   deleted the collected fragments, and written `X.Y.Z` into every version file.
+   deleted the collected fragments, and written `X.Y.Z` into every version file. If a sibling
+   `uv.lock` sits next to an updated `pyproject.toml`, `apply` also updates the local package
+   version in that `uv.lock` and adds it to `changed`, so step 4.3 commits it and `make lint`
+   (`uv sync --locked`) passes without a manual `uv lock`.
 2. If the project ships a release check (this repository: `python scripts/build_release.py --tag
    vX.Y.Z --check`), run it and stop on failure.
 3. Stage only the paths the `apply` answer lists in `changed` and `removed`

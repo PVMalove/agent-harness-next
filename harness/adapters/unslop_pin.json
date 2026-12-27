@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "unslop",
+  "license": "CC-BY-4.0",
+  "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+  "citation_sha256": "05a1d33a8c94660a6240afa2adf2e0331abeccf178bf00827b8ebd7a4796fb11",
+  "attribution": {
+    "author": "Damir Sokolovsky",
+    "alias": "heydamir",
+    "url": "https://heydamir.design/unslop",
+    "repository": "https://github.com/heydamir/unslop",
+    "citation_file": "CITATION.cff"
+  },
+  "git": {
+    "url": "https://github.com/heydamir/unslop",
+    "commit": "7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd",
+    "source_ref": "refs/heads/main",
+    "path": "skills/unslop",
+    "skill_sha256": "fba6d17aefcc4035d883821f02766e01063b46d40ac7e5a492c1d5e97c4e3daf"
+  }
+}

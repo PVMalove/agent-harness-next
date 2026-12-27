@@ -36,15 +36,20 @@ from harness.orchestration.contract import (
     require_accepted_verification_commands,
     resolve_allowed_tools,
     resolve_min_repo_map_tier,
+    resolve_runtime_name,
     retry_verification_commands,
     role_verification_commands,
     ticket_diff_plan_commands,
 )
 from harness.orchestration.core import config as core_config
+from harness.orchestration.core import role_compatibility
 from harness.orchestration.core import utils
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
     BATCH_WRITER_ROLES,
+    PR_PREPARATION_ROLE,
+    REVIEW_AXIS_ROLES,
+    REVIEW_ROLES,
     ContextPackageFreshness,
     batch_writer_role,
 )
@@ -107,7 +112,8 @@ from harness.orchestration.ledger.lifecycle import (
 from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.workflow import bugfix, carried_items, conditions
 from harness.orchestration.workflow import commit_plan as plan_rules
-from harness.orchestration.workflow import delta_review
+from harness.orchestration.workflow import delta_review, flow_execution
+from harness.orchestration.workflow import rebase as rebase_rules
 from harness.orchestration.workflow import resolver as resolver_route
 from harness.orchestration.workflow import rebaser
 from harness.orchestration.workflow import resolver_state
@@ -665,7 +671,7 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
             "pinned_diff": package.get("diff", "") if package else "",
             "prior_findings": batch.get("prior_findings", []),
             "retry_handoff": _retry_handoff(root, batch, package)
-            if args.role == "developer" and args.purpose == "work"
+            if args.role == batch_writer_role(batch) and args.purpose == "work"
             else None,
             "retry_package": package,
         }
@@ -676,9 +682,100 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
     # A writer commits in the issue worktree: a session that cannot write it learns so here,
     # before the brief exists, not from the writer's failed commit (#1126). Read-only git
     # metadata passes while the runtime commits for the writer (#1246).
-    if core_config._role(repo, args.role)["mode"] == "write":
+    role_manifest: JsonObject
+    role_source: str
+    flow_stage: JsonObject | None = None
+    if flow_execution.has_flow(batch):
+        pinned_manifest = flow_execution.pinned_role_manifest(batch, args.role)
+        pinned_source = flow_execution.pinned_role_source(batch, args.role)
+        if pinned_manifest is not None:
+            role_manifest = pinned_manifest
+            role_source = pinned_source or "builtin"
+        else:
+            role_manifest, role_source = core_config._role_with_source(repo, args.role)
+        flow_stage = flow_execution.build_flow_stage(batch)
+    else:
+        role_manifest, role_source = core_config._role_with_source(repo, args.role)
+    if role_manifest["mode"] == "write":
         require_committable_worktree(repo, batch["worktree"])
-    return prepared.to_dict()
+    session_model = getattr(args, "model", None)
+    session_effort = getattr(args, "effort", None)
+    assignment_plans = config.get("assignment_plans")
+    if (isinstance(assignment_plans, dict) and assignment_plans) or (
+        _non_empty(session_model) and _non_empty(session_effort)
+    ):
+        try:
+            _, _, _, _, _, pf_transport, pf_runtime = _resolve_assignment(
+                repo,
+                config,
+                args.role,
+                args.runtime,
+                session_model=session_model,
+                session_effort=session_effort,
+                role_manifest=role_manifest,
+            )
+        except CoordinatorError:
+            plan = (
+                assignment_plans.get(args.role)
+                if isinstance(assignment_plans, dict)
+                else None
+            )
+            pf_transport = (
+                str(plan.get("transport", "in-process"))
+                if isinstance(plan, dict)
+                else "in-process"
+            )
+            try:
+                pf_runtime = (
+                    resolve_runtime_name(plan, args.runtime)
+                    if isinstance(plan, dict)
+                    else (
+                        args.runtime.strip()
+                        if _non_empty(args.runtime)
+                        else "session"
+                    )
+                )
+            except ContractError:
+                pf_runtime = (
+                    args.runtime.strip() if _non_empty(args.runtime) else "session"
+                )
+    else:
+        pf_transport = "in-process"
+        pf_runtime = args.runtime.strip() if _non_empty(args.runtime) else "session"
+    try:
+        pf_tools = resolve_allowed_tools(
+            config, args.role, role_manifest["mode"], role_manifest=role_manifest
+        )
+    except ContractError as exc:
+        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    pf_access = runtime_access.resolve_plan(
+        repo,
+        Path(batch["worktree"]),
+        config,
+        args.role,
+        role_manifest["mode"],
+        operation=runtime_access.dispatch_operation(args.role, args.purpose),
+    )
+    compat = role_compatibility.evaluate(
+        role_name=args.role,
+        role_manifest=role_manifest,
+        role_source=role_source,
+        runtime=pf_runtime,
+        transport=pf_transport,
+        allowed_tools=pf_tools,
+        write_paths=(effective_allowed_paths(batch) or []) if role_manifest["mode"] == "write" else [],
+        access_mode=str(pf_access.get("mode", "inherit")),
+        profile_resources=role_compatibility.profile_resource_pairs(batch, flow_stage),
+    )
+    if compat.hard_errors:
+        raise CoordinatorError(
+            "; ".join(compat.hard_errors),
+            remedy="fix the role manifest, stage profile resources, or runtime selection before dispatching",
+        )
+    result = prepared.to_dict()
+    if compat.unenforced_restrictions:
+        result["unenforced_restrictions"] = list(compat.unenforced_restrictions)
+    return result
 
 
 def _newest_decided_dispatch(batch: JsonObject) -> JsonObject | None:
@@ -1223,6 +1320,17 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         batch = _load_batch(root, args.batch)
         operational_hold.require_no_hold(root, args.batch)
         _validate_batch_integrity(root, batch)
+        is_flow = flow_execution.has_flow(batch)
+        is_builtin_backend = flow_execution.is_builtin_backend_flow(batch)
+        requires_backend_checks = (not is_flow) or is_builtin_backend
+        pinned_flow_cfg: JsonObject | None = None
+        pinned_flow_project: JsonObject | None = None
+        if is_flow:
+            pinned_flow_cfg, pinned_flow_project = flow_execution.pinned_orchestration_config(
+                batch
+            )
+            if pinned_flow_cfg is not None:
+                config = pinned_flow_cfg
         if batch.get("state") != "awaiting-approval":
             raise CoordinatorError(
                 "a dispatch requires a batch awaiting explicit approval",
@@ -1294,33 +1402,55 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             # Issue #1010: a moved integration base is carried by the rebaser (ADR 0034).
             rebaser.REBASE_NEXT_ACTION: {(rebaser.REBASER_ROLE, "work")},
         }
-        if role_name == "qa" and batch.get("risk_reassessment_required"):
-            message, remedy = risk_policy.reassessment_remedy(batch)
-            raise CoordinatorError(message, remedy=remedy)
-        if next_action == "risk-assessment":
-            raise CoordinatorError(
-                "risk assessment must prepare the next dispatch before another role starts",
-                remedy="register a risk assessment for this candidate before dispatching another role",
+        if is_flow:
+            flow_execution.require_dispatch_allowed(batch, role_name, purpose)
+            if is_builtin_backend:
+                if role_name == "qa" and batch.get("risk_reassessment_required"):
+                    message, remedy = risk_policy.reassessment_remedy(batch)
+                    raise CoordinatorError(message, remedy=remedy)
+                refusal = (
+                    coding_gate(batch, role_name)
+                    if role_name in BATCH_WRITER_ROLES and purpose == "work"
+                    else None
+                )
+                if refusal is not None:
+                    raise CoordinatorError(refusal[0], remedy=refusal[1])
+        else:
+            if role_name == "qa" and batch.get("risk_reassessment_required"):
+                message, remedy = risk_policy.reassessment_remedy(batch)
+                raise CoordinatorError(message, remedy=remedy)
+            if next_action == "risk-assessment":
+                raise CoordinatorError(
+                    "risk assessment must prepare the next dispatch before another role starts",
+                    remedy="register a risk assessment for this candidate before dispatching another role",
+                )
+            if (role_name, purpose) not in required.get(next_action, set()):
+                raise CoordinatorError(
+                    f"dispatch {role_name}/{purpose} does not match the coordinator-prepared next "
+                    f"action {next_action!r}",
+                    fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION,
+                )
+            # The planning step cannot be skipped, whatever the entry point: no coding dispatch exists
+            # for a batch whose architect report (or, in a bugfix batch, confirm-cause decision) has
+            # not been accepted.
+            refusal = (
+                coding_gate(batch, role_name)
+                if role_name in BATCH_WRITER_ROLES and purpose == "work"
+                else None
             )
-        if (role_name, purpose) not in required.get(next_action, set()):
-            raise CoordinatorError(
-                f"dispatch {role_name}/{purpose} does not match the coordinator-prepared next "
-                f"action {next_action!r}",
-                fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION,
-            )
-        # The planning step cannot be skipped, whatever the entry point: no coding dispatch exists
-        # for a batch whose architect report (or, in a bugfix batch, confirm-cause decision) has
-        # not been accepted.
-        refusal = (
-            coding_gate(batch, role_name)
-            if role_name in BATCH_WRITER_ROLES and purpose == "work"
-            else None
+            if refusal is not None:
+                raise CoordinatorError(refusal[0], remedy=refusal[1])
+            stage_refusal = bugfix.stage_gate(batch, role_name, purpose, writer_role)
+            if stage_refusal is not None:
+                raise stage_refusal
+        pinned_role_source = (
+            flow_execution.pinned_role_source(batch, role_name) if is_flow else None
         )
-        if refusal is not None:
-            raise CoordinatorError(refusal[0], remedy=refusal[1])
-        stage_refusal = bugfix.stage_gate(batch, role_name, purpose, writer_role)
-        if stage_refusal is not None:
-            raise stage_refusal
+        role_source = pinned_role_source or (
+            core_config._role_location(repo, role_name)[0]
+            if not is_flow
+            else "builtin"
+        )
         role, ceiling, profile_id, model, effort, transport, resolved_runtime = (
             _resolve_assignment(
                 repo,
@@ -1329,6 +1459,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 args.runtime,
                 session_model=getattr(args, "model", None),
                 session_effort=getattr(args, "effort", None),
+                role_manifest=flow_execution.pinned_role_manifest(batch, role_name)
+                if is_flow
+                else None,
             )
         )
         # A writer's scope is the batch's explicit scope; a batch planned before scopes existed
@@ -1352,6 +1485,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         )
         candidate = None
         risk = None
+        review_base: str | None = None
         review_scope: list[str] = []
         delta_review_of: str | None = None
         delta_review_axis: str | None = None
@@ -1361,8 +1495,14 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if args.candidate_commit is not None:
             candidate = _candidate_commit(repo, args.candidate_commit)
         if role_name != "developer" and role_name == writer_role and purpose == "work":
+            flow_candidate = (
+                (batch.get("flow_state") or {}).get("candidate_commit")
+                if is_flow and isinstance(batch.get("flow_state"), dict)
+                else None
+            )
             expected_start = (
-                _current_developer_candidate(repo, root, batch)
+                (flow_candidate if isinstance(flow_candidate, str) else None)
+                or _current_developer_candidate(repo, root, batch)
                 or batch.get("branch_start_commit")
                 or batch["base_commit"]
             )
@@ -1371,7 +1511,14 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     "writer candidate must match the planned batch snapshot",
                     remedy=f"omit --candidate-commit or use {expected_start}",
                 )
-        if role_name in {"verification", "code-review", "qa"} and candidate is None:
+        if is_flow and (
+            role_name in {"code-review", *REVIEW_AXIS_ROLES, PR_PREPARATION_ROLE, "qa", "verification"}
+            or purpose == "publish"
+        ):
+            candidate = flow_execution.resolve_clean_candidate(
+                repo, root, batch, requested_candidate=candidate
+            )
+        if role_name in {"verification", "code-review", *REVIEW_AXIS_ROLES, PR_PREPARATION_ROLE, "qa"} and candidate is None:
             raise CoordinatorError(
                 f"{role_name} dispatch requires candidate_commit",
                 fmea=FmeaId.DISPATCH_CANDIDATE_MISSING,
@@ -1394,7 +1541,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "dispatch purpose is invalid",
                 remedy="pass a recognized dispatch purpose",
             )
-        is_review_work = role_name == "code-review" and purpose == "work"
+        is_review_work = role_name in REVIEW_ROLES and purpose == "work"
         if candidate is not None:
             risk = _risk_for_candidate(root, batch, candidate)
         if role_name == "verification":
@@ -1403,30 +1550,45 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     "verification dispatch must pin the registered infrastructure candidate",
                     remedy="pass the candidate_commit recorded by the infrastructure retry decision",
                 )
-        if role_name in {
-            "code-review",
-            "qa",
-        } and candidate != _latest_developer_candidate(repo, root, batch):
+        if (
+            requires_backend_checks
+            and role_name in {"code-review", "qa"}
+            and candidate != _latest_developer_candidate(repo, root, batch)
+        ):
             raise CoordinatorError(
                 "review and QA dispatches must use the latest accepted developer candidate",
                 remedy="pin the latest accepted developer candidate_commit for this review/QA dispatch",
             )
-        if role_name in {"code-review", "qa"} and risk is None:
+        if requires_backend_checks and role_name in {"code-review", "qa"} and risk is None:
             raise CoordinatorError(
                 "candidate commit has no coordinator risk assessment",
                 remedy="register a risk assessment for this candidate commit before dispatching review/QA",
             )
-        if role_name == "code-review":
+        if role_name in REVIEW_ROLES:
             # The risk assessment decides when review is *mandatory*, never when it is permitted:
             # the fixed pipeline reviews every candidate, high-risk or not.
             if risk is None:
-                # The guard above raised when a code-review dispatch has no risk.
-                raise CoordinatorError(
-                    "a code-review dispatch reached its scope without a risk assessment",
-                    remedy=INTERNAL_INVARIANT_REMEDY,
+                if not is_flow:
+                    # The guard above raised when a code-review dispatch has no risk.
+                    raise CoordinatorError(
+                        "a code-review dispatch reached its scope without a risk assessment",
+                        remedy=INTERNAL_INVARIANT_REMEDY,
+                    )
+                review_base = rebase_rules.batch_base(repo, batch)
+                review_scope = (
+                    _changed_files_between(repo, review_base, candidate)
+                    if review_base and candidate
+                    else []
                 )
-            review_scope = list(risk["review_scope"])
+            else:
+                review_base = risk["base_commit"]
+                review_scope = list(risk["review_scope"])
             if requested_delta_review_of is not None:
+                if role_name != "code-review":
+                    raise CoordinatorError(
+                        "--delta-review-of is only valid for a code-review dispatch",
+                        remedy="only pass --delta-review-of for a code-review dispatch",
+                    )
                 prior_entry = _prior_review_entry(batch, requested_delta_review_of)
                 prior_dispatch = _load_dispatch(root, requested_delta_review_of)
                 if prior_dispatch.get("batch_id") != batch["batch_id"]:
@@ -1444,7 +1606,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     cast(str, candidate),
                 )
                 delta_review_of = requested_delta_review_of
-            else:
+            elif risk is not None and role_name == "code-review":
                 delta_scope = delta_review.scope_section(
                     repo, root, batch, cast(str, candidate), risk, _risk_triggers(repo)
                 )
@@ -1453,30 +1615,43 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "--delta-review-of is only valid for a code-review dispatch",
                 remedy="only pass --delta-review-of for a code-review dispatch",
             )
-        if role_name == "qa":
+        if role_name == "qa" and requires_backend_checks:
             if risk is None:
                 # The guard above raised when a qa dispatch has no risk.
                 raise CoordinatorError(
                     "a QA dispatch reached its review check without a risk assessment",
                     remedy=INTERNAL_INVARIANT_REMEDY,
                 )
-            if risk["review_required"]:
+            if is_builtin_backend or risk["review_required"]:
                 # A candidate an accepted rebase (#1010) or the bugfix changelog stage (#1542)
                 # carried keeps the review of its origin.
                 reviewed = {
                     candidate,
                     *rebaser.carried_origins(batch, cast(str, candidate)),
                 }
-                accepted_review = any(
-                    item.get("role") == "code-review"
-                    and item.get("state") == "reported"
-                    and item.get("decision", {}).get("decision") in ACCEPTED_DECISIONS
-                    and _load_dispatch(root, item["dispatch_id"]).get(
-                        "candidate_commit"
-                    )
-                    in reviewed
-                    for item in active_dispatches(batch)
-                )
+                accepted_review = False
+                for item in active_dispatches(batch):
+                    if (
+                        item.get("role") != "code-review"
+                        or item.get("state") != "reported"
+                        or item.get("decision", {}).get("decision")
+                        not in ACCEPTED_DECISIONS
+                    ):
+                        continue
+                    review_dispatch = _load_dispatch(root, item["dispatch_id"])
+                    if review_dispatch.get("candidate_commit") not in reviewed:
+                        continue
+                    if is_builtin_backend:
+                        review_report = _pending_report(root, batch, item)
+                        review_axes = review_report.get("review")
+                        if (
+                            not isinstance(review_axes, dict)
+                            or not isinstance(review_axes.get("standards"), dict)
+                            or not isinstance(review_axes.get("spec"), dict)
+                        ):
+                            continue
+                    accepted_review = True
+                    break
                 if not accepted_review:
                     raise CoordinatorError(
                         "QA requires an accepted composite review for the candidate",
@@ -1534,15 +1709,23 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if role_name == rebaser.REBASER_ROLE:
             # The rebaser carries the latest accepted candidate, never an unaccepted one.
             snapshot_commit = _latest_developer_candidate(repo, root, batch)
-        if role_name in {
-            "architect",
-            "diagnostician",
-            *BATCH_WRITER_ROLES,
-            "verification",
-            "code-review",
-        }:
+        if role_compatibility.uses_context_package(role_name, role_source=role_source):
+            flow_candidate = (
+                (batch.get("flow_state") or {}).get("candidate_commit")
+                if is_flow and isinstance(batch.get("flow_state"), dict)
+                else None
+            )
             snapshot_commit = (
                 candidate
+                or (
+                    flow_candidate
+                    if isinstance(flow_candidate, str)
+                    and (
+                        role["mode"] == "write"
+                        or (role_source == "project" and role["mode"] == "read-only")
+                    )
+                    else None
+                )
                 or _current_developer_candidate(repo, root, batch)
                 or batch.get("branch_start_commit")
                 or batch["base_commit"]
@@ -1639,7 +1822,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     f"{expected_hint}",
                     fmea=FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET,
                 )
-            if role_name in {"architect", "developer", "code-review"}:
+            if role_name in {"architect", "developer", *REVIEW_ROLES}:
                 required_tier = resolve_min_repo_map_tier(config, role_name)
                 if required_tier is not None:
                     actual_tier = _context_package_tier(context_package)
@@ -1701,7 +1884,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         derived_commands = ticket_diff_plan_commands(plan)
         if derived_commands is not None:
             dispatch_commands = derived_commands
-        project_snapshot = getattr(config, "project_snapshot", None)
+        project_snapshot = (
+            pinned_flow_project
+            if pinned_flow_project is not None
+            else getattr(config, "project_snapshot", None)
+        )
         if not isinstance(project_snapshot, dict):
             project_snapshot = core_config._project(repo)
         try:
@@ -1761,32 +1948,65 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             )
         # The hook policy and the tool list are pinned with the approval (issue #794): a later
         # edit of hook_policy or of the role tool policy does not change an approved dispatch.
-        allowed_tools = resolve_allowed_tools(
-            config,
-            role_name,
-            role["mode"],
-            test_author=(
-                resolved_runtime == "claude"
-                and transport == "external"
-                and bool(project_snapshot.get("test_paths"))
-                and bool(project_snapshot.get("test_runner"))
-            ),
-        )
+        try:
+            allowed_tools = resolve_allowed_tools(
+                config,
+                role_name,
+                role["mode"],
+                role_manifest=role,
+                test_author=(
+                    resolved_runtime == "claude"
+                    and transport == "external"
+                    and bool(project_snapshot.get("test_paths"))
+                    and bool(project_snapshot.get("test_runner"))
+                ),
+            )
+        except ContractError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
         hook_policy_sha256 = hook_policy.hook_policy_sha256(project_hook_policy)
         transition = operational_guards.bind_transition(
             transition,
             {"hook_policy_sha256": hook_policy_sha256, "allowed_tools": allowed_tools},
         )
-        # The role skill profile is pinned with the approval as well (issue #1316): a later edit
-        # of .harness/skill-profiles.json does not change an approved dispatch.
-        from harness import skill_profiles
+        # For a flow batch, resources come strictly from the pinned flow_contract snapshot,
+        # never from live .harness/skill-profiles.json (#1168).
+        pinned_profile: JsonObject | None = None
+        flow_stage: JsonObject | None = None
+        if is_flow:
+            flow_stage = flow_execution.build_flow_stage(batch)
+            transition = operational_guards.bind_transition(
+                transition, {"flow_stage": flow_stage}
+            )
+        else:
+            from harness import skill_profiles
 
-        try:
-            pinned_profile = skill_profiles.brief_snapshot(repo, role_name)
-        except skill_profiles.SkillProfileError as exc:
-            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-        if pinned_profile is not None:
-            transition = operational_guards.bind_transition(transition, pinned_profile)
+            try:
+                pinned_profile = skill_profiles.brief_snapshot(repo, role_name)
+            except skill_profiles.SkillProfileError as exc:
+                raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+            if pinned_profile is not None:
+                transition = operational_guards.bind_transition(transition, pinned_profile)
+        compat = role_compatibility.evaluate(
+            role_name=role_name,
+            role_manifest=role,
+            role_source=role_source,
+            runtime=resolved_runtime,
+            transport=transport,
+            allowed_tools=allowed_tools,
+            write_paths=write_paths,
+            access_mode=str(access_plan.get("mode", "inherit")),
+            profile_resources=role_compatibility.profile_resource_pairs(batch, flow_stage),
+        )
+        if compat.hard_errors:
+            raise CoordinatorError(
+                "; ".join(compat.hard_errors),
+                remedy="fix the role manifest, stage profile resources, or runtime selection before creating the dispatch",
+            )
+        unenforced = list(compat.unenforced_restrictions)
+        if unenforced:
+            transition = operational_guards.bind_transition(
+                transition, {"unenforced_restrictions": unenforced}
+            )
         pinned_config = pinned_configuration.snapshot(config, project_snapshot, role)
         orchestration_policy["configuration"] = pinned_config
         transition[pinned_configuration.TRANSITION_FIELD] = pinned_config[
@@ -1853,6 +2073,10 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 proposal["qa_execution"] = qa_execution
             if pinned_profile is not None:
                 proposal["skill_profile"] = pinned_profile["skill_profile"]
+            if flow_stage is not None:
+                proposal["flow_stage"] = flow_stage
+            if unenforced:
+                proposal["unenforced_restrictions"] = unenforced
             return proposal
         if approval_mode is None:
             # Only a proposal skips the approval mode, and a proposal returned above.
@@ -1914,7 +2138,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             "context_budget": _adaptive_continuation_policy(config)["context_limit"],
             "coordinator_approval": approval,
             "candidate_commit": candidate,
-            "review_base": risk["base_commit"] if risk else None,
+            "review_base": review_base if review_base is not None else (risk["base_commit"] if risk else None),
             "review_scope": review_scope,
             "risk_assessment_id": risk["risk_assessment_id"] if risk else None,
             "purpose": purpose,
@@ -1972,6 +2196,10 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if pinned_profile is not None:
             # Absent rather than null for a role without a profile.
             brief.update(pinned_profile)
+        if flow_stage is not None:
+            brief["flow_stage"] = flow_stage
+        if unenforced:
+            brief["unenforced_restrictions"] = unenforced
         if role_name == rebaser.REBASER_ROLE:
             target = brief.get("rebase_target_commit")
             if not isinstance(target, str):

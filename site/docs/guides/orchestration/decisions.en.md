@@ -747,7 +747,7 @@ warning for the approving human, not a dispatch block. For `full`, the field is 
 Without `repo_map_policy.min_tier`/`min_tier_by_role`, Repo Map degradation never blocks a dispatch. Only the
 non-blocking warning described above remains. `repo_map_policy` may contain `min_tier` (a common minimum for the
 repository) and/or `min_tier_by_role` (a per-role override; the keys are exactly
-`architect`/`developer`/`code-review`). The resolution order is then: the role override, then `min_tier`, then no
+`architect`/`developer`/`code-review`/`review-standards`/`review-spec`/`review-unslop`). The resolution order is then: the role override, then `min_tier`, then no
 gate. If a minimum is set for the role and the actual tier of the pinned Context Package is worse than required
 (the tier order follows ADR 0008: `minimal` < `full`), the coordinator rejects both `dispatch propose` and
 `dispatch create` before any approval. The reason names the role and the actual and required tier. This check runs

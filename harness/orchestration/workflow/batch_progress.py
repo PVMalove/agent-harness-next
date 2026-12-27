@@ -110,6 +110,10 @@ def batch_progress(batch: JsonObject) -> JsonObject:
     Order: ``architect``, the writer role, the optional roles present in the chain, other roles in
     order of first appearance, ``code-review`` and ``qa`` when gated or present, ``publish`` last.
     """
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        return flow_execution.flow_progress(batch)
     groups = _by_role(batch)
     gates = batch.get("required_gates", [])
     writer = batch_writer_role(batch)

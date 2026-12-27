@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from ..errors import HarnessError, INTERNAL_INVARIANT_REMEDY
+from .core.constants import PR_PREPARATION_ROLE, REVIEW_AXIS_ROLES
 
 # Everything an approval binds.  A dispatch that differs in any one of these needs a new approval.
 TRANSITION_FIELDS = (
@@ -50,12 +51,20 @@ OPTIONAL_TRANSITION_FIELDS = (
     "hook_policy_sha256",
     "allowed_tools_sha256",
     "skill_profile_sha256",
+    "flow_stage_sha256",
+    "unenforced_restrictions_sha256",
 )
 # A new dispatch (issue #624) always binds the sha256 of its resolved runtime access plan.
 ACCESS_TRANSITION_FIELD = "runtime_access_sha256"
 # A role that only reads (or the publish boundary) is re-run as a new dispatch, never resumed, so it
 # alone carries a retry idempotency key.
-KEYED_READ_ONLY_ROLES = ("architect", "code-review", "qa")
+KEYED_READ_ONLY_ROLES = (
+    "architect",
+    "code-review",
+    *REVIEW_AXIS_ROLES,
+    PR_PREPARATION_ROLE,
+    "qa",
+)
 ATTENTION_REASONS = (
     "operational-hold",
     "unknown-reason",
@@ -181,7 +190,9 @@ def transition_digest(transition: Mapping[str, object]) -> str:
             "runtime_images_sha256 only when a docker brief pins its images, and "
             "verification_plan_sha256 only when a brief carries a verification plan, and "
             "hook_policy_sha256 with allowed_tools_sha256 only when a brief pins its hook policy, "
-            "and skill_profile_sha256 only when a brief pins a role skill profile",
+            "and skill_profile_sha256 only when a brief pins a role skill profile, "
+            "and flow_stage_sha256 only when a brief belongs to a flow graph stage, "
+            "and unenforced_restrictions_sha256 only when a brief records unenforced project-role restrictions",
         )
     return _digest(dict(transition))
 
@@ -224,6 +235,8 @@ def _brief_bindings(brief: Mapping[str, object]) -> dict[str, object]:
     hook_policy_sha256 = brief.get("hook_policy_sha256")
     tools = brief.get("allowed_tools")
     skill_profile_sha256 = brief.get("skill_profile_sha256")
+    flow_stage = brief.get("flow_stage")
+    unenforced = brief.get("unenforced_restrictions")
     # The allowed tools join the binding only with the pinned hook policy, so a brief written
     # before it keeps the digest it was approved with.
     pinned = isinstance(hook_policy_sha256, str)
@@ -255,6 +268,12 @@ def _brief_bindings(brief: Mapping[str, object]) -> dict[str, object]:
         # Bound by value, like the hook policy (issue #1316); a brief without it keeps its digest.
         "skill_profile_sha256": skill_profile_sha256
         if isinstance(skill_profile_sha256, str)
+        else None,
+        "flow_stage_sha256": policy_digest(cast(Mapping[str, object], flow_stage))
+        if isinstance(flow_stage, dict)
+        else None,
+        "unenforced_restrictions_sha256": _digest(list(unenforced))
+        if isinstance(unenforced, list) and unenforced
         else None,
     }
 
@@ -341,6 +360,11 @@ def validate_binding(dispatch: Mapping[str, object], batch_id: object) -> None:
         "hook_policy_sha256": ("pinned hook policy", "hook_policy_sha256"),
         "allowed_tools_sha256": ("allowed tools", "allowed_tools"),
         "skill_profile_sha256": ("pinned skill profile", "skill_profile_sha256"),
+        "flow_stage_sha256": ("pinned flow stage", "flow_stage"),
+        "unenforced_restrictions_sha256": (
+            "unenforced project-role restrictions",
+            "unenforced_restrictions",
+        ),
     }
     for field, expected in _brief_bindings(dispatch).items():
         if transition.get(field) != expected:

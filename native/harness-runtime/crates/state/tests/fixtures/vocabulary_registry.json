@@ -47,7 +47,8 @@
   "BATCH_WRITER_ROLES": [
     "developer",
     "database-migrations",
-    "messaging-integration"
+    "messaging-integration",
+    "frontend-developer"
   ],
   "EXTENSION_FIELDS": [
     "approved_at",
@@ -195,7 +196,8 @@
     "attention_policy.max_infrastructure_retries",
     "tooling-retry-repeated",
     "narrowed-retry-repeated",
-    "review-retry-repeated"
+    "review-retry-repeated",
+    "flow.max_visits"
   ],
   "AUTO_STOP_INTEGRITY_FAILURE": [
     "runtime-unavailable",
@@ -216,6 +218,10 @@
     "verification-plan-failure",
     "review-late-findings",
     "review-deferred-evidence",
+    "flow.human-approval",
+    "flow.halted",
+    "flow.blocked",
+    "flow.retry-unsafe",
     "cause-confirmation-required"
   ],
   "AUTO_STOP_FIELDS": [
@@ -245,7 +251,8 @@
     "review",
     "schema_version",
     "stop",
-    "ticket"
+    "ticket",
+    "unenforced_restrictions"
   ],
   "RECOVERY_EVENT_FIELDS": [
     "approved_at",
@@ -323,7 +330,8 @@
   ],
   "BUGFIX_REWIND_STAGES": [
     "diagnose",
-    "developer"
+    "developer",
+    "qa"
   ],
   "BUGFIX_QA_SCOPES": [
     "ticket-impact",

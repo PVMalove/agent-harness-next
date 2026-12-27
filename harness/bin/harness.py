@@ -18,7 +18,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 # Captured read-only before `_bootstrap_cli()` reconfigures streams in CLI mode so `harness health`
@@ -83,7 +83,7 @@ from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
 from harness import skill_profiles
-from harness import worktree_skills
+from harness import resource_snapshots, worktree_profiles, worktree_skills
 from harness import context_budget
 from harness.seed_install import (
     FORCED_REASON as FORCED_REASON,
@@ -120,6 +120,7 @@ from harness.standards import (
 from harness.health import registry as health_registry
 from harness.health import render as health_render
 from harness.health import report_json as health_report_json
+from harness.health import worktree_profile
 from harness.health.checks.hooks import (
     ENVELOPE_REL,
     describe_hook,
@@ -270,15 +271,19 @@ def ensure_links(
     target: str = skill_profiles.SKILLS_LINK_TARGET,
     replace: bool = False,
     fix_hint: str = "remove or rename it, then retry",
+    keep: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Создать или обновить символические ссылки обнаружения скиллов для сред выполнения.
 
     `target` — весь набор скиллов или каталог профиля `interactive` (ADR 0044). Ссылку с целью,
     поставленной harness, заменяет без `replace`; чужую ссылку — только с `replace`, каталог — никогда.
+    Корни из `keep` принадлежат профилю ресурсов worktree и не трогаются (#1167).
     """
     changed: list[str] = []
     native_target = native_link_target(target)
     for relative in DISCOVERY_LINKS:
+        if relative in keep:
+            continue
         path = repo / relative
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -312,6 +317,45 @@ def ensure_links(
         except PermissionError:
             continue
     return changed
+
+
+def _profile_guard(
+    repo: Path, selected: list[str], package: Iterable[str], lock: JsonObject | None
+) -> frozenset[str]:
+    """Refuse before the first write when a worktree resource profile cannot survive the install.
+
+    Returns the discovery roots the profile owns, which `ensure_links` keeps (#1167). A main
+    checkout or a worktree without a profile gets an empty set and the previous behaviour."""
+    state = worktree_profile.inspect(repo)
+    command = f"harness worktree-profile {state.main} {repo}"
+    if state.state == "interrupted":
+        fail(
+            f"a worktree resource profile switch of {repo} was interrupted ({state.detail}); "
+            f"run {command} --recover, then repeat the command"
+        )
+    if state.state == "unreadable":
+        fail(
+            f"the worktree resource profile of {repo} cannot be read ({state.detail}); restore "
+            "the manifest, or remove the managed links by hand and delete it, then repeat the "
+            "command"
+        )
+    if state.state == "applied":
+        targets = set(package)
+        targets.update(
+            seed_template_files(
+                repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+            )
+        )
+        targets.update((lock or {}).get("files") or {})
+        owned = sorted(set(state.links) & targets)
+        if owned:
+            fail(
+                f"worktree resource profile '{state.profile}' owns {', '.join(owned)}: the "
+                f"install would write through its managed links into {state.main}; run "
+                f"{command} --reset, repeat the command, then apply --profile {state.profile} "
+                "again"
+            )
+    return worktree_profile.owned_roots(state)
 
 
 def explicit_invocation(
@@ -1155,9 +1199,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     selected = selected_capabilities(args.capability)
     explicit = explicit_invocation(repo, selected, load_lock(repo) or {}, args)
-    skill_profiles.preflight(
-        repo, package_files(selected, explicit), previous_managed=set()
-    )
+    package = package_files(selected, explicit)
+    skill_profiles.preflight(repo, package, previous_managed=set())
+    profile_roots = _profile_guard(repo, selected, package, None)
     values = {
         "PROJECT_NAME": repo.name,
         "PROJECT_SUMMARY": "{{PROJECT_SUMMARY}}",
@@ -1205,6 +1249,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             target=skill_profiles.discovery_target(profiles.interactive),
             fix_hint="remove it manually, or use 'harness adopt' instead of 'init' if this "
             "project already has its own skills there",
+            keep=profile_roots,
         )
     )
     written.extend(seed_capability_extras(repo, args, selected))
@@ -1407,6 +1452,34 @@ def cmd_workflow_overlays(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_flows(args: argparse.Namespace) -> int:
+    from harness import flows
+
+    repo = Path(args.repo).expanduser().resolve()
+    try:
+        selection = flows.select_flow(repo, args.flow)
+    except flows.FlowConfigError as exc:
+        fail(f"{exc.message}\n{exc.remedy}")
+    if selection is None:
+        report: dict[str, object] = {"source": "builtin"}
+    else:
+        source = (
+            "builtin"
+            if selection.source == "builtin"
+            else flows.CONFIG_REL.as_posix()
+        )
+        report = {
+            "source": source,
+            "version": flows.SUPPORTED_VERSION,
+            "flow": selection.name,
+            "selected_by": selection.selected_by,
+            "start": selection.flow["start"],
+            "stages": selection.flow["stages"],
+        }
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0
+
+
 def installed_capabilities(repo: Path) -> set[str]:
     lock = load_lock(repo) or {}
     catalog = capabilities()
@@ -1540,11 +1613,11 @@ def cmd_adopt(args: argparse.Namespace) -> int:
     read_seed_baseline(load_lock(repo))
     selected = selected_capabilities(args.capability)
     explicit = explicit_invocation(repo, selected, load_lock(repo) or {}, args)
+    package = package_files(selected, explicit)
     skill_profiles.preflight(
-        repo,
-        package_files(selected, explicit),
-        previous_managed=public_skill_names(load_lock(repo) or {}),
+        repo, package, previous_managed=public_skill_names(load_lock(repo) or {})
     )
+    profile_roots = _profile_guard(repo, selected, package, load_lock(repo))
     selected_names = [source.name for source in selected_skills(selected)]
     occupied = [repo / ".harness/skills" / name for name in selected_names]
     occupied = [path for path in occupied if path.exists() or path.is_symlink()]
@@ -1570,6 +1643,7 @@ def cmd_adopt(args: argparse.Namespace) -> int:
         target=skill_profiles.discovery_target(profiles.interactive),
         replace=args.replace_conflicts,
         fix_hint="re-run with --replace-conflicts",
+        keep=profile_roots,
     )
     written.extend(seed_capability_extras(repo, args, selected))
     _sync_standards_index(repo, selected)
@@ -1640,6 +1714,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     skill_profiles.preflight(
         repo, current_files, previous_managed=public_skill_names(lock)
     )
+    profile_roots = _profile_guard(repo, selected, current_files, lock)
     blocked = [
         relative
         for relative in result.get("local_changed", []) + result.get("conflict", [])
@@ -1700,6 +1775,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         target=skill_profiles.discovery_target(profiles.interactive),
         replace=force_managed,
         fix_hint="re-run with --force or --force-managed-files",
+        keep=profile_roots,
     )
     written.extend(seed_capability_extras(repo, args, selected))
     standards = set(STANDARDS_CAPABILITIES)
@@ -2261,6 +2337,40 @@ def cmd_worktree_skills(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_worktree_profile(args: argparse.Namespace) -> int:
+    """Apply a flows.json resource profile to a worktree, reset it, or recover a switch."""
+    repo, worktree = Path(args.repo), Path(args.worktree)
+    try:
+        if args.reset:
+            result = worktree_profiles.reset_profile(repo, worktree)
+        elif args.recover:
+            result = worktree_profiles.recover_profile(repo, worktree)
+        else:
+            result = worktree_profiles.apply_profile(repo, worktree, args.profile)
+    except skill_profiles.SkillProfileError as exc:
+        result = {"status": "refused", "reason": exc.message, "remedy": exc.remedy}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1
+    except OSError as exc:
+        fail(f"cannot switch the worktree profile links: {exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_resource_snapshots(args: argparse.Namespace) -> int:
+    """List the resource snapshots of a main checkout, or prune those no profile or run holds."""
+    try:
+        result = resource_snapshots.listing(Path(args.repo), prune=args.prune)
+    except skill_profiles.SkillProfileError as exc:
+        result = {"status": "refused", "reason": exc.message, "remedy": exc.remedy}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1
+    except OSError as exc:
+        fail(f"cannot read the resource snapshot store: {exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_self_update(args: argparse.Namespace) -> int:
     """Move this harness source checkout to the latest commit of an `origin` branch."""
     try:
@@ -2458,6 +2568,38 @@ def parser() -> argparse.ArgumentParser:
     )
     worktree_skills.set_defaults(func=cmd_worktree_skills)
 
+    worktree_profile = commands.add_parser(
+        "worktree-profile",
+        help="give a worktree individual discovery links of a .harness/flows.json resource profile",
+    )
+    worktree_profile.add_argument("repo")
+    worktree_profile.add_argument("worktree")
+    profile_action = worktree_profile.add_mutually_exclusive_group(required=True)
+    profile_action.add_argument("--profile", help="the profile from .harness/flows.json to apply")
+    profile_action.add_argument(
+        "--reset",
+        action="store_true",
+        help="remove the managed links and return the discovery roots to their original state",
+    )
+    profile_action.add_argument(
+        "--recover",
+        action="store_true",
+        help="finish an interrupted switch: keep the new profile or roll back to the previous one",
+    )
+    worktree_profile.set_defaults(func=cmd_worktree_profile)
+
+    snapshots = commands.add_parser(
+        "resource-snapshots",
+        help="list the immutable resource snapshots of worktree profiles, or prune unused ones",
+    )
+    snapshots.add_argument("repo")
+    snapshots.add_argument(
+        "--prune",
+        action="store_true",
+        help="remove snapshots no worktree profile, interrupted switch or run pin references",
+    )
+    snapshots.set_defaults(func=cmd_resource_snapshots)
+
     self_update = commands.add_parser(
         "self-update",
         help="fetch an origin branch and detach the harness checkout this CLI runs from at it",
@@ -2513,6 +2655,13 @@ def parser() -> argparse.ArgumentParser:
     overlays.add_argument("--manifest")
     overlays.add_argument("--apply", action="store_true")
     overlays.set_defaults(func=cmd_workflow_overlays)
+
+    flows_parser = commands.add_parser(
+        "flows", help="validate .harness/flows.json and show the selected flow"
+    )
+    flows_parser.add_argument("repo")
+    flows_parser.add_argument("--flow", help="flow to select instead of default_flow")
+    flows_parser.set_defaults(func=cmd_flows)
 
     catalogs = commands.add_parser(
         "catalogs", help="list project catalog sources and presets"
