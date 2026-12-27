@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tarfile
@@ -169,8 +170,11 @@ def test_cli_environment_invokes_pinned_cli_without_calling_npx(
         assert os.environ[mwg.VERSION_ENV_VAR] == "1.0.5"
         assert os.environ[mwg.ENTRYPOINT_ENV_VAR] == str(installed.entrypoint)
 
+        resolved_wrapper = shutil.which("modern-web-guidance")
+        assert resolved_wrapper is not None
+        assert Path(resolved_wrapper).resolve() == installed.wrapper.resolve()
         res_wrapper = subprocess.run(
-            ["modern-web-guidance", "search", "dialog"],
+            [resolved_wrapper, "search", "dialog"],
             capture_output=True,
             text=True,
             check=False,

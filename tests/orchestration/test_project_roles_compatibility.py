@@ -118,7 +118,7 @@ def test_codex_adapter_matches_compatibility_model(tmp_path: Path) -> None:
         brief, tmp_path, wt, shared_artifacts=()
     )
     joined = " ".join(cmd)
-    assert f'"{wt}" = "read"' in joined
+    assert f'{json.dumps(str(wt))} = "read"' in joined
     assert "--allowedTools" not in cmd
 
     compat = role_compatibility.evaluate(
@@ -284,10 +284,11 @@ def test_project_role_contract_instruction_and_collision_protection(tmp_path: Pa
     )
 
     line_builtin = worker_common.contract_instruction(tmp_path, "developer")
-    assert ".harness/orchestration/roles/developer.md" in line_builtin
+    assert ".harness/orchestration/roles/developer.md" in line_builtin.replace("\\", "/")
     line_project = worker_common.contract_instruction(tmp_path, "auditor")
-    assert ".harness/orchestration/roles/common.md" in line_project
-    assert ".harness/roles/auditor.md" in line_project
+    normalized_project = line_project.replace("\\", "/")
+    assert ".harness/orchestration/roles/common.md" in normalized_project
+    assert ".harness/roles/auditor.md" in normalized_project
 
     # Collision with built-in role is refused
     (project / "developer.md").write_text(
