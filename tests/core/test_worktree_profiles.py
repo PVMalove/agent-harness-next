@@ -214,7 +214,7 @@ def test_a_source_change_never_alters_the_applied_snapshot_and_a_repeat_takes_a_
 def test_a_snapshot_is_read_only_so_an_edit_through_the_link_fails(
     main: Path, worktree: Path
 ) -> None:
-    if os.geteuid() == 0:
+    if sys.platform == "win32" or os.geteuid() == 0:
         pytest.skip("root ignores file permissions")
     assert run_cli(str(main), str(worktree), "--profile", "full")[0] == 0
 

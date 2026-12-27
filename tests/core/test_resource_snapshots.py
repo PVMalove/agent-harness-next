@@ -117,7 +117,7 @@ def test_a_snapshot_records_provenance_and_its_id_is_the_digest_of_it(
     assert set(resources["style"]["files"]) == {"rules/style.md"}
     assert set(resources["helper"]["files"]) == {"agents/helper.md"}
     assert os.access(root / "skills/alpha/scripts/run.sh", os.X_OK)
-    assert not os.access(root / "skills/alpha/SKILL.md", os.W_OK) or os.geteuid() == 0
+    assert not os.access(root / "skills/alpha/SKILL.md", os.W_OK) or sys.platform == "win32" or os.geteuid() == 0
 
 
 def test_the_same_sources_give_the_same_snapshot_again(main: Path, worktree: Path) -> None:

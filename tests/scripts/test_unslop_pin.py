@@ -99,7 +99,7 @@ def test_resource_snapshot_preserves_citation_cff(tmp_path: Path) -> None:
     )
     (upstream / "LICENSE").write_text("CC-BY-4.0\n", encoding="utf-8")
     citation = "cff-version: 1.2.0\ntitle: unslop\n"
-    (upstream / "CITATION.cff").write_text(citation, encoding="utf-8")
+    (upstream / "CITATION.cff").write_bytes(citation.encode("utf-8"))
 
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=upstream, text=True).strip()
