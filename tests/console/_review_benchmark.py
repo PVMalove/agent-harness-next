@@ -110,3 +110,29 @@ def store(repo: Path, run: RunRecord) -> Path:
     directory = runs_directory(repo) / run.run_id
     write_run(directory, run, GENERATED)
     return directory
+
+
+# -- the web fixtures -------------------------------------------------------------------------
+
+OLD_CORPUS = "20261226T080000Z-1111aaaa"
+EDITED = "20261225T080000Z-2222bbbb"
+BROKEN = "20261224T080000Z-3333cccc"
+WEB_DIRECTORY = "/work/project/.harness/.sandboxes/reports/review-benchmark"
+
+
+def store_web_runs(repo: Path) -> None:
+    """The runs of `tests/web/fixtures/review-benchmark-*.json`: a complete variant, a baseline with
+    open disputes, a run of an older corpus with a timeout, an edited report and a broken file."""
+    proven = FINDINGS[("faulty", 1)][:1]
+    store(repo, record(VARIANT, {("faulty", n): proven for n in (1, 2, 3)}, label="variant"))
+    store(repo, record())
+    store(
+        repo,
+        record(
+            OLD_CORPUS, {("faulty", 1): proven}, corpus_version="0.9.0", incomplete=[("faulty", 3)]
+        ),
+    )
+    report = store(repo, record(EDITED, {})) / "report.json"
+    text = report.read_text(encoding="utf-8")
+    report.write_text(text.replace('"tokens": 14400', '"tokens": 1'), encoding="utf-8")
+    (store(repo, record(BROKEN, {})) / "adjudications.json").write_text("{}", encoding="utf-8")

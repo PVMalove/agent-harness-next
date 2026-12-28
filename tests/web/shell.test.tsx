@@ -69,7 +69,7 @@ describe("the shell", () => {
     expect(branch.textContent).toBe("feature/issue-7");
   });
 
-  test("lists 13 sections in three groups and marks the current one", () => {
+  test("lists 14 sections in three groups and marks the current one", () => {
     renderApp();
     const nav = navigation();
     const groups = nav.querySelectorAll(".ds-nav-group");
@@ -78,9 +78,9 @@ describe("the shell", () => {
       "Работа",
       "Контекст",
     ]);
-    expect([...groups].map((group) => group.querySelectorAll("a").length)).toEqual([4, 4, 5]);
+    expect([...groups].map((group) => group.querySelectorAll("a").length)).toEqual([4, 4, 6]);
     const links = within(nav).getAllByRole("link");
-    expect(links).toHaveLength(13);
+    expect(links).toHaveLength(14);
     expect(links.filter((link) => link.getAttribute("aria-current") === "page")).toEqual([
       within(nav).getByRole("link", { name: "Главная" }),
     ]);
@@ -107,7 +107,7 @@ describe("the shell", () => {
         window.dispatchEvent(new PopStateEvent("popstate"));
       });
       const links = within(navigation()).getAllByRole("link");
-      expect(links).toHaveLength(13);
+      expect(links).toHaveLength(14);
       expect(links.some((link) => /recovery|container-route/.test(link.getAttribute("href") ?? ""))).toBe(false);
       expect(links.filter((link) => link.getAttribute("aria-current") === "page")).toEqual([
         within(navigation()).getByRole("link", { name: "Оркестрация" }),
