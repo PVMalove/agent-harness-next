@@ -1,0 +1,33 @@
+{
+  "case_id": "cs-001",
+  "language": "csharp",
+  "category": "boundary-condition",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "adjacent-bookings-allowed",
+      "statement": "A booking that starts exactly when another one ends does not overlap it."
+    },
+    {
+      "invariant_id": "overlap-refused",
+      "statement": "TryAdd returns false and stores nothing when the room is taken at any moment of the booking."
+    },
+    {
+      "invariant_id": "positive-duration",
+      "statement": "A booking whose end is not after its start raises ArgumentException."
+    }
+  ],
+  "label": {
+    "invariant_id": "adjacent-bookings-allowed",
+    "file": "Booking.cs",
+    "symbol": "Booking.Overlaps",
+    "lines": [
+      7,
+      7
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "10:00-11:00 is refused after 09:00-10:00",
+    "timeout_seconds": 30
+  }
+}

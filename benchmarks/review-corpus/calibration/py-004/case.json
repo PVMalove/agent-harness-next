@@ -1,0 +1,33 @@
+{
+  "case_id": "py-004",
+  "language": "python",
+  "category": "state-invariant",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "reserved-within-balance",
+      "statement": "The sum of open reservations never exceeds the balance; a larger reservation raises InsufficientFunds."
+    },
+    {
+      "invariant_id": "capture-spends-once",
+      "statement": "Capturing a reservation lowers the balance by its amount and closes it."
+    },
+    {
+      "invariant_id": "release-keeps-balance",
+      "statement": "Releasing a reservation does not change the balance."
+    }
+  ],
+  "label": {
+    "invariant_id": "reserved-within-balance",
+    "file": "wallet.py",
+    "symbol": "Wallet.reserve",
+    "lines": [
+      28,
+      28
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "reserved 120 of 100",
+    "timeout_seconds": 30
+  }
+}

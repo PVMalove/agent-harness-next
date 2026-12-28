@@ -1,0 +1,33 @@
+{
+  "case_id": "cs-002",
+  "language": "csharp",
+  "category": "state-invariant",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "free-matches-held",
+      "statement": "Free always equals Capacity minus the number of held seats; releasing a ticket without a seat changes nothing."
+    },
+    {
+      "invariant_id": "one-seat-per-ticket",
+      "statement": "A ticket holds at most one seat."
+    },
+    {
+      "invariant_id": "no-overbooking",
+      "statement": "TryHold returns false when no seat is free."
+    }
+  ],
+  "label": {
+    "invariant_id": "free-matches-held",
+    "file": "SeatPool.cs",
+    "symbol": "SeatPool.Release",
+    "lines": [
+      41,
+      42
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "free is 3 of 2",
+    "timeout_seconds": 30
+  }
+}

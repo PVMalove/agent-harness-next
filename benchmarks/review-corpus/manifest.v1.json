@@ -1,0 +1,127 @@
+{
+  "schema": "review-corpus-manifest.v1",
+  "corpus_version": "1.0.0",
+  "split": "calibration",
+  "cases": [
+    {
+      "case_id": "py-001",
+      "path": "calibration/py-001",
+      "sha256": "66b6b87a10fce87152f785a59e3e0f475cc38af9d8deea1100f5793c877bdd4c",
+      "language": "python",
+      "category": "boundary-condition",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-002",
+      "path": "calibration/py-002",
+      "sha256": "f305992bc576ca29523b2f21ca7414d5a61563a9839ae06480e5326c9cd0c368",
+      "language": "python",
+      "category": "boundary-condition",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-003",
+      "path": "calibration/py-003",
+      "sha256": "438c1846e8953d384bd4c536ce71e0efd0cdf733cc0c5e5e3b28cee85ac0ebdf",
+      "language": "python",
+      "category": "state-invariant",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-004",
+      "path": "calibration/py-004",
+      "sha256": "d053998fd31914a53cd89aba72d1e52695179c30a7c91cf0ab252402a1a75923",
+      "language": "python",
+      "category": "state-invariant",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-005",
+      "path": "calibration/py-005",
+      "sha256": "84a51365566329b6ab76e90fb7555ce3c9fd26b93cd1ded29df34627a7b4d568",
+      "language": "python",
+      "category": "empty-invalid-data",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-006",
+      "path": "calibration/py-006",
+      "sha256": "a5eefec93bb79ae66c1945960597d009fee698ca881903b96f97a6a886903887",
+      "language": "python",
+      "category": "empty-invalid-data",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-007",
+      "path": "calibration/py-007",
+      "sha256": "c9dfb944ba71a091eb8f93b07e662487d02fd355513cb121532a26846f274802",
+      "language": "python",
+      "category": "duplicate-idempotency",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "py-008",
+      "path": "calibration/py-008",
+      "sha256": "62bc8e2bfec07205e020f2d7ee926617673eaaa04da95605f92783938c98bb78",
+      "language": "python",
+      "category": "duplicate-idempotency",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-001",
+      "path": "calibration/cs-001",
+      "sha256": "f941c2c32247ff15ba45fc2bf2b288adca9ae44509083a47774f3d7621b7879c",
+      "language": "csharp",
+      "category": "boundary-condition",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-002",
+      "path": "calibration/cs-002",
+      "sha256": "9f06ae93a826e607b4f2aec7e9921f7931febd94ab19d2dbca2aab71328b926f",
+      "language": "csharp",
+      "category": "state-invariant",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-003",
+      "path": "calibration/cs-003",
+      "sha256": "2efad829ad929d8d5ea7366e4eaaa30b9c86a4686bd924fb313929c31c14cbfb",
+      "language": "csharp",
+      "category": "empty-invalid-data",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-004",
+      "path": "calibration/cs-004",
+      "sha256": "94d87276f0c3ead2a1feed78145ef9c20135013f165bc2367bafb198777518b9",
+      "language": "csharp",
+      "category": "duplicate-idempotency",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    }
+  ]
+}
