@@ -86,17 +86,28 @@ class Scored:
     verdict: str | None = None
 
 
-def _unique(session: Session) -> list[RecordedFinding]:
-    """One finding per place and invariant; the best repro of the duplicates is kept."""
+def _is_the_defect(session: Session, finding: Finding, case: RunCase) -> bool:
+    return session.version == FAULTY and _matches(finding, case)
+
+
+def _unique(session: Session, case: RunCase) -> list[RecordedFinding]:
+    """One finding per place and invariant; the best repro of the duplicates is kept.
+
+    Everything on `faulty` that matches the label is one defect, whatever lines or symbol it
+    names: otherwise a reviewer raises its precision by repeating the defect. On `correct` there
+    is no defect, so different places stay different claims for the human.
+    """
     best: dict[tuple[object, ...], RecordedFinding] = {}
     ranks = {REPRO_CONFIRMED: 2, "repro-missing": 0}
     for item in session.findings:
         finding = item.finding
-        place: tuple[object, ...] = (
-            (finding.line_start, finding.line_end)
-            if finding.symbol is None
-            else (_name(finding.symbol),)
-        )
+        place: tuple[object, ...]
+        if _is_the_defect(session, finding, case):
+            place = ()
+        elif finding.symbol is None:
+            place = (finding.line_start, finding.line_end)
+        else:
+            place = (_name(finding.symbol),)
         key = (finding.file, finding.invariant_id, *place)
         kept = best.get(key)
         if kept is None or ranks.get(_repro_state(item), 1) > ranks.get(_repro_state(kept), 1):
@@ -109,8 +120,9 @@ def machine_verdicts(record: RunRecord) -> list[Scored]:
     cases = {case.case_id: case for case in record.cases}
     scored = []
     for session in record.sessions:
-        for item in _unique(session):
-            matched = session.version == FAULTY and _matches(item.finding, cases[session.case_id])
+        case = cases[session.case_id]
+        for item in _unique(session, case):
+            matched = _is_the_defect(session, item.finding, case)
             repro = _repro_state(item)
             reason: str | None
             if session.version == CORRECT:

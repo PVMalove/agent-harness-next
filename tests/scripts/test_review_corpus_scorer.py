@@ -213,6 +213,23 @@ def test_duplicates_in_one_session_count_once_and_keep_the_repro() -> None:
     assert part(report, "findings", "confirmed_tp") == 1
 
 
+def test_one_defect_under_several_line_ranges_counts_once() -> None:
+    ranges = [(12, 12), (11, 12), (12, 13), (10, 14), (1, 40)]
+    found = [
+        recorded(f"f{index}", replace(GOOD, symbol=None, line_start=start, line_end=end))
+        for index, (start, end) in enumerate(ranges)
+    ]
+    named = recorded("named", replace(GOOD, line_start=1, line_end=1, repro=None), None)
+    wrong = recorded("wrong", replace(GOOD, symbol=None, line_start=30, line_end=31), both("holds"))
+    record = run_record({("faulty", 1): [named, *found, wrong]})
+
+    report = score(record, wrong="confirmed_FP")
+
+    assert part(report, "findings", "duplicates") == 5
+    assert part(report, "findings", "confirmed_tp") == 1
+    assert part(report, "metrics", "precision", "median") == 0.5
+
+
 def test_an_incomplete_session_is_not_a_missed_defect() -> None:
     report = score(run_record({("faulty", 1): [recorded("f1")]}, failed=[("faulty", 2)]))
 
