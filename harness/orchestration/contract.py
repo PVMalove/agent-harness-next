@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import shlex
 from collections.abc import Iterable, Mapping, Iterator
@@ -36,7 +37,7 @@ from .core.constants import (
     REVIEW_AXIS_ROLES,
     REVIEW_ROLES,
     SENSITIVE_KEY,
-    VERIFICATION_STAGE_KINDS,
+    VERIFICATION_POLICY_STAGE_KINDS,
 )
 from . import verification_plan
 from .core.scope import effective_allowed_paths
@@ -122,6 +123,7 @@ CONFIG_ALLOWED_FIELDS = frozenset(CONFIG_REQUIRED_FIELDS) | {
     "lease_ttl_seconds",
     "extensions",
     "access_policy",
+    "operations",
     "infrastructure_retry_policy",
     "auto_retry_min_severity",
     "autopilot_policy",
@@ -749,7 +751,7 @@ def verification_plan_policy_problems(value: object) -> list[str]:
         else:
             seen.add(stage_id)
         if problem := enum_problem(
-            f"{where}.kind", stage.get("kind"), VERIFICATION_STAGE_KINDS
+            f"{where}.kind", stage.get("kind"), VERIFICATION_POLICY_STAGE_KINDS
         ):
             problems.append(problem)
         argv = stage.get("argv")
@@ -2227,6 +2229,96 @@ def access_policy_problems(value: object, roles: set[str]) -> list[str]:
     return errors
 
 
+MUTATION_QA_FIELDS = (
+    "worker_image",
+    "resources",
+    "offline",
+    "caches",
+    "lease_seconds",
+    "max_infrastructure_retries",
+)
+MUTATION_QA_RESOURCES = ("cpus", "memory_mb")
+MUTATION_QA_CACHE_FIELDS = ("path", "access", "variable")
+
+
+def _unknown_fields(value: JsonObject, known: Iterable[str], label: str) -> list[str]:
+    extra = sorted(set(value) - set(known))
+    return [f"{label} has unknown field(s): {', '.join(extra)}"] if extra else []
+
+
+def _mutation_cache_problems(caches: object, label: str) -> list[str]:
+    """A mutation cache is a ``cache`` requirement of ``access_policy`` without its ``resource``."""
+    if not isinstance(caches, list) or not all(isinstance(item, dict) for item in caches):
+        return [f"{label} must be a list of objects with path, access and variable"]
+    problems = [
+        problem
+        for index, item in enumerate(caches)
+        for problem in _unknown_fields(
+            item, MUTATION_QA_CACHE_FIELDS, f"{label}[{index}]"
+        )
+    ]
+    if problems:
+        return problems
+    filesystem = [{**item, "resource": "cache"} for item in caches]
+    return [
+        problem.replace("access_policy.defaults.filesystem", label)
+        for problem in access_policy_problems(
+            {"defaults": {"filesystem": filesystem}}, set()
+        )
+    ]
+
+
+def operations_problems(value: object) -> list[str]:
+    """Problems of the optional ``operations`` object: the container and the limits of the
+    ``mutation-qa`` phase (ADR 0054, section 5). Its mutation policy lives in ``project.json``."""
+    label = "orchestration operations"
+    if not isinstance(value, dict):
+        return [f"{label} must be an object"]
+    problems = _unknown_fields(value, ("mutation_qa",), label)
+    if "mutation_qa" not in value:
+        return problems
+    label = f"{label}.mutation_qa"
+    operation = value["mutation_qa"]
+    if not isinstance(operation, dict):
+        return [*problems, f"{label} must be an object"]
+    problems += _unknown_fields(operation, MUTATION_QA_FIELDS, label)
+    if "worker_image" in operation:
+        image = operation["worker_image"]
+        if not isinstance(image, str) or CONTAINER_IMAGE_REF.fullmatch(image) is None:
+            problems.append(
+                f"{label}.worker_image must be an image reference without spaces or a leading '-'"
+            )
+    if "resources" in operation:
+        resources = operation["resources"]
+        if not isinstance(resources, dict):
+            problems.append(f"{label}.resources must be an object")
+        else:
+            problems += _unknown_fields(
+                resources, MUTATION_QA_RESOURCES, f"{label}.resources"
+            )
+            cpus = resources.get("cpus", 1)
+            if not (
+                _is_int(cpus) or isinstance(cpus, float) and math.isfinite(cpus)
+            ) or not cpus > 0:
+                problems.append(f"{label}.resources.cpus must be a finite number > 0")
+            if not _positive_int(resources.get("memory_mb", 1)):
+                problems.append(
+                    f"{label}.resources.memory_mb must be a positive integer"
+                )
+    if operation.get("offline", True) is not True:
+        problems.append(f"{label}.offline must be true: the phase never gets a network")
+    if "caches" in operation:
+        problems += _mutation_cache_problems(operation["caches"], f"{label}.caches")
+    if not _positive_int(operation.get("lease_seconds", 1)):
+        problems.append(f"{label}.lease_seconds must be a positive integer")
+    retries = operation.get("max_infrastructure_retries", 0)
+    if not _is_int(retries) or retries < 0:
+        problems.append(
+            f"{label}.max_infrastructure_retries must be a non-negative integer"
+        )
+    return problems
+
+
 def health_problems(
     config_path: Path,
     roles_root: Path,
@@ -2407,6 +2499,8 @@ def configuration_problems(
             )
     if "access_policy" in config:
         problems.extend(access_policy_problems(config["access_policy"], set(roles)))
+    if "operations" in config:
+        problems.extend(operations_problems(config["operations"]))
     selected_extensions = config.get("extensions")
     if (
         isinstance(selected_extensions, dict)

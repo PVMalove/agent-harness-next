@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 from harness.dependency_groups import (
@@ -33,6 +34,15 @@ def _checkout(
     for name in installed:
         (site / f"{name}-1.0.dist-info").mkdir(parents=True)
     return tmp_path, venv
+
+
+def test_the_harness_has_no_runtime_dependencies() -> None:
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+
+    assert project["dependencies"] == []
+    assert "optional-dependencies" not in project
 
 
 def test_normalize_name_follows_pep_503() -> None:

@@ -54,6 +54,7 @@ pub fn passed_stage(stage_id: &str, candidate: &str) -> StageEvidence {
         duration_ms: 10,
         failed_nodeids: Vec::new(),
         nodeids: None,
+        mutation_report: None,
     }
 }
 

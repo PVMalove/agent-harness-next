@@ -22,6 +22,7 @@ from pathlib import Path
 from harness.orchestration import contract, operational_guards
 from harness.orchestration.core import constants, scope
 from harness.orchestration.core.constants import BatchState, DispatchState
+from harness.orchestration.core.system_fields import load_registry
 from harness.orchestration.ledger.lifecycle import _canonical
 from harness.orchestration.workflow import approval, recovery_events, startup
 
@@ -181,6 +182,9 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
         ],
         "PLAN_FIELDS": constants.PLAN_FIELDS,
         "BATCH_WRITER_ROLES": constants.BATCH_WRITER_ROLES,
+        "PIPELINE_ROLES": load_registry().fields["pipeline.role"].allowed,
+        "REQUIRED_GATES": constants.REQUIRED_GATES,
+        "CARRIED_ITEM_SOURCES": constants.CARRIED_ITEM_SOURCES,
         "BATCH_KINDS": constants.BATCH_KINDS,
         "BUGFIX_STAGES": tuple(constants.BugfixStage),
         "BUGFIX_REWIND_STAGES": constants.BUGFIX_REWIND_STAGES,

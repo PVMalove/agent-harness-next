@@ -1,7 +1,7 @@
 # Фаза мутационного QA: реестр адаптеров, категориальная выборка, waivers и Release Gate
 
-**Статус: PROPOSED (2026-12-25).** Тикет #842, развитие [ADR 0023](0023-incremental-verification.md)
-(инкрементальная проверка, `stage-evidence.v1` и Release Gate). Фиксирует архитектуру фазы
+**Статус: ACCEPTED (2026-12-28).** Предложен 2026-12-25. Тикет #842, контракты — #1635,
+развитие [ADR 0023](0023-incremental-verification.md) (инкрементальная проверка, `stage-evidence.v1` и Release Gate). Фиксирует архитектуру фазы
 `mutation-qa`, контракт реестра адаптеров для Python и C#, расчёт метрик, обработку эквивалентных
 мутантов и машинную проверку blocking-гейта в Rust.
 
@@ -15,7 +15,7 @@
 runtime-зависимостей (ADR 0001), а clean-room QA исполняется офлайн в контейнерах и должен
 работать как на Linux, так и на Windows (#1062).
 
-## Предлагаемый контракт
+## Действующий контракт
 
 ### 1. Самостоятельная фаза `mutation-qa` в LifecycleLedger и Release Gate
 
@@ -109,11 +109,12 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
   Все параметры настраиваются явно и имеют безопасные значения по умолчанию:
   - `mode`: `off` | `advisory` | `blocking` (по умолчанию `off`);
   - `tools`: выбор адаптера на язык (`python`: `python-ast` | `cosmic-ray` | `mutmut`,
-    `csharp`: `stryker-net`) и опциональные аргументы адаптера (`tool_args`);
+    `csharp`: `stryker-net`); опциональные аргументы адаптера задаёт соседнее поле `tool_args` с
+    теми же ключами языков;
   - `categories`: список включённых категорий из 4 закрытых (по умолчанию все 4);
   - `sampling_strategy`: `category-round-robin` (по умолчанию);
-  - `scope`: `changed-file` и опциональный список `exclude_paths` (glob-исключения сверх тестов и
-    конфигов);
+  - `scope`: `changed-file`; опциональный список `exclude_paths` (glob-исключения сверх тестов и
+    конфигов) — соседнее поле, а не часть `scope`;
   - `min_score` (по умолчанию `0.70`), `max_mutants` (`60`), `stage_timeout_seconds` (`300`),
     `per_mutant_timeout_min_seconds` (`5`), `per_mutant_timeout_multiplier` (`3.0`),
     `per_mutant_timeout_cap_seconds` (`30`);
@@ -123,7 +124,9 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
   - `hardening`: `{enabled, require_mutant_red, diff_guard, allow_new_test_on_no_coverage}` (все
     по умолчанию `true`).
   Контейнерные и runtime-параметры (`operations.mutation_qa`: образ `worker_image`, ресурсы,
-  офлайн-доступ, кэши, таймаут lease и лимиты retry) размещаются в `.harness/orchestration.json`.
+  офлайн-доступ, кэши, таймаут lease и лимиты retry) размещаются в `.harness/orchestration.json` в
+  отдельном объекте верхнего уровня `operations`, а не в `access_policy.operations`: тот описывает
+  только доступ операций `qa`, `git` и `publish`. Поле `offline` принимает только `true`.
   Отдельный профиль POC не вводится: выключенный дефолт `off` безопасен, а для POC/демо
   документируется пример `advisory`.
 - **Диагностика готовности в `harness health`:** отдельный модуль `harness/health/checks/mutation.py`
@@ -141,8 +144,9 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
   `verification_plan.selection = "changed-files"` и опциональное поле стадии
   `mutation_report: FileRef` (ссылка на `mutation-report.v1` в `qa-artifacts/`). В
   `system_fields.v1.json` регистрируются роль и gate `mutation-qa`, `carried_item.source = "mutation-finding"`
-  и словарь `mutation.outcome`. В Rust `qa_evidence.rs` запись пары Release Gate расширяется до
-  contract v3 (с обратной совместимостью v1/v2) полем `mutation_gate: off|advisory|blocking`: при
+  и словари `mutation.outcome` и `mutation.hardening_mode`. Вид стадии `mutation` разрешён только в
+  плане самой фазы: `verification_plan_policy` обычного QA его отклоняет. В Rust
+  `qa_evidence.rs` запись пары Release Gate расширяется до contract v3 (с обратной совместимостью v1/v2) полем `mutation_gate: off|advisory|blocking`: при
   `blocking` `qa.evidence.verify` требует принятый `mutation-qa` на том же `candidate_sha` с
   валидным `stage-evidence.v1` (`pass` или `not_run` с `no-mutants-in-scope`) и полным
   `mutation-report.v1` (`completeness == "complete"`).

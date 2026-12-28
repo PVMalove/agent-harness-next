@@ -483,6 +483,208 @@
         }
       }
     },
+    "quality_metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional quality metrics policies of the project.",
+      "properties": {
+        "mutation": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Mutation QA policy (ADR 0054). Without this object the mode is off and nothing changes for the project.",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "off",
+                "advisory",
+                "blocking"
+              ],
+              "default": "off",
+              "description": "off skips the mutation phase, advisory reports without blocking, blocking makes the phase a gate."
+            },
+            "tools": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Mutation tool of each language.",
+              "properties": {
+                "python": {
+                  "type": "string",
+                  "enum": [
+                    "python-ast",
+                    "cosmic-ray",
+                    "mutmut"
+                  ],
+                  "default": "python-ast",
+                  "description": "Python tool. python-ast is built in; cosmic-ray and mutmut must exist in the project environment."
+                },
+                "csharp": {
+                  "type": "string",
+                  "enum": [
+                    "stryker-net"
+                  ],
+                  "default": "stryker-net",
+                  "description": "C# tool; dotnet-stryker must exist in the project environment."
+                }
+              }
+            },
+            "tool_args": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Additional tool arguments of each language.",
+              "properties": {
+                "python": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Additional arguments of the selected Python tool, one argv element each."
+                },
+                "csharp": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Additional arguments of the selected C# tool, one argv element each."
+                }
+              }
+            },
+            "categories": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "boolean-guard",
+                  "comparison-boundary",
+                  "error-handling",
+                  "return-value"
+                ]
+              },
+              "default": [
+                "boolean-guard",
+                "comparison-boundary",
+                "error-handling",
+                "return-value"
+              ],
+              "description": "Enabled mutation categories."
+            },
+            "sampling_strategy": {
+              "type": "string",
+              "enum": [
+                "category-round-robin"
+              ],
+              "default": "category-round-robin",
+              "description": "How mutants are selected above max_mutants: a deterministic round-robin over the categories."
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "changed-file"
+              ],
+              "default": "changed-file",
+              "description": "What is mutated: every branching point of each changed production file."
+            },
+            "exclude_paths": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$"
+              },
+              "default": [],
+              "description": "Relative globs without '..' segments that are left out in addition to tests and configs."
+            },
+            "min_score": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.7,
+              "description": "Minimum score killed / (killed + survived + no_coverage); checked in blocking mode."
+            },
+            "max_mutants": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 60,
+              "description": "Maximum number of mutants of one run."
+            },
+            "stage_timeout_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 300,
+              "description": "Time limit of the whole mutation stage in seconds."
+            },
+            "per_mutant_timeout_min_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 5,
+              "description": "Lower limit of the time of one mutant in seconds. It must not exceed per_mutant_timeout_cap_seconds, defaults included; draft-07 cannot express this rule, so 'harness health' checks it."
+            },
+            "per_mutant_timeout_multiplier": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 3.0,
+              "description": "The time limit of one mutant is the baseline duration times this number, within the lower and upper limits."
+            },
+            "per_mutant_timeout_cap_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 30,
+              "description": "Upper limit of the time of one mutant in seconds."
+            },
+            "baseline_runs": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "Number of test runs without a mutant before the first mutant."
+            },
+            "local_cache_enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Reuse local results in diagnostic and advisory runs; blocking mode ignores the cache."
+            },
+            "waivers_path": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!/)(?!.*[:\\\\])(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*/$)[^\\x00-\\x1f]+$(?![\\s\\S])",
+              "default": ".harness/mutation-waivers.json",
+              "description": "Relative POSIX path of the file with the equivalent mutants a human confirmed."
+            },
+            "hardening": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Rules of the mutation-hardening mode that closes a mutation-finding.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Allow the mutation-hardening mode."
+                },
+                "require_mutant_red": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Require proof that the strengthened test fails on the target mutant."
+                },
+                "diff_guard": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Refuse a test diff that removes tests, assertions or parameters."
+                },
+                "allow_new_test_on_no_coverage": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Allow a new test for a no_coverage mutant."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "test_author": {
       "type": "object",
       "additionalProperties": false,

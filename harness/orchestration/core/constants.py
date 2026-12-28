@@ -457,7 +457,7 @@ def dispatch_role_for_action(batch: Mapping[str, object], action: str) -> str | 
 
 DISPATCH_PURPOSES = {"work", "verification", "publish"}
 # The gates `batch create --required-gate` may name; a batch that names none records `none`.
-REQUIRED_GATES = ("none", "review", "qa")
+REQUIRED_GATES = ("none", "review", "qa", "mutation-qa")
 # ADR 0023 section 2: how a verification-plan stage picks its tests, and what the stage runs.
 VERIFICATION_PLAN_SELECTIONS = (
     "full",
@@ -465,10 +465,23 @@ VERIFICATION_PLAN_SELECTIONS = (
     "failed-only",
     "ticket-diff",
     "ticket-impact",
+    "changed-files",
 )
 # The `diff_source.kind` of a first developer's plan over its expected diff (issue #1292).
 EXPECTED_FILES_SOURCE = "expected_files"
-VERIFICATION_STAGE_KINDS = ("lint", "typecheck", "pytest", "clean-room", "custom")
+VERIFICATION_STAGE_KINDS = (
+    "lint",
+    "typecheck",
+    "pytest",
+    "clean-room",
+    "custom",
+    "mutation",
+)
+# The kinds a project may name in `verification_plan_policy`: ordinary QA never runs a mutation
+# stage, only the separate mutation-qa phase does (ADR 0054, section 1).
+VERIFICATION_POLICY_STAGE_KINDS = tuple(
+    kind for kind in VERIFICATION_STAGE_KINDS if kind != "mutation"
+)
 ROLE_TRANSPORTS = {"in-process", "external"}
 ACCESS_MODES = ("inherit", "sandbox", "unsandboxed")
 ACCESS_RESOURCES = ("checkout", "git_common", "shared_storage", "cache")
@@ -634,7 +647,12 @@ DELTA_REVIEW_ESCALATIONS = (
 )
 # The carried-items brief section (issue #499) is one shared channel keyed by the kind of source
 # that raised an item; a later kind adds its value here without changing the section's shape.
-CARRIED_ITEM_SOURCES = ("coordinator-finding", "review-finding", "incomplete-item")
+CARRIED_ITEM_SOURCES = (
+    "coordinator-finding",
+    "review-finding",
+    "incomplete-item",
+    "mutation-finding",
+)
 # The roles whose work brief may carry each kind. An incomplete item (issue #501) reaches the role
 # a read-only report handed it to, or the same read-only stage again in a narrowed retry.
 CARRIED_ITEM_BRIEF_ROLES = {
@@ -649,6 +667,7 @@ CARRIED_ITEM_BRIEF_ROLES = {
         PR_PREPARATION_ROLE,
         "qa",
     ),
+    "mutation-finding": (*BATCH_WRITER_ROLES, "code-review"),
 }
 # One carried item as a brief hands it to a role.
 CARRIED_ITEM_FIELDS = frozenset(

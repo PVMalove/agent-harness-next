@@ -164,6 +164,7 @@
         "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
         "frontend-developer": "Writer specialised in frontend work using the Modern Web Guidance skill and pinned CLI.",
         "messaging-integration": "Writer specialised in messaging integrations.",
+        "mutation-qa": "Read-only runner-owned mutation phase after an accepted qa (ADR 0054); no lifecycle action prepares a dispatch of it yet.",
         "pr-preparation": "Read-only role that prepares verifiable PR metadata and enforces revision-bound confirmation before opening a PR.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
@@ -633,7 +634,8 @@
       "values": {
         "coordinator-finding": "A finding the coordinator attached to an accepted developer report.",
         "review-finding": "A finding of a retried code-review.",
-        "incomplete-item": "A brief item a read-only role left undone."
+        "incomplete-item": "A brief item a read-only role left undone.",
+        "mutation-finding": "A survived or no_coverage mutant of a mutation-qa report (ADR 0054)."
       }
     },
     "carried_item.status": {
@@ -1337,7 +1339,8 @@
       "values": {
         "none": "The plan names no additional gate.",
         "review": "The plan requires the code-review gate.",
-        "qa": "The plan requires the qa gate."
+        "qa": "The plan requires the qa gate.",
+        "mutation-qa": "The plan names the mutation-qa gate (ADR 0054); the value is only recorded in the plan and no stage enforces it yet."
       }
     },
     "verification_plan.selection": {
@@ -1349,7 +1352,8 @@
         "focused": "The stage runs only the node ids the impact analysis selected.",
         "failed-only": "The stage reruns the exact node ids that failed before; a diagnostic inside a developer session, never evidence.",
         "ticket-diff": "The stage runs exactly the tests of the ticket's own base..candidate diff for an integration/* target (the ticket_diff_selection policy flag); never widened to full; Release Gate evidence only for a pair whose stored record requires the ticket-diff selection.",
-        "ticket-impact": "The stage runs the tests of a bugfix batch QA: the ticket's own diff tests plus the ChangeImpact related_tests; widened to full on any unknown impact reason, on --qa-scope full, or on an empty selection; Release Gate evidence for a pair whose stored record requires the ticket-impact or the ticket-diff selection."
+        "ticket-impact": "The stage runs the tests of a bugfix batch QA: the ticket's own diff tests plus the ChangeImpact related_tests; widened to full on any unknown impact reason, on --qa-scope full, or on an empty selection; Release Gate evidence for a pair whose stored record requires the ticket-impact or the ticket-diff selection.",
+        "changed-files": "The mutation stage mutates the changed files of the ticket (ADR 0054); never evidence for an ordinary QA pair."
       }
     },
     "verification_plan.stage_kind": {
@@ -1361,7 +1365,30 @@
         "typecheck": "A type-check stage.",
         "pytest": "A pytest stage; the only kind whose selection the impact gate checks.",
         "clean-room": "The clean-room scenario run.",
-        "custom": "A project-defined command that fits no other kind."
+        "custom": "A project-defined command that fits no other kind.",
+        "mutation": "The mutation stage of the separate mutation-qa phase (ADR 0054); its record may name a mutation_report, and verification_plan_policy refuses the kind for ordinary QA."
+      }
+    },
+    "mutation.outcome": {
+      "description": "Outcome of one mutant in a mutation-report.v1 (ADR 0054 section 3); the score is killed / (killed + survived + no_coverage).",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "killed": "A covering test failed on the mutant.",
+        "survived": "Every covering test passed on the mutant.",
+        "no_coverage": "No test runs the mutated code; it counts in the denominator of the score.",
+        "timeout": "The mutant run exceeded its time limit; published separately and never counted as killed.",
+        "error": "The tool failed on the mutant; published separately and never counted as killed.",
+        "equivalent": "A valid waiver confirms that the mutant does not change the behavior; left out of the score."
+      }
+    },
+    "mutation.hardening_mode": {
+      "description": "How a mutation-finding carried item is closed in the mutation-hardening mode (ADR 0054 section 6).",
+      "automatic_decisions": false,
+      "unrecognized": "reject",
+      "values": {
+        "strengthen-existing": "Strengthen an existing test of candidate_tests for a survived mutant.",
+        "add-missing": "Add a new test for a no_coverage mutant or when no candidate test checks the behavior."
       }
     },
     "diagnostic.code": {

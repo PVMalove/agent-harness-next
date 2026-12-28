@@ -147,6 +147,83 @@ fn a_ticket_impact_stage_is_a_valid_selection() {
 }
 
 #[test]
+fn the_golden_fixture_covers_a_mutation_stage_with_its_report() {
+    let document = StageEvidenceDocument::from_json_str(&golden()).expect("the fixture is valid");
+
+    let stage = &document.stages[5];
+    assert_eq!(stage.kind, StageKind::Mutation);
+    assert_eq!(stage.selection, StageSelection::ChangedFiles);
+    let report = stage.mutation_report.as_ref().expect("the report is kept");
+    assert!(report.path.ends_with(".mutation-report.json"));
+}
+
+fn written(document: &StageEvidenceDocument) -> String {
+    serde_json::to_string_pretty(document).expect("a document serializes") + "\n"
+}
+
+#[test]
+fn the_golden_fixture_is_written_back_byte_for_byte() {
+    let text = golden();
+
+    let document = StageEvidenceDocument::from_json_str(&text).expect("the fixture is valid");
+
+    assert_eq!(written(&document), text);
+}
+
+#[test]
+fn a_document_without_a_mutation_report_stays_byte_for_byte() {
+    let text = golden();
+    let (old, _) = text
+        .split_once(",\n    {\n      \"stage_id\": \"mutation\"")
+        .expect("the mutation stage is the last one");
+    let old = format!("{old}\n  ]\n}}\n");
+
+    let document = StageEvidenceDocument::from_json_str(&old).expect("an old document is valid");
+
+    assert_eq!(document.stages.len(), 5);
+    assert!(
+        document
+            .stages
+            .iter()
+            .all(|stage| stage.mutation_report.is_none())
+    );
+    assert_eq!(written(&document), old);
+}
+
+#[test]
+fn a_mutation_stage_may_lack_its_report() {
+    assert!(!refused(|d| {
+        d["stages"][5]
+            .as_object_mut()
+            .unwrap()
+            .remove("mutation_report");
+    }));
+}
+
+#[test]
+fn an_invalid_mutation_report_is_refused() {
+    for value in [
+        Value::Null,
+        json!("report.json"),
+        json!({"path": "", "sha256": "0".repeat(64)}),
+        json!({"path": "x", "sha256": "A".repeat(64)}),
+        json!({"path": "x", "sha256": "0".repeat(40)}),
+        json!({"path": "x"}),
+        json!({"path": "x", "sha256": "0".repeat(64), "extra": 1}),
+    ] {
+        assert!(
+            refused(|d| d["stages"][5]["mutation_report"] = value.clone()),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn only_a_mutation_stage_carries_a_mutation_report() {
+    assert!(refused(|d| d["stages"][5]["kind"] = json!("custom")));
+}
+
+#[test]
 fn json_spelling_equals_the_machine_value() {
     for value in StageResult::ALL {
         assert_eq!(serde_json::to_value(value).unwrap(), json!(value.as_str()));
