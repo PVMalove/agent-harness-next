@@ -105,6 +105,49 @@ AGENT_MARKERS = (
     "failed assertion",
     "already Green",
 )
+# The mutation-hardening mode closes a `mutation-finding`: /tdd owns it, the others apply it.
+TDD_HARDENING_MARKERS = (
+    "`mutation-finding`",
+    "`mutation-hardening` mode in [references/test-author.md]",
+)
+HARDENING_MARKERS = (
+    "`mutation-hardening`",
+    "`hardening_mode`",
+    "`strengthen-existing`",
+    "`add-missing`",
+    "`candidate_tests`",
+    "one test proves one behavior",
+    "run-test.sh <test-id> --mutant-ref <finding_ref>",
+    "`killed_mutant`",
+    "`mutant_survived`",
+    "Only a run with `--mutant-ref`",
+    "never write outside `test_paths`",
+    "never read or write production code",
+)
+AUTHOR_HARDENING_MARKERS = (
+    "strengthen an existing test from `candidate_tests` first",
+    "`red-on-mutant`",
+    "`green-on-candidate`",
+    "The test fails on the candidate",
+    "Equivalent mutant",
+    "counts as a failed author call",
+    "never remove or weaken",
+    "A refused `--mutant-ref` run",
+)
+DEVELOPER_HARDENING_MARKERS = (
+    "`mutation-finding`",
+    "`hardening_mode`",
+    "`strengthen-existing`",
+    "`add-missing`",
+    "`candidate_tests`",
+    "`finding_ref`",
+    "`killed_mutant`",
+    "`mutant_survived`",
+    "`contract_gap`",
+    "`test_paths`",
+    "`carried_item_closure`",
+    "`not_closed`",
+)
 GUIDE_MARKERS = (
     "needs_skeleton",
     "contract_gap",
@@ -115,6 +158,7 @@ GUIDE_MARKERS = (
     "### Opt-in",
     "### Protected environment",
     "bubblewrap 0.9.0+",
+    ".harness/skills/tdd/references/test-author.md` → Close a mutation-finding",
 )
 
 
@@ -132,6 +176,10 @@ def _text(path: Path) -> str:
         (TDD_AUTHOR, AUTHOR_PROTOCOL_MARKERS),
         (TDD_AUTHOR, SHORT_ROUTE_MARKERS),
         (AGENT, AGENT_MARKERS),
+        (TDD, TDD_HARDENING_MARKERS),
+        (TDD_AUTHOR, HARDENING_MARKERS),
+        (TDD_AUTHOR, AUTHOR_HARDENING_MARKERS),
+        (AGENT, HARDENING_MARKERS),
         (GUIDE, GUIDE_MARKERS),
     ],
     ids=lambda value: value.parent.name if isinstance(value, Path) else "",
@@ -146,6 +194,14 @@ def _section(text: str, heading: str) -> str:
     start = text.index(heading)
     end = text.find("\n## ", start + len(heading))
     return text[start:] if end < 0 else text[start:end]
+
+
+def test_developer_role_hands_off_a_mutation_finding() -> None:
+    # Read the section alone: the role names some of these tokens elsewhere too.
+    section = _section(_text(DEVELOPER_AUTHOR), "## Handing off a `mutation-finding`")
+    text = " ".join(section.split())
+    missing = [marker for marker in DEVELOPER_HARDENING_MARKERS if marker not in text]
+    assert not missing, f"the mutation-finding handoff lost: {missing}"
 
 
 @pytest.mark.parametrize(
