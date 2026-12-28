@@ -34,9 +34,10 @@ from benchmarks.review_benchmark.record import (
     Session,
     Usage,
 )
-from benchmarks.review_benchmark.report import parse_report, render_report
+from benchmarks.review_benchmark.report import DOCUMENT_KEYS, parse_report, render_report
 from benchmarks.review_benchmark.scorer import score_run
 
+ROOT = Path(__file__).resolve().parents[2]
 NOW = "2026-12-28T12:00:00+00:00"
 AGENT = Agent("baseline", "model-a", "cli", ("read",), (), {"timeout_seconds": 20})
 LABEL = Label("page-count-minimal", "pagination.py", "page_count", (12, 12))
@@ -365,3 +366,12 @@ def test_a_report_never_goes_to_the_qa_artifacts(
     assert not directory.exists()
     assert cli.main(["score", "--run-dir", str(directory)]) == 2
     assert "qa-artifacts" in capsys.readouterr().err
+
+
+def test_the_adr_names_every_key_of_the_report() -> None:
+    adr = (ROOT / "docs" / "adr" / "0055-review-benchmark-protocol.md").read_text(encoding="utf-8")
+    table = adr.split("<!-- report-keys -->")[1]
+    keys = {line.split("`")[1] for line in table.splitlines() if line.startswith("| `")}
+
+    assert "**Статус: ACCEPTED" in adr
+    assert keys == DOCUMENT_KEYS

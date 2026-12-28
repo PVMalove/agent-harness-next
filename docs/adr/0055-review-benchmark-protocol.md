@@ -1,7 +1,7 @@
 # Стенд оценки ревьюеров: версионируемый корпус, защита от leakage и трёхслойная верификация
 
-**Статус: PROPOSED (2026-12-25).** Тикет #842 (расширение от 24.12.2026), исследовательский контур
-`Review benchmark`. Фиксирует границу между `Mutation QA` ([ADR 0054](0054-mutation-qa-gate.md)) и
+**Статус: ACCEPTED (2026-12-28).** Предложен 2026-12-25. Тикет #842 (расширение от 24.12.2026),
+реализация корпуса, runner-а и скорера — #1632. Исследовательский контур `Review benchmark`. Фиксирует границу между `Mutation QA` ([ADR 0054](0054-mutation-qa-gate.md)) и
 стендом сравнения алгоритмов ревью, устройство корпуса red/green пар, защиту от leakage и протокол
 оценки findings.
 
@@ -14,7 +14,7 @@
 влияния на поставку. Нужен изолированный, воспроизводимый офлайн-контур для контролируемого
 сравнения алгоритмов ревью на фиксированных парах дефектного и исправленного кода.
 
-## Предлагаемый контракт
+## Действующий контракт
 
 ### 1. Граница контура и версионируемый корпус (`benchmarks/review-corpus/`)
 
@@ -65,6 +65,25 @@
    `adjudications.json`, привязанном по sha256 к `run_id`. Обоснованные побочные замечания на
    `correct`-версии учитываются отдельно и не штрафуются автоматически как `FP`.
 
+Слои реализованы так:
+
+- **Match.** Находка совпадает с меткой, если совпали `file` и `invariant_id`, а также `symbol` либо
+  пересекаются строки. Из дублей одной сессии остаётся запись с лучшим repro.
+- **`confirmed-TP` ставит машина** только при трёх условиях: находка относится к версии `faulty`,
+  совпала с меткой, а её repro нарушает тот же инвариант на `faulty` и соблюдает его на `correct`.
+- **Всё остальное — `disputed`** с причиной: `structural-mismatch`, `repro-missing`,
+  `repro-timeout`, `repro-network`, `repro-error`, `repro-not-discriminating` или
+  `correct-version`. Совпадение без repro не засчитывается, потому что список инвариантов виден в
+  `BRIEF.md`: ревьюер, который перечисляет их все, получил бы полный `recall`. Машина никогда не
+  ставит `confirmed-FP`.
+- **Advisory-адъюдикатор** обязан использовать другую модель. Он видит код, `BRIEF.md` и находки под
+  непрозрачными `finding_id`, но не видит версию, метку, исход repro и имя ревьюера. Его ответ
+  попадает в `layers.advisory` и не меняет метрики.
+- **Человек** записывает решения в `adjudications.json` (`review-benchmark-adjudications.v1`:
+  `run_id`, `run_sha256`, `decisions[]` с `finding_id`, `verdict`, `adjudicated_by`,
+  `adjudicated_at`, `rationale`). Команда `score` пересчитывает отчёт и отвергает файл с чужим
+  `run_sha256`, неизвестным `finding_id` или `confirmed-TP` на версии `correct`.
+
 ### 4. Повторы, метрики, отчёт `review-benchmark-report.v1` и выход из POC
 
 - Каждый сравниваемый вариант выполняется с одинаковым бюджетом минимум `N = 3` раза на пару
@@ -83,6 +102,77 @@
   `incomplete_runs == 0` и подтверждённой работе всех трёх слоёв верификации. Этот трек не блокирует
   поставку основного контура `Mutation QA` (#842).
 
+### 5. Протокол исполнения oracle и repro
+
+Oracle и repro — программы, которые лежат рядом с кодом одной версии и вызывают helper
+`violated(invariant_id, message)` (`Invariant.Violated` в C#). Исход определяет код возврата:
+
+| Код возврата | Исход |
+|---|---|
+| `10` и строка `INVARIANT-VIOLATED: <invariant_id>: <message>` | `violated`: инвариант нарушен |
+| `0` | `holds`: инвариант соблюдён |
+| `SIGSYS` от seccomp-фильтра | `network`: программа обратилась к сети |
+| превышен лимит времени или CPU | `timeout` |
+| любой другой, включая ошибку сборки и импорта | `error`: дефектом не считается |
+
+Repro всегда запускается на чистых копиях обеих версий, а не в checkout ревьюера. Bubblewrap даёт
+ему только `/usr`, среды исполнения Python и .NET и рабочий каталог, без сети. Внутри первым
+запускается `support/guard.py`: он ставит лимиты ресурсов и seccomp-фильтр, который завершает
+процесс при создании сокета `AF_INET` или `AF_INET6`.
+
+Ревьюер — внешняя команда. Ей нужны сеть для API модели и собственная конфигурация, поэтому она
+видит хост на чтение, а репозиторий, корпус, `holdout` и отчёты закрыты пустыми каталогами. Без
+работающего bubblewrap команда `run` отказывает с кодом 3; обхода изоляции нет.
+
+Валидатор возвращает 0 для валидного корпуса, 1 для бракованного и 3, если среда не готова. Без
+.NET SDK C#-пары получают статус `not_verified` и диагностику `dotnet-sdk-missing`.
+
+### 6. Схема `review-benchmark-report.v1`
+
+Каталог прогона `.harness/.sandboxes/reports/review-benchmark/<run_id>/` хранит `run.json` (сырые
+факты, `review-benchmark-run.v1`), `adjudications.json` и `report.json`. Путь с компонентом
+`qa-artifacts` отвергается. Верхний уровень отчёта содержит ровно эти ключи:
+
+<!-- report-keys -->
+
+| Ключ | Содержание |
+|---|---|
+| `schema` | `review-benchmark-report.v1` |
+| `run_id` | идентификатор прогона |
+| `run_sha256` | sha256 канонического текста `run.json` |
+| `generated_at` | время расчёта отчёта |
+| `corpus` | `corpus_version`, `split`, `manifest_sha256`, `case_ids` |
+| `reviewer` | `label`, `model`, `runtime`, `tools`, `instructions[]` с `path` и `sha256` |
+| `budget` | `timeout_seconds` и другие числовые лимиты ревьюера |
+| `adjudicator` | манифест адъюдикатора вместе с `budget` или `null` |
+| `repeats` | число повторов, не меньше 3 |
+| `sessions` | `total` и `completed` |
+| `incomplete_runs` | число незавершённых сессий |
+| `incomplete_details` | `case_id`, `version`, `repeat`, `reason` каждой незавершённой сессии |
+| `metrics` | `recall`, `precision`, `fp_rate` по всем кейсам |
+| `categories` | те же три метрики по каждой категории |
+| `macro_average` | среднее медиан категорий и число категорий, в которых медиана известна |
+| `detected` | списки обнаруженных `cases` и `categories` |
+| `findings` | `reported`, `duplicates`, `confirmed_tp`, `confirmed_fp`, `other_valid`, `disputed` |
+| `layers` | счётчики слоёв `structural`, `repro`, `advisory` |
+| `usage` | `duration_ms`, `tokens`, `cost_usd`; `null`, если хотя бы одна сессия не сообщила значение |
+| `adjudication` | `status` (`pending` или `complete`), `sha256` файла решений, список `open` |
+| `comparison_fingerprint` | sha256 корпуса, split, кейсов, числа повторов и бюджета |
+
+<!-- report-keys -->
+
+Метрика содержит `per_repeat[]` с `numerator`, `denominator` и `value`, а также `median`, `min` и
+`max`:
+
+- `recall` — доля завершённых сессий `faulty` с `confirmed-TP`;
+- `precision` — `confirmed-TP` / (`confirmed-TP` + `confirmed-FP`), без `other-valid-finding`;
+- `fp_rate` — доля завершённых сессий `correct` с `confirmed-FP`.
+
+При нулевом знаменателе `value` равен `null`, а не 0 или 1. Незавершённая сессия не считается
+пропуском дефекта. Пока `adjudication.status` равен `pending`, все три метрики предварительные: решение
+человека может добавить и `confirmed-TP`, и `confirmed-FP`. Сравнивать можно только отчёты с
+одинаковым `comparison_fingerprint`.
+
 ## Отклонённые варианты
 
 - **Только автоматический структурный матчер без очереди `disputed`.** Автоматически записывает
@@ -97,13 +187,18 @@
 
 ## Операционные последствия
 
+- Набор `calibration` публичен, а сеть у ревьюера остаётся: ревьюер с веб-инструментом может найти
+  ответы. Поэтому выводы опираются на `holdout`, а доступные `tools` записываются в отчёт.
+- Стартовые пары имеют `origin: synthetic`. Подпись `reviewed_by` ставится в манифесте рядом с sha256
+  кейса, то есть удостоверяет конкретное содержимое.
+
 - Требуется изолированный sandbox-запуск для agent-supplied repro-сценариев второго слоя (без сети
   и без доступа к каталогу корпуса или host-файлам).
 - Отчёты `review-benchmark-report.v1` и журналы `adjudications.json` живут отдельно от `qa-artifacts/`
   и никогда не читаются Rust `qa.evidence.verify`.
 - Локальные результаты на алгоритмическом корпусе POC не дают права делать выводы о сетевых,
   распределённых или интеграционных свойствах целевого проекта.
-- В Веб-консоли (`harness/console/frontend/src/navigation.ts`, `harness/console/frontend/`,
+- Последующая работа вне #1632: в Веб-консоли (`harness/console/frontend/src/navigation.ts`, `harness/console/frontend/`,
   `harness/console/backend/`) добавляется **отдельная вкладка `Review benchmark`** (не смешанная с
   дашбордом `Mutation QA` и оркестрацией): просмотр прогонов и отчётов `review-benchmark-report.v1`
   (метрики по категориям, медиана и `min..max` по `N >= 3` повторам, время/токены, `incomplete_runs`),
