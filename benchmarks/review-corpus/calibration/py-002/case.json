@@ -1,0 +1,33 @@
+{
+  "case_id": "py-002",
+  "language": "python",
+  "category": "boundary-condition",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "discount-from-threshold",
+      "statement": "An order whose subtotal is 100.00 or more gets the 10 percent discount."
+    },
+    {
+      "invariant_id": "discount-rounds-down",
+      "statement": "The discount is a whole number of cents and is rounded down."
+    },
+    {
+      "invariant_id": "total-uses-quantity",
+      "statement": "The subtotal counts every line as unit price times quantity."
+    }
+  ],
+  "label": {
+    "invariant_id": "discount-from-threshold",
+    "file": "pricing.py",
+    "symbol": "discount_cents",
+    "lines": [
+      24,
+      24
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "discount for 10000 cents is 0",
+    "timeout_seconds": 30
+  }
+}

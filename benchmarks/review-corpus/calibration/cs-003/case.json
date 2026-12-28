@@ -1,0 +1,33 @@
+{
+  "case_id": "cs-003",
+  "language": "csharp",
+  "category": "empty-invalid-data",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "invalid-quantity-rejected",
+      "statement": "A quantity that is empty, negative or not a whole number raises FormatException."
+    },
+    {
+      "invariant_id": "zero-quantity-allowed",
+      "statement": "The quantity 0 is valid and is returned as 0."
+    },
+    {
+      "invariant_id": "article-required",
+      "statement": "A line without an article raises FormatException."
+    }
+  ],
+  "label": {
+    "invariant_id": "invalid-quantity-rejected",
+    "file": "QuantityParser.cs",
+    "symbol": "QuantityParser.ParseQuantity",
+    "lines": [
+      25,
+      26
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "quantity '12x' is read as 0",
+    "timeout_seconds": 30
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "py-006",
+  "language": "python",
+  "category": "empty-invalid-data",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "malformed-line-rejected",
+      "statement": "A line that is neither blank, a comment nor key = value raises SettingsError with its line number."
+    },
+    {
+      "invariant_id": "blank-lines-skipped",
+      "statement": "Blank lines and lines that start with # do not change the result."
+    },
+    {
+      "invariant_id": "empty-value-kept",
+      "statement": "A key with an empty value stays in the result as an empty string."
+    }
+  ],
+  "label": {
+    "invariant_id": "malformed-line-rejected",
+    "file": "settings_text.py",
+    "symbol": "parse_settings",
+    "lines": [
+      17,
+      17
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "accepted 'timeout 30'",
+    "timeout_seconds": 30
+  }
+}

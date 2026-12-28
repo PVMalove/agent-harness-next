@@ -1,0 +1,33 @@
+{
+  "case_id": "py-007",
+  "language": "python",
+  "category": "duplicate-idempotency",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "event-applied-once",
+      "statement": "Any event changes the balance at most once, however often it is delivered."
+    },
+    {
+      "invariant_id": "unknown-kind-rejected",
+      "statement": "An event of an unknown kind raises ValueError and is not remembered as applied."
+    },
+    {
+      "invariant_id": "amount-positive",
+      "statement": "An event with an amount of zero or less raises ValueError."
+    }
+  ],
+  "label": {
+    "invariant_id": "event-applied-once",
+    "file": "payments.py",
+    "symbol": "Account.apply",
+    "lines": [
+      29,
+      34
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "balance after a repeated refund is 40",
+    "timeout_seconds": 30
+  }
+}
