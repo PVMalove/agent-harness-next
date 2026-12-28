@@ -1,0 +1,99 @@
+"""The first process of a repro run: apply resource limits and a seccomp filter, then exec.
+
+Usage: guard.py <cpu seconds> <command> [argument ...]
+
+A socket of the AF_INET or AF_INET6 family kills the process with SIGSYS, so a network attempt has
+its own outcome instead of an ordinary exception the program could hide. The filter is the second
+barrier: the sandbox also runs the command in an empty network namespace. The script fails closed
+(code 3) when the filter cannot be installed. It uses only stdlib and imports nothing of the project.
+"""
+
+import ctypes
+import os
+import platform
+import resource
+import sys
+
+FILE_LIMIT_BYTES = 64 * 1024 * 1024
+EXIT_GUARD_FAILED = 3
+
+PR_SET_NO_NEW_PRIVS = 38
+PR_SET_SECCOMP = 22
+SECCOMP_MODE_FILTER = 2
+# struct seccomp_data: nr at 0, arch at 4, the low half of the first argument at 16.
+OFFSET_NR, OFFSET_ARCH, OFFSET_ARG0 = 0, 4, 16
+LOAD, JUMP_EQUAL, JUMP_GREATER_EQUAL, RETURN = 0x20, 0x15, 0x35, 0x06
+ALLOW, KILL_PROCESS = 0x7FFF0000, 0x80000000
+ERRNO_ENOSYS = 0x00050000 | 38
+AF_INET, AF_INET6 = 2, 10
+IO_URING_SETUP = 425
+X32_SYSCALL_BIT = 0x40000000
+# machine: (audit architecture, number of the socket syscall)
+ARCHITECTURES = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}
+
+
+class Instruction(ctypes.Structure):
+    """struct sock_filter"""
+
+    _fields_ = [
+        ("code", ctypes.c_ushort),
+        ("jt", ctypes.c_ubyte),
+        ("jf", ctypes.c_ubyte),
+        ("k", ctypes.c_uint32),
+    ]
+
+
+class Program(ctypes.Structure):
+    """struct sock_fprog"""
+
+    _fields_ = [("length", ctypes.c_ushort), ("filter", ctypes.POINTER(Instruction))]
+
+
+def network_filter(machine: str) -> list[tuple[int, int, int, int]]:
+    """The BPF program as (code, jump if true, jump if false, k)."""
+    arch, socket_call = ARCHITECTURES[machine]
+    return [
+        (LOAD, 0, 0, OFFSET_ARCH),
+        (JUMP_EQUAL, 0, 9, arch),  # a foreign ABI has other syscall numbers: kill
+        (LOAD, 0, 0, OFFSET_NR),
+        (JUMP_GREATER_EQUAL, 7, 0, X32_SYSCALL_BIT),
+        (JUMP_EQUAL, 5, 0, IO_URING_SETUP),  # io_uring opens sockets past the filter
+        (JUMP_EQUAL, 0, 3, socket_call),
+        (LOAD, 0, 0, OFFSET_ARG0),
+        (JUMP_EQUAL, 3, 0, AF_INET),
+        (JUMP_EQUAL, 2, 0, AF_INET6),
+        (RETURN, 0, 0, ALLOW),
+        (RETURN, 0, 0, ERRNO_ENOSYS),
+        (RETURN, 0, 0, KILL_PROCESS),
+    ]
+
+
+def install_filter() -> None:
+    """Forbid new privileges and install the filter for this process and its children."""
+    rows = network_filter(platform.machine())
+    instructions = (Instruction * len(rows))(*[Instruction(*row) for row in rows])
+    program = Program(len(rows), instructions)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS")
+    if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(program), 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "PR_SET_SECCOMP")
+
+
+def main(argv: list[str]) -> int:
+    """Set the limits, install the filter and replace this process with the command."""
+    try:
+        cpu = int(argv[0])
+        # The soft limit sends SIGXCPU, the hard one kills a process that ignores it.
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT_BYTES, FILE_LIMIT_BYTES))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        install_filter()
+        os.execv(argv[1], argv[1:])
+    except (OSError, KeyError, ValueError, IndexError) as exc:
+        print(f"guard: {exc!r}", file=sys.stderr)
+    return EXIT_GUARD_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
