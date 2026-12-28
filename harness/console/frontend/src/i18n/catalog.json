@@ -548,6 +548,7 @@
     "Занято: {command}": "Busy: {command}",
     "Записана в harness.lock": "Recorded in harness.lock",
     "Записать нормализацию": "Write the normalization",
+    "Записать решение по находке Review benchmark": "Store a decision on a Review benchmark finding",
     "Записей пока нет": "No entries yet",
     "Записи:": "Entries:",
     "Запись идёт только через мастер настройки: черновик, проверка, diff, подтверждение, резервная копия. Сохранение не запускает worker.": "Writes go through the setup wizard only: draft, validation, diff, confirmation, backup. Saving starts no worker.",

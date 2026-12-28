@@ -3,11 +3,17 @@ storage, for the «Review benchmark» section.
 
 The formats and the scorer belong to `benchmarks/review_benchmark/`; this is the one console module
 that imports them, and only inside its functions: the release archive ships the console without
-`benchmarks/`, and there the section is `unavailable` instead of breaking the server."""
+`benchmarks/`, and there the section is `unavailable` instead of breaking the server.
+
+`adjudicate` is the only write: it replaces `adjudications.json` and the `report.json` computed
+from it, and nothing else; `run.json` and the code under review are never changed."""
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -183,6 +189,90 @@ def read_findings(repo: Path, run_id: str) -> JsonObject | None:
         "adjudications_sha256": decisions.sha256,
         "findings": findings,
     }
+
+
+def _write_atomically(path: Path, content: str) -> None:
+    """Replace the file by a complete new one: a reader never sees a part of it."""
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(content.encode("utf-8"))
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def adjudicate(
+    repo: Path,
+    *,
+    run: str,
+    finding: str,
+    verdict: str,
+    by: str,
+    rationale: str,
+    expected: str,
+    now: datetime,
+) -> JsonObject:
+    """Store the verdict of a human on one finding and score the run again.
+
+    `expected` is the hash of the decisions the human saw. Everything is checked in memory first,
+    so a refused decision leaves both files as they were. `adjudications.json` is written before
+    `report.json`: a failure between them leaves a `stale` run that a retry or `score` repairs."""
+    outcome: JsonObject = {
+        "run_id": run,
+        "finding_id": finding,
+        "result": "refused",
+        "reason": None,
+        "message": "",
+        "replaced": False,
+        "adjudications_sha256": "",
+    }
+    try:
+        from benchmarks.review_benchmark.adjudications import (
+            Adjudications,
+            Decision,
+            parse_adjudications,
+        )
+        from benchmarks.review_benchmark.report import parse_report, render_report
+        from benchmarks.review_benchmark.scorer import score_run
+    except ModuleNotFoundError as exc:
+        if not _package_missing(exc):
+            raise
+        return {**outcome, "reason": "unavailable", "message": str(exc)}
+    directory = _run_directory(repo, run)
+    if directory is None:
+        return {**outcome, "reason": "not_found"}
+    moment = now.astimezone(UTC)
+    try:
+        record, current = _load(directory)
+        outcome["adjudications_sha256"] = current.sha256
+        if current.sha256 != expected:
+            return {**outcome, "reason": "stale"}
+        decision = Decision(finding, verdict, by, moment.date().isoformat(), rationale)
+        others = tuple(item for item in current.decisions if item.finding_id != finding)
+        decided = Adjudications(current.run_id, current.run_sha256, (*others, decision))
+        # The parsers of the benchmark judge the new files exactly as a later `score` will.
+        content = decided.text()
+        parse_adjudications(content)
+        report = render_report(score_run(record, decided, moment.isoformat(timespec="seconds")))
+        parse_report(report)
+    except HarnessError as exc:
+        return {**outcome, "reason": "invalid", "message": exc.message}
+    except (OSError, ValueError) as exc:
+        return {**outcome, "reason": "invalid", "message": str(exc) or type(exc).__name__}
+    try:
+        _write_atomically(directory / "adjudications.json", content)
+        outcome["adjudications_sha256"] = decided.sha256
+        _write_atomically(directory / "report.json", report)
+    except OSError as exc:
+        return {
+            **outcome, "result": "write_error", "reason": "write_failed", "message": str(exc)
+        }
+    return {**outcome, "result": "changed", "replaced": len(others) < len(current.decisions)}
 
 
 class ReviewBenchmarkFacts:

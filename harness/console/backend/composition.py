@@ -24,6 +24,7 @@ from ..kernel.catalog import (
     HARNESS_MENU_HIDDEN,
     MEMORY_COMMANDS,
     REPO_MAP_COMMANDS,
+    REVIEW_BENCHMARK_COMMANDS,
     SETUP_COMMANDS,
     UPDATE_SEED_SELECTED,
 )
@@ -254,7 +255,7 @@ UPDATE_COMMANDS = ("update", "update-force-managed")
 
 def job_service(repo: Path, *, executor: JobExecutor | None = None) -> JobService:
     """The job service over the harness, the selected seed update, Diagnostics, Repo Map,
-    installation, configuration, memory, coordinator, native permission and task-board commands; without
+    installation, configuration, memory, coordinator, native permission, task-board and Review benchmark commands; without
     `executor` the commands run as subprocesses."""
     entries: tuple[CommandSpec, ...] = (
         *HARNESS_COMMANDS,
@@ -268,6 +269,8 @@ def job_service(repo: Path, *, executor: JobExecutor | None = None) -> JobServic
         *NATIVE_PERMISSION_COMMANDS,
         # The task board starts its status change itself; no section lists it.
         *BOARD_COMMANDS,
+        # So does the adjudication of the Review benchmark.
+        *REVIEW_BENCHMARK_COMMANDS,
     )
     listed: dict[str, tuple[CommandSpec, ...]] = {
         "harness": tuple(
