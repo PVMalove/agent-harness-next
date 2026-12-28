@@ -1,0 +1,61 @@
+"""Mutation testing core: sampling, fingerprints, scoring and the `mutation-report.v1` format.
+
+The package depends on no ledger, CLI or project configuration (ADR 0054); this module only
+re-exports the public names.
+"""
+
+from __future__ import annotations
+
+from .fingerprint import (
+    canonical_json,
+    comparison_fingerprint,
+    default_environment_fingerprint,
+    ensure_comparable,
+    mutant_fingerprint,
+    score_delta,
+)
+from .model import (
+    CATEGORIES,
+    MODES,
+    OUTCOMES,
+    AdapterIdentity,
+    MutantCandidate,
+    MutantResult,
+    MutationBaselineError,
+    MutationComparisonError,
+    MutationError,
+    MutationPolicy,
+    policy_from_mapping,
+)
+from .planner import CategoryCounter, SamplingPlan, plan_mutants
+from .report import MutationReport, MutationReportError, parse, render
+from .scoring import Score, score_outcomes
+
+__all__ = [
+    "CATEGORIES",
+    "MODES",
+    "OUTCOMES",
+    "AdapterIdentity",
+    "CategoryCounter",
+    "MutantCandidate",
+    "MutantResult",
+    "MutationBaselineError",
+    "MutationComparisonError",
+    "MutationError",
+    "MutationPolicy",
+    "MutationReport",
+    "MutationReportError",
+    "SamplingPlan",
+    "Score",
+    "canonical_json",
+    "comparison_fingerprint",
+    "default_environment_fingerprint",
+    "ensure_comparable",
+    "mutant_fingerprint",
+    "parse",
+    "plan_mutants",
+    "policy_from_mapping",
+    "render",
+    "score_delta",
+    "score_outcomes",
+]
