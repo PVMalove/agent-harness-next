@@ -1,7 +1,7 @@
 /* The wording and the number formats of the «Review benchmark» section. Every figure is the
    server's; an absent one is «нет данных», never a zero. */
 import type { I18n, Language } from "../i18n";
-import type { BenchmarkRun, Category, MetricName, Spread, Usage } from "../ws/reviewBenchmark";
+import type { BenchmarkFinding, BenchmarkRun, Category, DisputeReason, MetricName, Spread, Usage, Verdict } from "../ws/reviewBenchmark";
 
 type Translate = I18n["t"];
 export type ReadableRun = Extract<BenchmarkRun, { state: "ok" | "stale" }>;
@@ -64,6 +64,38 @@ export const reasonText = (t: Translate, field: string): string => {
 /** Values of a refusal the section has words for: the states of the runs. */
 export const reasonValue = (t: Translate, field: string, value: string): string =>
   field === "run_state" && value in RUN_STATE_LABELS ? t(RUN_STATE_LABELS[value as BenchmarkRun["state"]]) : value;
+
+export const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
+  "confirmed-TP": "дефект подтверждён",
+  "confirmed-FP": "ложное срабатывание",
+  "other-valid-finding": "другое обоснованное замечание",
+};
+
+export const DISPUTE_LABELS: Readonly<Record<DisputeReason, string>> = {
+  "repro-missing": "Место совпало с дефектом, но repro нет",
+  "repro-timeout": "Repro не уложился в лимит времени",
+  "repro-network": "Repro обратился к сети",
+  "repro-error": "Repro завершился ошибкой",
+  "repro-not-discriminating": "Repro не различает версии",
+  "structural-mismatch": "Место или инвариант не совпали с дефектом",
+  "correct-version": "Побочная находка на исправленной версии",
+};
+
+export const FILTERS = ["pending", "side", "all"] as const;
+export type FindingFilter = (typeof FILTERS)[number];
+export const FILTER_LABELS: Readonly<Record<FindingFilter, string>> = {
+  pending: "Ждут решения",
+  side: "Побочные",
+  all: "Все",
+};
+
+/** `pending`: neither the machine nor a human gave a verdict. `side`: found on the correct version. */
+export const filterFindings = (findings: readonly BenchmarkFinding[], filter: FindingFilter): BenchmarkFinding[] =>
+  findings.filter(
+    (item) =>
+      filter === "all" ||
+      (filter === "side" ? item.reason === "correct-version" : item.machine_verdict === null && item.decision === null),
+  );
 
 /** The number formats of one language. */
 export function formats(language: Language, t: Translate) {

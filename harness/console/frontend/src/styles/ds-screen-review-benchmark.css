@@ -37,8 +37,23 @@
 .ds-rb-field .ds-select,
 .ds-rb-field .ds-input { width: 100%; min-width: 0; }
 
+/* Adjudication: the findings, the facts of one and the decision */
+.ds-rb-bar { flex: none; flex-wrap: wrap; }
+.ds-rb-bar .ds-select { flex: 1 1 260px; min-width: 0; }
+.ds-rb-judge { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.ds-rb-block { display: flex; flex-direction: column; gap: 4px; padding: 8px 11px; border: 1px solid var(--ds-line); border-radius: 11px; background: var(--ds-raised); font-size: var(--ds-fs-s); }
+.ds-rb-block h3 { margin: 0; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 700; }
+.ds-rb-block p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ds-rb-code { margin: 0; padding: 6px 8px; border: 1px solid var(--ds-line); border-radius: 7px; background: var(--ds-surface); font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ds-rb-verdicts { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+.ds-rb-verdicts legend { padding: 0 0 4px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-rb-verdict { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--ds-fs-s); cursor: pointer; }
+.ds-rb-verdict[data-off="true"] { color: var(--ds-faint); cursor: not-allowed; }
+.ds-rb-field textarea.ds-input { min-height: 96px; resize: vertical; line-height: 1.45; }
+
 @media (max-width: 900px) {
   .ds-rb-split,
+  .ds-rb-judge,
   .ds-rb-fields { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; flex: none; }
   .ds-rb-list { max-height: 420px; }
 }

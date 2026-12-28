@@ -4,6 +4,7 @@ unknown finding or against the protocol, without touching either file."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -262,6 +263,30 @@ def test_the_catalog_command_decides_from_a_project_outside_the_harness(tmp_path
 
     code, found = run(values)
     assert (code, found["result"], found["reason"]) == (3, "refused", "stale")
+
+
+@pytest.mark.real_process
+def test_the_job_of_the_server_refreshes_the_served_runs(tmp_path: Path) -> None:
+    """The composed server: the job runs the command and its end drops the cached run list."""
+    # The command journal of the server belongs to a Git project.
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    store(tmp_path, record())
+
+    async def scenario() -> None:
+        parts = composition.compose(tmp_path)
+        before = json.loads((await parts.screens.review_benchmark()).text)
+        assert len(before["runs"][0]["report"]["adjudication"]["open"]) == 2
+        job = parts.jobs.start({"command_id": ENTRY.key, "values": _values(tmp_path)})
+        assert job.mutating is True
+        while job.phase == "running":
+            await job.next_change.wait()
+        assert (job.phase, job.returncode) == ("completed", 0)
+        served = await parts.screens.review_benchmark()
+        assert served.cached is False
+        assert len(json.loads(served.text)["runs"][0]["report"]["adjudication"]["open"]) == 1
+        await parts.jobs.close()
+
+    asyncio.run(scenario())
 
 
 def test_the_command_reports_a_missing_package(

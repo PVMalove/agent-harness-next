@@ -6,7 +6,7 @@ import { useI18n } from "../i18n";
 import { useLazyScreen } from "../steps/useLazyScreen";
 import { CATEGORIES, METRICS, parseComparison } from "../ws/reviewBenchmark";
 import type { BenchmarkRun, Comparison, MetricComparison, MetricName, Usage } from "../ws/reviewBenchmark";
-import { Table } from "./RunsTab";
+import { Share, Table } from "./RunsTab";
 import { CATEGORY_LABELS, METRIC_HINT_LABELS, USAGE_LABELS, formats, readableRuns, reasonText, reasonValue, runLabel } from "./model";
 
 export interface Pair {
@@ -97,8 +97,8 @@ function Compared({ comparison }: { comparison: Extract<Comparison, { state: "co
         <tr key={`${scope}-${name}`} data-scope={scope} data-metric={name}>
           <th scope="row">{title}</th>
           <td title={t(METRIC_HINT_LABELS[name])}>{name}</td>
-          <td><b>{format.share(baseline.median)}</b> <small>{format.range(baseline)}</small></td>
-          <td><b>{format.share(variant.median)}</b> <small>{format.range(variant)}</small></td>
+          <td><Share metric={baseline} /></td>
+          <td><Share metric={variant} /></td>
           <td data-delta>{format.delta(delta)}</td>
         </tr>
       );

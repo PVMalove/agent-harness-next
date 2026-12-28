@@ -88,7 +88,7 @@ export type JobEvent =
     dispatch brief and a batch chronology, the Recovery and Container route views, the Open
     Project, Update Harness (with a file diff), Configuration and Help facts, FMEA, the skill
     profiles, the commits of a batch, the repo map of a Context Package and the Review benchmark
-    runs with a comparison of two of them. */
+    runs with a comparison of two of them and the findings of one. */
 export type ScreenType =
   | "diagnostics.snapshot"
   | "harness.maintenance"
@@ -113,13 +113,14 @@ export type ScreenType =
   | "batch.commits"
   | "context_package.map"
   | "review_benchmark.snapshot"
-  | "review_benchmark.compare";
+  | "review_benchmark.compare"
+  | "review_benchmark.findings";
 
 /** The typed replies: one frame with the cache facts, no snapshot pages. */
 const TYPED_TYPES: ReadonlySet<string> = new Set(["harness.overview", "features.snapshot"]);
 /** The paged replies without cache facts: a report body, a dispatch brief, a batch chronology, a
-    file diff, the commits of a batch, the repo map of a Context Package and a comparison of
-    Review benchmark runs. */
+    file diff, the commits of a batch, the repo map of a Context Package, and a comparison
+    or the findings of Review benchmark runs. */
 const UNCACHED_TYPES: ReadonlySet<string> = new Set([
   "reports.report",
   "reports.brief",
@@ -128,6 +129,7 @@ const UNCACHED_TYPES: ReadonlySet<string> = new Set([
   "batch.commits",
   "context_package.map",
   "review_benchmark.compare",
+  "review_benchmark.findings",
 ]);
 /** The requests without a `force` field besides the uncached ones: the server refuses it. */
 const NO_FORCE_TYPES: ReadonlySet<string> = new Set(["container_route.view", "help.snapshot"]);

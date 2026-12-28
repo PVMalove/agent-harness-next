@@ -1,5 +1,5 @@
 /* The replies of the «Review benchmark» section (ADR 0055): the runs with their
-   review-benchmark-report.v1 and the comparison of two runs. ws-schema.json types the paged text as
+   review-benchmark-report.v1, the findings of one run and the comparison of two runs. ws-schema.json types the paged text as
    a string, so the shapes follow harness/console/backend/infrastructure/review_benchmark.py and
    harness/console/backend/domain/review_benchmark.py by hand. The server checks every report
    against its raw facts and refuses a comparison across corpora; nothing here computes a metric. */
@@ -123,6 +123,41 @@ export type Comparison =
       usage: Record<keyof Usage, Compared<number | null>>;
     });
 
+/** One unique finding of a run with everything the human decides on. */
+export interface BenchmarkFinding {
+  finding_id: string;
+  case_id: string;
+  category: Category;
+  language: "python" | "csharp";
+  version: Version;
+  repeat: number;
+  file: string;
+  symbol: string | null;
+  line_start: number;
+  line_end: number;
+  invariant_id: string;
+  summary: string;
+  repro: string | null;
+  repro_results: Record<Version, { outcome: string; invariant_id: string | null }> | null;
+  /** The defect of the faulty version, as the corpus names it. */
+  label: { invariant_id: string; file: string; symbol: string; lines: [number, number] };
+  /** Why the machine could not confirm it; null for a machine `confirmed-TP`. */
+  reason: DisputeReason | null;
+  machine_verdict: Verdict | null;
+  /** The verdict of the adjudicating model: advice only, it never changes a metric. */
+  advice: { verdict: Verdict; rationale: string } | null;
+  decision: { verdict: Verdict; adjudicated_by: string; adjudicated_at: string; rationale: string } | null;
+}
+
+export interface BenchmarkFindings {
+  run_id: string;
+  corpus_version: string;
+  split: "calibration" | "holdout";
+  /** The hash of the decisions shown here; a decision made on an older file is refused. */
+  adjudications_sha256: string;
+  findings: BenchmarkFinding[];
+}
+
 const oneOf =
   (values: readonly string[]): Check =>
   (value) =>
@@ -190,6 +225,43 @@ const snapshot = exact({
   runs: list((value) => readable(value) || invalid(value)),
 });
 
+const verdict = oneOf(VERDICTS);
+const outcome = exact({ outcome: string, invariant_id: nullable(string) });
+const findings = exact({
+  run_id: string,
+  corpus_version: string,
+  split: oneOf(["calibration", "holdout"]),
+  adjudications_sha256: string,
+  findings: list(
+    exact({
+      finding_id: string,
+      case_id: string,
+      category: oneOf(CATEGORIES),
+      language: oneOf(["python", "csharp"]),
+      version,
+      repeat: count,
+      file: string,
+      symbol: nullable(string),
+      line_start: count,
+      line_end: count,
+      invariant_id: string,
+      summary: string,
+      repro: nullable(string),
+      repro_results: nullable(exact({ faulty: outcome, correct: outcome })),
+      label: exact({
+        invariant_id: string,
+        file: string,
+        symbol: string,
+        lines: (value) => list(count)(value) && (value as unknown[]).length === 2,
+      }),
+      reason: nullable(oneOf(DISPUTE_REASONS)),
+      machine_verdict: nullable(verdict),
+      advice: nullable(exact({ verdict, rationale: string })),
+      decision: nullable(exact({ verdict, adjudicated_by: string, adjudicated_at: string, rationale: string })),
+    }),
+  ),
+});
+
 const compared = (check: Check): Check => exact({ baseline: check, variant: check, delta: nullable(finite) });
 const comparedMetrics = perMetric(compared(exact(spread)));
 const comparison = {
@@ -219,6 +291,11 @@ const comparable = exact({
 /** The facts of a review_benchmark.snapshot reply, or null for any other shape. */
 export function parseBenchmark(value: unknown): BenchmarkSnapshot | null {
   return snapshot(value) ? (value as BenchmarkSnapshot) : null;
+}
+
+/** The facts of a review_benchmark.findings reply, or null for any other shape. */
+export function parseFindings(value: unknown): BenchmarkFindings | null {
+  return findings(value) ? (value as BenchmarkFindings) : null;
 }
 
 /** The facts of a review_benchmark.compare reply, or null for any other shape. */

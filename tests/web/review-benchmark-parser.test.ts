@@ -2,8 +2,9 @@
    (tests/console/test_web_fixture_v4_data.py pins the fixtures to it) and refuse any other shape,
    above all a refused comparison that still carries a number. */
 import { describe, expect, test } from "vitest";
-import { parseBenchmark, parseComparison } from "../../harness/console/frontend/src/ws/reviewBenchmark";
+import { parseBenchmark, parseComparison, parseFindings } from "../../harness/console/frontend/src/ws/reviewBenchmark";
 import COMPARE from "./fixtures/review-benchmark-compare.json";
+import FINDINGS from "./fixtures/review-benchmark-findings.json";
 import RUNS from "./fixtures/review-benchmark-runs.json";
 
 type Json = Record<string, any>;
@@ -56,5 +57,29 @@ describe("review_benchmark.compare", () => {
     expect(parseComparison({ ...REFUSED, usage: COMPARE.usage })).toBeNull();
     expect(parseComparison({ ...clone(COMPARE), metrics: null })).toBeNull();
     expect(parseComparison({ ...clone(COMPARE), state: "better" })).toBeNull();
+  });
+});
+
+describe("review_benchmark.findings", () => {
+  test("parses the machine verdict, the advice and the open decision", () => {
+    const byId = new Map(parseFindings(clone(FINDINGS))!.findings.map((item) => [item.finding_id, item]));
+    expect(byId.get("f-proven")!.machine_verdict).toBe("confirmed-TP");
+    expect(byId.get("f-disputed")).toMatchObject({ reason: "repro-missing", advice: { verdict: "confirmed-TP" }, decision: null });
+    expect(byId.get("f-side")).toMatchObject({ reason: "correct-version", version: "correct" });
+  });
+
+  test("refuses an unknown verdict or reason, a missing hash and a broken label", () => {
+    const broken: ((value: Json) => void)[] = [
+      (value) => (value.findings[0].machine_verdict = "maybe"),
+      (value) => (value.findings[0].reason = "because"),
+      (value) => (value.findings[0].label.lines = [1]),
+      (value) => (value.findings[0].decision = { verdict: "confirmed-FP" }),
+      (value) => delete value.adjudications_sha256,
+    ];
+    for (const change of broken) {
+      const value = clone(FINDINGS);
+      change(value);
+      expect(parseFindings(value), String(change)).toBeNull();
+    }
   });
 });

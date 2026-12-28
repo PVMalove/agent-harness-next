@@ -89,6 +89,7 @@ const UNCACHED: Readonly<Record<string, unknown>> = {
   "batch.commits": fixture("batch-commits.json"),
   "context_package.map": fixture("context-map.json"),
   "review_benchmark.compare": fixture("review-benchmark-compare.json"),
+  "review_benchmark.findings": fixture("review-benchmark-findings.json"),
 };
 /** «Ход работы»: the step feed, the shown session's steps and its launch facts. */
 const FEED = fixture("live-steps.json") as { roster: Record<string, unknown>; steps: Record<string, unknown> };

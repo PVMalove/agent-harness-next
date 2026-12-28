@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { CATEGORIES, METRICS } from "../ws/reviewBenchmark";
-import type { BenchmarkReport, BenchmarkRun, BenchmarkSnapshot, Usage } from "../ws/reviewBenchmark";
+import type { BenchmarkReport, BenchmarkRun, BenchmarkSnapshot, Spread, Usage } from "../ws/reviewBenchmark";
 import { CATEGORY_LABELS, METRIC_HINT_LABELS, RUN_STATE_LABELS, RUN_STATE_TONE, USAGE_LABELS, formats, problemText } from "./model";
 
 export function Dot({ tone }: { tone: "ok" | "warn" | "err" }) {
@@ -17,6 +17,18 @@ export function Table({ id, label, children }: { id: string; label: string; chil
     <div className="ds-table-wrap ds-rb-table" role="region" tabIndex={0} aria-label={label} id={id}>
       <table className="ds-table">{children}</table>
     </div>
+  );
+}
+
+/** The median with its range; a metric without a value says so once. */
+export function Share({ metric }: { metric: Spread }) {
+  const { t, language } = useI18n();
+  const format = formats(language, t);
+  return (
+    <>
+      <b>{format.share(metric.median)}</b>
+      {metric.median !== null && <small> {format.range(metric)}</small>}
+    </>
   );
 }
 
@@ -154,7 +166,7 @@ function Report({ report }: { report: BenchmarkReport }) {
               <tr key={category} data-category={category}>
                 <th scope="row">{t(CATEGORY_LABELS[category])}</th>
                 {METRICS.map((name) => (
-                  <td key={name}><b>{format.share(metrics[name].median)}</b> <small>{format.range(metrics[name])}</small></td>
+                  <td key={name}><Share metric={metrics[name]} /></td>
                 ))}
               </tr>
             );

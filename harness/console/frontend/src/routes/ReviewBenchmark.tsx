@@ -2,19 +2,22 @@
    corpus. The section stands apart from orchestration, Mutation QA and the Release Gate: it reads
    the runs below reports/review-benchmark/ and never starts a review.
    «Прогоны и метрики»: the runs and the report of the selected one. «Сравнение»: a variant against
-   a baseline, refused by the server when the corpora differ. */
+   a baseline, refused by the server when the corpora differ. «Адъюдикация»: the decision of a human
+   on a disputed or side finding, the one write of the section. */
 import { useEffect, useState } from "react";
 import { PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
+import { AdjudicationTab } from "../reviewBenchmark/AdjudicationTab";
 import { CompareTab } from "../reviewBenchmark/CompareTab";
 import type { Pair } from "../reviewBenchmark/CompareTab";
 import { RunsTab } from "../reviewBenchmark/RunsTab";
-import { defaultPair } from "../reviewBenchmark/model";
+import { defaultPair, readableRuns } from "../reviewBenchmark/model";
+import { useAdjudication } from "../reviewBenchmark/useAdjudication";
 import { useScreen } from "../screens/useScreen";
 import { TabPanel } from "../views/Tabs";
 import { parseBenchmark } from "../ws/reviewBenchmark";
 
-type Tab = "runs" | "compare";
+type Tab = "runs" | "compare" | "adjudication";
 
 export function ReviewBenchmark() {
   const { t, plural, section } = useI18n();
@@ -25,15 +28,25 @@ export function ReviewBenchmark() {
   const [chosen, setChosen] = useState<Pair | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => setRound((value) => value + 1), [data]);
+  // Kept by the page, not by its tab: a decision under way survives a change of the tab.
+  const adjudication = useAdjudication(() => {
+    setRound((value) => value + 1);
+    benchmark.refresh(true);
+  });
+  const [author, setAuthor] = useState("");
 
   const runs = data?.runs ?? [];
   const run = runs.find((item) => item.run_id === selected) ?? runs[0] ?? null;
   const known = (id: string) => runs.some((item) => item.run_id === id && item.state !== "invalid");
   const pair = chosen && known(chosen.baseline) && known(chosen.variant) ? chosen : defaultPair(runs);
 
+  // The adjudication follows the run chosen in the first tab, unless its files cannot be read.
+  const decided = run?.report ? run : (readableRuns(runs)[0] ?? null);
+
   const tabs = [
     { id: "runs", label: t("Прогоны и метрики"), badge: data ? runs.length : undefined },
     { id: "compare", label: t("Сравнение") },
+    { id: "adjudication", label: t("Адъюдикация"), badge: decided?.report ? decided.report.adjudication.open.length : undefined },
   ];
   return (
     <div className="ds-page ds-fit ds-rb-page" data-section="Review benchmark">
@@ -83,6 +96,17 @@ export function ReviewBenchmark() {
           </TabPanel>
           <TabPanel id="benchmark" tab="compare" value={tab} className="ds-tabpanel">
             <CompareTab runs={runs} pair={pair} round={round} onPair={setChosen} />
+          </TabPanel>
+          <TabPanel id="benchmark" tab="adjudication" value={tab} className="ds-tabpanel">
+            <AdjudicationTab
+              runs={runs}
+              runId={decided?.run_id ?? null}
+              round={round}
+              adjudication={adjudication}
+              author={author}
+              onAuthor={setAuthor}
+              onRun={setSelected}
+            />
           </TabPanel>
         </>
       )}

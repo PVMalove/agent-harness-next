@@ -1,11 +1,12 @@
 /* The «Review benchmark» route (ADR 0055) over the fixtures of the server: the runs with the
-   metrics of the selected one, a stale and an unreadable run, and the comparison, which shows no
-   number once the server refuses it. The section never starts a review. */
+   metrics of the selected one, a stale and an unreadable run, the comparison, which shows no number
+   once the server refuses it, and the human decision, which runs as one job of the catalog. */
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { FakeSocket, screenPage } from "./fake-socket";
+import { FakeSocket, jobReply, screenPage } from "./fake-socket";
 import { renderAppRoute } from "./render-route";
 import COMPARE from "./fixtures/review-benchmark-compare.json";
+import FINDINGS from "./fixtures/review-benchmark-findings.json";
 import RUNS from "./fixtures/review-benchmark-runs.json";
 
 type Reply = unknown | ((request: Record<string, unknown>) => unknown);
@@ -71,7 +72,7 @@ describe("the runs and their metrics", () => {
 
   test("a metric without a denominator is «нет данных», never a zero", () => {
     renderBenchmark();
-    expect(cells('#benchmark-categories [data-category="state-invariant"]')[1]).toBe("нет данных нет данных");
+    expect(cells('#benchmark-categories [data-category="state-invariant"]')[1]).toBe("нет данных");
   });
 
   test("open disputes and incomplete sessions are named beside the metrics", () => {
@@ -163,5 +164,195 @@ describe("the comparison", () => {
     openTab(/Comparison/);
     answer(socket, { "review_benchmark.compare": REFUSED });
     expect($("main#content").textContent).not.toMatch(/[а-яё]/i);
+  });
+});
+
+describe("the adjudication", () => {
+  beforeEach(() => {
+    FakeSocket.reset();
+    localStorage.clear();
+  });
+
+  const findingIds = () => [...document.querySelectorAll("#benchmark-findings [data-finding]")].map((row) => row.getAttribute("data-finding"));
+  const submit = () => $("#benchmark-submit") as HTMLButtonElement;
+  const starts = (socket: FakeSocket) => socket.sent.filter((sent) => sent.type === "job.start");
+  const reads = (socket: FakeSocket, type: string) => socket.sent.filter((sent) => sent.type === type);
+
+  function openAdjudication(language = "") {
+    const socket = renderBenchmark(RUNS, language);
+    act(() => fireEvent.click($(`[data-run="${COMPARE.baseline}"]`)));
+    openTab(/Адъюдикация|Adjudication/);
+    answer(socket, { "review_benchmark.findings": FINDINGS });
+    return socket;
+  }
+
+  function fill(verdict: string, by = "lotsmanova", rationale = " Проверено вручную ") {
+    act(() => fireEvent.click($(`#benchmark-form input[value="${verdict}"]`)));
+    act(() => fireEvent.change($("#benchmark-by"), { target: { value: by } }));
+    act(() => fireEvent.change($("#benchmark-rationale"), { target: { value: rationale } }));
+  }
+
+  function finish(socket: FakeSocket, outcome: Record<string, unknown> | string) {
+    const stdout = typeof outcome === "string" ? outcome : `${JSON.stringify({ run_id: FINDINGS.run_id, finding_id: "f-disputed", reason: null, message: "", replaced: false, adjudications_sha256: "", ...outcome })}\n`;
+    act(() =>
+      socket.reply(
+        jobReply(socket.request("job.start").id, "job.start", {
+          id: "job-9",
+          command_id: "review-benchmark-adjudicate",
+          phase: "completed",
+          done: true,
+          returncode: 0,
+          cursor: 1,
+          output: [{ channel: "stdout", text: stdout }],
+        }),
+      ),
+    );
+  }
+
+  test("follows the selected run and opens on the findings that wait for a decision", () => {
+    const socket = openAdjudication();
+    expect(socket.request("review_benchmark.findings")).toMatchObject({ run: COMPARE.baseline });
+    expect(findingIds().sort()).toEqual(["f-disputed", "f-side"]);
+    act(() => fireEvent.click($('[data-filter="side"]')));
+    expect(findingIds()).toEqual(["f-side"]);
+    act(() => fireEvent.click($('[data-filter="all"]')));
+    expect(findingIds()).toHaveLength(3);
+  });
+
+  test("the advice is marked advisory and never fills the form", () => {
+    openAdjudication();
+    act(() => fireEvent.click($('#benchmark-findings [data-finding="f-disputed"]')));
+    expect($("#benchmark-advice").textContent).toContain("advisory");
+    expect($("#benchmark-advice").textContent).toContain("confirmed-TP: Дефект виден в коде");
+    expect(document.querySelectorAll("#benchmark-form input:checked")).toHaveLength(0);
+    expect(submit().disabled).toBe(true);
+  });
+
+  test("a finding on the correct version cannot be a confirmed defect", () => {
+    openAdjudication();
+    act(() => fireEvent.click($('#benchmark-findings [data-finding="f-side"]')));
+    expect(($('#benchmark-form input[value="confirmed-TP"]') as HTMLInputElement).disabled).toBe(true);
+    expect(($('#benchmark-form input[value="other-valid-finding"]') as HTMLInputElement).disabled).toBe(false);
+    act(() => fireEvent.click($('#benchmark-findings [data-finding="f-disputed"]')));
+    expect(($('#benchmark-form input[value="confirmed-TP"]') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test("a decision needs a verdict, an author and a rationale", () => {
+    openAdjudication();
+    fill("confirmed-FP", "lotsmanova", "   ");
+    expect(submit().disabled).toBe(true);
+    fill("confirmed-FP", " ", "x");
+    expect(submit().disabled).toBe(true);
+    fill("confirmed-FP");
+    expect(submit().disabled).toBe(false);
+    expect([$("#benchmark-by").getAttribute("maxlength"), $("#benchmark-rationale").getAttribute("maxlength")]).toEqual(["64", "1000"]);
+  });
+
+  test("a stored decision runs one job, then the runs and the findings are read again", () => {
+    const socket = openAdjudication();
+    act(() => fireEvent.click($('#benchmark-findings [data-finding="f-disputed"]')));
+    fill("confirmed-TP");
+    act(() => fireEvent.click(submit()));
+    expect(starts(socket)).toHaveLength(1);
+    expect(starts(socket)[0]).toMatchObject({
+      command_id: "review-benchmark-adjudicate",
+      values: {
+        run: COMPARE.baseline,
+        finding: "f-disputed",
+        verdict: "confirmed-TP",
+        by: "lotsmanova",
+        rationale: "Проверено вручную",
+        expected: FINDINGS.adjudications_sha256,
+      },
+    });
+    expect(submit().disabled).toBe(true);
+    finish(socket, { result: "changed" });
+    expect($("#benchmark-notice").textContent).toContain("f-disputed: решение записано");
+    // Nothing is decided on the old hash while the findings are read again.
+    expect(submit().disabled).toBe(true);
+    expect(reads(socket, "review_benchmark.snapshot").at(-1)).toMatchObject({ force: true });
+    const decided = {
+      ...FINDINGS,
+      adjudications_sha256: "c".repeat(64),
+      findings: FINDINGS.findings.map((item) =>
+        item.finding_id === "f-disputed"
+          ? { ...item, decision: { verdict: "confirmed-TP", adjudicated_by: "lotsmanova", adjudicated_at: "2026-12-28", rationale: "Проверено вручную" } }
+          : item,
+      ),
+    };
+    answer(socket, { "review_benchmark.snapshot": RUNS, "review_benchmark.findings": decided });
+    answer(socket, { "review_benchmark.findings": decided });
+    expect(findingIds()).toEqual(["f-side"]);
+    // The next form is empty but remembers who decides.
+    expect(($("#benchmark-rationale") as HTMLTextAreaElement).value).toBe("");
+    expect(($("#benchmark-by") as HTMLInputElement).value).toBe("lotsmanova");
+    act(() => fireEvent.click($('[data-filter="all"]')));
+    act(() => fireEvent.click($('#benchmark-findings [data-finding="f-disputed"]')));
+    expect($("#benchmark-decision").textContent).toContain("lotsmanova · 2026-12-28");
+    expect($("#benchmark-form-title").textContent).toBe("Заменить решение");
+  });
+
+  test("a decision on an older file is refused, read again and keeps the text", () => {
+    const socket = openAdjudication();
+    const before = reads(socket, "review_benchmark.findings").length;
+    fill("confirmed-FP");
+    act(() => fireEvent.click(submit()));
+    finish(socket, { result: "refused", reason: "stale" });
+    expect($("#benchmark-notice").dataset.reason).toBe("stale");
+    expect(reads(socket, "review_benchmark.findings").length).toBeGreaterThan(before);
+    answer(socket, { "review_benchmark.snapshot": RUNS, "review_benchmark.findings": FINDINGS });
+    answer(socket, { "review_benchmark.findings": FINDINGS });
+    expect(($("#benchmark-rationale") as HTMLTextAreaElement).value).toBe(" Проверено вручную ");
+    expect(submit().disabled).toBe(false);
+  });
+
+  test("a refusal, a busy console, a crash and a lost connection are named", () => {
+    const socket = openAdjudication();
+    const decide = () => {
+      fill("confirmed-FP");
+      act(() => fireEvent.click(submit()));
+    };
+    const settle = () => {
+      answer(socket, { "review_benchmark.snapshot": RUNS, "review_benchmark.findings": FINDINGS });
+      answer(socket, { "review_benchmark.findings": FINDINGS });
+    };
+    decide();
+    finish(socket, { result: "refused", reason: "invalid", message: "finding f-disputed is unknown" });
+    expect($("#benchmark-notice").textContent).toContain("отклонено: finding f-disputed is unknown");
+    settle();
+    decide();
+    act(() =>
+      socket.reply({ v: 1, id: socket.request("job.start").id, type: "job.start", ok: false, error: { code: "busy", message: "Busy: job-1 (memory-build)", job_id: "job-1" } }),
+    );
+    expect($("#benchmark-notice").textContent).toContain("Занято: memory-build");
+    decide();
+    act(() => socket.close());
+    expect($("#benchmark-notice").dataset.reason).toBe("disconnected");
+  });
+
+  test("an output without an outcome is never a success", () => {
+    const socket = openAdjudication();
+    fill("confirmed-FP");
+    act(() => fireEvent.click(submit()));
+    finish(socket, "Traceback\n");
+    expect($("#benchmark-notice").textContent).toContain("Решение не записано");
+  });
+
+  test("a decision under way survives a change of the tab", () => {
+    const socket = openAdjudication();
+    fill("confirmed-FP");
+    act(() => fireEvent.click(submit()));
+    openTab(/Прогоны/);
+    finish(socket, { result: "changed" });
+    openTab(/Адъюдикация/);
+    answer(socket, { "review_benchmark.snapshot": RUNS, "review_benchmark.findings": FINDINGS });
+    expect($("#benchmark-notice").textContent).toContain("решение записано");
+  });
+
+  test("speaks English", () => {
+    openAdjudication("?lang=en");
+    const text = [...document.querySelectorAll("#benchmark-form, #benchmark-filter, #benchmark-finding h3")].map((node) => node.textContent).join(" ");
+    expect(text).toContain("Store the decision");
+    expect(text).not.toMatch(/[а-яё]/i);
   });
 });

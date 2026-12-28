@@ -50,9 +50,10 @@ const PAGED: Readonly<Record<string, Body>> = {
   "skill_profiles.snapshot": read("skill-profiles.json"),
   "review_benchmark.snapshot": read("review-benchmark-runs.json"),
   "review_benchmark.compare": read("review-benchmark-compare.json"),
+  "review_benchmark.findings": read("review-benchmark-findings.json"),
 };
 /** Paged replies the server sends without cache facts. */
-const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline", "batch.commits", "context_package.map", "review_benchmark.compare"]);
+const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline", "batch.commits", "context_package.map", "review_benchmark.compare", "review_benchmark.findings"]);
 /** «Ход работы»: the step feed, the shown session's steps and its launch facts. */
 const FEED = read("live-steps.json") as { roster: Body; steps: Body };
 const WORKER_PAGE = { source: "structured", structure: "available", state: "connected", reason: null, message: "", reset: false, more: false, last_step_age_seconds: 1 };
@@ -81,7 +82,7 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["reports", 3],
   ["publish", 3],
   ["fmea", 3],
-  ["review-benchmark", 2],
+  ["review-benchmark", 3],
   ["agent-activity", 3],
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */

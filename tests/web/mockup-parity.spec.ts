@@ -35,6 +35,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "context_package.map": read("context-map.json"),
   "review_benchmark.snapshot": read("review-benchmark-runs.json"),
   "review_benchmark.compare": read("review-benchmark-compare.json"),
+  "review_benchmark.findings": read("review-benchmark-findings.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -164,7 +165,7 @@ const PAGES: PageSpec[] = [
     route: "review-benchmark",
     title: "Review benchmark",
     blocks: [".ds-page-head", "#benchmark-tabs", "#benchmark-runs", "#benchmark-report", "#benchmark-manifest", "#benchmark-metrics", "#benchmark-categories", "#benchmark-facts"],
-    tabs: ["1Прогоны и метрики5", "2Сравнение"],
+    tabs: ["1Прогоны и метрики5", "2Сравнение", "3Адъюдикация0"],
   },
   { route: "recovery?batch=b-887", title: "Восстановление", blocks: ["#recovery-note", "#recovery-summary", "#recovery-history"] },
   { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-context", "#route-env", "#route-select", "#route-tabs", "#route-tab-state", "#view-actions"] },

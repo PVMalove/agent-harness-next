@@ -9,7 +9,10 @@ import pytest
 
 from harness.console.backend.domain.review_benchmark import compare_runs
 from harness.console.backend.infrastructure.batch_git import read_batch_commits, read_context_map
-from harness.console.backend.infrastructure.review_benchmark import collect_runs
+from harness.console.backend.infrastructure.review_benchmark import (
+    collect_runs,
+    read_findings,
+)
 from harness.console.kernel.fmea_snapshot import collect_fmea
 from harness.console.kernel.skill_profiles_snapshot import collect_skill_profiles
 
@@ -78,6 +81,7 @@ def test_the_review_benchmark_fixtures_are_what_the_server_serves(tmp_path: Path
     baseline, variant = review_benchmark.BASELINE, review_benchmark.VARIANT
 
     assert _fixture("review-benchmark-runs.json") == served
+    assert _fixture("review-benchmark-findings.json") == read_findings(tmp_path, baseline)
     assert _fixture("review-benchmark-compare.json") == {
         "baseline": baseline,
         "variant": variant,
