@@ -25,6 +25,9 @@ HOLDS, VIOLATED, TIMEOUT, NETWORK, ERROR = "holds", "violated", "timeout", "netw
 OUTCOMES = (HOLDS, VIOLATED, TIMEOUT, NETWORK, ERROR)
 EXIT_VIOLATED = 10
 BUILD_TIMEOUT_SECONDS = 240
+PROGRAM_MEMORY_BYTES = 1024**3
+# MSBuild and the compiler are several processes that need more than a program does.
+BUILD_MEMORY_BYTES = 4 * 1024**3
 SUPPORT = Path(__file__).resolve().parent / "support"
 HELPERS = {"python": "invariant.py", "csharp": "Invariant.cs"}
 _MARKER = re.compile(r"^INVARIANT-VIOLATED: ([^:\s]+): ", re.M)
@@ -166,13 +169,15 @@ def write_files(directory: Path, files: Mapping[str, bytes]) -> None:
 class ProgramRunner:
     """Runs a program in a fresh directory that holds only the code, the helper and the program.
 
-    `guarded` puts `support/guard.py` in front of the program: every program that is not a part of
-    the corpus must be guarded.
+    `guarded` puts `support/guard.py` in front of the program and `support/watch.py`, which limits
+    the memory, in front of the sandbox: every program that is not a part of the corpus must be
+    guarded.
     """
 
     toolchains: Toolchains
     isolation: Isolation
     guarded: bool
+    memory_bytes: int = PROGRAM_MEMORY_BYTES
 
     def run(
         self,
@@ -201,7 +206,7 @@ class ProgramRunner:
                 build = [self.toolchains.python, "-I", "-B", "-c", _PARSE_PYTHON, *names]
                 command = [self.toolchains.python, "-B", "-s", f"{inner}/{program[0]}"]
             log = Path(scratch) / "log.txt"
-            built = self._launch(work, build, log, BUILD_TIMEOUT_SECONDS)
+            built = self._launch(work, build, log, BUILD_TIMEOUT_SECONDS, BUILD_MEMORY_BYTES)
             if built.exit_code != 0:
                 return Execution(ERROR, output=_read(log), built=False)
             log.unlink()
@@ -210,7 +215,7 @@ class ProgramRunner:
                 command = [
                     self.toolchains.python, "-I", "-B", guard, str(timeout_seconds), *command
                 ]
-            result = self._launch(work, command, log, timeout_seconds)
+            result = self._launch(work, command, log, timeout_seconds, self.memory_bytes)
             return classify(result, _read(log))
 
     def _csharp(self, work: Path, inner: str) -> tuple[list[str], list[str]]:
@@ -226,7 +231,9 @@ class ProgramRunner:
         ]
         return build, [dotnet.path, f"{inner}/out/Case.dll"]
 
-    def _launch(self, work: Path, command: list[str], log: Path, timeout: float) -> Launch:
+    def _launch(
+        self, work: Path, command: list[str], log: Path, timeout: float, memory: int
+    ) -> Launch:
         inner = self.isolation.inner(work)
         env = {
             "PATH": "/usr/bin:/bin",
@@ -242,8 +249,13 @@ class ProgramRunner:
             "DOTNET_EnableWriteXorExecute": "0",
         }
         (work / ".home").mkdir(exist_ok=True)
+        watch = (
+            [self.toolchains.python, "-I", "-B", str(SUPPORT / "watch.py"), str(memory)]
+            if self.guarded
+            else []
+        )
         return launch(
-            lambda fd: [*self.isolation.argv(work, fd), *command],
+            lambda fd: [*watch, *self.isolation.argv(work, fd), *command],
             env=env,
             log=log,
             timeout=timeout,

@@ -115,6 +115,31 @@ def test_any_other_end_is_an_error(guarded: GuardedReproSandbox, source: str) ->
     assert guarded.run(public_case("py-001"), "faulty", source).outcome == "error"
 
 
+# Every program stops by itself at 512 MiB: a missing limit fails the test, not the host.
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import time\nkept = [b'x' * 2**20 for _ in range(512)]\ntime.sleep(5)\n",
+        "import mmap, time\nshared = mmap.mmap(-1, 2**29)\n"
+        "for _ in range(512):\n    shared.write(b'x' * 2**20)\ntime.sleep(5)\n",
+        "import os, time\nfor _ in range(8):\n    if os.fork() == 0:\n"
+        "        kept = b'x' * 2**26\n        time.sleep(5)\n        os._exit(0)\ntime.sleep(5)\n",
+        "import os, time\nfor index in range(16):\n"
+        "    os.write(os.memfd_create(str(index)), b'x' * 2**25)\ntime.sleep(5)\n",
+    ],
+    ids=["private", "shared", "children", "unmapped-files"],
+)
+def test_a_repro_that_takes_too_much_memory_is_stopped(
+    guarded: GuardedReproSandbox, source: str
+) -> None:
+    limited = GuardedReproSandbox(replace(guarded.runner, memory_bytes=2**27))
+
+    result = limited.run(public_case("py-001"), "faulty", source)
+
+    assert result.outcome == "error"
+    assert "more than 134217728 bytes of memory" in result.output
+
+
 def test_local_sockets_and_children_still_work(guarded: GuardedReproSandbox) -> None:
     source = (
         "import socket, subprocess, sys\n"
@@ -200,6 +225,10 @@ def test_real_bubblewrap_repro_has_no_host_files_and_no_network() -> None:
     assert sandbox.run(case, "faulty", network).outcome == "network"
     hang = "import time\ntime.sleep(60)\n"
     assert sandbox.run(short_timeout(case), "faulty", hang).outcome == "timeout"
+    limited = GuardedReproSandbox(replace(sandbox.runner, memory_bytes=2**27))
+    greedy = "import time\nkept = [b'x' * 2**20 for _ in range(512)]\ntime.sleep(5)\n"
+    stopped = limited.run(case, "faulty", greedy)
+    assert (stopped.outcome, "bytes of memory" in stopped.output) == ("error", True)
 
 
 def test_real_bubblewrap_repro_runs_csharp() -> None:

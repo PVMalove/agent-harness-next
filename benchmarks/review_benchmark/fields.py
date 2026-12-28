@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -40,11 +41,14 @@ def sha256_file(path: Path) -> str:
 
 
 def parse_json(value: str, where: str) -> object:
-    """The JSON value of a text."""
+    """The JSON value of a text; every string in it can be written again as UTF-8."""
     try:
-        return cast(object, json.loads(value))
+        document = cast(object, json.loads(value))
+        # An escape such as "\ud800" is valid JSON, but half of a surrogate pair is no text.
+        json.dumps(document, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError) as exc:
         raise refuse(where, f"is not JSON: {exc}") from exc
+    return document
 
 
 def read_json(path: Path, where: str) -> object:
@@ -119,7 +123,7 @@ def number(value: object, where: str) -> float:
     if (
         isinstance(value, bool)
         or not isinstance(value, int | float)
-        or not 0 <= value < float("inf")
+        or not 0 <= value <= sys.float_info.max
     ):
         raise refuse(where, "must be a non-negative number")
     return float(value)

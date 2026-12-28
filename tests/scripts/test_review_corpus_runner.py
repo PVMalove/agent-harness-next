@@ -350,6 +350,56 @@ def test_a_blind_run_of_an_external_holdout(
     assert (decisions.run_id, decisions.decisions) == (record.run_id, ())
 
 
+# Each answer is valid JSON with a value that no report can hold.
+@pytest.mark.parametrize(
+    ("summary", "usage"),
+    [
+        ('"\\ud800"', "null"),
+        ('"s"', '{"tokens": 1, "cost_usd": 1' + "0" * 400 + "}"),
+        ('"s"', '{"tokens": 1, "cost_usd": 1e308}'),
+        ('"s"', '{"tokens": ' + "9" * 4300 + ', "cost_usd": 1}'),
+    ],
+    ids=["surrogate", "huge-integer-cost", "huge-cost", "huge-tokens"],
+)
+def test_an_answer_that_cannot_be_stored_costs_one_session(
+    tmp_path: Path, holdout: Path, without_bwrap: Path, summary: str, usage: str
+) -> None:
+    finding = (
+        '{"file": "pagination.py", "symbol": null, "line_start": 12, "line_end": 12, '
+        f'"invariant_id": "page-count-minimal", "summary": {summary}, "repro": null}}'
+    )
+    answer = f'{{"findings": [{finding}], "usage": {usage}}}'
+    script = f"import os; open(os.environ['REVIEW_FINDINGS_PATH'], 'w').write({answer!r})"
+    config = write_config(tmp_path / "agent", script)
+
+    assert cli.main(["run", "--reviewer-config", str(config), "--holdout-dir", str(holdout)]) == 0
+
+    (directory,) = without_bwrap.iterdir()
+    report = parse_report((directory / "report.json").read_text(encoding="utf-8"))
+    assert report["incomplete_runs"] == 6
+    details = report["incomplete_details"]
+    assert isinstance(details, list)
+    assert {item["reason"] for item in details} == {"answer-invalid"}
+
+
+def test_advice_that_cannot_be_stored_is_dropped(
+    tmp_path: Path, holdout: Path, without_bwrap: Path
+) -> None:
+    shorten_the_oracle(holdout)
+    config = write_config(tmp_path / "agent", REVIEWER)
+    spoiled = ADJUDICATOR.replace('"rationale": "wrong"', '"rationale": chr(0xD800)')
+    judge = write_config(tmp_path / "judge", spoiled, model="model-b")
+
+    arguments = ["--reviewer-config", str(config), "--adjudicator-config", str(judge)]
+    assert cli.main(["run", *arguments, "--holdout-dir", str(holdout)]) == 0
+
+    (directory,) = without_bwrap.iterdir()
+    report = parse_report((directory / "report.json").read_text(encoding="utf-8"))
+    layers = report["layers"]
+    assert isinstance(layers, dict)
+    assert layers["advisory"]["missing"] == 6
+
+
 def test_the_adjudicator_must_use_another_model(
     tmp_path: Path, without_bwrap: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

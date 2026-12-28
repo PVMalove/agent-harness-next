@@ -11,6 +11,8 @@ from .programs import OUTCOMES
 
 RUN_SCHEMA = "review-benchmark-run.v1"
 MINIMUM_REPEATS = 3
+# Far above every real session; without a limit the sum over a run may not be a valid number.
+LARGEST_USAGE = 10**12
 VERDICTS = ("confirmed-TP", "confirmed-FP", "other-valid-finding")
 _FINDING_KEYS = frozenset(
     {"file", "symbol", "line_start", "line_end", "invariant_id", "summary", "repro"}
@@ -71,10 +73,13 @@ class Usage:
             return cls()
         data = fields.obj(value, where, frozenset({"tokens", "cost_usd"}))
         tokens, cost = data["tokens"], data["cost_usd"]
-        return cls(
+        usage = cls(
             None if tokens is None else fields.integer(tokens, f"{where}.tokens"),
             None if cost is None else fields.number(cost, f"{where}.cost_usd"),
         )
+        if max(usage.tokens or 0, usage.cost_usd or 0) > LARGEST_USAGE:
+            raise fields.refuse(where, f"a value is above {LARGEST_USAGE}")
+        return usage
 
     def to_json(self) -> dict[str, object]:
         """The JSON form."""
