@@ -25,8 +25,16 @@ SCHEMA = "stage-evidence.v1"
 # The exact values of the registry fields ``report.check_result``, ``verification_plan.selection``
 # and ``verification_plan.stage_kind``.
 RESULTS = ("pass", "fail", "not_run")
-SELECTIONS = ("full", "focused", "failed-only", "ticket-diff", "ticket-impact")
-KINDS = ("lint", "typecheck", "pytest", "clean-room", "custom")
+SELECTIONS = (
+    "full",
+    "focused",
+    "failed-only",
+    "ticket-diff",
+    "ticket-impact",
+    "changed-files",
+)
+KIND_MUTATION = "mutation"
+KINDS = ("lint", "typecheck", "pytest", "clean-room", "custom", KIND_MUTATION)
 
 DOCUMENT_KEYS = frozenset({"schema", "stages"})
 STAGE_KEYS = frozenset(
@@ -47,8 +55,9 @@ STAGE_KEYS = frozenset(
     }
 )
 # ``nodeids`` is optional: the explicit node ids a plan selected (the ``ticket-diff`` selection).
-# A stage written without it keeps the document of the earlier writers byte for byte.
-OPTIONAL_STAGE_KEYS = frozenset({"nodeids"})
+# ``mutation_report`` is optional too: the ``mutation-report.v1`` artifact of a ``mutation`` stage
+# (ADR 0054). A stage written without them keeps the document of the earlier writers byte for byte.
+OPTIONAL_STAGE_KEYS = frozenset({"nodeids", "mutation_report"})
 REF_KEYS = frozenset({"path", "sha256"})
 # A process exit status: signed (POSIX, Rust ``i32``) or unsigned (a Windows NTSTATUS such as
 # 0xC0000005) 32-bit; the Rust twin enforces the same range.
@@ -121,14 +130,14 @@ def _integer(value: object, where: str) -> int:
 
 @dataclass(frozen=True)
 class FileRef:
-    """A stored output stream: where it lies (relative to the evidence root) and its sha256."""
+    """A stored file, such as an output stream: its path in the evidence root and its sha256."""
 
     path: str
     sha256: str
 
     @classmethod
     def from_json(cls, value: object, where: str) -> FileRef:
-        """Validate and read one stream reference."""
+        """Validate and read one file reference."""
         data = _object(value, where, REF_KEYS)
         return cls(
             _text(data["path"], f"{where}.path"),
@@ -158,6 +167,7 @@ class StageEvidence:
     duration_ms: int
     failed_nodeids: tuple[str, ...]
     nodeids: tuple[str, ...] | None = None
+    mutation_report: FileRef | None = None
 
     @classmethod
     def from_json(cls, value: object, where: str) -> StageEvidence:
@@ -214,12 +224,23 @@ class StageEvidence:
             duration_ms=duration,
             failed_nodeids=tuple(cast(list[str], nodeids)),
             nodeids=None if selected is None else tuple(cast(list[str], selected)),
+            mutation_report=FileRef.from_json(
+                data["mutation_report"], f"{where}.mutation_report"
+            )
+            if "mutation_report" in data
+            else None,
         )
         stage._check_consistency(where)
         return stage
 
     def _check_consistency(self, where: str) -> None:
-        """A result must agree with its exit code, its streams and its failed nodeids."""
+        """A result must agree with its exit code, its streams and its failed nodeids, and only a
+        mutation stage carries a mutation report."""
+        if self.mutation_report is not None and self.kind != KIND_MUTATION:
+            raise _refuse(
+                f"{where}.mutation_report",
+                f"only a stage of kind {KIND_MUTATION!r} carries a mutation report",
+            )
         ran = self.exit_code is not None
         if ran != (self.stdout is not None) or ran != (self.stderr is not None):
             raise _refuse(
@@ -242,7 +263,7 @@ class StageEvidence:
     def to_json(self) -> dict[str, object]:
         """The JSON form with every key present (``null`` for an absent value).
 
-        ``nodeids`` is written only when the stage carries it.
+        ``nodeids`` and ``mutation_report`` are written only when the stage carries them.
         """
         document: dict[str, object] = {
             "stage_id": self.stage_id,
@@ -261,6 +282,8 @@ class StageEvidence:
         }
         if self.nodeids is not None:
             document["nodeids"] = list(self.nodeids)
+        if self.mutation_report is not None:
+            document["mutation_report"] = self.mutation_report.to_json()
         return document
 
 

@@ -33,7 +33,7 @@ from .core.constants import (
     EXPECTED_FILES_SOURCE,
     MAX_LEASE_TTL_SECONDS,
     SENSITIVE_KEY,
-    VERIFICATION_STAGE_KINDS,
+    VERIFICATION_POLICY_STAGE_KINDS,
 )
 from . import verification_plan
 from .core.scope import effective_allowed_paths
@@ -487,7 +487,7 @@ def verification_plan_policy_problems(value: object) -> list[str]:
         else:
             seen.add(stage_id)
         if problem := enum_problem(
-            f"{where}.kind", stage.get("kind"), VERIFICATION_STAGE_KINDS
+            f"{where}.kind", stage.get("kind"), VERIFICATION_POLICY_STAGE_KINDS
         ):
             problems.append(problem)
         argv = stage.get("argv")

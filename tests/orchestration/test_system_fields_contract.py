@@ -921,6 +921,12 @@ SCHEMA_BINDINGS = {
     "/definitions/assignmentPlan/properties/transport": "role.transport",
     "/definitions/runtimeAssignment/properties/effort": "assignment.effort",
 }
+# Registered values a schema enum leaves out on purpose: ordinary QA never runs a mutation stage.
+SCHEMA_EXCLUSIONS = {
+    "/properties/verification_plan_policy/properties/stages/items/properties/kind": {
+        "mutation"
+    },
+}
 EQUAL, SUBSET = "equal", "subset"
 # Every CLI option with choices: the field it takes and whether it takes all or some values.
 CLI_BINDINGS: dict[CommandOption, tuple[str, str]] = {
@@ -1165,7 +1171,11 @@ def test_every_schema_enum_spells_its_field() -> None:
         values, default = enums[pointer]
         field = registry.fields[field_id]
         assert all(isinstance(value, str) for value in values), pointer
-        assert sorted(str(value) for value in values) == sorted(field.values), pointer
+        excluded = SCHEMA_EXCLUSIONS.get(pointer, set())
+        assert excluded <= set(field.values), pointer
+        assert sorted(str(value) for value in values) == sorted(
+            set(field.values) - excluded
+        ), pointer
         if default is not None:
             assert default == field.default, pointer
 

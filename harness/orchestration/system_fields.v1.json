@@ -1245,7 +1245,8 @@
         "focused": "The stage runs only the node ids the impact analysis selected.",
         "failed-only": "The stage reruns the exact node ids that failed before; a diagnostic inside a developer session, never evidence.",
         "ticket-diff": "The stage runs exactly the tests of the ticket's own base..candidate diff for an integration/* target (the ticket_diff_selection policy flag); never widened to full; Release Gate evidence only for a pair whose stored record requires the ticket-diff selection.",
-        "ticket-impact": "The stage runs the tests of a bugfix batch QA: the ticket's own diff tests plus the ChangeImpact related_tests; widened to full on any unknown impact reason, on --qa-scope full, or on an empty selection; Release Gate evidence for a pair whose stored record requires the ticket-impact or the ticket-diff selection."
+        "ticket-impact": "The stage runs the tests of a bugfix batch QA: the ticket's own diff tests plus the ChangeImpact related_tests; widened to full on any unknown impact reason, on --qa-scope full, or on an empty selection; Release Gate evidence for a pair whose stored record requires the ticket-impact or the ticket-diff selection.",
+        "changed-files": "The mutation stage mutates the changed files of the ticket (ADR 0054); never evidence for an ordinary QA pair."
       }
     },
     "verification_plan.stage_kind": {
@@ -1257,7 +1258,8 @@
         "typecheck": "A type-check stage.",
         "pytest": "A pytest stage; the only kind whose selection the impact gate checks.",
         "clean-room": "The clean-room scenario run.",
-        "custom": "A project-defined command that fits no other kind."
+        "custom": "A project-defined command that fits no other kind.",
+        "mutation": "The mutation stage of the separate mutation-qa phase (ADR 0054); its record may name a mutation_report, and verification_plan_policy refuses the kind for ordinary QA."
       }
     },
     "diagnostic.code": {

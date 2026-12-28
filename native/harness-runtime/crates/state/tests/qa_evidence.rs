@@ -176,6 +176,7 @@ fn focused_failed_only_and_ticket_diff_stages_are_not_full() {
         StageSelection::Focused,
         StageSelection::FailedOnly,
         StageSelection::TicketDiff,
+        StageSelection::ChangedFiles,
     ] {
         let mut stages = passed_stages();
         stages[1].selection = selection;
@@ -705,7 +706,11 @@ fn full_stages_confirm_every_pair() {
 
 #[test]
 fn focused_and_failed_only_stages_never_confirm_a_diff_pair() {
-    for selection in [StageSelection::Focused, StageSelection::FailedOnly] {
+    for selection in [
+        StageSelection::Focused,
+        StageSelection::FailedOnly,
+        StageSelection::ChangedFiles,
+    ] {
         let mut stages = diff_stages();
         stages[0].selection = selection;
 

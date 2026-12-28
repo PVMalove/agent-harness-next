@@ -19,6 +19,7 @@ from harness.configuration_schema import value_problems
 from harness.orchestration import contract, verification_plan
 from harness.orchestration.core.constants import (
     VERIFICATION_PLAN_SELECTIONS,
+    VERIFICATION_POLICY_STAGE_KINDS,
     VERIFICATION_STAGE_KINDS,
 )
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
@@ -91,6 +92,9 @@ INVALID_POLICIES: dict[str, object] = {
     ),
     "empty stage_id": _with(stages=[_stage(stage_id="")]),
     "unknown kind": _with(stages=[_stage(kind="docs")]),
+    "mutation kind in ordinary QA": _with(
+        stages=[_stage(), _stage(stage_id="mutation", kind="mutation")]
+    ),
     "kind in another case": _with(stages=[_stage(kind="Pytest")]),
     "empty argv": _with(stages=[_stage(argv=[])]),
     "argv not strings": _with(stages=[_stage(argv=["pytest", 1])]),
@@ -169,8 +173,12 @@ class VerificationPlanPolicyContractTests(unittest.TestCase):
 
         self.assertNotEqual(_policy_problems(policy), [])
 
-    def test_every_kind_of_the_registry_vocabulary_is_a_valid_stage(self) -> None:
-        for kind in VERIFICATION_STAGE_KINDS:
+    def test_the_policy_takes_every_registered_kind_except_mutation(self) -> None:
+        self.assertEqual(
+            set(VERIFICATION_STAGE_KINDS) - set(VERIFICATION_POLICY_STAGE_KINDS),
+            {"mutation"},
+        )
+        for kind in VERIFICATION_POLICY_STAGE_KINDS:
             with self.subTest(kind=kind):
                 stages = [_stage(stage_id="other", kind=kind), _stage()]
                 self.assertEqual(_policy_problems(_with(stages=stages)), [])
@@ -771,6 +779,17 @@ def test_ticket_diff_plan_digest_follows_the_selection(repo: Path) -> None:
         flag_off
     )
     assert verification_plan.plan_problems(first) == []
+
+
+def test_a_recorded_plan_may_hold_a_mutation_stage(repo: Path) -> None:
+    """The mutation-qa phase plans its own stage; only the ordinary QA policy refuses the kind."""
+    base = _base(repo)
+    _write(repo, {"pkg/core.py": "VALUE = 2\n"})
+    _commit(repo, "change core")
+    plan = _plan(repo, base)
+    plan["stages"][0].update(kind="mutation", selection="changed-files")
+
+    assert verification_plan.plan_problems(plan) == []
 
 
 if __name__ == "__main__":

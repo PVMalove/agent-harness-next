@@ -415,10 +415,23 @@ VERIFICATION_PLAN_SELECTIONS = (
     "failed-only",
     "ticket-diff",
     "ticket-impact",
+    "changed-files",
 )
 # The `diff_source.kind` of a first developer's plan over its expected diff (issue #1292).
 EXPECTED_FILES_SOURCE = "expected_files"
-VERIFICATION_STAGE_KINDS = ("lint", "typecheck", "pytest", "clean-room", "custom")
+VERIFICATION_STAGE_KINDS = (
+    "lint",
+    "typecheck",
+    "pytest",
+    "clean-room",
+    "custom",
+    "mutation",
+)
+# The kinds a project may name in `verification_plan_policy`: ordinary QA never runs a mutation
+# stage, only the separate mutation-qa phase does (ADR 0054, section 1).
+VERIFICATION_POLICY_STAGE_KINDS = tuple(
+    kind for kind in VERIFICATION_STAGE_KINDS if kind != "mutation"
+)
 ROLE_TRANSPORTS = {"in-process", "external"}
 ACCESS_MODES = ("inherit", "sandbox", "unsandboxed")
 ACCESS_RESOURCES = ("checkout", "git_common", "shared_storage", "cache")
