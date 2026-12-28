@@ -14,8 +14,9 @@ from harness.repo_map.change_impact import (
     ImpactSet,
     compute_change_impact,
     path_unknown_code,
+    production_paths,
 )
-from harness.repo_map.git_source import read_blobs
+from harness.repo_map.git_source import diff_name_status, read_blobs
 from harness.repo_map.policy import RepoMapPolicy
 from tests._support.git import (
     init_configured_repo,
@@ -569,3 +570,38 @@ def test_an_unresolved_import_of_another_package_keeps_the_impact_known(
     impact = _impact(repo, base)
 
     assert impact.unknown == ()
+
+
+def test_production_paths_keep_only_changed_production_files_with_exclusion_reasons(
+    repo: Path,
+) -> None:
+    _write(repo, {"pkg/old.py": "OLD = 1\n", "pkg/generated_x.py": "G = 1\n"})
+    base = _commit(repo, "files to change later")
+    _write(
+        repo,
+        {
+            "pkg/core.py": "VALUE = 2\n",
+            "pkg/new.py": "NEW = 1\n",
+            "tests/test_core.py": "def test_core():\n    pass\n",
+            "conftest.py": "",
+            "pkg/fixtures/data.py": "DATA = 1\n",
+            "pyproject.toml": "[project]\nname = 'x'\n",
+            "pkg/generated_x.py": "G = 2\n",
+        },
+    )
+    _git(repo, "rm", "-q", "pkg/old.py")
+    candidate = _commit(repo, "mixed change")
+    changed = diff_name_status(repo, base, candidate, 30, detect_renames=True)
+
+    scope = production_paths(changed, exclude_paths=("pkg/generated_*",))
+
+    assert scope.files == ("pkg/core.py", "pkg/new.py")
+    assert scope.excluded == (
+        ("conftest.py", "config"),
+        ("pkg/fixtures/data.py", "fixture"),
+        ("pkg/generated_x.py", "excluded-path"),
+        ("pkg/old.py", "deleted"),
+        ("pyproject.toml", "config"),
+        ("tests/test_core.py", "test"),
+    )
+    assert production_paths(changed, exclude_paths=("pkg/generated_*",)) == scope
