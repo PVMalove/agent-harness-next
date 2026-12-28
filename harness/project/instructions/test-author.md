@@ -202,6 +202,10 @@ The cycle is guidance for the developer, not a new role, state, or ledger record
    and do not bypass the recovery rules of `/implement`. Independent QA, its role, and the ledger do
    not change.
 
+A `mutation-finding` is closed in the separate `mutation-hardening` mode. That mode may strengthen an
+existing test and has its own statuses and its own rule for a Green test. Read
+`.harness/skills/tdd/references/test-author.md` → Close a mutation-finding before the handoff.
+
 The optional `test_runner.build` and `test_runner.database` set up the build and a separate test
 database (see section 2). Test-author does not change artifacts: its `Write` and `Edit` stay in
 `test_paths`. If protection is unavailable, the author is turned off.

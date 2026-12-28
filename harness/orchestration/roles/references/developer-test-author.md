@@ -28,6 +28,26 @@ apply unchanged, with these role rules:
   retry and a guard denial create no new dispatch, add no ledger state and do not bypass the
   playbook's recovery rules.
 
+## Handing off a `mutation-finding`
+
+A carried item with `source = "mutation-finding"` uses the `mutation-hardening` mode of the same
+`tdd` reference, with or without the author. That mode owns the edit rules and the meaning of every
+outcome. This role adds:
+
+- **Handoff.** Pass one finding per call: the item's `hardening_mode` (`strengthen-existing` or
+  `add-missing`), `candidate_tests` and `finding_ref` verbatim, with the violated requirement and the
+  public signatures. Change `strengthen-existing` to `add-missing` only after a `contract_gap` that
+  says the candidates prove another behavior, and state the reason in the report.
+- **Scope.** Every edited test must lie in the brief's allowed scope, and the author edits only inside
+  `test_paths`. A candidate test outside the brief's scope goes through the ordinary blocker path.
+- **Closure.** Map the item in `carried_item_closure` (see `developer-carried-items.md`):
+  - After `killed_mutant`, name the commits with the test.
+  - Without mutant evidence, also name the commits, and state in `output` that the kill is not proven
+    on the mutant. Never report `killed_mutant` without that runner answer.
+  - For a mutant that no requirement distinguishes from the candidate, use `not_closed` with the
+    equivalence rationale for the human.
+  - When `mutant_survived` exhausts the attempt limit, follow the attempt limit above.
+
 ## Executor
 
 Inherit runtime/model/effort from the approved developer brief; project settings never override it.

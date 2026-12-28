@@ -109,3 +109,31 @@ def test_sut_draws_the_winner_chosen_by_the_random_source():
 The random source is a boundary dependency injected through the constructor. The fixed choice
 makes the expected winner a literal, so the test neither depends on unseeded randomness nor
 reimplements the selection.
+
+## An existing test strengthened against a surviving mutant
+
+The requirement says that an order of 100.00 or more ships free. A mutant that replaces `>=` with
+`>` survived, and `candidate_tests` names this test:
+
+```python
+@pytest.mark.parametrize(
+    ("total", "expected_fee"),
+    [
+        (Money("99.99"), Money("5.00")),
+        (Money("100.00"), Money("0.00")),  # added: the boundary that the requirement names
+        (Money("150.00"), Money("0.00")),
+    ],
+)
+def test_sut_ships_large_orders_for_free(total, expected_fee):
+    sut = ShippingPolicy()
+
+    result = sut.fee_for(total)
+
+    assert result == expected_fee
+```
+
+With `hardening_mode = "strengthen-existing"` the missing boundary becomes one more case of the test
+that already proves this behavior; the old cases stay. The expected fee comes from the requirement,
+not from the mutant. A separate `test_sut_kills_the_comparison_mutant` would duplicate the behavior.
+With `add-missing`, for example for a refund branch that no test runs, write a new test for that
+behavior instead.
