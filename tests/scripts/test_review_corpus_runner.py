@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from benchmarks.review_benchmark import cli
+from benchmarks.review_benchmark.adjudications import parse_adjudications
 from benchmarks.review_benchmark.checkout import create_checkout
 from benchmarks.review_benchmark.corpus import Case, Corpus, case_sha256, load_corpus
 from benchmarks.review_benchmark.programs import (
@@ -25,8 +26,10 @@ from benchmarks.review_benchmark.programs import (
     Execution,
     ProgramRunner,
     Toolchains,
+    detect_toolchains,
 )
 from benchmarks.review_benchmark.record import Agent, Finding, Usage, parse_run
+from benchmarks.review_benchmark.report import parse_report
 from benchmarks.review_benchmark.reviewer import (
     AgentCommand,
     CommandReviewer,
@@ -38,6 +41,7 @@ from benchmarks.review_benchmark.sandbox import (
     AgentMounts,
     GuardedReproSandbox,
     SandboxUnavailable,
+    bwrap_repro_sandbox,
 )
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the blind runner is Linux only")
@@ -180,15 +184,16 @@ pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text(json.dumps(answer))
 """
 
 
-def write_config(directory: Path, script: str, *, timeout: int = 20) -> Path:
+def write_config(
+    directory: Path, script: str, *, timeout: int = 20, model: str = "model-a"
+) -> Path:
     directory.mkdir(exist_ok=True)
-    (directory / "agent.py").write_text(script, encoding="utf-8")
     (directory / "prompt.md").write_text("Review the code.\n", encoding="utf-8")
     config = {
         "label": "baseline",
-        "model": "model-a",
+        "model": model,
         "runtime": "script",
-        "command": [sys.executable, str(directory / "agent.py")],
+        "command": [os.path.realpath(sys.executable), "-c", script],
         "tools": ["read"],
         "instruction_paths": ["prompt.md"],
         "writable_paths": [],
@@ -277,19 +282,38 @@ def without_bwrap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return reports / "reports" / "review-benchmark"
 
 
-def test_a_blind_run_of_an_external_holdout(
-    tmp_path: Path, holdout: Path, without_bwrap: Path
-) -> None:
+# Refuses to work when the checkout says more than it should, then calls every finding wrong.
+ADJUDICATOR = """\
+import json, os, pathlib, re
+root = pathlib.Path(os.environ["REVIEW_CHECKOUT"])
+text = "".join(path.read_text() for path in root.iterdir())
+assert not re.search("faulty|baseline|model-a|holdout|network|timeout", text)
+findings = json.loads((root / "FINDINGS.json").read_text())["findings"]
+verdicts = [{"finding_id": item["finding_id"], "verdict": "confirmed-FP", "rationale": "wrong"}
+            for item in findings]
+pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text(json.dumps({"verdicts": verdicts}))
+"""
+
+
+def shorten_the_oracle(holdout: Path) -> None:
+    """One second for a repro: the hung one must not slow the test down."""
     corpus = holdout / "holdout" / "py-001" / "case.json"
     corpus.write_text(
         corpus.read_text(encoding="utf-8").replace('"timeout_seconds": 30', '"timeout_seconds": 1'),
         encoding="utf-8",
     )
     reseal(holdout)
-    config = write_config(tmp_path / "agent", REVIEWER)
 
-    arguments = ["--reviewer-config", str(config), "--holdout-dir", str(holdout), "--repeats", "3"]
-    assert cli.main(["run", *arguments]) == 0
+
+def test_a_blind_run_of_an_external_holdout(
+    tmp_path: Path, holdout: Path, without_bwrap: Path
+) -> None:
+    shorten_the_oracle(holdout)
+    config = write_config(tmp_path / "agent", REVIEWER)
+    judge = write_config(tmp_path / "judge", ADJUDICATOR, model="model-b")
+
+    arguments = ["--reviewer-config", str(config), "--adjudicator-config", str(judge)]
+    assert cli.main(["run", *arguments, "--holdout-dir", str(holdout), "--repeats", "3"]) == 0
 
     (directory,) = without_bwrap.iterdir()
     record = parse_run((directory / "run.json").read_text(encoding="utf-8"))
@@ -309,6 +333,63 @@ def test_a_blind_run_of_an_external_holdout(
         ("correct", "calls home", "faulty", "network"),
         ("correct", "calls home", "correct", "network"),
     }
+    report = parse_report((directory / "report.json").read_text(encoding="utf-8"))
+    assert report["incomplete_runs"] == 0
+    metrics, layers = report["metrics"], report["layers"]
+    assert isinstance(metrics, dict) and isinstance(layers, dict)
+    assert (metrics["recall"]["median"], metrics["recall"]["min"]) == (1.0, 1.0)
+    # The hung and the unsafe repro wait for a human; the machine does not call them false.
+    assert layers["repro"]["repro-timeout"] == layers["repro"]["repro-network"] == 3
+    assert layers["advisory"]["confirmed-FP"] == 6
+    adjudication = report["adjudication"]
+    assert isinstance(adjudication, dict)
+    assert (adjudication["status"], len(adjudication["open"])) == ("pending", 6)
+    decisions = parse_adjudications(
+        (directory / "adjudications.json").read_text(encoding="utf-8")
+    )
+    assert (decisions.run_id, decisions.decisions) == (record.run_id, ())
+
+
+def test_the_adjudicator_must_use_another_model(
+    tmp_path: Path, without_bwrap: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = str(write_config(tmp_path / "agent", REVIEWER))
+    judge = str(write_config(tmp_path / "judge", ADJUDICATOR, model="Model-A"))
+
+    arguments = ["--reviewer-config", config, "--adjudicator-config", judge]
+    assert cli.main(["run", *arguments, "--language", "python"]) == 2
+    assert "same model" in capsys.readouterr().err
+
+
+def test_real_bubblewrap_run_hides_both_corpora(
+    tmp_path: Path, holdout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    try:
+        bwrap_repro_sandbox(detect_toolchains())
+    except SandboxUnavailable as problem:
+        if os.environ.get("HARNESS_REQUIRE_TEST_SANDBOX") == "1":
+            pytest.fail(f"HARNESS_REQUIRE_TEST_SANDBOX=1, but {problem.message}")
+        pytest.skip(f"real bubblewrap is unavailable: {problem.message}")
+    reports = tmp_path / "reports"
+
+    def storage(_: Path, *parts: str) -> Path:
+        return reports.joinpath(*parts)
+
+    monkeypatch.setattr(cli, "storage_path", storage)
+    monkeypatch.setattr(cli, "repository_roots", lambda: (ROOT / "benchmarks",))
+    shorten_the_oracle(holdout)
+    secret = [str(PUBLIC_CORPUS / "manifest.v1.json"), str(holdout / "manifest.v1.json")]
+    look = f"import os\nassert not any(map(os.path.exists, {secret!r}))\n"
+    config = write_config(tmp_path / "agent", look + REVIEWER)
+
+    assert cli.main(["run", "--reviewer-config", str(config), "--holdout-dir", str(holdout)]) == 0
+
+    (directory,) = (reports / "reports" / "review-benchmark").iterdir()
+    report = parse_report((directory / "report.json").read_text(encoding="utf-8"))
+    assert report["incomplete_details"] == []
+    findings = report["findings"]
+    assert isinstance(findings, dict)
+    assert (findings["confirmed_tp"], findings["disputed"]) == (3, 6)
 
 
 def reseal(root: Path) -> None:

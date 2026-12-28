@@ -8,6 +8,8 @@ every Linux host. The tests that need real bubblewrap skip with the reason, or f
 
 from __future__ import annotations
 
+import ast
+import json
 import os
 import sys
 from dataclasses import replace
@@ -32,6 +34,9 @@ from benchmarks.review_benchmark.sandbox import (
     bwrap_repro_sandbox,
     repro_argv,
 )
+from harness.gate_runner import stage_evidence
+from harness.package_snapshot import CAPABILITIES_FILE, package_files
+from scripts.build_release import ARCHIVE_ROOTS
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="the repro sandbox exists only on Linux"
@@ -224,3 +229,49 @@ def test_real_bubblewrap_hides_the_repository_from_the_reviewer(tmp_path: Path) 
         assert bwrap_agent([ROOT, PUBLIC_CORPUS]) is not None
     except SandboxUnavailable as problem:
         real_bwrap_or_skip(problem)
+
+
+def test_the_stage_evidence_parser_refuses_a_benchmark_report() -> None:
+    report = json.dumps({"schema": "review-benchmark-report.v1", "run_id": "run-1"})
+
+    with pytest.raises(stage_evidence.StageEvidenceError):
+        stage_evidence.parse(report)
+
+
+def test_the_gates_and_the_publisher_do_not_know_the_benchmark() -> None:
+    sources = [
+        *(ROOT / "harness" / "orchestration").rglob("*.py"),
+        *(ROOT / "harness" / "gate_runner").rglob("*.py"),
+        *(ROOT / "native" / "harness-runtime" / "crates").rglob("*.rs"),
+    ]
+
+    assert len(sources) > 100
+    assert [
+        path.name
+        for path in sources
+        if "review-benchmark" in (text := path.read_text(encoding="utf-8"))
+        or "review_benchmark" in text
+    ] == []
+
+
+def test_the_benchmark_imports_only_the_shared_harness_modules() -> None:
+    imported = set()
+    for path in (ROOT / "benchmarks" / "review_benchmark").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                imported.add(node.module)
+            elif isinstance(node, ast.Import):
+                imported |= {alias.name for alias in node.names}
+
+    assert {name for name in imported if name.split(".")[0] not in sys.stdlib_module_names} == {
+        "harness.errors",
+        "harness.storage",
+        "harness.health.isolated_runner",
+    }
+
+
+def test_the_corpus_is_never_delivered_to_a_target_project() -> None:
+    assert not any(root.startswith("benchmarks") for root in ARCHIVE_ROOTS)
+    for capability in json.loads(CAPABILITIES_FILE.read_text(encoding="utf-8")):
+        delivered = package_files([capability])
+        assert not [name for name in delivered if "review-corpus" in name or "benchmark" in name]

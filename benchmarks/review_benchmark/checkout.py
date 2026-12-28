@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 from .corpus import Case
@@ -17,14 +18,7 @@ _REPRO = {
     "csharp": "C# file with an entry point. It is compiled together with the files of this\n"
     "directory and can call `Invariant.Violated`",
 }
-_TASK = """\
-# Task
-
-{task}
-# Invariants
-
-{invariants}
-
+_REVIEW = """\
 # Review
 
 Check whether the code in this directory keeps every invariant. Report only a real violation; the
@@ -44,26 +38,39 @@ and with a time limit of {timeout} seconds.
 """
 
 
-def brief_text(case: Case) -> str:
-    """The text of BRIEF.md: the same for both versions."""
+def review_instructions(case: Case) -> str:
+    """What the reviewer must do and how it answers."""
+    return _REVIEW.format(repro=_REPRO[case.language], timeout=case.timeout_seconds)
+
+
+def create_checkout(
+    case: Case,
+    version: str,
+    destination: Path,
+    *,
+    instructions: str | None = None,
+    extra: Mapping[str, bytes] | None = None,
+) -> None:
+    """Fill the empty directory `destination` with the blind checkout of one version.
+
+    BRIEF.md is the same for both versions; `instructions` replaces its part for the reviewer.
+    """
     invariants = "\n".join(f"- `{name}`: {statement}" for name, statement in case.invariants)
-    return _TASK.format(
-        task=case.brief,
-        invariants=invariants,
-        repro=_REPRO[case.language],
-        timeout=case.timeout_seconds,
+    brief = "\n".join(
+        (
+            f"# Task\n\n{case.brief}",
+            f"# Invariants\n\n{invariants}\n",
+            review_instructions(case) if instructions is None else instructions,
+        )
     )
-
-
-def create_checkout(case: Case, version: str, destination: Path) -> None:
-    """Fill the empty directory `destination` with the blind checkout of one version."""
     helper = HELPERS[case.language]
     write_files(
         destination,
         {
             **case.version_files(version),
             helper: (SUPPORT / helper).read_bytes(),
-            BRIEF_NAME: brief_text(case).encode("utf-8"),
+            BRIEF_NAME: brief.encode("utf-8"),
+            **(extra or {}),
         },
     )
     for path in (*destination.rglob("*"), destination):
