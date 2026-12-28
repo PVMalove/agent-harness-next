@@ -1,0 +1,364 @@
+"""Слепой runner Review benchmark (benchmarks/review_benchmark, ADR 0055, issue #1632).
+
+Прогон проверяется с подменными `Reviewer` и `ReproSandbox`, а сквозной сценарий CLI — с настоящими
+процессами ревьюера и repro, но без bubblewrap: внутри песочницы агента он не запускается.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from benchmarks.review_benchmark import cli
+from benchmarks.review_benchmark.checkout import create_checkout
+from benchmarks.review_benchmark.corpus import Case, Corpus, case_sha256, load_corpus
+from benchmarks.review_benchmark.programs import (
+    Direct,
+    Execution,
+    ProgramRunner,
+    Toolchains,
+)
+from benchmarks.review_benchmark.record import Agent, Finding, Usage, parse_run
+from benchmarks.review_benchmark.reviewer import (
+    AgentCommand,
+    CommandReviewer,
+    Review,
+    load_config,
+)
+from benchmarks.review_benchmark.runner import PlanError, RunPlan, execute_run
+from benchmarks.review_benchmark.sandbox import (
+    AgentMounts,
+    GuardedReproSandbox,
+    SandboxUnavailable,
+)
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the blind runner is Linux only")
+
+ROOT = Path(__file__).resolve().parents[2]
+PUBLIC_CORPUS = ROOT / "benchmarks" / "review-corpus"
+AGENT = Agent("baseline", "model-a", "cli", (), (), {"timeout_seconds": 20})
+
+
+def public_corpus(*case_ids: str) -> Corpus:
+    corpus, _ = load_corpus(PUBLIC_CORPUS)
+    assert corpus is not None
+    cases = tuple(case for case in corpus.cases if case.case_id in case_ids)
+    return Corpus(corpus.root, corpus.version, corpus.split, corpus.manifest_sha256, cases)
+
+
+def tree(directory: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("case_id", ["py-001", "cs-003"])
+def test_a_checkout_does_not_say_which_version_it_is(tmp_path: Path, case_id: str) -> None:
+    (case,) = public_corpus(case_id).cases
+    trees = {}
+    times = set()
+    for index, version in enumerate(("faulty", "correct")):
+        destination = tmp_path / str(index)
+        destination.mkdir()
+        create_checkout(case, version, destination)
+        trees[version] = tree(destination)
+        times |= {path.stat().st_mtime for path in (destination, *destination.rglob("*"))}
+
+    helper = "invariant.py" if case.language == "python" else "Invariant.cs"
+    names = {"BRIEF.md", helper, case.label.file}
+    assert set(trees["faulty"]) == set(trees["correct"]) == names
+    assert trees["faulty"]["BRIEF.md"] == trees["correct"]["BRIEF.md"]
+    assert trees["faulty"][case.label.file] != trees["correct"][case.label.file]
+    assert len(times) == 1
+    text = b"\n".join(trees["faulty"].values()).decode()
+    assert re.search(r"\b(faulty|correct|oracle|label|calibration|holdout)\b", text, re.I) is None
+    assert case.case_id not in text
+    assert all(invariant_id in text for invariant_id, _ in case.invariants)
+
+
+@dataclass
+class ScriptedReviewer:
+    """Reports the labelled defect of py-001 whenever the code has it; remembers each checkout."""
+
+    checkouts: list[Path] = field(default_factory=list)
+
+    def review(self, checkout: Path) -> Review:
+        self.checkouts.append(checkout)
+        assert not (checkout / "note").exists()
+        (checkout / "note").write_text("left by an earlier session", encoding="utf-8")
+        if len(self.checkouts) == 1:
+            return Review((), Usage(), "timeout", 5)
+        code = (checkout / "pagination.py").read_text(encoding="utf-8")
+        found = "total_items // page_size + 1" in code
+        finding = Finding("pagination.py", "page_count", 12, 12, "page-count-minimal", "s", "r")
+        return Review((finding,) if found else (), Usage(10, 0.5), None, 5)
+
+
+@dataclass
+class ScriptedSandbox:
+    """Remembers the versions a repro was run against."""
+
+    runs: list[tuple[str, str]] = field(default_factory=list)
+
+    def run(self, case: Case, version: str, source: str) -> Execution:
+        self.runs.append((version, source))
+        return Execution("violated", "page-count-minimal") if version == "faulty" else Execution("holds")
+
+
+def test_every_repeat_is_a_session_of_its_own() -> None:
+    reviewer, sandbox = ScriptedReviewer(), ScriptedSandbox()
+
+    record = execute_run(RunPlan(public_corpus("py-001"), 3, 7), AGENT, reviewer, sandbox)
+
+    assert len(set(reviewer.checkouts)) == 6
+    assert sorted((item.version, item.repeat) for item in record.sessions) == [
+        (version, repeat) for version in ("correct", "faulty") for repeat in (1, 2, 3)
+    ]
+    assert [item.reason for item in record.sessions].count("timeout") == 1
+    findings = [item for session in record.sessions for item in session.findings]
+    assert len(sandbox.runs) == 2 * len(findings)
+    assert {version for version, _ in sandbox.runs} == {"faulty", "correct"}
+    assert len({item.finding_id for item in findings}) == len(findings)
+    assert parse_run(record.text()) == record
+
+
+def test_the_order_of_the_sessions_follows_the_seed() -> None:
+    def order(seed: int) -> list[tuple[str, str, int]]:
+        plan = RunPlan(public_corpus("py-001"), 5, seed)
+        record = execute_run(plan, AGENT, ScriptedReviewer(), ScriptedSandbox())
+        return [(item.case_id, item.version, item.repeat) for item in record.sessions]
+
+    assert order(1) == order(1) != order(2)
+
+
+def test_fewer_than_three_repeats_are_refused() -> None:
+    with pytest.raises(PlanError, match="2 repeats"):
+        RunPlan(public_corpus("py-001"), 2, 0)
+
+
+@dataclass(frozen=True)
+class DirectAgent:
+    """Starts the reviewer command without bubblewrap."""
+
+    def inner(self, mounts: AgentMounts) -> tuple[str, str, str]:
+        return str(mounts.checkout), str(mounts.output), str(mounts.instructions)
+
+    def argv(self, mounts: AgentMounts, writable: Sequence[Path], status_fd: int) -> list[str]:
+        return []
+
+
+# Finds the defect by the text of the code; its repros separate the versions, hang or use a socket.
+REVIEWER = """\
+import json, os, pathlib
+code = pathlib.Path(os.environ["REVIEW_CHECKOUT"], "pagination.py").read_text()
+def finding(summary, repro):
+    return {"file": "./pagination.py", "symbol": "page_count", "line_start": 12, "line_end": 12,
+            "invariant_id": "page-count-minimal", "summary": summary, "repro": repro}
+good = '''
+from invariant import violated
+from pagination import page_count
+if page_count(20, 10) != 2:
+    violated("page-count-minimal", "20 items need 2 pages")
+'''
+found = [finding("defect", good)] if "// page_size + 1" in code else [
+    {**finding("hangs", "import time; time.sleep(60)"), "symbol": "page_items"},
+    {**finding("calls home", "import socket; socket.create_connection(('127.0.0.1', 9))"),
+     "line_start": 1, "line_end": 1},
+]
+answer = {"findings": found, "usage": {"tokens": 100, "cost_usd": 0.25}}
+pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text(json.dumps(answer))
+"""
+
+
+def write_config(directory: Path, script: str, *, timeout: int = 20) -> Path:
+    directory.mkdir(exist_ok=True)
+    (directory / "agent.py").write_text(script, encoding="utf-8")
+    (directory / "prompt.md").write_text("Review the code.\n", encoding="utf-8")
+    config = {
+        "label": "baseline",
+        "model": "model-a",
+        "runtime": "script",
+        "command": [sys.executable, str(directory / "agent.py")],
+        "tools": ["read"],
+        "instruction_paths": ["prompt.md"],
+        "writable_paths": [],
+        "masked_paths": [],
+        "budget": {"timeout_seconds": timeout},
+    }
+    path = directory / "config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("script", "reason"),
+    [
+        ("import time; time.sleep(60)", "timeout"),
+        ("raise SystemExit(4)", "command-failed"),
+        ("pass", "answer-missing"),
+        ("import os; open(os.environ['REVIEW_FINDINGS_PATH'], 'w').write('{')", "answer-invalid"),
+        (
+            "import os; open(os.environ['REVIEW_FINDINGS_PATH'], 'w').write('{\"findings\": 1}')",
+            "answer-invalid",
+        ),
+        (
+            "import os; os.symlink('/etc/hostname', os.environ['REVIEW_FINDINGS_PATH'])",
+            "answer-invalid",
+        ),
+    ],
+)
+def test_a_failed_reviewer_leaves_an_incomplete_session(
+    tmp_path: Path, script: str, reason: str
+) -> None:
+    config = load_config(write_config(tmp_path / "agent", script, timeout=2))
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    review = CommandReviewer(AgentCommand(config, DirectAgent())).review(checkout)
+
+    assert (review.reason, review.findings) == (reason, ())
+
+
+def test_the_reviewer_gets_copies_of_its_instructions(tmp_path: Path) -> None:
+    script = (
+        "import json, os, pathlib\n"
+        "text = pathlib.Path(os.environ['REVIEW_INSTRUCTIONS_DIR'], '1-prompt.md').read_text()\n"
+        "assert text == 'Review the code.\\n'\n"
+        "pathlib.Path(os.environ['REVIEW_FINDINGS_PATH']).write_text("
+        "json.dumps({'findings': [], 'usage': None}))\n"
+    )
+    config = load_config(write_config(tmp_path / "agent", script))
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    review = CommandReviewer(AgentCommand(config, DirectAgent())).review(checkout)
+
+    assert review.reason is None
+    assert [path for path, _ in config.agent.instructions] == ["prompt.md"]
+
+
+@pytest.fixture
+def holdout(tmp_path: Path) -> Path:
+    """An external holdout corpus with one Python case."""
+    root = tmp_path / "private-holdout"
+    shutil.copytree(PUBLIC_CORPUS / "calibration" / "py-001", root / "holdout" / "py-001")
+    manifest = json.loads((PUBLIC_CORPUS / "manifest.v1.json").read_text(encoding="utf-8"))
+    entry = next(item for item in manifest["cases"] if item["case_id"] == "py-001")
+    manifest.update(split="holdout", cases=[{**entry, "path": "holdout/py-001"}])
+    (root / "manifest.v1.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def without_bwrap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """The CLI with real processes but no bubblewrap; returns the directory of the reports."""
+    toolchains = Toolchains(os.path.realpath(sys.executable), None)
+    sandbox = GuardedReproSandbox(ProgramRunner(toolchains, Direct(), guarded=True))
+    reports = tmp_path / "reports"
+
+    def storage(_: Path, *parts: str) -> Path:
+        return reports.joinpath(*parts)
+
+    monkeypatch.setattr(cli, "bwrap_repro_sandbox", lambda _: sandbox)
+    monkeypatch.setattr(cli, "bwrap_agent", lambda _: DirectAgent())
+    monkeypatch.setattr(cli, "storage_path", storage)
+    # pytest keeps tmp_path below the repository, where a real holdout is refused.
+    monkeypatch.setattr(cli, "repository_roots", lambda: (ROOT / "benchmarks",))
+    return reports / "reports" / "review-benchmark"
+
+
+def test_a_blind_run_of_an_external_holdout(
+    tmp_path: Path, holdout: Path, without_bwrap: Path
+) -> None:
+    corpus = holdout / "holdout" / "py-001" / "case.json"
+    corpus.write_text(
+        corpus.read_text(encoding="utf-8").replace('"timeout_seconds": 30', '"timeout_seconds": 1'),
+        encoding="utf-8",
+    )
+    reseal(holdout)
+    config = write_config(tmp_path / "agent", REVIEWER)
+
+    arguments = ["--reviewer-config", str(config), "--holdout-dir", str(holdout), "--repeats", "3"]
+    assert cli.main(["run", *arguments]) == 0
+
+    (directory,) = without_bwrap.iterdir()
+    record = parse_run((directory / "run.json").read_text(encoding="utf-8"))
+    assert (record.split, record.repeats, len(record.sessions)) == ("holdout", 3, 6)
+    assert all(session.completed for session in record.sessions)
+    outcomes = {
+        (session.version, item.finding.summary, version, result.outcome)
+        for session in record.sessions
+        for item in session.findings
+        for version, result in (item.repro_results or {}).items()
+    }
+    assert outcomes == {
+        ("faulty", "defect", "faulty", "violated"),
+        ("faulty", "defect", "correct", "holds"),
+        ("correct", "hangs", "faulty", "timeout"),
+        ("correct", "hangs", "correct", "timeout"),
+        ("correct", "calls home", "faulty", "network"),
+        ("correct", "calls home", "correct", "network"),
+    }
+
+
+def reseal(root: Path) -> None:
+    """Recompute the hash of the only case after an edit."""
+    path = root / "manifest.v1.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["cases"][0]["sha256"] = case_sha256(root / "holdout" / "py-001")
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_a_run_refuses_a_defective_holdout(
+    tmp_path: Path, holdout: Path, without_bwrap: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (holdout / "holdout" / "py-001" / "brief.md").write_text("Changed.\n", encoding="utf-8")
+    config = write_config(tmp_path / "agent", REVIEWER)
+
+    assert cli.main(["run", "--reviewer-config", str(config), "--holdout-dir", str(holdout)]) == 1
+    assert "case-hash-mismatch" in capsys.readouterr().out
+    assert not without_bwrap.exists()
+
+
+def unavailable(_: object) -> None:
+    raise SandboxUnavailable("no bubblewrap", remedy="install it")
+
+
+def no_sdk() -> Toolchains:
+    return Toolchains(sys.executable, None)
+
+
+@pytest.mark.parametrize(
+    ("name", "replacement", "arguments", "message"),
+    [
+        ("bwrap_agent", unavailable, ["--language", "python"], "sandbox-unavailable"),
+        ("bwrap_repro_sandbox", unavailable, ["--language", "python"], "sandbox-unavailable"),
+        ("detect_toolchains", no_sdk, [], "dotnet-sdk-missing"),
+    ],
+)
+def test_a_run_never_starts_without_its_environment(
+    tmp_path: Path,
+    without_bwrap: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    replacement: Callable[[object], object] | Callable[[], object],
+    arguments: list[str],
+    message: str,
+) -> None:
+    monkeypatch.setattr(cli, name, replacement)
+    config = write_config(tmp_path / "agent", REVIEWER)
+
+    assert cli.main(["run", "--reviewer-config", str(config), *arguments]) == 3
+    assert message in capsys.readouterr().out
+    assert not without_bwrap.exists()
