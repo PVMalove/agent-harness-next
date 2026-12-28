@@ -119,6 +119,12 @@ def test_a_valid_case_is_verified_by_running_both_versions(corpus: CorpusFixture
     assert report.exit_code == 0
 
 
+def test_a_directory_without_files_is_not_a_case(corpus: CorpusFixture) -> None:
+    (corpus.root / "calibration" / ".tool" / "state").mkdir(parents=True)
+
+    assert validate_corpus(corpus.root, PYTHON_ONLY).exit_code == 0
+
+
 def set_wrong_pattern(corpus: CorpusFixture) -> None:
     corpus.document["oracle"] = {
         "expected_failure_pattern": "another failure",
@@ -203,6 +209,7 @@ def add_reserved_file(corpus: CorpusFixture) -> None:
 
 def add_unlisted_case(corpus: CorpusFixture) -> None:
     (corpus.root / "calibration" / "py-002").mkdir()
+    (corpus.root / "calibration" / "py-002" / "case.json").write_text("{}", encoding="utf-8")
 
 
 @pytest.mark.parametrize(

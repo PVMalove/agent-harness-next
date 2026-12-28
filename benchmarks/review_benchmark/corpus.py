@@ -341,7 +341,12 @@ def load_corpus(
         if case is not None and not found:
             cases.append(case)
     directory = root / split
-    present = {path.name for path in directory.iterdir()} if directory.is_dir() else set()
+    # Git does not keep a directory without files, so such a leftover of a tool is not a case.
+    present = {
+        path.relative_to(directory).parts[0]
+        for path in directory.rglob("*")
+        if path.is_symlink() or not path.is_dir()
+    }
     problems += [
         Diagnostic("case-unlisted", "is not in the manifest", name)
         for name in sorted(present - seen)
