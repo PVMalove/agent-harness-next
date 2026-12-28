@@ -1,7 +1,7 @@
 """`run_mutation`: the one public entry of the mutation core (ADR 0054).
 
-Order: production scope → adapter discovery → sampling → execution → scoring → comparison
-fingerprint → `mutation-report.v1`. Mutants only come from changed production files.
+Order: production scope → adapter discovery → sampling → execution → waivers → scoring →
+comparison fingerprint → `mutation-report.v1`. Mutants only come from changed production files.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from .planner import CategoryCounter, SamplingPlan, plan_mutants
 from .registry import ExecutionLimits, ExecutionResult, MutationAdapter
 from .report import MutantRecord, MutationReport, parse, render
 from .scoring import score_outcomes
+from .waivers import apply_waivers, load_waivers
 
 EXCLUDED_UNSUPPORTED = "unsupported-language"
 
@@ -114,6 +115,7 @@ def run_mutation(
             remedy="set mutation mode to advisory or blocking, or run a local diagnostic run",
         )
     files, excluded = _scope(changed, policy, adapter)
+    waivers = load_waivers(workspace / policy.waivers_path)
     identity = adapter.identity()
     environment = environment_fingerprint or default_environment_fingerprint(
         identity, image_digest
@@ -125,7 +127,13 @@ def run_mutation(
         if plan.selected
         else ExecutionResult((), ())
     )
-    records, counters = _executed(plan, execution)
+    executed, counters = _executed(plan, execution)
+    waived = apply_waivers(
+        executed,
+        waivers,
+        lambda path, symbol: adapter.symbol_body_sha256(workspace, path, symbol),
+    )
+    records = waived.records
     score = score_outcomes((item.outcome for item in records), policy.min_score)
     production = [
         (path, hashlib.sha256((workspace / path).read_bytes()).hexdigest()) for path in files
@@ -160,8 +168,8 @@ def run_mutation(
             [item.fingerprint for item in plan.selected],
             environment,
         ),
-        waivers_applied=(),
-        waivers_stale=(),
+        waivers_applied=waived.applied,
+        waivers_stale=waived.stale,
     )
     text = render(report.to_json())
     return MutationRun(text, parse(text), cache_hit=False)

@@ -38,6 +38,7 @@ from .registry import (
 )
 from .report import MutationReport, MutationReportError, parse, render
 from .scoring import Score, score_outcomes
+from .waivers import Waiver, WaiverOutcome, apply_waivers, load_waivers
 
 __all__ = [
     "CATEGORIES",
@@ -59,11 +60,15 @@ __all__ = [
     "MutationRun",
     "SamplingPlan",
     "Score",
+    "Waiver",
+    "WaiverOutcome",
     "adapter_for",
+    "apply_waivers",
     "canonical_json",
     "comparison_fingerprint",
     "default_environment_fingerprint",
     "ensure_comparable",
+    "load_waivers",
     "mutant_fingerprint",
     "parse",
     "plan_mutants",
