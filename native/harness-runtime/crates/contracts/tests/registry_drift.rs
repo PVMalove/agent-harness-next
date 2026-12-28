@@ -5,22 +5,24 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use contracts::{
-    ErrorCode, ExecutionState, FailureDomain, OperationState, QaEvidenceVerdict,
-    QaEvidenceViolation,
+    ErrorCode, ExecutionState, FailureDomain, MutationHardeningMode, MutationOutcome,
+    OperationState, QaEvidenceVerdict, QaEvidenceViolation,
 };
 use serde_json::Value;
 
 /// Registry fields whose vocabulary the Rust `contracts` crate owns (ADR 0021 section 3).
-const RUST_OWNED_FIELDS: [&str; 6] = [
+const RUST_OWNED_FIELDS: [&str; 8] = [
     "runtime.error_code",
     "runtime.failure_domain",
     "runtime.operation_state",
     "runtime.execution_state",
     "qa_evidence.verdict",
     "qa_evidence.violation",
+    "mutation.outcome",
+    "mutation.hardening_mode",
 ];
 /// Namespaces in which every registry field must be one of `RUST_OWNED_FIELDS`.
-const RUST_OWNED_PREFIXES: [&str; 2] = ["runtime.", "qa_evidence."];
+const RUST_OWNED_PREFIXES: [&str; 3] = ["runtime.", "qa_evidence.", "mutation."];
 /// Vocabularies of the superseded Python runtime store (ADR 0026 section 1); never registered.
 const SUPERSEDED_FIELDS: [&str; 5] = [
     "runtime.state",
@@ -138,6 +140,28 @@ fn qa_evidence_violations_match_the_registry() {
 }
 
 #[test]
+fn mutation_outcomes_match_the_registry() {
+    let rust = rust_values(
+        MutationOutcome::ALL
+            .into_iter()
+            .map(MutationOutcome::as_str),
+    );
+
+    assert_eq!(rust, registry_values("mutation.outcome"));
+}
+
+#[test]
+fn mutation_hardening_modes_match_the_registry() {
+    let rust = rust_values(
+        MutationHardeningMode::ALL
+            .into_iter()
+            .map(MutationHardeningMode::as_str),
+    );
+
+    assert_eq!(rust, registry_values("mutation.hardening_mode"));
+}
+
+#[test]
 fn json_spelling_equals_the_machine_value() {
     for state in OperationState::ALL {
         let json = serde_json::to_string(&state).expect("a state serializes");
@@ -162,5 +186,13 @@ fn json_spelling_equals_the_machine_value() {
     for violation in QaEvidenceViolation::ALL {
         let json = serde_json::to_string(&violation).expect("a violation serializes");
         assert_eq!(json, format!("\"{}\"", violation.as_str()));
+    }
+    for outcome in MutationOutcome::ALL {
+        let json = serde_json::to_string(&outcome).expect("an outcome serializes");
+        assert_eq!(json, format!("\"{}\"", outcome.as_str()));
+    }
+    for mode in MutationHardeningMode::ALL {
+        let json = serde_json::to_string(&mode).expect("a mode serializes");
+        assert_eq!(json, format!("\"{}\"", mode.as_str()));
     }
 }

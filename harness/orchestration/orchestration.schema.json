@@ -109,6 +109,7 @@
               "developer",
               "diagnostician",
               "messaging-integration",
+              "mutation-qa",
               "qa",
               "rebaser",
               "verification"
@@ -129,6 +130,84 @@
           },
           "additionalProperties": {
             "$ref": "#/definitions/accessComponent"
+          }
+        }
+      }
+    },
+    "operations": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Параметры исполнения отдельных операций coordinator. Отличается от access_policy.operations: там только доступ операций qa, git и publish.",
+      "properties": {
+        "mutation_qa": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Контейнер и лимиты фазы mutation-qa (ADR 0054). Политика самой фазы задаётся в quality_metrics.mutation файла project.json. Сейчас значения только проверяются: раннер фазы появится отдельно.",
+          "properties": {
+            "worker_image": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$",
+              "description": "Тег образа с инструментами мутационного анализа, например 'harness-mutation:local'. Харнесс образ не собирает и не скачивает."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Ограничения ресурсов контейнера; без поля ограничения нет.",
+              "properties": {
+                "cpus": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Число процессоров, больше 0; допускается дробное."
+                },
+                "memory_mb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Память в мегабайтах, целое число >= 1."
+                }
+              }
+            },
+            "offline": {
+              "type": "boolean",
+              "const": true,
+              "default": true,
+              "description": "Фаза всегда выполняется без сети, поэтому допустимо только true."
+            },
+            "caches": {
+              "type": "array",
+              "default": [],
+              "description": "Кэши хоста, которые нужны инструменту без сети, например NuGet.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "access"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "#/definitions/accessComponent/properties/filesystem/items/properties/path"
+                  },
+                  "access": {
+                    "$ref": "#/definitions/accessComponent/properties/filesystem/items/properties/access"
+                  },
+                  "variable": {
+                    "$ref": "#/definitions/accessComponent/properties/filesystem/items/properties/variable"
+                  }
+                }
+              }
+            },
+            "lease_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1800,
+              "description": "Срок lease фазы в секундах (целое число >= 1, по умолчанию 1800)."
+            },
+            "max_infrastructure_retries": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 2,
+              "description": "Отдельный бюджет повторов фазы после сбоев инфраструктуры (целое число >= 0, по умолчанию 2); не расходует attention_policy.max_infrastructure_retries."
+            }
           }
         }
       }

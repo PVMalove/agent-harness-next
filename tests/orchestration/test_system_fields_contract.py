@@ -45,6 +45,7 @@ from harness.orchestration.core.system_fields import (
     vocabulary_drift,
 )
 from harness.orchestration.core.utils import JsonObject
+from harness.orchestration.mutation import model as mutation_model
 from harness.orchestration.workflow import (
     auto_policy,
     carried_items,
@@ -153,6 +154,8 @@ V1_FIELDS = frozenset(
         "batch.required_gate",
         "verification_plan.selection",
         "verification_plan.stage_kind",
+        "mutation.outcome",
+        "mutation.hardening_mode",
         "hook.id",
         "hook.profile",
         "hook.decision",
@@ -320,6 +323,7 @@ def test_the_fields_that_drive_no_automatic_decision() -> None:
         "batch.required_gate",
         "telemetry.session_kind",
         "verification_plan.stage_kind",
+        "mutation.hardening_mode",
         "hook.reason_code",
         "recovery.action",
         "recovery.check",
@@ -852,6 +856,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     "verification_plan.stage_kind": {
         "VERIFICATION_STAGE_KINDS": constants.VERIFICATION_STAGE_KINDS
     },
+    "mutation.outcome": {"mutation.model.OUTCOMES": mutation_model.OUTCOMES},
+    "mutation.hardening_mode": {
+        "mutation.model.HARDENING_MODES": mutation_model.HARDENING_MODES
+    },
     "context_package.freshness": {
         "ContextPackageFreshness": constants.ContextPackageFreshness
     },
@@ -920,6 +928,12 @@ SCHEMA_BINDINGS = {
     "/definitions/accessComponent/properties/filesystem/items/properties/access": "access.permission",
     "/definitions/assignmentPlan/properties/transport": "role.transport",
     "/definitions/runtimeAssignment/properties/effort": "assignment.effort",
+}
+# Registered values a schema enum leaves out on purpose: ordinary QA never runs a mutation stage.
+SCHEMA_EXCLUSIONS = {
+    "/properties/verification_plan_policy/properties/stages/items/properties/kind": {
+        "mutation"
+    },
 }
 EQUAL, SUBSET = "equal", "subset"
 # Every CLI option with choices: the field it takes and whether it takes all or some values.
@@ -1165,7 +1179,11 @@ def test_every_schema_enum_spells_its_field() -> None:
         values, default = enums[pointer]
         field = registry.fields[field_id]
         assert all(isinstance(value, str) for value in values), pointer
-        assert sorted(str(value) for value in values) == sorted(field.values), pointer
+        excluded = SCHEMA_EXCLUSIONS.get(pointer, set())
+        assert excluded <= set(field.values), pointer
+        assert sorted(str(value) for value in values) == sorted(
+            set(field.values) - excluded
+        ), pointer
         if default is not None:
             assert default == field.default, pointer
 

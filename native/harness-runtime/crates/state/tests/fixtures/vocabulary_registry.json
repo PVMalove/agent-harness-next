@@ -308,6 +308,31 @@
     "harness_runtime_sha256",
     "communication_policy"
   ],
+  "PIPELINE_ROLES": [
+    "architect",
+    "code-review",
+    "conflict-resolver",
+    "database-migrations",
+    "developer",
+    "diagnostician",
+    "messaging-integration",
+    "mutation-qa",
+    "qa",
+    "rebaser",
+    "verification"
+  ],
+  "REQUIRED_GATES": [
+    "none",
+    "review",
+    "qa",
+    "mutation-qa"
+  ],
+  "CARRIED_ITEM_SOURCES": [
+    "coordinator-finding",
+    "review-finding",
+    "incomplete-item",
+    "mutation-finding"
+  ],
   "BATCH_KINDS": [
     "bugfix"
   ],

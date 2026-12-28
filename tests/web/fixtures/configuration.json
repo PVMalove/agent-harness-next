@@ -592,6 +592,134 @@
     {
       "choices": [],
       "default": null,
+      "description": "Тег образа с инструментами мутационного анализа, например 'harness-mutation:local'. Харнесс образ не собирает и не скачивает.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.worker_image",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "worker_image"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Число процессоров, больше 0; допускается дробное.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.resources.cpus",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "resources",
+        "cpus"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Память в мегабайтах, целое число >= 1.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.resources.memory_mb",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "resources",
+        "memory_mb"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Фаза всегда выполняется без сети, поэтому допустимо только true.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.offline",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "offline"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": [],
+      "description": "Кэши хоста, которые нужны инструменту без сети, например NuGet.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.caches",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "caches"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": 1800,
+      "description": "Срок lease фазы в секундах (целое число >= 1, по умолчанию 1800).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.lease_seconds",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "lease_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2,
+      "description": "Отдельный бюджет повторов фазы после сбоев инфраструктуры (целое число >= 0, по умолчанию 2); не расходует attention_policy.max_infrastructure_retries.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.max_infrastructure_retries",
+      "maximum": null,
+      "minimum": 0,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "max_infrastructure_retries"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
       "description": "Словарь профилей провайдеров (LLM-моделей и их агентов). Каждая запись задаёт список поддерживаемых возможностей (capabilities), имя агента, цепочку резервных профилей (fallback) и известные ограничения. Используется ролями в планах назначения (assignment_plans).",
       "file": "orchestration.json",
       "group": "orchestrator",
@@ -2485,6 +2613,429 @@
       ],
       "recommendation": null,
       "type": "string"
+    },
+    {
+      "choices": [
+        "off",
+        "advisory",
+        "blocking"
+      ],
+      "default": "off",
+      "description": "off skips the mutation phase, advisory reports without blocking, blocking makes the phase a gate.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.mode",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "mode"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "python-ast",
+        "cosmic-ray",
+        "mutmut"
+      ],
+      "default": "python-ast",
+      "description": "Python tool. python-ast is built in; cosmic-ray and mutmut must exist in the project environment.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.tools.python",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "tools",
+        "python"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "stryker-net"
+      ],
+      "default": "stryker-net",
+      "description": "C# tool; dotnet-stryker must exist in the project environment.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.tools.csharp",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "tools",
+        "csharp"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Additional arguments of the selected Python tool, one argv element each.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "mutation.tool_args.python",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "tool_args",
+        "python"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Additional arguments of the selected C# tool, one argv element each.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "mutation.tool_args.csharp",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "tool_args",
+        "csharp"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": [
+        "boolean-guard",
+        "comparison-boundary",
+        "error-handling",
+        "return-value"
+      ],
+      "description": "Enabled mutation categories.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "mutation.categories",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "categories"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [
+        "category-round-robin"
+      ],
+      "default": "category-round-robin",
+      "description": "How mutants are selected above max_mutants: a deterministic round-robin over the categories.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.sampling_strategy",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "sampling_strategy"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "changed-file"
+      ],
+      "default": "changed-file",
+      "description": "What is mutated: every branching point of each changed production file.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.scope",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "scope"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": [],
+      "description": "Relative globs without '..' segments that are left out in addition to tests and configs.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "mutation.exclude_paths",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "exclude_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": 0.7,
+      "description": "Minimum score killed / (killed + survived + no_coverage); checked in blocking mode.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.min_score",
+      "maximum": 1,
+      "minimum": 0,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "min_score"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": 60,
+      "description": "Maximum number of mutants of one run.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.max_mutants",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "max_mutants"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 300,
+      "description": "Time limit of the whole mutation stage in seconds.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.stage_timeout_seconds",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "stage_timeout_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 5,
+      "description": "Lower limit of the time of one mutant in seconds. It must not exceed per_mutant_timeout_cap_seconds, defaults included; draft-07 cannot express this rule, so 'harness health' checks it.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.per_mutant_timeout_min_seconds",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "per_mutant_timeout_min_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 3.0,
+      "description": "The time limit of one mutant is the baseline duration times this number, within the lower and upper limits.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.per_mutant_timeout_multiplier",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "per_mutant_timeout_multiplier"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": 30,
+      "description": "Upper limit of the time of one mutant in seconds.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.per_mutant_timeout_cap_seconds",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "per_mutant_timeout_cap_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 1,
+      "description": "Number of test runs without a mutant before the first mutant.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.baseline_runs",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "baseline_runs"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Reuse local results in diagnostic and advisory runs; blocking mode ignores the cache.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.local_cache_enabled",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "local_cache_enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": ".harness/mutation-waivers.json",
+      "description": "Relative POSIX path of the file with the equivalent mutants a human confirmed.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.waivers_path",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "waivers_path"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Allow the mutation-hardening mode.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.hardening.enabled",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "hardening",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Require proof that the strengthened test fails on the target mutant.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.hardening.require_mutant_red",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "hardening",
+        "require_mutant_red"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Refuse a test diff that removes tests, assertions or parameters.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.hardening.diff_guard",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "hardening",
+        "diff_guard"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Allow a new test for a no_coverage mutant.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "mutation.hardening.allow_new_test_on_no_coverage",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "quality_metrics",
+        "mutation",
+        "hardening",
+        "allow_new_test_on_no_coverage"
+      ],
+      "recommendation": null,
+      "type": "boolean"
     },
     {
       "choices": [],

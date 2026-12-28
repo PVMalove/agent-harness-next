@@ -36,6 +36,8 @@ vocabulary! {
         TicketDiff => "ticket-diff",
         #[serde(rename = "ticket-impact")]
         TicketImpact => "ticket-impact",
+        #[serde(rename = "changed-files")]
+        ChangedFiles => "changed-files",
     }
 }
 
@@ -48,6 +50,7 @@ vocabulary! {
         #[serde(rename = "clean-room")]
         CleanRoom => "clean-room",
         Custom => "custom",
+        Mutation => "mutation",
     }
 }
 
@@ -96,15 +99,16 @@ where
     Option::<T>::deserialize(deserializer)
 }
 
-/// An optional key that, when written, must hold a list: `null` is an error, a missing key is not.
-fn present<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+/// An optional key that, when written, must hold a value: `null` is an error, a missing key is not.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
+    T: Deserialize<'de>,
 {
-    Vec::<String>::deserialize(deserializer).map(Some)
+    T::deserialize(deserializer).map(Some)
 }
 
-/// A stored output stream: where it lies, relative to the evidence root, and its sha256.
+/// A stored file, such as an output stream: its path in the evidence root and its sha256.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileRef {
@@ -143,6 +147,14 @@ pub struct StageEvidence {
         skip_serializing_if = "Option::is_none"
     )]
     pub nodeids: Option<Vec<String>>,
+    /// The `mutation-report.v1` artifact of a `mutation` stage (ADR 0054). Optional, like
+    /// `nodeids`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mutation_report: Option<FileRef>,
 }
 
 /// The evidence document of one verification run: its stages in execution order.
@@ -197,6 +209,14 @@ impl StageEvidence {
         for stream in [&self.stdout, &self.stderr].into_iter().flatten() {
             if stream.path.is_empty() || !is_lower_hex(&stream.sha256, &[64]) {
                 return refuse("a stream needs a path and a lower-case sha256");
+            }
+        }
+        if let Some(report) = &self.mutation_report {
+            if self.kind != StageKind::Mutation {
+                return refuse("only a stage of kind mutation carries a mutation_report");
+            }
+            if report.path.is_empty() || !is_lower_hex(&report.sha256, &[64]) {
+                return refuse("mutation_report needs a path and a lower-case sha256");
             }
         }
         if self
