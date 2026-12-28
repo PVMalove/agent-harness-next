@@ -64,6 +64,7 @@ from .application.ports import (
     PrTimingsReader,
     RecoveryReader,
     RepoMapCollector,
+    ReviewBenchmarkReader,
     RouteReader,
     SkillProfilesCollector,
     UpdateDiffReader,
@@ -97,6 +98,7 @@ from .infrastructure.ledger import collect_decisions
 from .infrastructure.native_permission import NATIVE_PERMISSION_COMMANDS
 from .infrastructure.orchestration_reader import ProjectReader
 from .infrastructure.processes import run_command
+from .infrastructure.review_benchmark import ReviewBenchmarkFacts
 from .infrastructure.screen_facts import (
     CoordinatorFacts,
     HealthFacts,
@@ -173,6 +175,7 @@ def screen_service(
     context_map: ContextMapReader | None = None,
     bugfix: BugfixReader | None = None,
     pr_timings: PrTimingsReader | None = None,
+    review_benchmark: ReviewBenchmarkReader | None = None,
     slow_executor: BlockingPool | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
@@ -218,6 +221,9 @@ def screen_service(
         context_map=read_context_map if context_map is None else context_map,
         bugfix=bugfix,
         pr_timings=enrich_pr_timings if pr_timings is None else pr_timings,
+        review_benchmark=(
+            ReviewBenchmarkFacts() if review_benchmark is None else review_benchmark
+        ),
         slow_executor=slow_executor,
         board=(
             TaskBoardService(

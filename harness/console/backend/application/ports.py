@@ -162,6 +162,16 @@ class SkillProfilesCollector(Protocol):
     def __call__(self, repo: Path, /) -> dict[str, object]: ...
 
 
+class ReviewBenchmarkReader(Protocol):
+    """The Review benchmark runs of a project (`infrastructure.review_benchmark`): the run list
+    with every report checked against its raw facts, and the unique findings of one run, None for
+    an unknown run. Reads the files of the runs only; never writes."""
+
+    def runs(self, repo: Path) -> JsonObject: ...
+
+    def findings(self, repo: Path, run_id: str) -> JsonObject | None: ...
+
+
 class BatchCommitsReader(Protocol):
     """«Коммиты» of one batch (`infrastructure.batch_git.read_batch_commits`): its commits over
     the integration base, its uncommitted files and its publication state; None for an unknown

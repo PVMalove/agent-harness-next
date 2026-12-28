@@ -544,7 +544,8 @@ export type Type19 =
   | "update_harness.snapshot"
   | "configuration.snapshot"
   | "fmea.snapshot"
-  | "skill_profiles.snapshot";
+  | "skill_profiles.snapshot"
+  | "review_benchmark.snapshot";
 export type V13 = 1;
 export type Adapters = AdapterPayload[] | null;
 export type AgeSeconds2 = number;
@@ -647,7 +648,9 @@ export type Type22 =
   | "reports.timeline"
   | "update_harness.diff"
   | "batch.commits"
-  | "context_package.map";
+  | "context_package.map"
+  | "review_benchmark.findings"
+  | "review_benchmark.compare";
 export type V16 = 1;
 export type Done4 = boolean;
 export type Id25 = string | number | null;
@@ -816,6 +819,9 @@ export type ConsoleRequest =
   | ConfigurationSnapshotRequest
   | FmeaSnapshotRequest
   | SkillProfilesSnapshotRequest
+  | ReviewBenchmarkSnapshotRequest
+  | ReviewBenchmarkFindingsRequest
+  | ReviewBenchmarkCompareRequest
   | BatchCommitsRequest
   | ContextMapRequest
   | AdvisorCheckRequest
@@ -959,27 +965,37 @@ export type Type60 = "fmea.snapshot";
 export type Force18 = boolean;
 export type Id63 = string | number | null;
 export type Type61 = "skill_profiles.snapshot";
+export type Force19 = boolean;
+export type Id64 = string | number | null;
+export type Type62 = "review_benchmark.snapshot";
+export type Id65 = string | number | null;
+export type Run = string;
+export type Type63 = "review_benchmark.findings";
+export type Baseline = string;
+export type Id66 = string | number | null;
+export type Type64 = "review_benchmark.compare";
+export type Variant = string;
 export type Batch5 = string;
 export type DispatchId15 = string;
-export type Id64 = string | number | null;
-export type Type62 = "context_package.map";
-export type Id65 = string | number | null;
+export type Id67 = string | number | null;
+export type Type65 = "context_package.map";
+export type Id68 = string | number | null;
 export type Offset2 = number;
 export type SnapshotId3 = number;
-export type Type63 = "snapshot.page";
+export type Type66 = "snapshot.page";
 export type DispatchId16 = string;
-export type Id66 = string | number | null;
-export type Offset3 = number;
-export type Type64 = "worker.steps";
-export type DispatchId17 = string;
-export type Id67 = string | number | null;
-export type Offset4 = number;
-export type Type65 = "worker.subscribe";
-export type DispatchId18 = string;
-export type Id68 = string | number | null;
-export type Type66 = "worker.context";
 export type Id69 = string | number | null;
-export type Type67 = "steps.subscribe";
+export type Offset3 = number;
+export type Type67 = "worker.steps";
+export type DispatchId17 = string;
+export type Id70 = string | number | null;
+export type Offset4 = number;
+export type Type68 = "worker.subscribe";
+export type DispatchId18 = string;
+export type Id71 = string | number | null;
+export type Type69 = "worker.context";
+export type Id72 = string | number | null;
+export type Type70 = "steps.subscribe";
 
 /**
  * Text frames on /ws: one request object per frame, replies by id.
@@ -2296,7 +2312,8 @@ export interface FeatureToggle {
 }
 /**
  * The first page of a report body, a dispatch brief, a batch chronology, an update diff,
- * the commits of a batch or the repo map of a Context Package as JSON text.
+ * the commits of a batch, the repo map of a Context Package, or the findings or the comparison
+ * of Review benchmark runs as JSON text.
  *
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "PagedReply".
@@ -2879,6 +2896,38 @@ export interface SkillProfilesSnapshotRequest {
   type: Type61;
 }
 /**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "ReviewBenchmarkSnapshotRequest".
+ */
+export interface ReviewBenchmarkSnapshotRequest {
+  force?: Force19;
+  id?: Id64;
+  type: Type62;
+}
+/**
+ * The unique findings of one run; read on every request, so no `force`.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "ReviewBenchmarkFindingsRequest".
+ */
+export interface ReviewBenchmarkFindingsRequest {
+  id?: Id65;
+  run: Run;
+  type: Type63;
+}
+/**
+ * The `variant` run against the `baseline` run; different corpora are refused in the reply.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "ReviewBenchmarkCompareRequest".
+ */
+export interface ReviewBenchmarkCompareRequest {
+  baseline: Baseline;
+  id?: Id66;
+  type: Type64;
+  variant: Variant;
+}
+/**
  * The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest
  * package of the batch when `dispatch_id` is empty or absent.
  *
@@ -2888,18 +2937,18 @@ export interface SkillProfilesSnapshotRequest {
 export interface ContextMapRequest {
   batch: Batch5;
   dispatch_id?: DispatchId15;
-  id?: Id64;
-  type: Type62;
+  id?: Id67;
+  type: Type65;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "SnapshotPageRequest".
  */
 export interface SnapshotPageRequest {
-  id?: Id65;
+  id?: Id68;
   offset: Offset2;
   snapshot_id: SnapshotId3;
-  type: Type63;
+  type: Type66;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2907,9 +2956,9 @@ export interface SnapshotPageRequest {
  */
 export interface WorkerStepsRequest {
   dispatch_id: DispatchId16;
-  id?: Id66;
+  id?: Id69;
   offset: Offset3;
-  type: Type64;
+  type: Type67;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2917,9 +2966,9 @@ export interface WorkerStepsRequest {
  */
 export interface WorkerSubscribeRequest {
   dispatch_id: DispatchId17;
-  id?: Id67;
+  id?: Id70;
   offset?: Offset4;
-  type: Type65;
+  type: Type68;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2927,14 +2976,14 @@ export interface WorkerSubscribeRequest {
  */
 export interface WorkerContextRequest {
   dispatch_id: DispatchId18;
-  id?: Id68;
-  type: Type66;
+  id?: Id71;
+  type: Type69;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "StepsSubscribeRequest".
  */
 export interface StepsSubscribeRequest {
-  id?: Id69;
-  type: Type67;
+  id?: Id72;
+  type: Type70;
 }
