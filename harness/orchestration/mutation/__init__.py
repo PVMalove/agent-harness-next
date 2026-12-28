@@ -6,6 +6,7 @@ re-exports the public names.
 
 from __future__ import annotations
 
+from .engine import MutationRun, run_mutation
 from .fingerprint import (
     canonical_json,
     comparison_fingerprint,
@@ -28,6 +29,13 @@ from .model import (
     policy_from_mapping,
 )
 from .planner import CategoryCounter, SamplingPlan, plan_mutants
+from .registry import (
+    ExecutionLimits,
+    ExecutionResult,
+    MutationAdapter,
+    adapter_for,
+    register_adapter,
+)
 from .report import MutationReport, MutationReportError, parse, render
 from .scoring import Score, score_outcomes
 
@@ -37,16 +45,21 @@ __all__ = [
     "OUTCOMES",
     "AdapterIdentity",
     "CategoryCounter",
+    "ExecutionLimits",
+    "ExecutionResult",
     "MutantCandidate",
     "MutantResult",
+    "MutationAdapter",
     "MutationBaselineError",
     "MutationComparisonError",
     "MutationError",
     "MutationPolicy",
     "MutationReport",
     "MutationReportError",
+    "MutationRun",
     "SamplingPlan",
     "Score",
+    "adapter_for",
     "canonical_json",
     "comparison_fingerprint",
     "default_environment_fingerprint",
@@ -55,7 +68,9 @@ __all__ = [
     "parse",
     "plan_mutants",
     "policy_from_mapping",
+    "register_adapter",
     "render",
+    "run_mutation",
     "score_delta",
     "score_outcomes",
 ]
