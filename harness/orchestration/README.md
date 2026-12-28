@@ -132,6 +132,7 @@ worker она также сверяет адаптеры `.harness/adapters/` с
 | `communication_policy` | объект | `en` / `ru` | `agent_to_agent_language` всегда `en`, `coordinator_report_language` всегда `ru`. |
 | `tool_policy` | объект | по режиму роли | Рабочий набор инструментов роли в brief (см. ниже). |
 | `access_policy` | объект | — | Доступ ролей и операций `qa`/`git`/`publish` к сети и файловой системе (см. «Доступ QA, Git и publish»). Компонент `container` задаёт образы встроенного исполнителя `docker`, а `environment` — имена переменных окружения, которые он передаёт worker-у без значений. Opt-in: любой `access_policy` блокирует `dispatch send`, пока проект не выбрал реализацию `extensions.runtime_access` (встроенный `docker` или свою `module:factory`). Поэтому пример его не содержит. |
+| `operations` | объект | — | Контейнер и лимиты операций вне `access_policy`. Сейчас одна операция `mutation_qa` (фаза `mutation-qa`, ADR 0054): `worker_image`, `resources`, `offline` (только `true`), `caches`, `lease_seconds` (1800) и `max_infrastructure_retries` (2). Значения только проверяются: раннер фазы ещё не поставляется. |
 | `extensions` | объект | все `none` | Подключаемые интерфейсы вне ядра (см. ниже). |
 
 Отдельные разделы ниже описывают политики `context_package_policy`,

@@ -592,6 +592,134 @@
     {
       "choices": [],
       "default": null,
+      "description": "Тег образа с инструментами мутационного анализа, например 'harness-mutation:local'. Харнесс образ не собирает и не скачивает.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.worker_image",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "worker_image"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Число процессоров, больше 0; допускается дробное.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.resources.cpus",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "resources",
+        "cpus"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Память в мегабайтах, целое число >= 1.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.resources.memory_mb",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "resources",
+        "memory_mb"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Фаза всегда выполняется без сети, поэтому допустимо только true.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.offline",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "offline"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": [],
+      "description": "Кэши хоста, которые нужны инструменту без сети, например NuGet.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.caches",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "caches"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": 1800,
+      "description": "Срок lease фазы в секундах (целое число >= 1, по умолчанию 1800).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.lease_seconds",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "lease_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2,
+      "description": "Отдельный бюджет повторов фазы после сбоев инфраструктуры (целое число >= 0, по умолчанию 2); не расходует attention_policy.max_infrastructure_retries.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "mutation_qa.max_infrastructure_retries",
+      "maximum": null,
+      "minimum": 0,
+      "path": [
+        "operations",
+        "mutation_qa",
+        "max_infrastructure_retries"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
       "description": "Словарь профилей провайдеров (LLM-моделей и их агентов). Каждая запись задаёт список поддерживаемых возможностей (capabilities), имя агента, цепочку резервных профилей (fallback) и известные ограничения. Используется ролями в планах назначения (assignment_plans).",
       "file": "orchestration.json",
       "group": "orchestrator",

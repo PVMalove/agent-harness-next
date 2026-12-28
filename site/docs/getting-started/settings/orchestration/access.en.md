@@ -80,6 +80,26 @@ checkout, Git metadata or shared storage. Operational requirements are checked s
 `qa run` and publish use a pinned plan; integration local-QA/refresh/resolve commands read the
 operation plan from current configuration. See the [backend guide](../../../backend-orchestration.md).
 
+## The mutation-qa phase: operations.mutation_qa {#mutation-qa}
+
+`operations` is a separate top-level object, not a part of `access_policy.operations`. It sets the
+container and the limits of the mutation QA phase. [`quality_metrics.mutation`](../project.md) of
+`project.json` decides when the phase is enabled and which threshold it checks. The object and all
+its fields are optional, except `path` and `access` of each cache. This harness version only
+validates the values: the phase itself does not run yet.
+
+| Field | Contract |
+| --- | --- |
+| `operations.mutation_qa.worker_image` | Reference of the image with the mutation tools, such as `harness-mutation:local`. Same format as `container.worker_image`. No default. |
+| `operations.mutation_qa.resources.cpus` | Finite number greater than 0; fractions are allowed. No default: without the field, the number of CPUs is not limited. |
+| `operations.mutation_qa.resources.memory_mb` | Integer from 1: memory in megabytes. No default: without the field, memory is not limited. |
+| `operations.mutation_qa.offline` | Only `true`, which is also the default. The phase always runs without a network, and the config cannot open it. |
+| `operations.mutation_qa.caches[].path` | Required non-empty string without NUL: path of the cache on the host. |
+| `operations.mutation_qa.caches[].access` | Required: `read` or `write`. |
+| `operations.mutation_qa.caches[].variable` | Optional name of the environment variable that gives the container the cache path, such as `NUGET_PACKAGES`. The name is unique among the caches and is not one that the runtime sets. |
+| `operations.mutation_qa.lease_seconds` | Integer from 1, default `1800`: lease lifetime of the phase in seconds. |
+| `operations.mutation_qa.max_infrastructure_retries` | Integer from 0, default `2`: how many times the phase repeats after an infrastructure failure. This budget is separate and does not spend `attention_policy.max_infrastructure_retries`. |
+
 ## Implementations: extensions {#extensions}
 
 `extensions` is an optional dictionary of strings. Exactly six keys are allowed:

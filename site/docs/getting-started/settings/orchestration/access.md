@@ -79,6 +79,26 @@ coordinator, поэтому resolver берёт defaults и override опера�
 берут закреплённый план, а интеграционные команды local QA, refresh и resolve читают план
 операции из текущей конфигурации. Подробности в [backend-руководстве](../../../backend-orchestration.md).
 
+## Фаза mutation-qa: operations.mutation_qa {#mutation-qa}
+
+`operations` — отдельный объект верхнего уровня, а не часть `access_policy.operations`. Он задаёт
+контейнер и лимиты фазы мутационного QA. Когда фаза включена и какой порог она проверяет, решает
+[`quality_metrics.mutation`](../project.md) файла `project.json`. Объект и все его поля
+необязательны, кроме `path` и `access` у каждого кэша. Эта версия harness только проверяет значения:
+сама фаза ещё не запускается.
+
+| Поле | Контракт |
+| --- | --- |
+| `operations.mutation_qa.worker_image` | Ссылка на образ с инструментами мутационного анализа, например `harness-mutation:local`. Формат тот же, что у `container.worker_image`. Значения по умолчанию нет. |
+| `operations.mutation_qa.resources.cpus` | Конечное число больше 0, допускается дробное. Значения по умолчанию нет: без поля число процессоров не ограничено. |
+| `operations.mutation_qa.resources.memory_mb` | Целое число от 1: память в мегабайтах. Значения по умолчанию нет: без поля память не ограничена. |
+| `operations.mutation_qa.offline` | Только `true`, это же значение по умолчанию. Фаза всегда выполняется без сети, и открыть её конфигом нельзя. |
+| `operations.mutation_qa.caches[].path` | Обязательная непустая строка без NUL: путь к кэшу на хосте. |
+| `operations.mutation_qa.caches[].access` | Обязательное поле: `read` или `write`. |
+| `operations.mutation_qa.caches[].variable` | Необязательное имя переменной окружения, через которую контейнер получает путь кэша, например `NUGET_PACKAGES`. Имя уникально среди кэшей и не входит в имена, которые задаёт runtime. |
+| `operations.mutation_qa.lease_seconds` | Целое число от 1, по умолчанию `1800`: срок lease фазы в секундах. |
+| `operations.mutation_qa.max_infrastructure_retries` | Целое число от 0, по умолчанию `2`: сколько раз фаза повторяется после сбоя инфраструктуры. Бюджет отдельный и не расходует `attention_policy.max_infrastructure_retries`. |
+
 ## Реализации: extensions {#extensions}
 
 `extensions` задаёт необязательный словарь строк. Допустимы ровно шесть ключей:
