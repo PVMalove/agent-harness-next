@@ -82,6 +82,46 @@
       "origin": "synthetic",
       "reviewed_by": "lotsmanova",
       "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-001",
+      "path": "calibration/cs-001",
+      "sha256": "f941c2c32247ff15ba45fc2bf2b288adca9ae44509083a47774f3d7621b7879c",
+      "language": "csharp",
+      "category": "boundary-condition",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-002",
+      "path": "calibration/cs-002",
+      "sha256": "9f06ae93a826e607b4f2aec7e9921f7931febd94ab19d2dbca2aab71328b926f",
+      "language": "csharp",
+      "category": "state-invariant",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-003",
+      "path": "calibration/cs-003",
+      "sha256": "2efad829ad929d8d5ea7366e4eaaa30b9c86a4686bd924fb313929c31c14cbfb",
+      "language": "csharp",
+      "category": "empty-invalid-data",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
+    },
+    {
+      "case_id": "cs-004",
+      "path": "calibration/cs-004",
+      "sha256": "94d87276f0c3ead2a1feed78145ef9c20135013f165bc2367bafb198777518b9",
+      "language": "csharp",
+      "category": "duplicate-idempotency",
+      "origin": "synthetic",
+      "reviewed_by": "lotsmanova",
+      "reviewed_at": "2026-12-28"
     }
   ]
 }

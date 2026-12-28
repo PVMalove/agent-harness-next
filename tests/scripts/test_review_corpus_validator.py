@@ -8,14 +8,16 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from benchmarks.review_benchmark import cli
-from benchmarks.review_benchmark.corpus import case_sha256
+from benchmarks.review_benchmark.corpus import CATEGORIES, case_sha256, load_corpus
 from benchmarks.review_benchmark.programs import Toolchains, detect_toolchains
 from benchmarks.review_benchmark.validator import CorpusReport, validate_corpus
 
@@ -273,3 +275,96 @@ def test_the_python_pairs_of_the_public_corpus_are_valid() -> None:
     assert report.diagnostics == ()
     assert list(report.statuses.values()) == ["verified"] * 8
     assert report.partial
+
+
+def test_the_public_corpus_has_the_agreed_composition() -> None:
+    corpus, diagnostics = load_corpus(PUBLIC_CORPUS)
+
+    assert corpus is not None
+    assert diagnostics == ()
+    assert Counter((case.category, case.language) for case in corpus.cases) == {
+        (category, language): count
+        for category in CATEGORIES
+        for language, count in (("python", 2), ("csharp", 1))
+    }
+    manifest = json.loads((PUBLIC_CORPUS / "manifest.v1.json").read_text(encoding="utf-8"))
+    assert {entry["reviewed_by"] for entry in manifest["cases"]} == {"lotsmanova"}
+
+
+def test_without_the_sdk_the_csharp_pairs_are_not_verified(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "detect_toolchains", lambda: PYTHON_ONLY)
+
+    assert cli.main(["validate"]) == 3
+    output = capsys.readouterr().out
+    for case_id in ("cs-001", "cs-002", "cs-003", "cs-004"):
+        assert f"{case_id}: not_verified" in output
+        assert f"dotnet-sdk-missing: {case_id}" in output
+    assert "corpus is valid" not in output
+
+
+def test_a_defect_outweighs_the_missing_sdk(tmp_path: Path) -> None:
+    root = tmp_path / "corpus"
+    shutil.copytree(PUBLIC_CORPUS, root)
+    (root / "calibration" / "py-001" / "brief.md").write_text("Changed.\n", encoding="utf-8")
+
+    report = validate_corpus(root, PYTHON_ONLY)
+
+    assert codes(report) == {"case-hash-mismatch", "dotnet-sdk-missing"}
+    assert report.exit_code == 1
+
+
+# Stands in for the SDK: it checks the generated project and "runs" the marker the code asks for.
+FAKE_DOTNET = """\
+#!/bin/sh
+case "$1" in
+  --version) echo 8.0.404 ;;
+  build)
+    work=$(dirname "$2")
+    grep -q '<TargetFramework>net8.0<' "$2" || exit 1
+    grep -q '<clear />' "$work/nuget.config" || exit 1
+    test -f "$work/Oracle.cs" && test -f "$work/Invariant.cs" || exit 1
+    mkdir "$work/out" && cp "$work/QuantityParser.cs" "$work/out/Case.dll" ;;
+  *)
+    grep -q 'if (!int.TryParse' "$1" && exit 0
+    echo "INVARIANT-VIOLATED: invalid-quantity-rejected: quantity '12x' is read as 0"
+    exit 10 ;;
+esac
+"""
+
+
+def test_a_csharp_pair_is_built_and_run_through_the_sdk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "bin" / "dotnet"
+    fake.parent.mkdir()
+    fake.write_text(FAKE_DOTNET, encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake.parent), prepend=":")
+
+    report = validate_corpus(PUBLIC_CORPUS, detect_toolchains(), languages=("csharp",))
+
+    assert report.statuses["cs-003"] == "verified"
+
+
+def test_a_dotnet_without_an_sdk_does_not_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "dotnet"
+    fake.write_text("#!/bin/sh\necho 'No .NET SDKs were found.'\nexit 145\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+
+    assert detect_toolchains().dotnet is None
+
+
+def test_the_csharp_pairs_of_the_public_corpus_are_valid() -> None:
+    toolchains = detect_toolchains()
+    if toolchains.dotnet is None:
+        pytest.skip("dotnet-sdk-missing: the C# pairs need a real .NET SDK")
+
+    report = validate_corpus(PUBLIC_CORPUS, toolchains, languages=("csharp",))
+
+    assert report.diagnostics == ()
+    assert list(report.statuses.values()) == ["verified"] * 4
