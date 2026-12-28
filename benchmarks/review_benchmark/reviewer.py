@@ -85,12 +85,34 @@ class Answer:
     duration_ms: int
 
 
+def _special_files(directory: str, names: list[str]) -> list[str]:
+    """Sockets, pipes and devices of a running tool: they have no content to copy."""
+    modes = {name: os.lstat(os.path.join(directory, name)).st_mode for name in names}
+    return [
+        name
+        for name, mode in modes.items()
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode))
+    ]
+
+
+def _copy(source: Path, destination: Path) -> None:
+    if source.is_dir():
+        shutil.copytree(source, destination, symlinks=True, ignore=_special_files)
+    else:
+        shutil.copy2(source, destination)
+
+
 @dataclass(frozen=True)
 class AgentCommand:
-    """Runs the configured command once per checkout, always in a fresh session."""
+    """Runs the configured command once per checkout, always in a fresh session.
+
+    `initial` holds the content of every writable path at the start of the run, by its position.
+    A session gets a copy of it, so it neither sees another session nor changes the host.
+    """
 
     config: CommandConfig
     isolation: AgentIsolation
+    initial: Path
 
     def run(self, checkout: Path) -> Answer:
         """Start the command in the checkout and read the JSON file it wrote."""
@@ -100,10 +122,15 @@ class AgentCommand:
             mounts.instructions.mkdir()
             for index, path in enumerate(self.config.instructions, start=1):
                 shutil.copyfile(path, mounts.instructions / f"{index}-{path.name}")
+            copies = Path(scratch) / "writable"
+            _copy(self.initial, copies)
+            writable = [
+                (copies / str(index), path) for index, path in enumerate(self.config.writable)
+            ]
             started = time.monotonic()
             result = launch(
                 lambda fd: [
-                    *self.isolation.argv(mounts, self.config.writable, fd),
+                    *self.isolation.argv(mounts, writable, fd),
                     *self.config.command,
                 ],
                 env=self._environment(mounts),
@@ -131,6 +158,19 @@ class AgentCommand:
             REVIEW_INSTRUCTIONS_DIR=instructions,
         )
         return env
+
+
+def prepare_command(
+    config: CommandConfig, isolation: AgentIsolation, initial: Path
+) -> AgentCommand:
+    """Copy the writable paths of the host to the new directory `initial` for a whole run."""
+    initial.mkdir()
+    for index, path in enumerate(config.writable):
+        try:
+            _copy(path, initial / str(index))
+        except OSError as exc:  # shutil.Error too
+            raise fields.refuse("config.writable_paths", f"{path} cannot be copied: {exc}") from exc
+    return AgentCommand(config, isolation, initial)
 
 
 def _read_answer(path: Path) -> tuple[object, str | None]:

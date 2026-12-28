@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import secrets
 import sys
+import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +19,7 @@ from .corpus import CALIBRATION, HOLDOUT, LANGUAGES, Corpus, load_corpus
 from .programs import detect_toolchains
 from .record import MINIMUM_REPEATS, RunRecord, parse_run
 from .report import parse_report, render_report
-from .reviewer import AgentCommand, CommandConfig, CommandReviewer, load_config
+from .reviewer import CommandConfig, CommandReviewer, load_config, prepare_command
 from .runner import RunPlan, execute_run
 from .sandbox import SandboxUnavailable, bwrap_agent, bwrap_repro_sandbox
 from .scorer import score_run
@@ -194,22 +195,25 @@ def _run(args: argparse.Namespace) -> int:
         return EXIT_ENVIRONMENT
     try:
         sandbox = bwrap_repro_sandbox(toolchains)
-        reviewer = CommandReviewer(AgentCommand(config, bwrap_agent(_hidden_roots(corpus, config))))
-        adjudicator = (
-            None
-            if judge is None
-            else AgentCommand(judge, bwrap_agent(_hidden_roots(corpus, judge)))
-        )
+        agent = bwrap_agent(_hidden_roots(corpus, config))
+        judge_agent = None if judge is None else bwrap_agent(_hidden_roots(corpus, judge))
     except SandboxUnavailable as exc:
         print(f"sandbox-unavailable: {exc.message}\nREMEDY: {exc.remedy}")
         return EXIT_ENVIRONMENT
-    record = execute_run(plan, config.agent, reviewer, sandbox)
-    if adjudicator is not None:
-        record = replace(
-            record,
-            adjudicator=adjudicator.config.agent,
-            advice=advise(record, corpus.cases, adjudicator),
+    with tempfile.TemporaryDirectory(prefix="review-", ignore_cleanup_errors=True) as scratch:
+        reviewer = CommandReviewer(prepare_command(config, agent, Path(scratch) / "reviewer"))
+        adjudicator = (
+            None
+            if judge is None or judge_agent is None
+            else prepare_command(judge, judge_agent, Path(scratch) / "adjudicator")
         )
+        record = execute_run(plan, config.agent, reviewer, sandbox)
+        if adjudicator is not None:
+            record = replace(
+                record,
+                adjudicator=adjudicator.config.agent,
+                advice=advise(record, corpus.cases, adjudicator),
+            )
     directory = storage_path(ROOT, "reports", "review-benchmark", record.run_id)
     print(write_run(directory, record, _now()))
     return 0

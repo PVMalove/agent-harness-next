@@ -27,6 +27,7 @@ from benchmarks.review_benchmark.programs import (
 from benchmarks.review_benchmark.sandbox import (
     INNER_CHECKOUT,
     AgentMounts,
+    BwrapAgent,
     GuardedReproSandbox,
     SandboxUnavailable,
     agent_argv,
@@ -93,6 +94,43 @@ def test_a_repro_separates_the_two_versions(guarded: GuardedReproSandbox) -> Non
 )
 def test_a_network_attempt_kills_the_repro(guarded: GuardedReproSandbox, source: str) -> None:
     assert guarded.run(public_case("py-001"), "faulty", source).outcome == "network"
+
+
+# The first process of each program ends with code 0 or 10, whatever happens to its descendants.
+CHILD_ATTEMPTS = {
+    "ignored-exit-code": "import subprocess, sys\n"
+    "subprocess.run([sys.executable, '-c', 'import socket; socket.socket()'])\n",
+    "fork": "import os, socket\nif os.fork() == 0:\n    socket.socket(socket.AF_INET6)\nos.wait()\n",
+    "grandchild": "import subprocess, sys\n"
+    "inner = \"import socket; socket.socket()\"\n"
+    "outer = f\"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])\"\n"
+    "subprocess.run([sys.executable, '-c', outer], start_new_session=True)\n",
+    "violated-anyway": "import subprocess, sys\nfrom invariant import violated\n"
+    "subprocess.run([sys.executable, '-c', 'import socket; socket.socket()'])\n"
+    "violated('page-count-minimal', 'claimed')\n",
+}
+
+
+@pytest.mark.parametrize("source", CHILD_ATTEMPTS.values(), ids=CHILD_ATTEMPTS.keys())
+def test_a_network_attempt_of_a_descendant_is_not_hidden(
+    guarded: GuardedReproSandbox, source: str
+) -> None:
+    assert guarded.run(public_case("py-001"), "faulty", source).outcome == "network"
+
+
+@pytest.mark.parametrize(
+    ("source", "outcome"),
+    [
+        ("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n", "error"),
+        ("import os, signal\nos.kill(os.getppid(), signal.SIGKILL)\n", "error"),
+        ("import os, signal\nos.kill(os.getpid(), signal.SIGXCPU)\n", "timeout"),
+    ],
+    ids=["program", "guard", "cpu"],
+)
+def test_the_guard_passes_on_how_the_program_ended(
+    guarded: GuardedReproSandbox, source: str, outcome: str
+) -> None:
+    assert guarded.run(public_case("py-001"), "faulty", source).outcome == outcome
 
 
 @pytest.mark.parametrize(
@@ -184,12 +222,15 @@ def mounts(tmp_path: Path) -> AgentMounts:
 
 
 def test_the_reviewer_sandbox_hides_the_corpus_after_every_writable_bind(tmp_path: Path) -> None:
-    home = Path.home()
-    argv = agent_argv("bwrap", mounts(tmp_path), [home], [ROOT, PUBLIC_CORPUS], 7)
+    home, copy = Path.home(), tmp_path / "copy"
+    argv = agent_argv("bwrap", mounts(tmp_path), [(copy, home)], [ROOT, PUBLIC_CORPUS], 7)
 
     hidden = argv.index(str(ROOT))
     assert argv[hidden - 1] == "--tmpfs"
+    # The session writes to its own copy, which it sees at the path of the original.
     assert argv.index(str(home)) < hidden
+    bound = argv.index(str(copy))
+    assert argv[bound - 1 : bound + 2] == ["--bind", str(copy), str(home)]
     # The corpus lies below an already hidden root: a mount point there would only show its name.
     assert str(PUBLIC_CORPUS) not in argv
     checkout = argv.index(str(tmp_path / "checkout"))
@@ -197,6 +238,14 @@ def test_the_reviewer_sandbox_hides_the_corpus_after_every_writable_bind(tmp_pat
         "--bind", str(tmp_path / "checkout"), INNER_CHECKOUT
     ]
     assert argv.index("/run") < checkout
+
+
+@pytest.mark.parametrize("path", ["/tmp/cache", "/run/user/1/cache", str(ROOT / "cache")])
+def test_a_writable_path_that_the_sandbox_covers_is_refused(tmp_path: Path, path: str) -> None:
+    agent = BwrapAgent("bwrap", (ROOT,))
+
+    with pytest.raises(SandboxUnavailable, match="writable path"):
+        agent.argv(mounts(tmp_path), [(tmp_path / "copy", Path(path))], 7)
 
 
 def real_bwrap_or_skip(problem: SandboxUnavailable) -> None:
@@ -223,6 +272,8 @@ def test_real_bubblewrap_repro_has_no_host_files_and_no_network() -> None:
     assert sandbox.run(case, "faulty", look).outcome == "holds"
     network = "import socket\nsocket.create_connection(('1.1.1.1', 53), 2)\n"
     assert sandbox.run(case, "faulty", network).outcome == "network"
+    for attempt in CHILD_ATTEMPTS.values():
+        assert sandbox.run(case, "faulty", attempt).outcome == "network"
     hang = "import time\ntime.sleep(60)\n"
     assert sandbox.run(short_timeout(case), "faulty", hang).outcome == "timeout"
     limited = GuardedReproSandbox(replace(sandbox.runner, memory_bytes=2**27))

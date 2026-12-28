@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,19 +29,21 @@ from benchmarks.review_benchmark.programs import (
     Toolchains,
     detect_toolchains,
 )
+from benchmarks.review_benchmark.fields import FieldError
 from benchmarks.review_benchmark.record import Agent, Finding, Usage, parse_run
 from benchmarks.review_benchmark.report import parse_report
 from benchmarks.review_benchmark.reviewer import (
-    AgentCommand,
     CommandReviewer,
     Review,
     load_config,
+    prepare_command,
 )
 from benchmarks.review_benchmark.runner import PlanError, RunPlan, execute_run
 from benchmarks.review_benchmark.sandbox import (
     AgentMounts,
     GuardedReproSandbox,
     SandboxUnavailable,
+    bwrap_agent,
     bwrap_repro_sandbox,
 )
 
@@ -152,13 +155,15 @@ def test_fewer_than_three_repeats_are_refused() -> None:
 
 @dataclass(frozen=True)
 class DirectAgent:
-    """Starts the reviewer command without bubblewrap."""
+    """Starts the reviewer command without bubblewrap; $WRITABLE lists what it would be given."""
 
     def inner(self, mounts: AgentMounts) -> tuple[str, str, str]:
         return str(mounts.checkout), str(mounts.output), str(mounts.instructions)
 
-    def argv(self, mounts: AgentMounts, writable: Sequence[Path], status_fd: int) -> list[str]:
-        return []
+    def argv(
+        self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
+    ) -> list[str]:
+        return ["/usr/bin/env", "WRITABLE=" + os.pathsep.join(str(copy) for copy, _ in writable)]
 
 
 # Finds the defect by the text of the code; its repros separate the versions, hang or use a socket.
@@ -185,7 +190,12 @@ pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text(json.dumps(answer))
 
 
 def write_config(
-    directory: Path, script: str, *, timeout: int = 20, model: str = "model-a"
+    directory: Path,
+    script: str,
+    *,
+    timeout: int = 20,
+    model: str = "model-a",
+    writable: Sequence[Path] = (),
 ) -> Path:
     directory.mkdir(exist_ok=True)
     (directory / "prompt.md").write_text("Review the code.\n", encoding="utf-8")
@@ -196,7 +206,7 @@ def write_config(
         "command": [os.path.realpath(sys.executable), "-c", script],
         "tools": ["read"],
         "instruction_paths": ["prompt.md"],
-        "writable_paths": [],
+        "writable_paths": [str(path) for path in writable],
         "masked_paths": [],
         "budget": {"timeout_seconds": timeout},
     }
@@ -229,7 +239,9 @@ def test_a_failed_reviewer_leaves_an_incomplete_session(
     checkout = tmp_path / "checkout"
     checkout.mkdir()
 
-    review = CommandReviewer(AgentCommand(config, DirectAgent())).review(checkout)
+    review = CommandReviewer(prepare_command(config, DirectAgent(), tmp_path / "start")).review(
+        checkout
+    )
 
     assert (review.reason, review.findings) == (reason, ())
 
@@ -246,10 +258,94 @@ def test_the_reviewer_gets_copies_of_its_instructions(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
     checkout.mkdir()
 
-    review = CommandReviewer(AgentCommand(config, DirectAgent())).review(checkout)
+    review = CommandReviewer(prepare_command(config, DirectAgent(), tmp_path / "start")).review(
+        checkout
+    )
 
     assert review.reason is None
     assert [path for path, _ in config.agent.instructions] == ["prompt.md"]
+
+
+# Fails when it sees the marker of an earlier session or not the initial content.
+REMEMBERS = """\
+import json, os, pathlib
+cache, state = map(pathlib.Path, os.environ["WRITABLE"].split(os.pathsep))
+assert sorted(path.name for path in cache.iterdir()) == ["link", "nested"]
+assert (cache / "nested" / "kept").read_text() == "initial"
+assert state.read_text() == "{}"
+(cache / "marker").write_text("seen")
+(cache / "nested" / "kept").write_text("changed")
+state.write_text("changed")
+pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text('{"findings": [], "usage": null}')
+"""
+
+
+@pytest.fixture
+def agent_state(tmp_path: Path) -> list[Path]:
+    """A cache directory, with a socket of a running tool in it, and a state file."""
+    cache, state = tmp_path / "cache", tmp_path / "state.json"
+    (cache / "nested").mkdir(parents=True)
+    (cache / "nested" / "kept").write_text("initial", encoding="utf-8")
+    (cache / "link").symlink_to("nested/kept")
+    os.mkfifo(cache / "pipe")
+    state.write_text("{}", encoding="utf-8")
+    return [cache, state]
+
+
+def test_no_session_sees_what_another_one_wrote(tmp_path: Path, agent_state: list[Path]) -> None:
+    config = load_config(write_config(tmp_path / "agent", REMEMBERS, writable=agent_state))
+    before = tree(agent_state[0])
+    reviewer = CommandReviewer(prepare_command(config, DirectAgent(), tmp_path / "start"))
+
+    record = execute_run(RunPlan(public_corpus("py-001"), 3, 7), AGENT, reviewer, ScriptedSandbox())
+
+    assert [session.reason for session in record.sessions] == [None] * 6
+    assert tree(agent_state[0]) == before
+    assert agent_state[1].read_text(encoding="utf-8") == "{}"
+
+
+def test_a_change_of_the_host_during_the_run_reaches_no_session(
+    tmp_path: Path, agent_state: list[Path]
+) -> None:
+    config = load_config(write_config(tmp_path / "agent", REMEMBERS, writable=agent_state))
+    reviewer = CommandReviewer(prepare_command(config, DirectAgent(), tmp_path / "start"))
+    (agent_state[0] / "nested" / "kept").write_text("another session of the user", encoding="utf-8")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    assert reviewer.review(checkout).reason is None
+
+
+def test_a_writable_path_that_is_not_there_is_refused(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path / "agent", "pass", writable=[tmp_path / "absent"]))
+
+    with pytest.raises(FieldError, match="writable_paths"):
+        prepare_command(config, DirectAgent(), tmp_path / "start")
+
+
+def test_real_bubblewrap_gives_every_session_its_own_copy(agent_state: list[Path]) -> None:
+    try:
+        agent = bwrap_agent([ROOT])
+    except SandboxUnavailable as problem:
+        if os.environ.get("HARNESS_REQUIRE_TEST_SANDBOX") == "1":
+            pytest.fail(f"HARNESS_REQUIRE_TEST_SANDBOX=1, but {problem.message}")
+        pytest.skip(f"real bubblewrap is unavailable: {problem.message}")
+    # The sandbox replaces /tmp, so the host directories of this test lie elsewhere.
+    with tempfile.TemporaryDirectory(prefix="review-", dir="/var/tmp") as scratch:
+        home = Path(scratch) / "home"
+        home.mkdir()
+        paths = [Path(shutil.move(path, home)) for path in agent_state]
+        listed = os.pathsep.join(map(str, paths))
+        script = REMEMBERS.replace('os.environ["WRITABLE"]', repr(listed))
+        config = load_config(write_config(home / "agent", script, writable=paths))
+        reviewer = CommandReviewer(prepare_command(config, agent, Path(scratch) / "start"))
+        plan = RunPlan(public_corpus("py-001"), 3, 7)
+
+        record = execute_run(plan, AGENT, reviewer, ScriptedSandbox())
+
+        assert [session.reason for session in record.sessions] == [None] * 6
+        assert not (paths[0] / "marker").exists()
+        assert paths[1].read_text(encoding="utf-8") == "{}"
 
 
 @pytest.fixture

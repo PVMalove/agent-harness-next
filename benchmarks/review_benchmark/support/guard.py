@@ -1,35 +1,41 @@
-"""The first process of a repro run: apply resource limits and a seccomp filter, then exec.
+"""The first process of a repro run: apply resource limits and a seccomp filter, then watch.
 
 Usage: guard.py <cpu seconds> <command> [argument ...]
 
-A socket of the AF_INET or AF_INET6 family kills the process with SIGSYS, so a network attempt has
-its own outcome instead of an ordinary exception the program could hide. The filter is the second
-barrier: the sandbox also runs the command in an empty network namespace. The script fails closed
-(code 3) when the filter cannot be installed. It uses only stdlib and imports nothing of the project.
+A socket of the AF_INET or AF_INET6 family, opened by the command or any of its descendants, stops
+in the kernel and wakes this process. It then ends with 128 + SIGSYS, so a network attempt has its
+own outcome: the program can hide neither an exception nor the exit code of a child. A process that
+outlives the command ends with the sandbox. The filter is the second barrier: the sandbox also runs
+the command in an empty network namespace. The script fails closed (code 3) when the filter cannot
+be installed. It uses only stdlib and imports nothing of the project.
 """
 
 import ctypes
 import os
 import platform
 import resource
+import select
+import signal
+import subprocess
 import sys
 
 FILE_LIMIT_BYTES = 64 * 1024 * 1024
 EXIT_GUARD_FAILED = 3
 
+PR_SET_DUMPABLE = 4
 PR_SET_NO_NEW_PRIVS = 38
-PR_SET_SECCOMP = 22
-SECCOMP_MODE_FILTER = 2
+SECCOMP_SET_MODE_FILTER = 1
+SECCOMP_FILTER_FLAG_NEW_LISTENER = 1 << 3
 # struct seccomp_data: nr at 0, arch at 4, the low half of the first argument at 16.
 OFFSET_NR, OFFSET_ARCH, OFFSET_ARG0 = 0, 4, 16
 LOAD, JUMP_EQUAL, JUMP_GREATER_EQUAL, RETURN = 0x20, 0x15, 0x35, 0x06
-ALLOW, KILL_PROCESS = 0x7FFF0000, 0x80000000
+ALLOW, NOTIFY = 0x7FFF0000, 0x7FC00000
 ERRNO_ENOSYS = 0x00050000 | 38
 AF_INET, AF_INET6 = 2, 10
 IO_URING_SETUP = 425
 X32_SYSCALL_BIT = 0x40000000
-# machine: (audit architecture, number of the socket syscall)
-ARCHITECTURES = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}
+# machine: (audit architecture, number of the socket syscall, number of the seccomp syscall)
+ARCHITECTURES = {"x86_64": (0xC000003E, 41, 317), "aarch64": (0xC00000B7, 198, 277)}
 
 
 class Instruction(ctypes.Structure):
@@ -51,10 +57,10 @@ class Program(ctypes.Structure):
 
 def network_filter(machine: str) -> list[tuple[int, int, int, int]]:
     """The BPF program as (code, jump if true, jump if false, k)."""
-    arch, socket_call = ARCHITECTURES[machine]
+    arch, socket_call, _ = ARCHITECTURES[machine]
     return [
         (LOAD, 0, 0, OFFSET_ARCH),
-        (JUMP_EQUAL, 0, 9, arch),  # a foreign ABI has other syscall numbers: kill
+        (JUMP_EQUAL, 0, 9, arch),  # a foreign ABI has other syscall numbers: notify
         (LOAD, 0, 0, OFFSET_NR),
         (JUMP_GREATER_EQUAL, 7, 0, X32_SYSCALL_BIT),
         (JUMP_EQUAL, 5, 0, IO_URING_SETUP),  # io_uring opens sockets past the filter
@@ -64,32 +70,61 @@ def network_filter(machine: str) -> list[tuple[int, int, int, int]]:
         (JUMP_EQUAL, 2, 0, AF_INET6),
         (RETURN, 0, 0, ALLOW),
         (RETURN, 0, 0, ERRNO_ENOSYS),
-        (RETURN, 0, 0, KILL_PROCESS),
+        (RETURN, 0, 0, NOTIFY),
     ]
 
 
-def install_filter() -> None:
-    """Forbid new privileges and install the filter for this process and its children."""
-    rows = network_filter(platform.machine())
+def install_filter() -> int:
+    """Install the filter for this process and its descendants; return its listener descriptor.
+
+    The listener is readable while a process waits in a call that the filter reports.
+    """
+    machine = platform.machine()
+    rows = network_filter(machine)
     instructions = (Instruction * len(rows))(*[Instruction(*row) for row in rows])
     program = Program(len(rows), instructions)
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS")
-    if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(program), 0, 0) != 0:
-        raise OSError(ctypes.get_errno(), "PR_SET_SECCOMP")
+    listener = libc.syscall(
+        ctypes.c_long(ARCHITECTURES[machine][2]),
+        ctypes.c_long(SECCOMP_SET_MODE_FILTER),
+        ctypes.c_long(SECCOMP_FILTER_FLAG_NEW_LISTENER),
+        ctypes.byref(program),
+    )
+    if listener < 0:
+        raise OSError(ctypes.get_errno(), "SECCOMP_SET_MODE_FILTER")
+    # The command runs as the same user: it must not trace this process or take the listener.
+    if libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "PR_SET_DUMPABLE")
+    return int(listener)
+
+
+def watch(command: list[str], listener: int) -> int:
+    """Run the command; 128 + SIGSYS after a network attempt, otherwise how the command ended."""
+    process = subprocess.Popen(command)
+    poller = select.poll()
+    poller.register(listener, select.POLLIN)
+    poller.register(os.pidfd_open(process.pid), select.POLLIN)
+    poller.poll()
+    # Asked again: an attempt just before the end of the command may miss the first answer.
+    if any(descriptor == listener for descriptor, _ in poller.poll(0)):
+        process.kill()
+        print("guard: the program tried to use the network", file=sys.stderr)
+        return 128 + signal.SIGSYS
+    code = process.wait()
+    return code if code >= 0 else 128 - code
 
 
 def main(argv: list[str]) -> int:
-    """Set the limits, install the filter and replace this process with the command."""
+    """Set the limits, install the filter and watch the command."""
     try:
         cpu = int(argv[0])
         # The soft limit sends SIGXCPU, the hard one kills a process that ignores it.
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
         resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT_BYTES, FILE_LIMIT_BYTES))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        install_filter()
-        os.execv(argv[1], argv[1:])
+        return watch(argv[1:], install_filter())
     except (OSError, KeyError, ValueError, IndexError) as exc:
         print(f"guard: {exc!r}", file=sys.stderr)
     return EXIT_GUARD_FAILED

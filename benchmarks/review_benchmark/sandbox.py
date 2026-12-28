@@ -156,8 +156,10 @@ class AgentIsolation(Protocol):
         """The checkout, output and instructions directories as the command sees them."""
         ...
 
-    def argv(self, mounts: AgentMounts, writable: Sequence[Path], status_fd: int) -> list[str]:
-        """The wrapper in front of the command."""
+    def argv(
+        self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
+    ) -> list[str]:
+        """The wrapper in front of the command; `writable` pairs a copy with its original path."""
         ...
 
 
@@ -168,7 +170,7 @@ def _below(path: Path, roots: Sequence[Path]) -> bool:
 def agent_argv(
     bwrap: str,
     mounts: AgentMounts,
-    writable: Sequence[Path],
+    writable: Sequence[tuple[Path, Path]],
     hidden: Sequence[Path],
     status_fd: int,
 ) -> list[str]:
@@ -178,8 +180,8 @@ def agent_argv(
         # The resolver configuration of systemd hosts: /etc/resolv.conf points there.
         "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
     ]
-    for path in writable:
-        argv += ["--bind", str(path), str(path)]
+    for copy, path in writable:
+        argv += ["--bind", str(copy), str(path)]
     for path in hidden:
         if _below(path, hidden) or _below(path, _REPLACED):
             continue
@@ -209,13 +211,16 @@ class BwrapAgent:
         """Fixed neutral paths."""
         return INNER_CHECKOUT, INNER_OUTPUT, INNER_INSTRUCTIONS
 
-    def argv(self, mounts: AgentMounts, writable: Sequence[Path], status_fd: int) -> list[str]:
-        """The bubblewrap wrapper; a writable path inside a hidden root is refused."""
-        for path in writable:
-            if path in self.hidden or _below(path, self.hidden):
+    def argv(
+        self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
+    ) -> list[str]:
+        """The bubblewrap wrapper; a writable path inside a hidden or replaced root is refused."""
+        covered = (*self.hidden, *_REPLACED)
+        for _, path in writable:
+            if path in covered or _below(path, covered):
                 raise SandboxUnavailable(
-                    f"writable path {path} is inside a hidden root",
-                    remedy="move it out of the repository, the corpus and the reports",
+                    f"writable path {path} is inside a root that the sandbox hides",
+                    remedy="move it out of the repository, the corpus, the reports, /tmp and /run",
                 )
         return agent_argv(self.bwrap, mounts, writable, self.hidden, status_fd)
 
@@ -241,6 +246,8 @@ class BwrapAgent:
 
 def bwrap_agent(hidden: Sequence[Path]) -> BwrapAgent:
     """The real reviewer sandbox, proven by its probe."""
-    agent = BwrapAgent(_bwrap(), tuple(dict.fromkeys(path.resolve() for path in hidden)))
+    # The temporary directory holds the copies of `writable_paths`, which may include hidden files.
+    roots = dict.fromkeys(path.resolve() for path in (*hidden, Path(tempfile.gettempdir())))
+    agent = BwrapAgent(_bwrap(), tuple(path for path in roots if path not in _REPLACED))
     agent.probe()
     return agent
