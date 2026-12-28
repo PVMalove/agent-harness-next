@@ -48,10 +48,70 @@ run's `log.txt`.
   the developer, never guess it.
 - **Not a behavioral Red:** a compile or import error, a fixture error, and an environment or runner
   refusal are never Red, whatever `status` says. A test that is Green immediately does not count as
-  a cycle. Each is a failed author call.
+  a cycle. Each is a failed author call. The `mutation-hardening` mode below defines the only
+  exception for a Green test.
 - **Green, then Refactor:** after a confirmed behavioral Red, write the minimal implementation that
   passes the unchanged test and run it by its test id; refactor only on Green, re-run the test, then
   request the next test.
 - **Attempt limit:** after three consecutive failed author calls on one test, stop the local retries
   and report the blocker to the developer. A guard denial counts as one failed call, and the denied
   call is never rephrased. Local retries create no dispatch and no ledger state.
+
+## Close a mutation-finding: the `mutation-hardening` mode
+
+Use this mode only to close a carried item with `source = "mutation-finding"`. A mutant survived or
+was never executed, so the tests miss a behavior that the current candidate is expected to have. The
+mode changes tests only: Green on the candidate is expected, and the Red evidence comes from the
+mutant. Everything above still applies except where this section says otherwise.
+
+**Handoff.** Give the author the item's `hardening_mode`, `candidate_tests` and `finding_ref`
+verbatim, plus the behavior requirement that the mutant violates. `finding_ref` identifies exactly
+one mutant. If the item carries none, do not construct one: use "Without mutant evidence" below.
+Take the expectation from the requirement, never from the mutant's diff or from the current output of
+the code.
+
+**`hardening_mode`** selects the edit:
+
+- `strengthen-existing` (a `survived` mutant with non-empty `candidate_tests`): strengthen an
+  existing test from `candidate_tests` first. Make its assertion more precise or add a boundary case
+  to its parameterization. Do not add a duplicate test for the mutant.
+- `add-missing` (a `no_coverage` mutant, or no candidate test): add one new test for the uncovered
+  behavior.
+
+In both modes one test proves one behavior. If every test in `candidate_tests` proves a different
+behavior, the author does not stretch it: it returns `contract_gap` with the reason, and the
+developer decides whether to hand off again as `add-missing`.
+
+**Limits.** Strengthening is additive: never remove or weaken an existing test, assertion or
+parameter case. The author must never write outside `test_paths`, and in this mode must never read or
+write production code; the handoff carries the signatures it needs.
+
+**Evidence.** The author runs `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>`. The
+protected runner applies the mutant in a temporary copy, never in the checkout, and checks that the
+test fails on the mutant (`red-on-mutant`) and passes on the current candidate
+(`green-on-candidate`). The author never applies a mutant itself. Read the outcome:
+
+- `killed_mutant`: both checks hold. This is the Red evidence of the mode, so the "already Green"
+  refusal does not apply. Verify the expectation as above; no production change follows.
+- `mutant_survived`: the test passes on the candidate and also on the mutant. It counts as a failed
+  author call under the attempt limit. Add a more precise assertion or another boundary that the
+  requirement supports, or return `contract_gap` when the requirement does not determine one.
+- **The test fails on the candidate:** this is neither status. The author reports the fact and stops.
+  Verify the expectation. If the requirement supports it, the candidate has a production defect:
+  keep the expectation and treat the failure as an ordinary Red, or report a blocker when the fix is
+  outside the scope. Otherwise it is a failed author call.
+
+Only a run with `--mutant-ref` lifts the "already Green" refusal. A plain run that is Green proves
+nothing about the mutant.
+
+**Equivalent mutant.** If no requirement distinguishes the mutant from the candidate, stop without
+further calls. Do not write a test that pins the implementation: report the equivalence rationale,
+because only a human confirms an equivalent mutant.
+
+**Without mutant evidence.** This route applies when preflight keeps ordinary TDD, when the selected
+adapter runs the test itself without the flag, or after a refused `--mutant-ref` run, for example from
+an installed runner that does not support the flag. A refused `--mutant-ref` run is neither
+`killed_mutant` nor `mutant_survived`: do not retry it and do not count a plain run instead of it. The
+developer verifies and keeps the author's edit, or makes it when there is none, under the same
+`hardening_mode` and limits. Then run the test on the candidate and report that the kill is not
+proven on the mutant.
