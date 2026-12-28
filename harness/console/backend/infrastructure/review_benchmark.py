@@ -117,7 +117,7 @@ def collect_runs(repo: Path) -> JsonObject:
         (
             path
             for path in (root.iterdir() if root.is_dir() else ())
-            if re.fullmatch(REVIEW_RUN_ID, path.name) and path.is_dir() and not path.is_symlink()
+            if re.fullmatch(REVIEW_RUN_ID, path.name) and not path.is_symlink() and path.is_dir()
         ),
         key=lambda path: path.name,
         reverse=True,
@@ -136,7 +136,7 @@ def _run_directory(repo: Path, run_id: str) -> Path | None:
     if re.fullmatch(REVIEW_RUN_ID, run_id) is None:
         return None
     directory = storage_path(repo, "reports", "review-benchmark", run_id)
-    return directory if directory.is_dir() and not directory.is_symlink() else None
+    return directory if not directory.is_symlink() and directory.is_dir() else None
 
 
 def read_findings(repo: Path, run_id: str) -> JsonObject | None:
