@@ -34,6 +34,24 @@ def test_qa_role_is_the_qa_run_lane_without_a_model_worker() -> None:
     assert "incomplete_items" not in qa
 
 
+def test_mutation_qa_role_is_a_runner_phase_that_no_action_dispatches() -> None:
+    from harness.orchestration.core.constants import (
+        CARRIED_ITEM_BRIEF_ROLES,
+        INCOMPLETE_ITEM_TARGET_ROLES,
+        NEXT_ACTION_DISPATCH_ROLE,
+    )
+
+    role = _role("mutation-qa")
+    assert "mode: read-only" in role
+    assert "No worker session receives it" in role
+    assert "mutation-qa" not in NEXT_ACTION_DISPATCH_ROLE.values()
+    assert "mutation-qa" not in WORKER_ROLES_REQUIRING_ISSUE_WORKTREE
+    assert all(
+        "mutation-qa" not in targets for targets in INCOMPLETE_ITEM_TARGET_ROLES.values()
+    )
+    assert CARRIED_ITEM_BRIEF_ROLES["mutation-finding"] == ("developer", "code-review")
+
+
 def test_specialist_manifests_describe_how_to_select_their_writer_route() -> None:
     for role in SPECIALIST_WRITER_ROLES:
         assert f"`--writer-role {role}`" in _role(role)

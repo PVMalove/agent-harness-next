@@ -117,3 +117,25 @@ vocabulary! {
         CiNotCollected => "ci_not_collected",
     }
 }
+
+vocabulary! {
+    /// Outcome of one mutant in a `mutation-report.v1` (ADR 0054, section 3).
+    MutationOutcome {
+        Killed => "killed",
+        Survived => "survived",
+        NoCoverage => "no_coverage",
+        Timeout => "timeout",
+        Error => "error",
+        Equivalent => "equivalent",
+    }
+}
+
+vocabulary! {
+    /// How a `mutation-finding` is closed (ADR 0054, section 6).
+    MutationHardeningMode {
+        #[serde(rename = "strengthen-existing")]
+        StrengthenExisting => "strengthen-existing",
+        #[serde(rename = "add-missing")]
+        AddMissing => "add-missing",
+    }
+}

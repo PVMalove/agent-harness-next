@@ -15,6 +15,9 @@ CATEGORIES = (
     "return-value",
 )
 OUTCOMES = ("killed", "survived", "no_coverage", "timeout", "error", "equivalent")
+# How a `mutation-finding` is closed: strengthen a covering test, or add the missing one (ADR 0054,
+# section 6).
+HARDENING_MODES = ("strengthen-existing", "add-missing")
 MODES = ("off", "advisory", "blocking")
 RESULTS = ("pass", "fail", "not_run")
 COMPLETENESS = ("complete", "partial")

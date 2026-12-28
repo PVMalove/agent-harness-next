@@ -45,6 +45,7 @@ from harness.orchestration.core.system_fields import (
     vocabulary_drift,
 )
 from harness.orchestration.core.utils import JsonObject
+from harness.orchestration.mutation import model as mutation_model
 from harness.orchestration.workflow import (
     auto_policy,
     carried_items,
@@ -153,6 +154,8 @@ V1_FIELDS = frozenset(
         "batch.required_gate",
         "verification_plan.selection",
         "verification_plan.stage_kind",
+        "mutation.outcome",
+        "mutation.hardening_mode",
         "hook.id",
         "hook.profile",
         "hook.decision",
@@ -320,6 +323,7 @@ def test_the_fields_that_drive_no_automatic_decision() -> None:
         "batch.required_gate",
         "telemetry.session_kind",
         "verification_plan.stage_kind",
+        "mutation.hardening_mode",
         "hook.reason_code",
         "recovery.action",
         "recovery.check",
@@ -851,6 +855,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     },
     "verification_plan.stage_kind": {
         "VERIFICATION_STAGE_KINDS": constants.VERIFICATION_STAGE_KINDS
+    },
+    "mutation.outcome": {"mutation.model.OUTCOMES": mutation_model.OUTCOMES},
+    "mutation.hardening_mode": {
+        "mutation.model.HARDENING_MODES": mutation_model.HARDENING_MODES
     },
     "context_package.freshness": {
         "ContextPackageFreshness": constants.ContextPackageFreshness
