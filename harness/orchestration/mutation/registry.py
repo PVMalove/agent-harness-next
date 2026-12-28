@@ -1,0 +1,98 @@
+"""The `MutationAdapter` protocol and the registry of adapter factories (ADR 0054, section 2).
+
+The core owns sampling, fingerprints, scoring, waivers, the cache and the report; an adapter owns
+only its language: it finds candidates, hashes symbol bodies and executes mutants.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from .model import AdapterIdentity, MutantCandidate, MutantResult, MutationError
+
+
+@dataclass(frozen=True)
+class ExecutionLimits:
+    """Time limits of one run; a mutant gets `min(cap, max(min, multiplier * baseline))` seconds."""
+
+    stage_timeout_seconds: int
+    per_mutant_min: int
+    multiplier: float
+    cap: int
+
+
+@dataclass(frozen=True)
+class ExecutionResult:
+    """Outcomes of executed mutants and the fingerprints the stage timeout left unexecuted."""
+
+    results: tuple[MutantResult, ...]
+    not_executed: tuple[str, ...]
+
+
+class MutationAdapter(Protocol):
+    """A language adapter the engine drives."""
+
+    name: str
+    suffixes: tuple[str, ...]
+
+    def identity(self) -> AdapterIdentity:
+        """The tool, its version and the runtime."""
+        ...
+
+    def operator_ids(self) -> tuple[str, ...]:
+        """Every operator the adapter can apply."""
+        ...
+
+    def discover(self, workspace: Path, files: Sequence[str]) -> list[MutantCandidate]:
+        """Mutant candidates of the given repository-relative files."""
+        ...
+
+    def symbol_body_sha256(self, workspace: Path, path: str, symbol: str) -> str | None:
+        """The sha256 of a symbol's current source, or `None` when the symbol is gone."""
+        ...
+
+    def execute(
+        self,
+        workspace: Path,
+        mutants: Sequence[MutantCandidate],
+        limits: ExecutionLimits,
+        tests: Sequence[str],
+    ) -> ExecutionResult:
+        """Run each mutant against its covering tests without changing `workspace`."""
+        ...
+
+
+AdapterFactory = Callable[[], MutationAdapter]
+
+
+def _python_ast() -> MutationAdapter:
+    from .python_ast import PythonAstAdapter
+
+    return PythonAstAdapter()
+
+
+_FACTORIES: dict[str, AdapterFactory] = {"python-ast": _python_ast}
+
+
+def register_adapter(name: str, factory: AdapterFactory) -> None:
+    """Register an adapter factory under a new name; a repeated name is refused."""
+    if name in _FACTORIES:
+        raise MutationError(
+            f"mutation adapter {name!r} is already registered",
+            remedy="register the adapter under a name that is not taken",
+        )
+    _FACTORIES[name] = factory
+
+
+def adapter_for(name: str) -> MutationAdapter:
+    """A new instance of the named adapter."""
+    factory = _FACTORIES.get(name)
+    if factory is None:
+        raise MutationError(
+            f"unknown mutation adapter {name!r}",
+            remedy="use one of the registered adapters: " + ", ".join(sorted(_FACTORIES)),
+        )
+    return factory()
