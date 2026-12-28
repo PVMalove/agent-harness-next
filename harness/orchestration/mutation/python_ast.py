@@ -335,7 +335,7 @@ class PythonAstAdapter:
                 workspace,
                 root,
                 ignore=shutil.ignore_patterns(".git", *_COPY_IGNORED),
-                symlinks=True,
+                ignore_dangling_symlinks=True,
             )
             return self._execute(clean, root, mutants, limits, tests)
         finally:
