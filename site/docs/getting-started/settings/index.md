@@ -88,8 +88,10 @@ policy и память. `orchestration.json` описывает, как coordina
 
 ## Flow проекта {#flows}
 
-`.harness/flows.json` описывает, через какие стадии проходит задача. Файл задаёт контракт и его
-проверку; исполнять граф harness пока не умеет, поэтому файл не меняет работу coordinator.
+`.harness/flows.json` описывает, через какие стадии проходит задача. Coordinator исполняет граф: при
+создании batch он закрепляет выбранный flow и ведёт задачу по его стадиям. Здесь перечислены правила
+полей, а как добавить свой скилл и собрать свой pipeline, по шагам показывает руководство
+[«Свои скиллы и pipeline»](../../guides/custom-flows.md).
 
 ```json
 {
@@ -131,16 +133,21 @@ policy и память. `orchestration.json` описывает, как coordina
   запрещены. Пустой массив `"resources": []` задаёт явно пустой профиль: его применение к worktree
   не показывает агенту ни одного ресурса и не возвращает полный набор.
 - `flows` — графы. У flow есть стадия `start` и `stages`, не больше 64. Стадия `role` называет
-  установленную роль из `.harness/orchestration/roles/` и, по желанию, профиль. Стадия `gate`
-  сейчас поддерживает только `human-approval`.
+  установленную роль из `.harness/orchestration/roles/` или роль проекта из `.harness/roles/` и, по
+  желанию, профиль. Необязательное `purpose` равно `work` (по умолчанию) или `publish`: стадия
+  публикации ветки. Стадия `gate` поддерживает `human-approval` и `review-gate`.
 - `on` связывает исход стадии с целью. Исходы роли: `completed`, `changes_requested`, `blocked`,
-  `failed`; исходы gate: `approved`, `rejected`. Цель — стадия того же flow, `end` или `halt`.
-  Переход для `completed` или `approved` обязателен, а исход без перехода означает `halt`.
+  `failed`; исходы `human-approval`: `approved`, `rejected`; исходы `review-gate`: `approved`,
+  `changes_requested`, `changes_requested_unslop`, `blocked`. Цель — стадия того же flow, `end` или
+  `halt`. Переход для `completed` или `approved` обязателен. Без перехода `blocked` flow ждёт решения
+  человека, любой другой исход без перехода останавливает flow.
 - Стадия на цикле обязана иметь `max_visits` от 1 до 100, поэтому любой цикл конечен. Стадия,
   недостижимая от `start`, считается ошибкой.
 - `default_flow` обязателен и называет flow из `flows`. Явный выбор flow важнее `default_flow`,
   но файл всё равно проверяется целиком: отсутствующий или неизвестный `default_flow` даёт ошибку
   до запуска.
+- Имя `builtin-backend` зарезервировано: `--flow builtin-backend` выбирает штатные стадии и работает
+  и с файлом, и без него.
 
 `harness flows <repo> [--flow NAME]` проверяет файл и печатает выбранный flow в JSON; без файла
 команда печатает `{"source": "builtin"}`. `harness health` показывает тот же результат в проверке

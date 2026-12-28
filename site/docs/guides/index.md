@@ -82,6 +82,11 @@
         <b>Оркестрация</b>
         <span>Настройка, запуск, отчёты, чистый QA и восстановление.</span>
       </a>
+      <a class="ah-card" data-ah-entry href="custom-flows/">
+        <span class="i">⑃</span>
+        <b>Свои скиллы и pipeline</b>
+        <span>Как добавить скилл, роль и собственный flow задачи.</span>
+      </a>
       <a class="ah-card" data-ah-entry href="../console-configuration/">
         <span class="i">⌂</span>
         <b>Настройка в консоли</b>

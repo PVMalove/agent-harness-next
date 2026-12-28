@@ -88,9 +88,10 @@ These surfaces are described on the [Skill profiles](skill-profiles.md), [Integr
 
 ## Project flows {#flows}
 
-`.harness/flows.json` describes the stages a task passes through. The file defines the contract and
-its validation; harness does not execute the graph yet, so the file does not change how the
-coordinator works.
+`.harness/flows.json` describes the stages a task passes through. The coordinator executes the graph:
+when a batch is created, it pins the selected flow and takes the task through its stages. This section
+lists the field rules; the [Custom skills and pipelines](../../guides/custom-flows.md) guide shows step
+by step how to add a skill and build a pipeline.
 
 ```json
 {
@@ -132,17 +133,22 @@ coordinator works.
   rejected. An empty array `"resources": []` defines an explicitly empty profile: applying it to a
   worktree shows the agent no resources and never falls back to the full set.
 - `flows` are the graphs. A flow has a `start` stage and at most 64 `stages`. A `role` stage names an
-  installed role from `.harness/orchestration/roles/` and, optionally, a profile. A `gate` stage
-  currently supports only `human-approval`.
+  installed role from `.harness/orchestration/roles/` or a project role from `.harness/roles/` and,
+  optionally, a profile. The optional `purpose` is `work` (the default) or `publish`, the stage that
+  publishes the branch. A `gate` stage supports `human-approval` and `review-gate`.
 - `on` maps a stage outcome to a target. Role outcomes are `completed`, `changes_requested`,
-  `blocked` and `failed`; gate outcomes are `approved` and `rejected`. A target is a stage of the same
-  flow, `end` or `halt`. `completed` or `approved` must have a transition, and an outcome without a
-  transition means `halt`.
+  `blocked` and `failed`; `human-approval` outcomes are `approved` and `rejected`; `review-gate`
+  outcomes are `approved`, `changes_requested`, `changes_requested_unslop` and `blocked`. A target is a
+  stage of the same flow, `end` or `halt`. `completed` or `approved` must have a transition. Without a
+  `blocked` transition the flow waits for a human decision; any other outcome without a transition
+  stops the flow.
 - A stage on a cycle must set `max_visits` from 1 to 100, so every cycle is finite. A stage that is
   unreachable from `start` is an error.
 - `default_flow` is required and names a flow in `flows`. An explicit flow selection takes precedence
   over `default_flow`, but the whole file is still validated: a missing or unknown `default_flow`
   fails before any run.
+- The `builtin-backend` name is reserved: `--flow builtin-backend` selects the standard stages with or
+  without the file.
 
 `harness flows <repo> [--flow NAME]` validates the file and prints the selected flow as JSON; without
 the file it prints `{"source": "builtin"}`. `harness health` reports the same result in the
