@@ -86,6 +86,58 @@ def test_the_python_ast_adapter_reports_a_killed_boundary_mutant(tmp_path: Path)
     assert (tmp_path / "pkg" / "core.py").read_bytes() == before
 
 
+PIPE_PARAM_TESTS = """\
+import pytest
+
+from pkg.core import within
+
+
+@pytest.mark.parametrize("label", ["a|b"])
+def test_edge(label):
+    assert within(3, 3) is True
+"""
+
+
+def test_a_parametrized_test_id_with_a_pipe_stays_a_whole_candidate_test(tmp_path: Path) -> None:
+    write_fixture_project(tmp_path, tests=PIPE_PARAM_TESTS)
+
+    run = run_mutation(
+        tmp_path,
+        CHANGED,
+        MutationPolicy(mode="advisory", categories=("comparison-boundary",)),
+        adapter=adapter_for("python-ast"),
+    )
+
+    (boundary,) = parse(run.report_text).mutants
+    assert boundary.candidate_tests == ("tests/test_core.py::test_edge[a|b]",)
+    assert boundary.outcome == "killed"
+
+
+HANDLERS = """\
+def parse_int(text):
+    try:
+        return int(text)
+    except ValueError:
+        raise
+
+
+def parse_or_none(text):
+    try:
+        return int(text)
+    except ValueError:
+        return None
+"""
+
+
+def test_a_handler_that_only_reraises_yields_no_reraise_mutant(tmp_path: Path) -> None:
+    write_fixture_project(tmp_path, core=HANDLERS)
+
+    candidates = adapter_for("python-ast").discover(tmp_path, ["pkg/core.py"])
+
+    reraise = [item.symbol for item in candidates if item.operator_id == "handler-to-reraise"]
+    assert reraise == ["parse_or_none"]
+
+
 def test_the_registry_gives_new_instances_and_refuses_unknown_and_repeated_names() -> None:
     assert adapter_for("python-ast") is not adapter_for("python-ast")
     with pytest.raises(MutationError) as unknown:

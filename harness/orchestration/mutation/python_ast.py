@@ -56,6 +56,8 @@ _COMPARE: dict[type[ast.cmpop], tuple[str, ast.cmpop]] = {
 _COPY_IGNORED = ("__pycache__", ".pytest_cache", ".coverage*")
 _ENV_DROPPED_PREFIXES = ("COVERAGE_", "COV_CORE_", "PYTEST_XDIST_")
 _ENV_DROPPED = ("PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST")
+# The test phases `pytest-cov` appends to a context after the last `|`.
+_CONTEXT_PHASES = frozenset({"run", "setup", "teardown"})
 # The tail of a failed baseline kept in the error message.
 _BASELINE_TAIL = 2000
 
@@ -195,6 +197,10 @@ class _Finder(ast.NodeVisitor):
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
         first, last = node.body[0], node.body[-1]
+        if len(node.body) == 1 and isinstance(first, ast.Raise) and first.exc is None:
+            # A handler that already re-raises would yield a mutant equal to the original.
+            self.generic_visit(node)
+            return
         # Blank lines keep every later line number, so coverage still maps to the source.
         padding = "\n" * (cast(int, last.end_lineno) - first.lineno)
         self._add(
@@ -255,13 +261,19 @@ def _contexts(coverage_json: Path, root: Path) -> dict[str, dict[str, list[str]]
     return contexts
 
 
+def _strip_phase(context: str) -> str:
+    """The node id of a `pytest-cov` context without its `|run`/`|setup`/`|teardown` suffix."""
+    node_id, separator, phase = context.rpartition("|")
+    return node_id if separator and phase in _CONTEXT_PHASES else context
+
+
 def _covering_tests(
     contexts: Mapping[str, Mapping[str, list[str]]], mutant: MutantCandidate
 ) -> tuple[str, ...]:
     """Sorted test node ids whose context covers a line of the mutant; import-time lines are skipped."""
     lines = contexts.get(mutant.path, {})
     tests = {
-        context.split("|", 1)[0]
+        _strip_phase(context)
         for line in range(mutant.line, mutant.end_line + 1)
         for context in lines.get(str(line), [])
         if context
