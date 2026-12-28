@@ -108,6 +108,18 @@ CHILD_ATTEMPTS = {
     "violated-anyway": "import subprocess, sys\nfrom invariant import violated\n"
     "subprocess.run([sys.executable, '-c', 'import socket; socket.socket()'])\n"
     "violated('page-count-minimal', 'claimed')\n",
+    # The call ends while the guard is stopped, so nothing waits for the guard when it goes on.
+    "killed-behind-a-stopped-guard": "import os, signal, socket, time\n"
+    "os.kill(os.getppid(), signal.SIGSTOP)\n"
+    "child = os.fork()\nif child == 0:\n    socket.socket()\n"
+    "time.sleep(0.3)\nos.kill(child, signal.SIGKILL)\nos.wait()\n"
+    "os.kill(os.getppid(), signal.SIGCONT)\n",
+    "interrupted-behind-a-stopped-guard": "import os, signal, socket\n"
+    "def give_up(*_):\n    raise TimeoutError\n"
+    "signal.signal(signal.SIGALRM, give_up)\n"
+    "os.kill(os.getppid(), signal.SIGSTOP)\nsignal.setitimer(signal.ITIMER_REAL, 0.3)\n"
+    "try:\n    socket.socket()\nexcept TimeoutError:\n    pass\n"
+    "os.kill(os.getppid(), signal.SIGCONT)\n",
 }
 
 
@@ -241,11 +253,11 @@ def test_the_reviewer_sandbox_hides_the_corpus_after_every_writable_bind(tmp_pat
 
 
 @pytest.mark.parametrize("path", ["/tmp/cache", "/run/user/1/cache", str(ROOT / "cache")])
-def test_a_writable_path_that_the_sandbox_covers_is_refused(tmp_path: Path, path: str) -> None:
+def test_a_writable_path_that_the_sandbox_covers_is_refused(path: str) -> None:
     agent = BwrapAgent("bwrap", (ROOT,))
 
     with pytest.raises(SandboxUnavailable, match="writable path"):
-        agent.argv(mounts(tmp_path), [(tmp_path / "copy", Path(path))], 7)
+        agent.check([Path(path)])
 
 
 def real_bwrap_or_skip(problem: SandboxUnavailable) -> None:

@@ -163,7 +163,8 @@ class AgentCommand:
 def prepare_command(
     config: CommandConfig, isolation: AgentIsolation, initial: Path
 ) -> AgentCommand:
-    """Copy the writable paths of the host to the new directory `initial` for a whole run."""
+    """Check the writable paths and copy them to the new directory `initial` for a whole run."""
+    isolation.check(config.writable)
     initial.mkdir()
     for index, path in enumerate(config.writable):
         try:

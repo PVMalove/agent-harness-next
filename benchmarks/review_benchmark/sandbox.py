@@ -156,6 +156,10 @@ class AgentIsolation(Protocol):
         """The checkout, output and instructions directories as the command sees them."""
         ...
 
+    def check(self, writable: Sequence[Path]) -> None:
+        """Refuse a writable path that the command could not reach."""
+        ...
+
     def argv(
         self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
     ) -> list[str]:
@@ -211,17 +215,20 @@ class BwrapAgent:
         """Fixed neutral paths."""
         return INNER_CHECKOUT, INNER_OUTPUT, INNER_INSTRUCTIONS
 
-    def argv(
-        self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
-    ) -> list[str]:
-        """The bubblewrap wrapper; a writable path inside a hidden or replaced root is refused."""
+    def check(self, writable: Sequence[Path]) -> None:
+        """A writable path inside a hidden or replaced root is refused."""
         covered = (*self.hidden, *_REPLACED)
-        for _, path in writable:
+        for path in writable:
             if path in covered or _below(path, covered):
                 raise SandboxUnavailable(
                     f"writable path {path} is inside a root that the sandbox hides",
                     remedy="move it out of the repository, the corpus, the reports, /tmp and /run",
                 )
+
+    def argv(
+        self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
+    ) -> list[str]:
+        """The bubblewrap wrapper; `check` has accepted the writable paths."""
         return agent_argv(self.bwrap, mounts, writable, self.hidden, status_fd)
 
     def probe(self) -> None:

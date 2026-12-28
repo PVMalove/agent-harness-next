@@ -4,17 +4,17 @@ Usage: guard.py <cpu seconds> <command> [argument ...]
 
 A socket of the AF_INET or AF_INET6 family, opened by the command or any of its descendants, stops
 in the kernel and wakes this process. It then ends with 128 + SIGSYS, so a network attempt has its
-own outcome: the program can hide neither an exception nor the exit code of a child. A process that
-outlives the command ends with the sandbox. The filter is the second barrier: the sandbox also runs
-the command in an empty network namespace. The script fails closed (code 3) when the filter cannot
-be installed. It uses only stdlib and imports nothing of the project.
+own outcome: the program can hide neither an exception nor the exit code of a child. The kernel also
+counts a call that a signal ended before this process looked, so stopping this process hides nothing.
+A process that outlives the command ends with the sandbox. The filter is the second barrier: the
+sandbox also runs the command in an empty network namespace. The script fails closed (code 3) when
+the filter cannot be installed. It uses only stdlib and imports nothing of the project.
 """
 
 import ctypes
-import os
+import errno
 import platform
 import resource
-import select
 import signal
 import subprocess
 import sys
@@ -26,6 +26,10 @@ PR_SET_DUMPABLE = 4
 PR_SET_NO_NEW_PRIVS = 38
 SECCOMP_SET_MODE_FILTER = 1
 SECCOMP_FILTER_FLAG_NEW_LISTENER = 1 << 3
+# _IOWR('!', 0, struct seccomp_notif); the structure takes 80 bytes.
+SECCOMP_IOCTL_NOTIF_RECV = 0xC0502100
+NOTIFICATION_BYTES = 80
+INTERVAL_SECONDS = 0.02
 # struct seccomp_data: nr at 0, arch at 4, the low half of the first argument at 16.
 OFFSET_NR, OFFSET_ARCH, OFFSET_ARG0 = 0, 4, 16
 LOAD, JUMP_EQUAL, JUMP_GREATER_EQUAL, RETURN = 0x20, 0x15, 0x35, 0x06
@@ -77,7 +81,7 @@ def network_filter(machine: str) -> list[tuple[int, int, int, int]]:
 def install_filter() -> int:
     """Install the filter for this process and its descendants; return its listener descriptor.
 
-    The listener is readable while a process waits in a call that the filter reports.
+    The listener counts the calls that the filter reports.
     """
     machine = platform.machine()
     rows = network_filter(machine)
@@ -100,20 +104,40 @@ def install_filter() -> int:
     return int(listener)
 
 
+def attempted(listener: int) -> bool:
+    """Wait for a reported call until the next tick of the timer; True when there was one."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    notification = ctypes.create_string_buffer(NOTIFICATION_BYTES)
+    request = ctypes.c_ulong(SECCOMP_IOCTL_NOTIF_RECV)
+    if libc.ioctl(listener, request, notification) == 0:
+        return True
+    code = ctypes.get_errno()
+    if code == errno.EINTR:
+        return False
+    if code == errno.ENOENT:  # counted, but a signal ended the call or its process meanwhile
+        return True
+    raise OSError(code, "SECCOMP_IOCTL_NOTIF_RECV")
+
+
 def watch(command: list[str], listener: int) -> int:
     """Run the command; 128 + SIGSYS after a network attempt, otherwise how the command ended."""
+    # The handler does nothing: the signal only interrupts the wait for a reported call.
+    signal.signal(signal.SIGALRM, lambda *_: None)
     process = subprocess.Popen(command)
-    poller = select.poll()
-    poller.register(listener, select.POLLIN)
-    poller.register(os.pidfd_open(process.pid), select.POLLIN)
-    poller.poll()
-    # Asked again: an attempt just before the end of the command may miss the first answer.
-    if any(descriptor == listener for descriptor, _ in poller.poll(0)):
-        process.kill()
-        print("guard: the program tried to use the network", file=sys.stderr)
-        return 128 + signal.SIGSYS
-    code = process.wait()
-    return code if code >= 0 else 128 - code
+    signal.setitimer(signal.ITIMER_REAL, INTERVAL_SECONDS, INTERVAL_SECONDS)
+    try:
+        while True:
+            # Asked before the listener: every attempt of the command is counted when it has ended.
+            code = process.poll()
+            if attempted(listener):
+                process.kill()
+                print("guard: the program tried to use the network", file=sys.stderr)
+                return 128 + signal.SIGSYS
+            if code is not None:
+                return code if code >= 0 else 128 - code
+    finally:
+        # Python drops the handler when it exits: a later tick would kill this process.
+        signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def main(argv: list[str]) -> int:

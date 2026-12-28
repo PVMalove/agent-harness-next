@@ -42,6 +42,7 @@ from benchmarks.review_benchmark.reviewer import (
 from benchmarks.review_benchmark.runner import PlanError, RunPlan, execute_run
 from benchmarks.review_benchmark.sandbox import (
     AgentMounts,
+    BwrapAgent,
     GuardedReproSandbox,
     SandboxUnavailable,
     bwrap_agent,
@@ -223,6 +224,9 @@ class DirectAgent:
 
     def inner(self, mounts: AgentMounts) -> tuple[str, str, str]:
         return str(mounts.checkout), str(mounts.output), str(mounts.instructions)
+
+    def check(self, writable: Sequence[Path]) -> None:
+        """Nothing is hidden, so every path is reachable."""
 
     def argv(
         self, mounts: AgentMounts, writable: Sequence[tuple[Path, Path]], status_fd: int
@@ -569,6 +573,31 @@ def test_the_adjudicator_must_use_another_model(
     arguments = ["--reviewer-config", config, "--adjudicator-config", judge]
     assert cli.main(["run", *arguments, "--language", "python"]) == 2
     assert "same model" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("role", ["reviewer", "adjudicator"])
+def test_a_covered_writable_path_is_refused_before_the_first_session(
+    tmp_path: Path,
+    without_bwrap: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    role: str,
+) -> None:
+    def started(*_: object) -> None:
+        pytest.fail("a session started")
+
+    monkeypatch.setattr(cli, "bwrap_agent", lambda hidden: BwrapAgent("bwrap", tuple(hidden)))
+    monkeypatch.setattr(cli, "execute_run", started)
+    covered = [ROOT / "benchmarks" / "README.md"]
+    arguments = []
+    for name, model in (("reviewer", "model-a"), ("adjudicator", "model-b")):
+        writable = covered if name == role else []
+        config = write_config(tmp_path / name, "pass", model=model, writable=writable)
+        arguments += [f"--{name}-config", str(config)]
+
+    assert cli.main(["run", *arguments, "--language", "python"]) == 2
+    assert f"writable path {covered[0]}" in capsys.readouterr().err
+    assert not without_bwrap.exists()
 
 
 def test_real_bubblewrap_run_hides_both_corpora(
