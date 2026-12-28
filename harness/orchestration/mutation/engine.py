@@ -12,13 +12,20 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from ...repo_map.change_impact import ChangedPath, production_paths
+from .cache import cache_allowed, cache_key, read_cached, write_cached
 from .fingerprint import comparison_fingerprint, default_environment_fingerprint
-from .model import MutantCandidate, MutantResult, MutationError, MutationPolicy
+from .model import (
+    AdapterIdentity,
+    MutantCandidate,
+    MutantResult,
+    MutationError,
+    MutationPolicy,
+)
 from .planner import CategoryCounter, SamplingPlan, plan_mutants
 from .registry import ExecutionLimits, ExecutionResult, MutationAdapter
 from .report import MutantRecord, MutationReport, parse, render
 from .scoring import score_outcomes
-from .waivers import apply_waivers, load_waivers
+from .waivers import Waiver, apply_waivers, load_waivers
 
 EXCLUDED_UNSUPPORTED = "unsupported-language"
 
@@ -103,23 +110,75 @@ def run_mutation(
     image_digest: str | None = None,
     environment_fingerprint: str | None = None,
     diagnostic: bool = False,
+    cache_dir: Path | None = None,
 ) -> MutationRun:
     """Mutate the changed production files of `workspace` and return `mutation-report.v1`.
 
     `changed` is `ImpactSet.changed`; `adapter` comes from `adapter_for(name)`. `mode: off`
-    refuses to run unless the run is a local diagnostic one.
+    refuses to run unless the run is a local diagnostic one. `cache_dir` serves only advisory and
+    diagnostic runs: a `blocking` run neither reads nor writes it.
     """
     if policy.mode == "off" and not diagnostic:
         raise MutationError(
             "mutation testing is off",
             remedy="set mutation mode to advisory or blocking, or run a local diagnostic run",
         )
-    files, excluded = _scope(changed, policy, adapter)
-    waivers = load_waivers(workspace / policy.waivers_path)
+    waivers_path = workspace / policy.waivers_path
+    waivers = load_waivers(waivers_path)
     identity = adapter.identity()
     environment = environment_fingerprint or default_environment_fingerprint(
         identity, image_digest
     )
+    key: str | None = None
+    if cache_dir is not None and cache_allowed(
+        policy.mode, diagnostic=diagnostic, enabled=policy.local_cache_enabled
+    ):
+        key = cache_key(
+            workspace,
+            identity=identity,
+            suffixes=adapter.suffixes,
+            policy=policy,
+            waivers_path=waivers_path,
+            environment_fingerprint=environment,
+            image_digest=image_digest,
+            changed=changed,
+            tests=tests,
+        )
+        cached = read_cached(cache_dir, key)
+        if cached is not None:
+            return MutationRun(cached, parse(cached), cache_hit=True)
+    text = _report_text(
+        workspace,
+        changed,
+        policy,
+        adapter=adapter,
+        tests=tests,
+        waivers=waivers,
+        identity=identity,
+        environment=environment,
+        image_digest=image_digest,
+        diagnostic=diagnostic,
+    )
+    if cache_dir is not None and key is not None:
+        write_cached(cache_dir, key, text)
+    return MutationRun(text, parse(text), cache_hit=False)
+
+
+def _report_text(
+    workspace: Path,
+    changed: Sequence[ChangedPath],
+    policy: MutationPolicy,
+    *,
+    adapter: MutationAdapter,
+    tests: Sequence[str],
+    waivers: Sequence[Waiver],
+    identity: AdapterIdentity,
+    environment: str,
+    image_digest: str | None,
+    diagnostic: bool,
+) -> str:
+    """Run the pipeline and render its report."""
+    files, excluded = _scope(changed, policy, adapter)
     candidates = adapter.discover(workspace, files) if files else []
     plan = plan_mutants(candidates, policy.categories, policy.max_mutants)
     execution = (
@@ -171,5 +230,4 @@ def run_mutation(
         waivers_applied=waived.applied,
         waivers_stale=waived.stale,
     )
-    text = render(report.to_json())
-    return MutationRun(text, parse(text), cache_hit=False)
+    return render(report.to_json())
