@@ -2,6 +2,8 @@
 
 The exit code is the protocol: 10 with a marker line means a broken invariant, 0 means it holds.
 Any other end (import, compilation, exception) is `error` and never counts as the defect.
+The program runs next to the compiled code only: with the sources at hand it could recognise a
+version by its text or hash and report a defect without calling the code.
 """
 
 from __future__ import annotations
@@ -31,10 +33,20 @@ BUILD_MEMORY_BYTES = 4 * 1024**3
 SUPPORT = Path(__file__).resolve().parent / "support"
 HELPERS = {"python": "invariant.py", "csharp": "Invariant.cs"}
 _MARKER = re.compile(r"^INVARIANT-VIOLATED: ([^:\s]+): ", re.M)
-_PARSE_PYTHON = (
-    "import ast, sys\nfor name in sys.argv[1:]:\n"
-    "    with open(name, 'rb') as handle: ast.parse(handle.read(), name)\n"
-)
+# Checks the program and writes a .pyc, which Python imports without its source, for every other
+# file. The header is that of an unchecked hash-based .pyc; the random hash makes each file unique.
+_COMPILE_PYTHON = """\
+import ast, importlib.util, marshal, os, sys
+program, *names = sys.argv[1:]
+with open(program, "rb") as handle:
+    ast.parse(handle.read(), program)
+for name in names:
+    with open(name, "rb") as handle:
+        code = compile(handle.read(), name, "exec", dont_inherit=True)
+    with open(name + "c", "wb") as handle:
+        header = importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + os.urandom(8)
+        handle.write(header + marshal.dumps(code))
+"""
 _PROJECT = """\
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -45,6 +57,7 @@ _PROJECT = """\
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseAppHost>false</UseAppHost>
+    <DebugType>none</DebugType>
   </PropertyGroup>
 </Project>
 """
@@ -167,7 +180,7 @@ def write_files(directory: Path, files: Mapping[str, bytes]) -> None:
 
 @dataclass(frozen=True)
 class ProgramRunner:
-    """Runs a program in a fresh directory that holds only the code, the helper and the program.
+    """Runs a program in a fresh directory with only the compiled code, the helper and the program.
 
     `guarded` puts `support/guard.py` in front of the program and `support/watch.py`, which limits
     the memory, in front of the sandbox: every program that is not a part of the corpus must be
@@ -202,14 +215,17 @@ class ProgramRunner:
             if language == "csharp":
                 build, command = self._csharp(work, inner)
             else:
-                names = [f"{inner}/{name}" for name in (*sorted(files), program[0])]
-                build = [self.toolchains.python, "-I", "-B", "-c", _PARSE_PYTHON, *names]
+                names = [f"{inner}/{name}" for name in (program[0], *sorted(files))]
+                build = [self.toolchains.python, "-I", "-B", "-c", _COMPILE_PYTHON, *names]
                 command = [self.toolchains.python, "-B", "-s", f"{inner}/{program[0]}"]
             log = Path(scratch) / "log.txt"
             built = self._launch(work, build, log, BUILD_TIMEOUT_SECONDS, BUILD_MEMORY_BYTES)
             if built.exit_code != 0:
                 return Execution(ERROR, output=_read(log), built=False)
             log.unlink()
+            for name in files:
+                (work / name).unlink()
+            shutil.rmtree(work / "obj", ignore_errors=True)
             if self.guarded:
                 guard = f"{inner}/guard.py"
                 command = [

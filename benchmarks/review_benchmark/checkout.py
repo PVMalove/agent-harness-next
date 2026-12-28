@@ -33,8 +33,9 @@ code may have none. Write one JSON object to the file named by `REVIEW_FINDINGS_
 An empty `findings` list means that every invariant holds. `usage` can be null.
 
 `repro` is the full source of a {repro}`(invariant_id, message)`. It must call it when the
-invariant is broken and must end normally when the invariant holds. It runs without network access
-and with a time limit of {timeout} seconds.
+invariant is broken and must end normally when the invariant holds. It must find that out by calling
+the code: only the compiled code is there when it runs, not the source files. It runs without
+network access and with a time limit of {timeout} seconds.
 """
 
 

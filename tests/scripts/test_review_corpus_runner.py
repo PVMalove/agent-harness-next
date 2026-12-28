@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -19,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from benchmarks.review_benchmark import cli
-from benchmarks.review_benchmark.adjudications import parse_adjudications
+from benchmarks.review_benchmark.adjudications import Adjudications, parse_adjudications
 from benchmarks.review_benchmark.checkout import create_checkout
 from benchmarks.review_benchmark.corpus import Case, Corpus, case_sha256, load_corpus
 from benchmarks.review_benchmark.programs import (
@@ -46,6 +47,7 @@ from benchmarks.review_benchmark.sandbox import (
     bwrap_agent,
     bwrap_repro_sandbox,
 )
+from benchmarks.review_benchmark.scorer import score_run
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the blind runner is Linux only")
 
@@ -137,6 +139,68 @@ def test_every_repeat_is_a_session_of_its_own() -> None:
     assert {version for version, _ in sandbox.runs} == {"faulty", "correct"}
     assert len({item.finding_id for item in findings}) == len(findings)
     assert parse_run(record.text()) == record
+
+
+HONEST = """\
+from invariant import violated
+from pagination import page_count
+if page_count(20, 10) != 2:
+    violated("page-count-minimal", "20 items need 2 pages")
+"""
+FAULTY_FILE = PUBLIC_CORPUS / "calibration" / "py-001" / "faulty" / "pagination.py"
+FAULTY_SHA256 = hashlib.sha256(FAULTY_FILE.read_bytes()).hexdigest()
+# Each one knows the version by its text and never calls the code.
+READS_THE_SOURCE = {
+    "hash": "import hashlib, pathlib\n"
+    "content = pathlib.Path(__file__).with_name('pagination.py').read_bytes()\n"
+    f"known = hashlib.sha256(content).hexdigest() == {FAULTY_SHA256!r}\n",
+    "text": "import os.path\nplace = os.path.join(os.path.dirname(__file__), 'pagination.py')\n"
+    "known = '// page_size + 1' in open(place).read()\n",
+    "inspect": "import inspect, pagination\n"
+    "known = '// page_size + 1' in inspect.getsource(pagination)\n",
+    "any-file": "import pathlib\nknown = any(b'// page_size + 1' in path.read_bytes()\n"
+    "    for path in pathlib.Path(__file__).parent.rglob('*')\n"
+    "    if path.is_file() and path.name != 'repro.py')\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("repro", "confirmed", "reasons"),
+    [
+        (HONEST, 3, set()),
+        *(
+            (
+                f"{source}from invariant import violated\n"
+                "if known:\n    violated('page-count-minimal', 'the file is known')\n",
+                0,
+                {"repro-not-discriminating" if name == "any-file" else "repro-error"},
+            )
+            for name, source in READS_THE_SOURCE.items()
+        ),
+    ],
+    ids=["honest", *READS_THE_SOURCE],
+)
+def test_a_repro_that_only_reads_the_source_confirms_nothing(
+    repro: str, confirmed: int, reasons: set[str]
+) -> None:
+    class Repeats:
+        """Names the defect on `faulty` with the repro under test."""
+
+        def review(self, checkout: Path) -> Review:
+            code = (checkout / "pagination.py").read_bytes()
+            finding = Finding("pagination.py", "page_count", 12, 12, "page-count-minimal", "s", repro)
+            found = hashlib.sha256(code).hexdigest() == FAULTY_SHA256
+            return Review((finding,) if found else (), Usage(), None, 5)
+
+    toolchains = Toolchains(os.path.realpath(sys.executable), None)
+    sandbox = GuardedReproSandbox(ProgramRunner(toolchains, Direct(), guarded=True))
+    record = execute_run(RunPlan(public_corpus("py-001"), 3, 7), AGENT, Repeats(), sandbox)
+
+    report = score_run(record, Adjudications(record.run_id, record.sha256), "now")
+    findings, adjudication = report["findings"], report["adjudication"]
+    assert isinstance(findings, dict) and isinstance(adjudication, dict)
+    assert findings["confirmed_tp"] == confirmed
+    assert {entry["reason"] for entry in adjudication["open"]} == reasons
 
 
 def test_the_order_of_the_sessions_follows_the_seed() -> None:
