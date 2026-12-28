@@ -324,13 +324,18 @@ class PythonAstAdapter:
             tree = ast.parse(text, filename=path)
         except (SyntaxError, UnicodeDecodeError, ValueError):
             return None
-        for name, node in _symbols(tree):
-            if name == symbol:
-                segment = ast.get_source_segment(text, node)
-                return None if segment is None else hashlib.sha256(
-                    segment.encode("utf-8")
-                ).hexdigest()
-        return None
+        # Same-named definitions (a property getter and its setter) share one hash in source order,
+        # so an edit of any of them invalidates a waiver.
+        nodes = sorted(
+            (cast(ast.stmt, node) for name, node in _symbols(tree) if name == symbol),
+            key=lambda node: (node.lineno, node.col_offset),
+        )
+        segments = [ast.get_source_segment(text, node) for node in nodes]
+        if not segments or any(segment is None for segment in segments):
+            return None
+        return hashlib.sha256(
+            "\0".join(cast(list[str], segments)).encode("utf-8")
+        ).hexdigest()
 
     def execute(
         self,

@@ -87,6 +87,57 @@ def test_a_matching_waiver_marks_the_survivor_equivalent_until_the_body_changes(
     assert stale.waivers_applied == ()
 
 
+PROPERTY = """\
+class C:
+    def __init__(self):
+        self._x = 0
+
+    @property
+    def x(self):
+        return self._x
+
+    @x.setter
+    def x(self, value):
+        # Store only small values.
+        if value <= 10:
+            self._x = value
+"""
+PROPERTY_TESTS = """\
+from pkg.core import C
+
+
+def test_store():
+    c = C()
+    c.x = 5
+    assert c.x == 5
+"""
+
+
+def test_an_edit_of_either_same_named_definition_makes_the_waiver_stale(tmp_path: Path) -> None:
+    write_fixture_project(tmp_path, core=PROPERTY, tests=PROPERTY_TESTS)
+    adapter = adapter_for("python-ast")
+    survivor = _run(tmp_path).report.mutants[0]
+    assert (survivor.symbol, survivor.outcome) == ("C.x", "survived")
+    body = adapter.symbol_body_sha256(tmp_path, "pkg/core.py", "C.x")
+    assert body is not None
+    _write_waiver(tmp_path, survivor.mutant_fingerprint, body)
+    assert _run(tmp_path).report.mutants[0].outcome == "equivalent"
+
+    getter_edit = PROPERTY.replace("return self._x", "return (self._x)")
+    (tmp_path / "pkg" / "core.py").write_text(getter_edit, encoding="utf-8")
+    assert adapter.symbol_body_sha256(tmp_path, "pkg/core.py", "C.x") != body
+
+    setter_edit = PROPERTY.replace("# Store only small values.", "# Edited setter.")
+    (tmp_path / "pkg" / "core.py").write_text(setter_edit, encoding="utf-8")
+    assert adapter.symbol_body_sha256(tmp_path, "pkg/core.py", "C.x") != body
+
+    stale = _run(tmp_path).report
+
+    assert stale.mutants[0].mutant_fingerprint == survivor.mutant_fingerprint
+    assert stale.mutants[0].outcome == "survived"
+    assert stale.waivers_stale == (survivor.mutant_fingerprint,)
+
+
 def test_a_corrupt_waiver_file_fails_closed(tmp_path: Path) -> None:
     write_fixture_project(tmp_path, tests=WEAK_TESTS)
     path = tmp_path / WAIVERS
