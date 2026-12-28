@@ -89,6 +89,7 @@ plugins:
             Руководства: Guides
             Рабочий поток: Workflow
             Примеры: Examples
+            Свои скиллы и pipeline: Custom skills and pipelines
             "QA gate и Release Gate": QA gate and Release Gate
             Скиллы: Skills
             Идея и исследование: Idea and research
@@ -194,6 +195,7 @@ nav:
       - TDD: guides/tdd.md
       - Code review: guides/code-review.md
       - Библиотека инженерных стандартов: guides/standards-library.md
+      - Свои скиллы и pipeline: guides/custom-flows.md
       - QA gate и Release Gate: guides/qa-gate.md
       - Примеры: guides/examples.md
       - Troubleshooting: guides/troubleshooting.md

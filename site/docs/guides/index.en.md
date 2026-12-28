@@ -82,6 +82,11 @@ Choose a route for your task or find a chapter by title. Installation and projec
         <b>Orchestration</b>
         <span>Setup, runs, reports, clean-room QA and recovery.</span>
       </a>
+      <a class="ah-card" data-ah-entry href="custom-flows/">
+        <span class="i">⑃</span>
+        <b>Custom skills and pipelines</b>
+        <span>How to add a skill, a role and your own task flow.</span>
+      </a>
       <a class="ah-card" data-ah-entry href="../console-configuration/">
         <span class="i">⌂</span>
         <b>Configuration in the console</b>
