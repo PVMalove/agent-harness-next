@@ -3,11 +3,14 @@
 
 The hook is installed in the test-author agent frontmatter, not in the project-wide settings.
 It returns a soft PreToolUse denial for unsafe calls and never changes orchestration state.
+An edit of an existing Python test file is also compared with the file on disk: it must not remove a
+test function, a check or a parameter case (`.harness/health/isolated_runner_test_diff.py`).
 """
 
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import json
 import os
 import re
@@ -16,11 +19,17 @@ import shutil
 import stat
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 sys.dont_write_bytecode = True
 
 TEST_ID_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}")
+# The same pattern as in .harness/health/isolated_runner_mutant.py.
+FINDING_REF_PATTERN = re.compile(
+    r"(?!(?:[^:]*/)?\.{0,2}[/:])"
+    r"(?P<file>[A-Za-z0-9_][A-Za-z0-9_./-]{0,254}):(?P<fingerprint>[0-9a-f]{64})"
+)
 TEST_PATH_PATTERN = re.compile(
     r"^(?![/\\])(?![A-Za-z]:)(?!(?:.*[/\\])?\.\.(?:[/\\]|$)).+$"
 )
@@ -30,6 +39,7 @@ GLOB_CHARACTERS = frozenset("*?[]{}\\")
 TARGET_AGENT = "test-author"
 AGENT_RELATIVE = Path(".claude/agents/test-author.md")
 RUNNER_RELATIVE = Path(".claude/hooks/run-test.sh")
+TEST_DIFF_RELATIVE = Path(".harness/health/isolated_runner_test_diff.py")
 SHELL_META = frozenset(";|&<>$`\\\n\r")
 PATCH_UNPARSEABLE = (
     "patch_unparseable: send one *** Begin Patch ... *** End Patch patch with "
@@ -128,14 +138,20 @@ def _trusted_bash(value: str) -> bool:
     return candidate in _trusted_bash_paths()
 
 
-def _config(repo: Path) -> tuple[list[str], list[str]]:
-    """Read and validate the two optional settings needed by the guard and runner."""
+def _project_config(repo: Path) -> dict[str, object]:
+    """The project config as a JSON object."""
     try:
         data = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         raise GuardRefusal("config_invalid") from None
     if not isinstance(data, dict):
         raise GuardRefusal("config_invalid")
+    return data
+
+
+def _config(repo: Path) -> tuple[list[str], list[str]]:
+    """Read and validate the two optional settings needed by the guard and runner."""
+    data = _project_config(repo)
 
     if "test_paths" not in data:
         raise GuardRefusal("test_paths_missing")
@@ -307,8 +323,8 @@ def _write_allowed(repo: Path, value: object, paths: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(relative, pattern) for pattern in normalized)
 
 
-def _patch_targets(payload: dict[str, object]) -> list[str]:
-    """Absolute paths of an apply_patch payload; an unparsable patch is refused."""
+def _patch_module() -> ModuleType:
+    """The apply_patch parser next to this hook."""
     here = str(Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
@@ -317,10 +333,127 @@ def _patch_targets(payload: dict[str, object]) -> list[str]:
     else:
         import apply_patch_payload  # sibling in the installed hooks directory
 
+    return apply_patch_payload
+
+
+def _check_patch(repo: Path, payload: dict[str, object], paths: list[str]) -> None:
+    """Refuse an unparsable patch, a path outside test_paths and a weakened test file."""
+    patch = _patch_module()
     try:
-        return apply_patch_payload.targets(apply_patch_payload.operations(payload))
-    except apply_patch_payload.PatchError:
+        operations = patch.operations(payload)
+    except patch.PatchError:
         raise GuardRefusal(PATCH_UNPARSEABLE) from None
+    if not all(
+        _write_allowed(repo, target, paths) for target in patch.targets(operations)
+    ):
+        raise GuardRefusal("write_outside_test_paths")
+    # Later operations of one patch see the result of the earlier ones.
+    texts: dict[str, str | None] = {}
+
+    def change(path: str, after: str | None) -> None:
+        name = _relative_target(repo, path)
+        _check_weakening(repo, name, current(path), [after])
+        texts[name] = after
+
+    def current(path: str) -> str | None:
+        name = _relative_target(repo, path)
+        return texts[name] if name in texts else _test_source(repo, name)
+
+    for operation in operations:
+        if operation.kind == "add":
+            change(operation.path, operation.content or "")
+            continue
+        before = current(operation.path)
+        if operation.kind == "delete" or before is None:
+            change(operation.path, None)
+            if operation.move_to is not None:
+                # The moved content is unknown here, so an existing target counts as lost.
+                change(operation.move_to, None)
+            continue
+        after = patch.apply_update(before, operation.chunks)
+        if after is None:
+            raise GuardRefusal("edit_unresolvable")
+        if operation.move_to is None:
+            change(operation.path, after)
+        else:
+            change(operation.path, None)
+            change(operation.move_to, after)
+
+
+def _check_tool_edit(repo: Path, tool: str, tool_input: dict[str, object]) -> None:
+    """Refuse a Write or Edit that weakens an existing test file."""
+    name = _relative_target(repo, tool_input.get("file_path"))
+    before = _test_source(repo, name)
+    if before is None:
+        return
+    if tool == "Write":
+        content = tool_input.get("content")
+        if not isinstance(content, str):
+            raise GuardRefusal("edit_unresolvable")
+        _check_weakening(repo, name, before, [content])
+    else:
+        _check_weakening(repo, name, before, _edit_results(before, tool_input))
+
+
+def _edit_results(before: str, tool_input: dict[str, object]) -> list[str | None]:
+    """The possible results of an Edit; an edit the tool itself would not apply is refused."""
+    old, new = tool_input.get("old_string"), tool_input.get("new_string")
+    if not isinstance(old, str) or not isinstance(new, str):
+        raise GuardRefusal("edit_unresolvable")
+    old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
+    if not old:
+        if before:
+            raise GuardRefusal("edit_unresolvable")
+        return [new]
+    matches = before.count(old)
+    if matches == 0 or (matches > 1 and tool_input.get("replace_all") is not True):
+        raise GuardRefusal("edit_unresolvable")
+    results: list[str | None] = [before.replace(old, new)]
+    if not new and not old.endswith("\n") and old + "\n" in before:
+        # A deletion may also take the newline after old_string.
+        results.append(before.replace(old + "\n", ""))
+    return results
+
+
+def _test_source(repo: Path, name: str) -> str | None:
+    """The text of an existing Python test file with LF line ends; None when there is none."""
+    path = repo / name
+    if path.suffix.lower() != ".py" or not path.exists():
+        return None
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeError):
+        raise GuardRefusal("test_file_unparsable") from None
+    return text.replace("\r\n", "\n")
+
+
+def _check_weakening(
+    repo: Path, name: str, before: str | None, results: list[str | None]
+) -> None:
+    """Refuse when any possible result weakens the Python test file `name`."""
+    if before is None or not name.lower().endswith(".py"):
+        return
+    module = _test_diff_module(repo)
+    if not module.diff_guard_enabled(_project_config(repo)):
+        return
+    for after in results:
+        reason = module.python_weakening(before, after)
+        if reason is not None:
+            raise GuardRefusal(reason)
+
+
+def _test_diff_module(repo: Path) -> ModuleType:
+    """Load the installed comparison by its path; without it no edit can be checked."""
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "isolated_runner_test_diff", repo / TEST_DIFF_RELATIVE
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception:
+        raise GuardRefusal("diff_guard_unavailable") from None
+    return module
 
 
 def _valid_test_id(value: object) -> bool:
@@ -329,21 +462,23 @@ def _valid_test_id(value: object) -> bool:
 
 
 def _runner_allowed(repo: Path, value: object) -> str | None:
-    """Return a refusal reason unless the command is exactly the installed runner plus one id."""
+    """Return a refusal reason unless the command is exactly the installed runner plus one id and,
+    optionally, `--mutant-ref` with one reference."""
     if not isinstance(value, str) or not value or SHELL_META.intersection(value):
         return "runner_only"
     try:
         words = shlex.split(value, posix=True)
     except ValueError:
         return "runner_only"
-    if len(words) == 2:
-        runner_word, test_id = words
-    elif len(words) == 3 and _trusted_bash(words[0]):
-        runner_word, test_id = words[1:]
-    else:
+    if len(words) in (3, 5) and _trusted_bash(words[0]):
+        words = words[1:]
+    if len(words) not in (2, 4) or words[2:3] not in ([], ["--mutant-ref"]):
         return "runner_only"
+    runner_word, test_id = words[:2]
     if not _valid_test_id(test_id):
         return "test_id_invalid"
+    if len(words) == 4 and FINDING_REF_PATTERN.fullmatch(words[3]) is None:
+        return "mutant_ref_invalid"
     runner = Path(runner_word)
     if not runner.is_absolute():
         runner = repo / runner
@@ -422,15 +557,13 @@ def main() -> int:
     try:
         paths, _ = _activation_config(repo)
         if tool == "apply_patch":
-            if not all(
-                _write_allowed(repo, target, paths)
-                for target in _patch_targets(payload)
-            ):
-                _deny("write_outside_test_paths")
+            _check_patch(repo, payload, paths)
             return 0
         if tool in {"Write", "Edit"}:
             if not _write_allowed(repo, tool_input.get("file_path"), paths):
                 _deny("write_outside_test_paths")
+                return 0
+            _check_tool_edit(repo, tool, tool_input)
             return 0
         if tool == "Bash":
             reason = _runner_allowed(repo, tool_input.get("command"))
