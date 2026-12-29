@@ -69,6 +69,7 @@ from harness.orchestration.core.constants import (
     LEGACY_CONTEXT_PACKAGE_FIELDS_NO_TOKENS,
     LEGACY_PLAN_FIELDS,
     LIVE_DISPATCH_STATES,
+    MUTATION_QA_ROLE,
     PLAN_FIELDS,
     POLICY_BRIEF_FIELDS,
     PRE_APPROVAL_LEGACY_PLAN_FIELDS,
@@ -919,6 +920,34 @@ def _accepted_qa_for_candidate(
     raise CoordinatorError(
         "publish requires accepted green QA evidence for the candidate commit",
         fmea=FmeaId.QA_EVIDENCE_MISSING,
+    )
+
+
+def require_mutation_qa(root: Path, batch: JsonObject, candidate: str) -> None:
+    """Refuse a publish without the accepted ``mutation-qa`` of exactly ``candidate`` (ADR 0054).
+
+    A batch that froze no mutation policy has no such phase. An advisory phase also counts after a
+    conditional accept: its mode never stops the ticket.
+    """
+    if mutation_phase.POLICY_FIELD not in batch:
+        return
+    advisory = mutation_phase.is_advisory(batch)
+    for entry in reversed(active_dispatches(batch)):
+        if entry.get("role") != MUTATION_QA_ROLE or entry.get("state") != "reported":
+            continue
+        decision = entry.get("decision", {}).get("decision")
+        if decision != "accept" and not (advisory and decision == "accept-conditional"):
+            continue
+        dispatch = _load_dispatch(root, entry["dispatch_id"])
+        if dispatch.get("candidate_commit") != candidate:
+            continue
+        report = _pending_report(root, batch, entry)
+        if report.get("outcome") == "completed" or decision == "accept-conditional":
+            return
+    raise CoordinatorError(
+        f"publish requires an accepted {MUTATION_QA_ROLE} of the candidate commit {candidate}",
+        remedy=f"dispatch {MUTATION_QA_ROLE} for this candidate after its accepted qa, run it with "
+        "'qa run' and accept its report",
     )
 
 

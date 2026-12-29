@@ -73,6 +73,9 @@ class _HistoryHelpers(Protocol):
     def _accepted_qa_for_candidate(
         self, root: Path, batch: JsonObject, candidate: str
     ) -> object: ...
+    def require_mutation_qa(
+        self, root: Path, batch: JsonObject, candidate: str
+    ) -> None: ...
     def _latest_registered_verification_candidate(
         self, repo: Path, batch: JsonObject
     ) -> str | None: ...
@@ -488,6 +491,7 @@ def _validate_candidate_and_risk_binding(
                 remedy="only a pinned developer brief may be published",
             )
         history_mod._accepted_qa_for_candidate(root, batch, candidate)
+        history_mod.require_mutation_qa(root, batch, candidate)
     if dispatch["role"] == "verification":
         if candidate != history_mod._latest_registered_verification_candidate(repo, batch):
             raise CoordinatorError(

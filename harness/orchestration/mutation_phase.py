@@ -195,6 +195,26 @@ def freeze_policy(project: JsonObject, config: Mapping[str, object]) -> JsonObje
     }
 
 
+def is_advisory(record: Mapping[str, object]) -> bool:
+    """Whether the frozen policy of a batch or brief is an advisory one."""
+    policy = record.get(POLICY_FIELD)
+    return isinstance(policy, dict) and policy.get("mode") == MODE_ADVISORY
+
+
+def checks_are_settled(report: Mapping[str, object]) -> bool:
+    """Whether a check without a pass is no obstacle to accept the report.
+
+    A completed mutation-qa report already states the verdict of its mode: a ``not_run`` check has
+    nothing to count, and an advisory failure is a risk that never stops the ticket.
+    """
+    return report.get("role") == MUTATION_QA_ROLE and report.get("outcome") == "completed"
+
+
+def is_retry_of_phase(routing: object) -> bool:
+    """Whether a routing record repeats this phase, whose repeats have a budget of their own."""
+    return isinstance(routing, Mapping) and routing.get("previous_role") == MUTATION_QA_ROLE
+
+
 def stage_command(policy: Mapping[str, object]) -> list[str]:
     """The runner operation of a frozen policy, such as ``mutation-qa python-ast``."""
     tools = policy["tools"]

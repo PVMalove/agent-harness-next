@@ -902,6 +902,7 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
             "verification",
             "code-review",
             "qa",
+            "mutation-qa",
             "publish",
             "resolve-conflict",
         }:

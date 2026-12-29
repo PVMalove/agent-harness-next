@@ -9,7 +9,7 @@ import hashlib
 import contextlib
 import uuid
 
-from . import operational_guards
+from . import mutation_phase, operational_guards
 from .core.constants import INFRASTRUCTURE_RETRY_DECISIONS, FailureDomain
 from .core.utils import CoordinatorError, JsonObject
 from .workflow import failure_domains
@@ -82,6 +82,7 @@ def _retry_budget(batch: JsonObject, brief: JsonObject, policy: JsonObject) -> i
         == "verification-infrastructure"
         and decision.get("routing", {}).get("candidate_commit")
         == brief["candidate_commit"]
+        and not mutation_phase.is_retry_of_phase(decision.get("routing"))
     )
     if used >= policy["max_infrastructure_retries"]:
         raise _RetryRefusal(

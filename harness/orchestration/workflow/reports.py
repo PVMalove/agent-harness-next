@@ -35,6 +35,7 @@ from harness.orchestration.core.config import (
     _reject_sensitive,
 )
 from harness.orchestration.core.constants import (
+    RUNNER_OWNED_ROLES,
     PLANNING_ROLES,
     BATCH_WRITER_ROLES,
     CHECKED_ITEM_OPTIONAL_FIELDS,
@@ -2445,7 +2446,7 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
                 exc.message, remedy=f"{exc.remedy}; unaccepted evidence: {path}"
             ) from exc
         config = pinned["config"]
-        if dispatch["role"] == "qa":
+        if dispatch["role"] in RUNNER_OWNED_ROLES:
             raise CoordinatorError(
                 "QA reports must be produced by the clean-room QA runner",
                 remedy="run QA through the clean-room QA runner (qa run), not by hand",

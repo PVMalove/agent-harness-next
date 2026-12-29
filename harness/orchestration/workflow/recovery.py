@@ -6,10 +6,13 @@ import argparse
 from pathlib import Path
 from typing import cast
 
-from harness.orchestration import operational_hold
+from harness.orchestration import mutation_phase, operational_hold
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
-from harness.orchestration.core.constants import SPECIALIST_WRITER_ROLES
+from harness.orchestration.core.constants import (
+    MUTATION_QA_ROLE,
+    SPECIALIST_WRITER_ROLES,
+)
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -37,6 +40,7 @@ REWIND_STAGES = (
     "developer",
     "code-review",
     "qa",
+    MUTATION_QA_ROLE,
     "publish",
     "verification",
     "resolve-conflict",
@@ -62,7 +66,8 @@ STAGE_RANKS = {
     "rebase": 4,
     "rebaser": 4,
     "qa": 5,
-    "publish": 6,
+    "mutation-qa": 6,
+    "publish": 7,
 }
 # A rewind at or before verification retires the risk assessments of the active chain.
 RISK_INVALIDATING_RANK = STAGE_RANKS["verification"]
@@ -734,6 +739,12 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         if target == "verification":
             verification_candidate = _latest_registered_verification_candidate(
                 repo, batch
+            )
+        if target == MUTATION_QA_ROLE and mutation_phase.POLICY_FIELD not in batch:
+            raise CoordinatorError(
+                f"the batch froze no mutation policy, so it has no {MUTATION_QA_ROLE} gate",
+                remedy="choose another gate; a new batch takes the mode of "
+                "quality_metrics.mutation in .harness/project.json",
             )
         if target == "resolve-conflict" and not isinstance(batch.get("resolver"), dict):
             raise CoordinatorError(

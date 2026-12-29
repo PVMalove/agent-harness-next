@@ -352,6 +352,8 @@ NEXT_ACTION_DISPATCH_ROLE = {
     "verification": "verification",
     "code-review": "code-review",
     "qa": "qa",
+    # ADR 0054, section 1: only a batch that froze a mutation policy takes this action.
+    "mutation-qa": "mutation-qa",
     "publish": "developer",
     # Issue #534: a textual integration conflict is handed to the conflict-resolver writer.
     "resolve-conflict": "conflict-resolver",

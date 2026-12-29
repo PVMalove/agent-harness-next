@@ -55,6 +55,7 @@ from harness.orchestration.worker_observation import external_log_path
 from harness.orchestration.workflow import rebase, release_gate
 from harness.orchestration.workflow.history import (
     _accepted_qa_for_candidate,
+    require_mutation_qa,
     _validate_batch_integrity,
     _validate_dispatch,
 )
@@ -83,6 +84,7 @@ def _record_publish_pair(
         batch = _load_batch(root, dispatch["batch_id"])
         try:
             _accepted_qa_for_candidate(root, batch, dispatch["candidate_commit"])
+            require_mutation_qa(root, batch, dispatch["candidate_commit"])
         except CoordinatorError:
             return
         pair = release_gate.publish_pair(batch, dispatch)
@@ -220,8 +222,9 @@ def _approved_publish(
 def _require_release_boundaries(
     repo: Path, root: Path, batch: JsonObject, dispatch: JsonObject, candidate: str
 ) -> None:
-    """Accepted QA, the Release Gate and the strict hook boundary of the candidate."""
+    """Accepted QA, the accepted mutation phase, the Release Gate and the strict hook boundary of the candidate."""
     accepted_qa = _accepted_qa_for_candidate(root, batch, candidate)
+    require_mutation_qa(root, batch, candidate)
     _require_untouched_discovery_links(repo, batch, candidate)
     # The Release Gate (ADR 0026, section 4): in the runtime-store epoch nothing is pushed
     # unless the runtime confirms a full QA run of exactly the pair this push publishes.

@@ -20,6 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from harness.orchestration.core.constants import RUNNER_OWNED_ROLES
 from harness.orchestration.core.developer_skill import (
     DEVELOPER_SKILL_RELATIVE,
     INSTRUCTION as DEVELOPER_SKILL_INSTRUCTION,
@@ -328,7 +329,7 @@ def run_dispatch(
     probe_fn: ResourceProbe = probe_worker_resources,
 ) -> JsonObject:
     """Validate preflight invariants and start the adapter supervisor (foreground or detached)."""
-    if brief["role"] == "qa" or brief.get("purpose") == "publish":
+    if brief["role"] in RUNNER_OWNED_ROLES or brief.get("purpose") == "publish":
         raise CoordinatorError(
             "QA and publish use their coordinator-owned boundaries",
             remedy="use qa run or dispatch publish, not the worker adapter",

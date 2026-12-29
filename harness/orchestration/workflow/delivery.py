@@ -48,6 +48,7 @@ from harness.orchestration.core.constants import (
     LIVE_DISPATCH_STATES,
     REVIEW_CONTEXT_PREFIX,
     ROLE_TRANSPORTS,
+    RUNNER_OWNED_ROLES,
     RUNTIME_PATH_PREFIXES,
 )
 from harness.orchestration.core.git_utils import (
@@ -430,7 +431,7 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
 
 def _validate_sendable(dispatch: JsonObject) -> str:
     """The transport of a dispatch a runtime adapter may carry; QA and publish never are."""
-    if dispatch.get("role") == "qa":
+    if dispatch.get("role") in RUNNER_OWNED_ROLES:
         raise CoordinatorError(
             "QA dispatches must run through the clean-room QA lane, never a runtime adapter",
             fmea=FmeaId.DISPATCH_WRONG_TRANSPORT,
