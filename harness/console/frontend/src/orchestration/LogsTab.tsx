@@ -1,28 +1,28 @@
-/* «Логи» tab inside Orchestration.tsx (ADR 0056): combines the compact «Сессия» timeline rail and
-   key-event «События» nodes from AgentActivity inside two floating Bento islands. Single lazy
+/* «Логи» tab inside Orchestration.tsx (ADR 0056): the filters and the Saga tree on the left, the
+   compact «Сессия» rail with the key-event «События» nodes of AgentActivity on the right. Single lazy
    `logs.subscribe` stream, pause/resume, ADR 0056 filters, ANSI-free plain copy, JSON `properties`
-   / `exception` inspection, route-style stage_strip (explicit Known=false), Saga tree and clickable
-   correlation_id navigation. No replay or .clef/.jsonl download buttons. */
-import { Fragment, useEffect, useMemo, useState } from "react";
+   / `exception` inspection, a stage strip of the selected Saga or batch (explicit Known=false) and
+   clickable correlation_id navigation. The list follows new events until the reader scrolls up.
+   No replay or .clef/.jsonl download buttons. */
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import type { OrchestrationSnapshot } from "../ws/ledger";
 import {
   EMPTY_LOG_FILTER,
-  LOG_LEVELS,
   LOG_LEVEL_META,
+  attributeBatches,
   buildSagaTree,
   buildStageStrip,
   compactLogTime,
-  entryRole,
-  extractException,
+  countAtLeast,
   filterLogs,
-  normalizeRoleKey,
-  plainLogLine,
-  stripAnsi,
+  orderLogs,
+  shortId,
 } from "../ws/logs";
-import type { LogEntryPayload, LogFilter, LogLevel, LogSource, StageStatus } from "../ws/logs";
+import type { LogFilter, LogLevel, LogSource, StageStatus } from "../ws/logs";
+import { LogRow } from "./LogRow";
 import { useLiveLogs } from "./useLiveLogs";
-import { Dot, Island, ScrollList } from "./ui";
+import { Dot, Island, Pulse, ScrollList } from "./ui";
 
 const STAGE_GLYPHS: Readonly<Record<StageStatus, string>> = {
   ok: "✔",
@@ -31,26 +31,21 @@ const STAGE_GLYPHS: Readonly<Record<StageStatus, string>> = {
   error: "✖",
   unknown: "○",
 };
+const STATUS_LABELS: Readonly<Record<StageStatus, string>> = {
+  ok: "завершён",
+  running: "выполняется",
+  warn: "предупреждение",
+  error: "ошибка",
+  unknown: "неизвестно",
+};
 
-const QUICK_LEVELS: readonly (LogLevel | null)[] = [null, "Information", "Warning", "Error", "Debug"];
+/** The level filter keeps the chosen level and every more severe one, as the TUI and the server do.
+    «Все» stands for the lowest levels: Debug and above is nearly every entry. */
+const QUICK_LEVELS: readonly LogLevel[] = ["Information", "Warning", "Error"];
+/** Pixels from the end at which the list still counts as scrolled to its newest entry. */
+const FOLLOW_SLACK = 24;
 
-function isKeyLogEntry(entry: LogEntryPayload): boolean {
-  return entry.level === "Warning" || entry.level === "Error" || entry.level === "Fatal";
-}
-
-function LivePulse() {
-  return (
-    <svg className="ds-orch-pulse-live" viewBox="0 0 19 13" fill="none" aria-hidden="true">
-      <path
-        d="M1 7h3.5l2-4.5 3 8 2.5-6 1.8 2.5H18"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+const atEnd = (list: HTMLElement) => list.scrollHeight - list.scrollTop - list.clientHeight <= FOLLOW_SLACK;
 
 export interface LogsTabProps {
   data: OrchestrationSnapshot;
@@ -74,10 +69,10 @@ function hasActiveFilter(filter: LogFilter): boolean {
   );
 }
 
+/** The field filters set inside the folded block; the Saga is chosen in the tree. */
 function countSecondaryFilters(filter: LogFilter): number {
   return [
     filter.sourceContext,
-    filter.sagaId,
     filter.epicId,
     filter.dispatchId,
     filter.ticket,
@@ -97,7 +92,8 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
     ticket: initialFilter?.ticket ?? "",
   }));
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
-  const [copiedSeq, setCopiedSeq] = useState<number | null>(null);
+  const [following, setFollowing] = useState(true);
+  const list = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setFilter((current) => (current.batchId === batch ? current : { ...current, batchId: batch }));
@@ -122,15 +118,13 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
     return [...ids];
   }, [data.ledger.batches, data.history.batches, batch]);
 
-  const filtered = useMemo(() => filterLogs(live.entries, filter), [live.entries, filter]);
-
-  const levelCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: live.entries.length };
-    for (const entry of live.entries) {
-      counts[entry.level] = (counts[entry.level] ?? 0) + 1;
-    }
-    return counts;
-  }, [live.entries]);
+  const entries = useMemo(
+    () => orderLogs(attributeBatches(live.entries, data.ledger.stages)),
+    [live.entries, data.ledger.stages],
+  );
+  const filtered = useMemo(() => filterLogs(entries, filter), [entries, filter]);
+  // A chip counts the rows it would leave under the other filters.
+  const anyLevel = useMemo(() => filterLogs(entries, { ...filter, level: null }), [entries, filter]);
 
   const scope = useMemo(
     () => ({
@@ -139,26 +133,32 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
     }),
     [filter.batchId, filter.sagaId],
   );
-  const stageStrip = useMemo(() => buildStageStrip(live.entries, scope), [live.entries, scope]);
-  const sagaTree = useMemo(
-    () => buildSagaTree(live.entries, { batchId: scope.batchId }),
-    [live.entries, scope.batchId],
-  );
+  const scoped = scope.batchId !== null || scope.sagaId !== null;
+  const stageStrip = useMemo(() => buildStageStrip(entries, scope), [entries, scope]);
+  const sagaTree = useMemo(() => buildSagaTree(entries, { batchId: scope.batchId }), [entries, scope.batchId]);
 
-  const toggleExpanded = (seq: number) => {
+  // A new filter shows another list: it starts at its newest entry again.
+  useEffect(() => setFollowing(true), [filter]);
+  useLayoutEffect(() => {
+    if (following && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [filtered, following]);
+  // Unfolded details push the newest entry away: stay with what the reader opened.
+  useLayoutEffect(() => {
+    if (list.current) setFollowing(atEnd(list.current));
+  }, [expanded]);
+
+  const filterByCorrelation = useCallback(
+    (correlationId: string) => setFilter((current) => ({ ...current, correlationId })),
+    [],
+  );
+  const toggleExpanded = useCallback((seq: number) => {
     setExpanded((current) => {
       const next = new Set(current);
       if (next.has(seq)) next.delete(seq);
       else next.add(seq);
       return next;
     });
-  };
-
-  const copyLine = (entry: LogEntryPayload) => {
-    const text = plainLogLine(entry);
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopiedSeq(entry.seq);
-  };
+  }, []);
 
   const clearFilters = () => {
     onBatch("");
@@ -200,27 +200,25 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
       <div className="ds-orch-logs-grid">
         {/* Left floating island: filters + Saga roster (modeled after AgentActivity Sessions island) */}
         <Island
-          title={t("Дерево Saga")}
-          meta={<span className="ds-orch-mono ds-orch-faint">{sagaTree.length}</span>}
+          title={t("Фильтры")}
           id="orch-logs-saga-tree"
           className="ds-orch-compact ds-orch-saga-pane"
         >
           <div className="ds-orch-lfilters" id="orch-logs-filters">
             <div className="ds-orch-lchips" role="group" aria-label={t("Быстрый фильтр уровня")}>
-              {QUICK_LEVELS.map((lvl) => {
+              {[null, ...QUICK_LEVELS].map((lvl) => {
                 const active = filter.level === lvl;
-                const label = lvl === null ? t("Все") : LOG_LEVEL_META[lvl].short;
-                const count = lvl === null ? levelCounts.all : (levelCounts[lvl] ?? 0);
                 return (
                   <button
                     key={lvl ?? "all"}
                     type="button"
                     className={`ds-orch-lchip${active ? " ds-on" : ""}`}
                     aria-pressed={active}
-                    onClick={() => setFilter((current) => ({ ...current, level: active && lvl !== null ? null : lvl }))}
+                    title={lvl === null ? undefined : t("{level} и важнее", { level: lvl })}
+                    onClick={() => setFilter((current) => ({ ...current, level: active ? null : lvl }))}
                   >
-                    <span>{label}</span>
-                    <em>{count}</em>
+                    <span>{lvl === null ? t("Все") : `${LOG_LEVEL_META[lvl].short}+`}</span>
+                    <em>{lvl === null ? anyLevel.length : countAtLeast(anyLevel, lvl)}</em>
                   </button>
                 );
               })}
@@ -237,7 +235,7 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
                 <option value="">{t("Все batch")}</option>
                 {batchOptions.map((id) => (
                   <option key={id} value={id}>
-                    {id}
+                    {shortId(id)}
                   </option>
                 ))}
               </select>
@@ -266,28 +264,12 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
               onChange={(event) => setFilter((current) => ({ ...current, search: event.target.value }))}
             />
 
-            <details className="ds-orch-lmore" open={secondaryCount > 0}>
+            <details className="ds-orch-lmore" id="orch-logs-fields">
               <summary className="ds-orch-lmore-sum">
-                <span>{t("Фильтры полей и уровней")}</span>
+                <span>{t("Фильтры полей")}</span>
                 {secondaryCount > 0 && <span className="ds-orch-pill ds-orch-pill-sm">{secondaryCount}</span>}
               </summary>
               <div className="ds-orch-lmore-grid">
-                <select
-                  className="ds-select ds-orch-lselect"
-                  aria-label={t("Уровень")}
-                  id="orch-logs-level"
-                  value={filter.level ?? ""}
-                  onChange={(event) =>
-                    setFilter((current) => ({ ...current, level: (event.target.value || null) as LogLevel | null }))
-                  }
-                >
-                  <option value="">{t("Все уровни")}</option>
-                  {LOG_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {`${LOG_LEVEL_META[level].glyph} ${level}`}
-                    </option>
-                  ))}
-                </select>
                 <input
                   type="text"
                   className="ds-input ds-orch-linput"
@@ -340,6 +322,10 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
             </details>
           </div>
 
+          <div className="ds-orch-saga-title">
+            <h3 className="ds-orch-label">{t("Дерево Saga")}</h3>
+            <span className="ds-orch-mono ds-orch-faint">{sagaTree.length}</span>
+          </div>
           <ScrollList label={t("Дерево Saga")} id="orch-logs-saga-list" className="ds-orch-saga-list">
             {sagaTree.length === 0 ? (
               <p className="ds-empty">{t("Событий Saga в буфере нет.")}</p>
@@ -354,23 +340,24 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
                     aria-pressed={active}
                     data-saga={node.sagaId}
                     data-status={node.status}
+                    title={`${node.sagaId}\n${t(STATUS_LABELS[node.status])}`}
                     onClick={() =>
                       setFilter((current) => ({ ...current, sagaId: active ? "" : node.sagaId }))
                     }
                   >
-                    <span className="ds-orch-saga-dot" data-status={node.status} aria-hidden="true">
+                    <span className="ds-orch-saga-dot" data-status={node.status} role="img" aria-label={t(STATUS_LABELS[node.status])}>
                       {STAGE_GLYPHS[node.status]}
                     </span>
                     <span className="ds-orch-saga-body">
                       <span className="ds-orch-saga-head">
-                        <span className="ds-orch-mono ds-orch-clip">{node.sagaId}</span>
-                        <span className="ds-orch-mono ds-orch-faint">{node.count}</span>
-                      </span>
-                      {node.steps.length > 0 && (
-                        <span className="ds-orch-saga-steps ds-orch-mono ds-orch-faint">
-                          {node.steps.join(" → ")}
+                        <span className="ds-orch-mono ds-orch-clip">{shortId(node.sagaId)}</span>
+                        <span className="ds-orch-mono ds-orch-faint">
+                          {node.lastTimestamp ? compactLogTime(node.lastTimestamp) : ""}
                         </span>
-                      )}
+                      </span>
+                      <span className="ds-orch-saga-steps ds-orch-mono ds-orch-faint">
+                        {[node.contour, node.steps.map(shortId).join(" → ")].filter(Boolean).join(" · ")}
+                      </span>
                     </span>
                   </button>
                 );
@@ -403,7 +390,13 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
 
         {/* Right floating island: route stage strip + hybrid Session/Events timeline rail */}
         <Island
-          title={filter.sagaId.trim() || t("Поток событий")}
+          title={
+            scope.sagaId ? (
+              <span title={scope.sagaId}>{`Saga ${shortId(scope.sagaId)}`}</span>
+            ) : (
+              t("Поток событий")
+            )
+          }
           meta={
             <span className="ds-orch-logs-actions">
               <span className="ds-orch-mono ds-orch-faint">{filtered.length}</span>
@@ -433,8 +426,8 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
           {activeChips.length > 0 && (
             <div className="ds-orch-active-chips">
               {activeChips.map((chip) => (
-                <span key={`${chip.label}:${chip.value}`} className="ds-orch-filter-chip">
-                  <span>{`${chip.label}=${chip.value}`}</span>
+                <span key={`${chip.label}:${chip.value}`} className="ds-orch-filter-chip" title={chip.value}>
+                  <span className="ds-orch-clip">{`${chip.label}=${shortId(chip.value)}`}</span>
                   <button type="button" aria-label={t("Убрать фильтр {label}", { label: chip.label })} onClick={chip.clear}>
                     ×
                   </button>
@@ -443,39 +436,44 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
             </div>
           )}
 
-          {/* Route bar styled after AgentActivity Session route (orange pulse + chevrons) */}
+          {/* Route bar styled after AgentActivity Session route (orange pulse + chevrons). Steps of
+              unrelated Sagas make no route, so the strip needs a Saga or a batch. */}
           <section
             className="ds-orch-stage-strip"
             id="orch-logs-stage-strip"
-            data-known={stageStrip.known ? "true" : "false"}
+            data-known={scoped && stageStrip.known ? "true" : "false"}
+            data-scroll="list"
+            tabIndex={0}
             aria-label={t("Полоса этапов")}
           >
-            {stageStrip.known ? (
-              <div className="ds-orch-route">
-                {stageStrip.stages.map((item, idx) => (
-                  <Fragment key={item.stage}>
-                    <span className="ds-orch-rnode" data-status={item.status}>
-                      {item.status === "running" ? (
-                        <LivePulse />
-                      ) : (
-                        <span className="ds-orch-rcore" data-status={item.status} aria-hidden="true" />
-                      )}
-                      <span>{item.stage}</span>
-                      <span className="ds-orch-mono ds-orch-faint">{item.count}</span>
+            {!scoped ? (
+              <span className="ds-orch-stage-unknown">{t("Выберите Saga или batch, чтобы увидеть этапы.")}</span>
+            ) : stageStrip.known ? (
+              stageStrip.stages.map((item, idx) => (
+                <Fragment key={item.stage}>
+                  {idx > 0 && (
+                    <span className="ds-orch-rchevs" aria-hidden="true">
+                      ›
                     </span>
-                    {idx < stageStrip.stages.length - 1 && (
-                      <span
-                        className={`ds-orch-rchevs${item.status === "ok" ? " ds-orch-rchevs-done" : item.status === "running" ? " ds-orch-rchevs-live" : ""}`}
-                        aria-hidden="true"
-                      >
-                        <i>›</i>
-                        <i>›</i>
-                        <i>›</i>
+                  )}
+                  <span
+                    className="ds-orch-rnode"
+                    data-stage={item.stage}
+                    data-status={item.status}
+                    title={`${item.stage}: ${t(STATUS_LABELS[item.status])}`}
+                  >
+                    {item.status === "running" ? (
+                      <Pulse />
+                    ) : (
+                      <span className="ds-orch-rglyph" aria-hidden="true">
+                        {STAGE_GLYPHS[item.status]}
                       </span>
                     )}
-                  </Fragment>
-                ))}
-              </div>
+                    <span>{shortId(item.stage)}</span>
+                    <span className="ds-sr">{t(STATUS_LABELS[item.status])}</span>
+                  </span>
+                </Fragment>
+              ))
             ) : (
               <span className="ds-orch-stage-unknown" data-known="false">
                 <span aria-hidden="true">○</span>
@@ -484,122 +482,42 @@ export function LogsTab({ data, batch, onBatch, initialFilter }: LogsTabProps) {
             )}
           </section>
 
+          {live.paused && (
+            <p className="ds-orch-note" id="orch-logs-paused">
+              {t("Поток на паузе — новые события буферизуются")}
+            </p>
+          )}
+
           {/* Hybrid rail: Key events (Warning/Error/Fatal) as «События» ringed nodes; routine events as compact «Сессия» indented steps */}
-          <ScrollList label={t("Список логов")} id="orch-logs-list" className="ds-orch-log-rail">
-            {filtered.length === 0 ? (
-              <p className="ds-empty">
-                {live.entries.length ? t("Нет записей по выбранным фильтрам.") : t("Ожидание событий лога.")}
-              </p>
-            ) : (
-              filtered.map((entry) => {
-                const meta = LOG_LEVEL_META[entry.level];
-                const role = entryRole(entry);
-                const roleKey = normalizeRoleKey(role);
-                const isOpen = expanded.has(entry.seq);
-                const exception = extractException(entry);
-                const hasDetails = Object.keys(entry.properties).length > 0 || exception !== null;
-                const keyEvent = isKeyLogEntry(entry);
-                return (
-                  <article
+          <div className="ds-orch-log-wrap">
+            <ScrollList
+              label={t("Список логов")}
+              id="orch-logs-list"
+              className="ds-orch-log-rail"
+              ref={list}
+              onScroll={(event) => setFollowing(atEnd(event.currentTarget))}
+            >
+              {filtered.length === 0 ? (
+                <p className="ds-empty">
+                  {live.entries.length ? t("Нет записей по выбранным фильтрам.") : t("Ожидание событий лога.")}
+                </p>
+              ) : (
+                filtered.map((entry) => (
+                  <LogRow
                     key={entry.seq}
-                    className={`ds-orch-log-row${keyEvent ? " ds-orch-log-key" : " ds-orch-log-sub"}${meta.bold ? " ds-orch-log-bold" : ""}`}
-                    data-seq={entry.seq}
-                    data-level={entry.level}
-                    data-key={keyEvent ? "true" : "false"}
-                  >
-                    {keyEvent ? (
-                      <span className="ds-orch-vnode" data-tone={meta.tone} aria-hidden="true">
-                        {meta.glyph}
-                      </span>
-                    ) : (
-                      <span className="ds-orch-pin" data-tone={meta.tone} aria-hidden="true" />
-                    )}
-
-                    <div className="ds-orch-log-content">
-                      <div className="ds-orch-log-main">
-                        <span className="ds-orch-log-time ds-orch-mono ds-orch-faint">
-                          {compactLogTime(entry.timestamp)}
-                        </span>
-                        <span
-                          className="ds-orch-log-lvl ds-orch-mono"
-                          data-tone={meta.tone}
-                          data-bold={meta.bold ? "true" : "false"}
-                        >
-                          <span aria-hidden="true">{meta.glyph}</span> {meta.short}
-                        </span>
-                        {role && (
-                          <span className="ds-orch-log-role ds-orch-mono" data-role={roleKey ?? "unknown"}>
-                            {role}
-                          </span>
-                        )}
-                        <span className="ds-orch-log-src ds-orch-mono ds-orch-faint">
-                          {stripAnsi(entry.source_context || entry.source)}
-                        </span>
-                        <span className="ds-orch-log-msg">{stripAnsi(entry.message)}</span>
-                        <span className="ds-orch-log-row-actions">
-                          {entry.correlation_id && (
-                            <button
-                              type="button"
-                              className="ds-orch-linkbtn ds-orch-mono ds-orch-small"
-                              data-correlation-id={entry.correlation_id}
-                              title={t("Фильтр по correlation_id")}
-                              onClick={() =>
-                                setFilter((current) => ({
-                                  ...current,
-                                  correlationId: entry.correlation_id ?? "",
-                                }))
-                              }
-                            >
-                              {`corr=${entry.correlation_id}`}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="ds-orch-linkbtn ds-orch-small"
-                            aria-label={t("Копировать строку")}
-                            onClick={() => copyLine(entry)}
-                          >
-                            {copiedSeq === entry.seq ? t("Скопировано") : t("Копия")}
-                          </button>
-                          {hasDetails && (
-                            <button
-                              type="button"
-                              className="ds-orch-linkbtn ds-orch-small"
-                              aria-expanded={isOpen}
-                              onClick={() => toggleExpanded(entry.seq)}
-                            >
-                              {isOpen ? t("Скрыть") : "JSON"}
-                            </button>
-                          )}
-                        </span>
-                      </div>
-                      {isOpen && (
-                        <div className="ds-orch-log-detail">
-                          {Object.keys(entry.properties).length > 0 && (
-                            <pre className="ds-orch-log-pre ds-orch-mono">
-                              {JSON.stringify(entry.properties, null, 2)}
-                            </pre>
-                          )}
-                          {exception && (
-                            <pre className="ds-orch-log-pre ds-orch-log-exc ds-orch-mono">
-                              {exception}
-                            </pre>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                );
-              })
+                    entry={entry}
+                    open={expanded.has(entry.seq)}
+                    onToggle={toggleExpanded}
+                    onCorrelation={filterByCorrelation}
+                  />
+                ))
+              )}
+            </ScrollList>
+            {!following && (
+              <button type="button" id="orch-logs-follow" className="ds-btn ds-btn-sm ds-orch-log-follow" onClick={() => setFollowing(true)}>
+                {t("К новым событиям")} <span aria-hidden="true">↓</span>
+              </button>
             )}
-          </ScrollList>
-
-          <div className="ds-orch-live-foot">
-            <span className="ds-orch-live-l">
-              {live.paused ? <Dot tone="warn" /> : <LivePulse />}
-              <span>{live.paused ? t("Поток на паузе — новые события буферизуются") : t("Живой поток событий (logs.subscribe)")}</span>
-            </span>
-            <span className="ds-orch-mono ds-orch-faint">{runtimeLabel}</span>
           </div>
         </Island>
       </div>
