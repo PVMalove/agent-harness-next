@@ -7,9 +7,10 @@ only its language: it finds candidates, hashes symbol bodies and executes mutant
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from pathlib import Path
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from .model import AdapterIdentity, MutantCandidate, MutantResult, MutationError, MutationToolError
@@ -113,6 +114,11 @@ _FACTORIES: dict[str, AdapterFactory] = {
     "cosmic-ray": _cosmic_ray,
     "mutmut": _mutmut,
 }
+# The languages of `quality_metrics.mutation.tools` by source suffix, in the order of a joint run.
+_LANGUAGES = {".py": "python", ".cs": "csharp"}
+# A tool the policy accepts before its adapter exists: its files stay an unsupported language.
+# #1691 registers `stryker-net` and removes this constant.
+_EXPECTED = {"csharp": "stryker-net"}
 
 
 def register_adapter(name: str, factory: AdapterFactory) -> None:
@@ -135,3 +141,90 @@ def adapter_for(name: str, runtime: AdapterRuntime | None = None) -> MutationAda
             remedy="use one of the registered adapters: " + ", ".join(sorted(_FACTORIES)),
         )
     return factory(runtime)
+
+
+class _LanguageAdapters:
+    """The adapters of several languages as one: each file goes to the adapter of its suffix."""
+
+    def __init__(self, adapters: Sequence[MutationAdapter]) -> None:
+        self._adapters = tuple(adapters)
+        self.name = "+".join(item.name for item in adapters)
+        self.suffixes = tuple(suffix for item in adapters for suffix in item.suffixes)
+
+    def identity(self) -> AdapterIdentity:
+        """The fields of every language, joined by `+` in the order of the languages."""
+        items = [item.identity() for item in self._adapters]
+        return AdapterIdentity(
+            "+".join(item.tool for item in items),
+            "+".join(item.tool_version for item in items),
+            "+".join(item.runtime_name for item in items),
+            "+".join(item.runtime_version for item in items),
+        )
+
+    def operator_ids(self) -> tuple[str, ...]:
+        """The operators of every language."""
+        return tuple(sorted({name for item in self._adapters for name in item.operator_ids()}))
+
+    def discover(self, workspace: Path, files: Sequence[str]) -> list[MutantCandidate]:
+        """The candidates of each file from the adapter of its language."""
+        return [
+            candidate
+            for item in self._adapters
+            for candidate in item.discover(
+                workspace, [path for path in files if PurePosixPath(path).suffix in item.suffixes]
+            )
+        ]
+
+    def symbol_body_sha256(self, workspace: Path, path: str, symbol: str) -> str | None:
+        """The hash from the adapter of the file, or `None` when no adapter knows its language."""
+        for item in self._adapters:
+            if PurePosixPath(path).suffix in item.suffixes:
+                return item.symbol_body_sha256(workspace, path, symbol)
+        return None
+
+    def execute(
+        self,
+        workspace: Path,
+        mutants: Sequence[MutantCandidate],
+        limits: ExecutionLimits,
+        tests: Sequence[str],
+    ) -> ExecutionResult:
+        """Run the languages in turn within one stage timeout: each next adapter gets what the
+        previous ones left, and without a remainder its mutants stay unexecuted."""
+        started = time.monotonic()
+        results: list[MutantResult] = []
+        not_executed: list[str] = []
+        for item in self._adapters:
+            own = [mutant for mutant in mutants if PurePosixPath(mutant.path).suffix in item.suffixes]
+            left = limits.stage_timeout_seconds - int(time.monotonic() - started)
+            if own and left > 0:
+                done = item.execute(workspace, own, replace(limits, stage_timeout_seconds=left), tests)
+                results.extend(done.results)
+                not_executed.extend(done.not_executed)
+            else:
+                not_executed.extend(mutant.fingerprint for mutant in own)
+        return ExecutionResult(tuple(results), tuple(not_executed))
+
+
+def select_adapter(
+    tools: Mapping[str, str], files: Sequence[str], runtime: AdapterRuntime | None = None
+) -> MutationAdapter:
+    """The adapter of a run: `tools` names a tool per language, `files` are the changed production
+    files.
+
+    Only the tools of the changed languages are created, so a project without C# files needs no .NET.
+    One language gives its own adapter, several give a joint one, and none gives the Python adapter.
+
+    Raises:
+        MutationError: The tool of a changed language has no adapter.
+    """
+    changed = {PurePosixPath(path).suffix for path in files}
+    names = [
+        tools[language]
+        for suffix, language in _LANGUAGES.items()
+        if suffix in changed
+        and language in tools
+        and (tools[language] in _FACTORIES or tools[language] != _EXPECTED.get(language))
+    ]
+    adapters = [adapter_for(name, runtime) for name in names or [tools["python"]]]
+    return adapters[0] if len(adapters) == 1 else _LanguageAdapters(adapters)

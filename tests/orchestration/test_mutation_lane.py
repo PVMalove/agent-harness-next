@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -37,12 +37,14 @@ from harness.orchestration.mutation import (
     MutantResult,
     MutationAdapter,
     MutationToolError,
-    adapter_for,
     parse,
+    registry,
+    select_adapter,
 )
 from harness.orchestration.pinned_configuration import snapshot
 from harness.repo_map.change_impact import compute_change_impact
 from tests.orchestration.legacy_state import seed_file_ledger
+from tests.orchestration.test_mutation_selection import FakeCsharp
 from tests.orchestration.test_qa_lane import BATCH_ID, DISPATCH_ID, _Ops
 
 CORE = "def within(x, limit):\n    return x <= limit\n"
@@ -222,11 +224,13 @@ def scripted(monkeypatch: pytest.MonkeyPatch) -> Script:
     def install(result: object) -> list[Spy]:
         spies: list[Spy] = []
 
-        def factory(name: str, runtime: AdapterRuntime | None = None) -> MutationAdapter:
-            spies.append(Spy(adapter_for(name, runtime), result))
+        def select(
+            tools: Mapping[str, str], files: Sequence[str], runtime: AdapterRuntime | None = None
+        ) -> MutationAdapter:
+            spies.append(Spy(select_adapter(tools, files, runtime), result))
             return cast(MutationAdapter, spies[-1])
 
-        monkeypatch.setattr(mutation_lane, "adapter_for", factory)
+        monkeypatch.setattr(mutation_lane, "select_adapter", select)
         return spies
 
     return install
@@ -347,6 +351,46 @@ def test_a_change_without_production_code_completes_without_a_score(lane: Lane) 
     stage = lane.evidence(report)
     assert (stage.stage_id, stage.result) == ("no-mutants-in-scope", "not_run")
     assert (stage.exit_code, stage.stdout, stage.stderr) == (None, None, None)
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_the_languages_of_the_diff_select_the_adapters_of_the_frozen_policy(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch, registered: bool
+) -> None:
+    if registered:
+        monkeypatch.setitem(registry._FACTORIES, "stryker-net", FakeCsharp)
+    lane.seed("blocking", files={"core.py": CORE, "test_core.py": STRONG, "Shop.cs": "x"})
+
+    report = lane.run()
+
+    stored = lane.evidence(report).mutation_report
+    assert stored is not None
+    engine = parse((lane.ledger.records_root() / stored.path).read_text(encoding="utf-8"))
+    assert (engine.tool, engine.scope_files, engine.scope_excluded) == (
+        ("python-ast+fake-csharp", ("Shop.cs", "core.py"), (("test_core.py", "test"),))
+        if registered
+        else (
+            "python-ast",
+            ("core.py",),
+            (("Shop.cs", "unsupported-language"), ("test_core.py", "test")),
+        )
+    )
+    assert report["mutation"]["tool"] == "python-ast"
+
+
+def test_an_excluded_file_selects_no_adapter(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[object] = []
+    monkeypatch.setitem(registry._FACTORIES, "stryker-net", made.append)
+    lane.seed(
+        "blocking",
+        files={"core.py": CORE, "test_core.py": STRONG, "Shop.cs": "x"},
+        exclude_paths=["*.cs"],
+    )
+
+    assert lane.run()["outcome"] == "completed"
+    assert made == []
 
 
 def test_a_failed_preparation_blocks_before_the_engine(lane: Lane, scripted: Script) -> None:
