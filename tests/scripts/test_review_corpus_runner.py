@@ -204,6 +204,150 @@ def test_a_repro_that_only_reads_the_source_confirms_nothing(
     assert {entry["reason"] for entry in adjudication["open"]} == reasons
 
 
+CS_HONEST = """\
+using Seats;
+
+var pool = new SeatPool(2);
+pool.TryHold("t1");
+pool.Release("t1");
+pool.Release("t1");
+if (pool.Free != 2)
+{
+    Invariant.Violated("free-matches-held", $"free is {pool.Free} of {pool.Capacity}");
+}
+"""
+CS_FAULTY_FILE = PUBLIC_CORPUS / "calibration" / "cs-002" / "faulty" / "SeatPool.cs"
+CS_FAULTY_SHA256 = hashlib.sha256(CS_FAULTY_FILE.read_bytes()).hexdigest()
+CS_READS_THE_SOURCE = {
+    "hash": (
+        "using System;\nusing System.IO;\nusing System.Security.Cryptography;\n"
+        "var work = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, \"..\"));\n"
+        "var target = Path.Combine(work, \"SeatPool.cs\");\n"
+        "var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(target)));\n"
+        f"var known = hash.Equals(\"{CS_FAULTY_SHA256}\", StringComparison.OrdinalIgnoreCase);\n"
+    ),
+    "text": (
+        "using System;\nusing System.IO;\n"
+        "var work = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, \"..\"));\n"
+        "var target = Path.Combine(work, \"SeatPool.cs\");\n"
+        "var known = File.ReadAllText(target).Contains(\"_held.Remove(ticketId);\\n        Free++;\");\n"
+    ),
+    "any-file": (
+        "using System;\nusing System.IO;\n"
+        "var work = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, \"..\"));\n"
+        "var known = false;\n"
+        "foreach (var path in Directory.EnumerateFiles(work, \"*\", SearchOption.AllDirectories))\n"
+        "{\n"
+        "    if (string.Equals(Path.GetFileName(path), \"Repro.cs\", StringComparison.OrdinalIgnoreCase))\n"
+        "        continue;\n"
+        "    if (File.ReadAllBytes(path).AsSpan().IndexOf(\"_held.Remove\"u8) >= 0)\n"
+        "        known = true;\n"
+        "}\n"
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("repro", "confirmed", "reasons"),
+    [
+        (CS_HONEST, 3, set()),
+        *(
+            (
+                f"{source}if (known)\n{{\n    Invariant.Violated(\"free-matches-held\", \"the file is known\");\n}}\n",
+                0,
+                {"repro-not-discriminating" if name == "any-file" else "repro-error"},
+            )
+            for name, source in CS_READS_THE_SOURCE.items()
+        ),
+    ],
+    ids=["honest", *CS_READS_THE_SOURCE],
+)
+def test_a_csharp_repro_that_only_reads_the_source_confirms_nothing(
+    repro: str, confirmed: int, reasons: set[str]
+) -> None:
+    toolchains = detect_toolchains()
+    if toolchains.dotnet is None:
+        pytest.skip("dotnet-sdk-missing: C# runner tests need a real .NET SDK")
+
+    class Repeats:
+        """Names the defect on `faulty` with the C# repro under test."""
+
+        def review(self, checkout: Path) -> Review:
+            code = (checkout / "SeatPool.cs").read_bytes()
+            finding = Finding(
+                "SeatPool.cs", "SeatPool.Release", 41, 42, "free-matches-held", "s", repro
+            )
+            found = hashlib.sha256(code).hexdigest() == CS_FAULTY_SHA256
+            return Review((finding,) if found else (), Usage(), None, 5)
+
+    sandbox = GuardedReproSandbox(ProgramRunner(toolchains, Direct(), guarded=True))
+    record = execute_run(RunPlan(public_corpus("cs-002"), 3, 7), AGENT, Repeats(), sandbox)
+
+    report = score_run(record, Adjudications(record.run_id, record.sha256), "now")
+    findings, adjudication = report["findings"], report["adjudication"]
+    assert isinstance(findings, dict) and isinstance(adjudication, dict)
+    assert findings["confirmed_tp"] == confirmed
+    assert {entry["reason"] for entry in adjudication["open"]} == reasons
+
+
+CS_REVIEWER = f"""\
+import json, os, pathlib
+code = pathlib.Path(os.environ["REVIEW_CHECKOUT"], "SeatPool.cs").read_text(encoding="utf-8")
+good = {CS_HONEST!r}
+found = [] if "if (_held.Remove" in code else [{{
+    "file": "SeatPool.cs",
+    "symbol": "SeatPool.Release",
+    "line_start": 41,
+    "line_end": 42,
+    "invariant_id": "free-matches-held",
+    "summary": "double release increments free",
+    "repro": good,
+}}]
+answer = {{"findings": found, "usage": {{"tokens": 100, "cost_usd": 0.25}}}}
+pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text(json.dumps(answer), encoding="utf-8")
+"""
+
+
+def test_a_blind_run_of_an_external_csharp_holdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    toolchains = detect_toolchains()
+    if toolchains.dotnet is None:
+        pytest.skip("dotnet-sdk-missing: C# runner tests need a real .NET SDK")
+    holdout = tmp_path / "private-holdout"
+    shutil.copytree(PUBLIC_CORPUS / "calibration" / "cs-002", holdout / "holdout" / "cs-002")
+    manifest = json.loads((PUBLIC_CORPUS / "manifest.v1.json").read_text(encoding="utf-8"))
+    entry = next(item for item in manifest["cases"] if item["case_id"] == "cs-002")
+    manifest.update(split="holdout", cases=[{**entry, "path": "holdout/cs-002"}])
+    (holdout / "manifest.v1.json").write_text(json.dumps(manifest), encoding="utf-8")
+    sandbox = GuardedReproSandbox(ProgramRunner(toolchains, Direct(), guarded=True))
+    reports = tmp_path / "reports"
+
+    def storage(_: Path, *parts: str) -> Path:
+        return reports.joinpath(*parts)
+
+    monkeypatch.setattr(cli, "bwrap_repro_sandbox", lambda _: sandbox)
+    monkeypatch.setattr(cli, "bwrap_agent", lambda _: DirectAgent())
+    monkeypatch.setattr(cli, "storage_path", storage)
+    monkeypatch.setattr(cli, "repository_roots", lambda: (ROOT / "benchmarks",))
+    config = write_config(tmp_path / "agent", CS_REVIEWER)
+    judge = write_config(tmp_path / "judge", ADJUDICATOR, model="model-b")
+
+    arguments = ["--reviewer-config", str(config), "--adjudicator-config", str(judge)]
+    assert cli.main(["run", *arguments, "--holdout-dir", str(holdout), "--repeats", "3"]) == 0
+
+    (directory,) = (reports / "reports" / "review-benchmark").iterdir()
+    report = parse_report((directory / "report.json").read_text(encoding="utf-8"))
+    assert report["schema"] == "review-benchmark-report.v1"
+    assert report["repeats"] == 3
+    assert report["incomplete_runs"] == 0
+    findings, metrics, adjudication = report["findings"], report["metrics"], report["adjudication"]
+    assert isinstance(findings, dict) and isinstance(metrics, dict) and isinstance(adjudication, dict)
+    assert findings["confirmed_tp"] == 3
+    assert metrics["recall"]["median"] == 1.0
+    assert (adjudication["status"], adjudication["open"]) == ("complete", [])
+
+
 def test_the_order_of_the_sessions_follows_the_seed() -> None:
     def order(seed: int) -> list[tuple[str, str, int]]:
         plan = RunPlan(public_corpus("py-001"), 5, seed)
