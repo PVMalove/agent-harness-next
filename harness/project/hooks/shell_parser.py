@@ -792,11 +792,14 @@ def expand_literals(command: str) -> str:
     Такие присваивания выполняются всегда, поэтому значение известно заранее. Если имя
     переменной встречается ещё где-то, кроме `$NAME`/`${NAME}` вне одинарных кавычек, её могли
     изменить (`read`, `for`, `unset`, второе присваивание) — тогда команда остаётся прежней.
+    Значения начальных присваиваний не в счёт: `D=D:/repo` переменную не меняет.
     """
     values: dict[str, str] = {}
     pending: dict[str, str] = {}
     index = body = 0
     while match := LITERAL_ASSIGNMENT.match(command, index):
+        if match.group(1) in {**values, **pending}:
+            return command
         pending[match.group(1)] = next(
             (text for text in match.groups()[1:] if text is not None), ""
         )
@@ -808,10 +811,10 @@ def expand_literals(command: str) -> str:
     text = command[body:]
     for name, value in values.items():
         reference = _reference(name)
-        named = re.findall(rf"(?<!\w){name}(?!\w)", command)
+        named = re.findall(rf"(?<!\w){name}(?!\w)", text)
         if (
             SHELL_STATE.fullmatch(name)
-            or len(named) != len(reference.findall(text)) + 1
+            or len(named) != len(reference.findall(text))
             or _literal_reference(reference, text)
         ):
             return command

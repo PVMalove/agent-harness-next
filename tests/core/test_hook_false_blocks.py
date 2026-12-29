@@ -495,6 +495,9 @@ def test_the_first_commit_of_a_throwaway_repository_is_allowed(
     ("command", "expected"),
     [
         ("D=/tmp/x; git -C $D status", " git -C /tmp/x status"),
+        # The name inside a value, such as a Windows drive letter, assigns nothing.
+        ("D=D:/x; git -C $D status", " git -C D:/x status"),
+        ("x=/srv/x; y=/x; ls $x $y", " ls /srv/x /x"),
         ('D=/tmp/x && cd "${D}"', ' cd "/tmp/x"'),
         ("A=1 B='a b'\n$B $A", "a b 1"),
         ("SUB=commit; $GIT $SUB", " $GIT commit"),
