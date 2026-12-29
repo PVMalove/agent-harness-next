@@ -4,8 +4,9 @@ Used by test-author-guard.py, which loads this file by its path, and by the Code
 Antigravity launchers. Standard library only, and no import of another harness module.
 
 The comparison is structural: it finds removed test functions, checks and parameter cases. It does
-not judge whether a replaced assertion is weaker, and it does not see `skip`, `xfail` or an early
-`return`: these stay with the review of the test diff.
+not judge whether a replaced assertion is weaker, and it does not see `skip`, `xfail`, an early
+`return` or a case list that later code changes (`del CASES[1:]`): these stay with the review of the
+test diff.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import ast
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,6 +23,7 @@ ASSERTION_REMOVED = "assertion_removed"
 CASE_REMOVED = "parameter_case_removed"
 UNPARSABLE = "test_file_unparsable"
 CHECK_CALLS = frozenset({"raises", "warns", "fail"})
+CASE_CALLS = frozenset({"parametrize", "fixture"})
 
 
 class _Unit(NamedTuple):
@@ -74,14 +76,16 @@ def _units(source: str) -> dict[str, _Unit]:
     """The units by qualified name; the last definition of a name wins, as at import time."""
     tree = ast.parse(source)
     units: dict[str, _Unit] = {}
-    _collect(tree, "", _module_literals(tree), units)
+    _collect(tree, "", {}, {}, units)
     return units
 
 
-def _module_literals(tree: ast.Module) -> dict[str, ast.expr]:
-    """Module-level names bound to a list, tuple or set literal."""
-    literals: dict[str, ast.expr] = {}
-    for node in tree.body:
+def _bindings(
+    body: list[ast.stmt], outer: Mapping[str, ast.expr]
+) -> dict[str, ast.expr]:
+    """`outer` plus the names that `body` binds to a list, tuple or set, or to a case decorator."""
+    bound = dict(outer)
+    for node in body:
         if isinstance(node, ast.Assign):
             targets, value = node.targets, node.value
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
@@ -90,19 +94,29 @@ def _module_literals(tree: ast.Module) -> dict[str, ast.expr]:
             continue
         for target in targets:
             if isinstance(target, ast.Name):
-                literals.pop(target.id, None)
-                if isinstance(value, (ast.List, ast.Tuple, ast.Set)):
-                    literals[target.id] = value
-    return literals
+                bound.pop(target.id, None)
+                if isinstance(value, (ast.List, ast.Tuple, ast.Set)) or (
+                    isinstance(value, ast.Call) and _call_name(value) in CASE_CALLS
+                ):
+                    bound[target.id] = value
+    return bound
 
 
 def _collect(
     owner: ast.Module | ast.ClassDef,
     name: str,
-    literals: Mapping[str, ast.expr],
+    module: Mapping[str, ast.expr],
+    enclosing: Mapping[str, ast.expr],
     units: dict[str, _Unit],
 ) -> None:
-    """Add the unit of a module or class body and, separately, of every definition in it."""
+    """Add the unit of a module or class body and, separately, of every definition in it.
+
+    As in Python, a class body sees its own names and the module names, not those of an enclosing
+    class; the decorators of the class see the names of the `enclosing` body.
+    """
+    scope = _bindings(owner.body, module)
+    if isinstance(owner, ast.Module):
+        module = scope
     own: list[ast.AST] = []
     prefix = f"{name}." if name else ""
 
@@ -118,26 +132,44 @@ def _collect(
             for shadowed in [key for key in units if key.startswith(qualified + ".")]:
                 del units[shadowed]
             if isinstance(child, ast.ClassDef):
-                _collect(child, qualified, literals, units)
+                _collect(child, qualified, module, scope, units)
             else:
+                nodes = [node for item in child.body for node in ast.walk(item)]
+                cases = _decorator_cases(child, scope)
                 units[qualified] = _unit(
-                    child.name.startswith("test"), list(ast.walk(child)), literals
+                    child.name.startswith("test"), nodes, scope, cases
                 )
 
-    visit(owner)
+    visit(ast.Module(body=owner.body, type_ignores=[]))
     # A class body holds no test itself, but `class TestX(Base): pass` runs the inherited ones.
     is_test = isinstance(owner, ast.ClassDef) and owner.name.startswith("Test")
-    units[name] = _unit(is_test, own, literals)
+    decorated = (
+        _decorator_cases(owner, enclosing) if isinstance(owner, ast.ClassDef) else ()
+    )
+    units[name] = _unit(is_test, own, scope, decorated)
 
 
 def _unit(
-    is_test: bool, nodes: list[ast.AST], literals: Mapping[str, ast.expr]
+    is_test: bool,
+    nodes: list[ast.AST],
+    bindings: Mapping[str, ast.expr],
+    decorator_cases: Iterable[str],
 ) -> _Unit:
-    return _Unit(
-        is_test,
-        sum(map(_is_check, nodes)),
-        Counter(case for node in nodes for case in _cases(node, literals)),
-    )
+    cases = Counter(decorator_cases)
+    cases.update(case for node in nodes for case in _cases(node, bindings))
+    return _Unit(is_test, sum(map(_is_check, nodes)), cases)
+
+
+def _decorator_cases(
+    owner: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    bindings: Mapping[str, ast.expr],
+) -> Iterator[str]:
+    """The cases of the decorators; a name bound to a case decorator stands for its call."""
+    for decorator in owner.decorator_list:
+        if isinstance(decorator, ast.Name):
+            decorator = bindings.get(decorator.id, decorator)
+        for node in ast.walk(decorator):
+            yield from _cases(node, bindings)
 
 
 def _call_name(call: ast.Call) -> str:
@@ -156,7 +188,7 @@ def _is_check(node: ast.AST) -> bool:
     return name.startswith("assert") or name in CHECK_CALLS
 
 
-def _cases(node: ast.AST, literals: Mapping[str, ast.expr]) -> Iterator[str]:
+def _cases(node: ast.AST, bindings: Mapping[str, ast.expr]) -> Iterator[str]:
     """The cases of one `parametrize(...)` or `fixture(params=...)` call."""
     if not isinstance(node, ast.Call):
         return
@@ -168,20 +200,20 @@ def _cases(node: ast.AST, literals: Mapping[str, ast.expr]) -> Iterator[str]:
     elif name == "fixture":
         values = keywords.get("params")
     if values is not None:
-        yield from _elements(values, literals, frozenset())
+        yield from _elements(values, bindings, frozenset())
 
 
 def _elements(
-    node: ast.expr, literals: Mapping[str, ast.expr], seen: frozenset[str]
+    node: ast.expr, bindings: Mapping[str, ast.expr], seen: frozenset[str]
 ) -> Iterator[str]:
     """Each element of a literal; any other expression counts as one case."""
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         for item in node.elts:
             if isinstance(item, ast.Starred):
-                yield from _elements(item.value, literals, seen)
+                yield from _elements(item.value, bindings, seen)
             else:
                 yield ast.dump(item)
-    elif isinstance(node, ast.Name) and node.id in literals and node.id not in seen:
-        yield from _elements(literals[node.id], literals, seen | {node.id})
+    elif isinstance(node, ast.Name) and node.id in bindings and node.id not in seen:
+        yield from _elements(bindings[node.id], bindings, seen | {node.id})
     else:
         yield ast.dump(node)
