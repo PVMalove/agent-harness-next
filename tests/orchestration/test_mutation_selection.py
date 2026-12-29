@@ -141,6 +141,9 @@ def test_only_the_adapters_of_changed_languages_are_created(
     assert select_adapter(TOOLS, ["pkg/core.py"], runtime).name == "python-ast"
     assert select_adapter(TOOLS, [], runtime).name == "python-ast"
     assert select_adapter(TOOLS, ["README.md"], runtime).name == "python-ast"
+    external = {**TOOLS, "python": "cosmic-ray"}
+    assert select_adapter(external, ["README.md"], runtime).name == "python-ast"
+    assert select_adapter(external, ["pkg/core.py"], runtime).name == "cosmic-ray"
     assert csharp == []
     assert select_adapter(TOOLS, ["src/Shop.cs"], runtime) is csharp[0]
     assert csharp[0].runtime is runtime

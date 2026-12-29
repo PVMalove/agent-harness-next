@@ -19,6 +19,7 @@ and writes the completion report. `report submit` refuses the role.
 
 The languages of the changed production files select the tools: the runner takes the tool of each
 language from `tools` of the frozen policy and creates no adapter for a language without a change.
+Without a changed file of a supported language the runner uses the built-in `python-ast`.
 `cosmic-ray` and `mutmut` only list mutants; the runner executes them as it does for `python-ast`.
 The phase downloads nothing: a missing tool, an unsupported version or a crash of the tool is a
 `tool-failure`. A changed `.cs` file is in `scope.excluded` of the mutation report with the reason

@@ -56,7 +56,7 @@ class ExternalTool:
 
     @property
     def supported(self) -> str:
-        """The supported versions as a requirement, such as `cosmic-ray>=8.4,<9`."""
+        """The supported versions as a requirement, such as `cosmic-ray>=8.8,<9`."""
         minimum, below = (".".join(map(str, item)) for item in (self.minimum, self.below))
         return f"{self.name}>={minimum},<{below}"
 
@@ -64,7 +64,8 @@ class ExternalTool:
 _COSMIC_RAY_RETURNS = ("core/NumberReplacer", "core/ReplaceFalseWithTrue", "core/ReplaceTrueWithFalse")
 COSMIC_RAY = ExternalTool(
     "cosmic-ray",
-    (8, 4),
+    # Earlier versions fail on `except (OSError, module.Error)`.
+    (8, 8),
     (9,),
     {
         **dict.fromkeys(
@@ -94,7 +95,8 @@ _MUTMUT_RETURNS = ("False-to-True", "Float", "Integer", "True-to-False")
 # The driver names these operators after the syntax nodes they change: mutmut numbers its mutants.
 MUTMUT = ExternalTool(
     "mutmut",
-    (3, 6),
+    # Earlier versions have no `IfExp` mutants.
+    (3, 8),
     (4,),
     {
         **dict.fromkeys(
@@ -258,7 +260,13 @@ class ExternalPythonAdapter(PythonAstAdapter):
                 raise self._unusable(str(exc)) from exc
         if run.returncode != 0:
             raise self._unusable(_tail(run))
-        found, python = cast(tuple[str | None, str], json.loads(run.stdout))
+        try:
+            # The start-up code of the project environment may print before the answer.
+            found, python = cast(
+                tuple[str | None, str], json.loads(run.stdout.splitlines()[-1])
+            )
+        except (IndexError, TypeError, ValueError) as exc:
+            raise self._unusable(f"unreadable version answer: {exc!r}") from exc
         remedy = (
             f"install '{self._tool.supported}' in the environment of the project; the phase itself "
             "downloads nothing"

@@ -173,6 +173,18 @@ def test_cosmic_ray_replaces_the_exception_of_a_handler(tmp_path: Path) -> None:
     ]
 
 
+def test_cosmic_ray_replaces_a_dotted_exception_in_a_tuple(tmp_path: Path) -> None:
+    """Versions before 8.8 fail on this handler, so they are outside the supported range."""
+    source = b"try:\n    run()\nexcept (OSError, a.TimeoutExpired):\n    pass\n"
+
+    found = _discover("cosmic-ray", tmp_path, source)
+
+    assert [item.replacement for item in found] == [
+        "(CosmicRayTestingException, a.TimeoutExpired)",
+        "(OSError, CosmicRayTestingException)",
+    ]
+
+
 @POSIX_ONLY
 def test_mutmut_mutates_functions_only_and_names_its_operators(tmp_path: Path) -> None:
     source = b"""\
@@ -246,13 +258,13 @@ def _shadow(
 @pytest.mark.parametrize(
     ("tool", "found", "supported"),
     [
-        ("cosmic-ray", "8.4", True),
+        ("cosmic-ray", "8.8", True),
         ("cosmic-ray", "8.10.0", True),
-        ("cosmic-ray", "8.3.9", False),
+        ("cosmic-ray", "8.7.0", False),
         ("cosmic-ray", "9.0.0", False),
-        pytest.param("mutmut", "3.6.0", True, marks=POSIX_ONLY),
+        pytest.param("mutmut", "3.8.0", True, marks=POSIX_ONLY),
         pytest.param("mutmut", "3.10.0", True, marks=POSIX_ONLY),
-        pytest.param("mutmut", "3.5.9", False, marks=POSIX_ONLY),
+        pytest.param("mutmut", "3.7.0", False, marks=POSIX_ONLY),
         pytest.param("mutmut", "2.5.1", False, marks=POSIX_ONLY),
         pytest.param("mutmut", "4.0.0", False, marks=POSIX_ONLY),
     ],
@@ -270,6 +282,33 @@ def test_only_a_version_inside_the_supported_range_is_accepted(
         adapter.identity()
     assert ">=" in caught.value.message and "<" in caught.value.message
     assert tool in caught.value.remedy
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_output_of_the_project_start_up_code_does_not_hide_the_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text("print('hello')\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+
+    assert adapter_for(tool, _runtime(tmp_path)).identity().tool_version == version(tool)
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_an_unreadable_version_answer_is_a_tool_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        "import atexit\natexit.register(print, 'bye')\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(site))
+
+    with pytest.raises(MutationToolError, match="unreadable version answer"):
+        adapter_for(tool, _runtime(tmp_path)).identity()
 
 
 @pytest.mark.parametrize("tool", TOOLS)

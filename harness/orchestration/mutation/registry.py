@@ -213,7 +213,8 @@ def select_adapter(
     files.
 
     Only the tools of the changed languages are created, so a project without C# files needs no .NET.
-    One language gives its own adapter, several give a joint one, and none gives the Python adapter.
+    One language gives its own adapter, several give a joint one, and none gives the
+    built-in `python-ast`: nothing is mutated, so no installed tool is needed.
 
     Raises:
         MutationError: The tool of a changed language has no adapter.
@@ -226,5 +227,5 @@ def select_adapter(
         and language in tools
         and (tools[language] in _FACTORIES or tools[language] != _EXPECTED.get(language))
     ]
-    adapters = [adapter_for(name, runtime) for name in names or [tools["python"]]]
+    adapters = [adapter_for(name, runtime) for name in names or ["python-ast"]]
     return adapters[0] if len(adapters) == 1 else _LanguageAdapters(adapters)

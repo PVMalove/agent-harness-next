@@ -361,7 +361,7 @@ decorators other than `staticmethod` and `classmethod`.
 | Field | Contract |
 | --- | --- |
 | `quality_metrics.mutation.mode` | String: `off`, `advisory`, or `blocking`, default `off`. `off` disables the phase, `advisory` shows the result and blocks nothing, `blocking` makes the phase a required gate. |
-| `quality_metrics.mutation.tools.python` | String: `python-ast`, `cosmic-ray`, or `mutmut`, default `python-ast`. `python-ast` is built into the harness; the project installs the other tools in its own environment: `cosmic-ray>=8.4,<9` or `mutmut>=3.6,<4`. On Windows `batch create` refuses `mutmut`: use `python-ast`, `cosmic-ray`, or WSL. |
+| `quality_metrics.mutation.tools.python` | String: `python-ast`, `cosmic-ray`, or `mutmut`, default `python-ast`. `python-ast` is built into the harness; the project installs the other tools in its own environment: `cosmic-ray>=8.8,<9` or `mutmut>=3.8,<4`. On Windows `batch create` refuses `mutmut`: use `python-ast`, `cosmic-ray`, or WSL. |
 | `quality_metrics.mutation.tools.csharp` | String; the only value and the default is `stryker-net`. `dotnet-stryker` must exist in the project environment. |
 | `quality_metrics.mutation.tool_args.python` | Array of non-empty strings: additional arguments of the Python tool. No default. The phase does not pass these arguments yet. |
 | `quality_metrics.mutation.tool_args.csharp` | Array of non-empty strings: additional arguments of the C# tool. No default. The phase does not pass these arguments yet. |

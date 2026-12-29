@@ -375,7 +375,7 @@ hooks берут самый строгий профиль из базового 
 | Поле | Контракт |
 | --- | --- |
 | `quality_metrics.mutation.mode` | Строка: `off`, `advisory` или `blocking`, по умолчанию `off`. `off` отключает фазу, `advisory` показывает результат и ничего не блокирует, `blocking` делает фазу обязательным gate. |
-| `quality_metrics.mutation.tools.python` | Строка: `python-ast`, `cosmic-ray` или `mutmut`, по умолчанию `python-ast`. `python-ast` встроен в harness, остальные инструменты проект ставит в своё окружение сам: `cosmic-ray>=8.4,<9` или `mutmut>=3.6,<4`. На Windows `batch create` отклоняет `mutmut`: используйте `python-ast`, `cosmic-ray` или WSL. |
+| `quality_metrics.mutation.tools.python` | Строка: `python-ast`, `cosmic-ray` или `mutmut`, по умолчанию `python-ast`. `python-ast` встроен в harness, остальные инструменты проект ставит в своё окружение сам: `cosmic-ray>=8.8,<9` или `mutmut>=3.8,<4`. На Windows `batch create` отклоняет `mutmut`: используйте `python-ast`, `cosmic-ray` или WSL. |
 | `quality_metrics.mutation.tools.csharp` | Строка, единственное значение и значение по умолчанию — `stryker-net`. `dotnet-stryker` должен быть в окружении проекта. |
 | `quality_metrics.mutation.tool_args.python` | Массив непустых строк: дополнительные аргументы инструмента Python. Значения по умолчанию нет. Фаза эти аргументы пока не передаёт. |
 | `quality_metrics.mutation.tool_args.csharp` | Массив непустых строк: дополнительные аргументы инструмента C#. Значения по умолчанию нет. Фаза эти аргументы пока не передаёт. |
