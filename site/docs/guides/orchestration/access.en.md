@@ -1,4 +1,4 @@
-# Access and containers
+# Worker access plan
 
 The access plan describes worker permissions. A runtime or executor that proves support enforces it. Prepare the environment before approving a dispatch.
 

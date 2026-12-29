@@ -1,4 +1,4 @@
-# Access and container
+# Access policy
 
 `access_policy` in `.harness/orchestration.json` describes execution mode and access to the
 network, files, images and environment. `extensions` selects implementations that verify and

@@ -3,7 +3,7 @@
 The built-in `docker` executor starts an approved external worker in a separate Docker or Podman
 container. Container QA is enabled separately: each gate command gets its own container.
 This page walks through setup; the complete field reference is in
-[Access and container](orchestration/access.md).
+[Access policy](orchestration/access.md).
 
 ## When to use it and what changes {#when-to-use}
 

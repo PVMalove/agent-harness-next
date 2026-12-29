@@ -57,7 +57,7 @@ Coordinator распознаёт эту заготовку как seed; это �
 | --- | --- |
 | [Роли и транспорт](roles.md) | `provider_profiles`, `assignment_plans`, `communication_policy`, `tool_policy`: исполнители, языки и рабочие наборы инструментов. |
 | [Политики](policies.md) | Согласование, повторы, продолжение сессии, preflight, параллелизм и lease. |
-| [Доступ и контейнер](access.md) | `access_policy`, `extensions`, доступ к ресурсам, сеть и контейнерный исполнитель. |
+| [Политика доступа](access.md) | `access_policy`, `extensions`, доступ к ресурсам, сеть и контейнерный исполнитель. |
 | [Верификация](verification.md) | Команды и планы QA, профили проверки, Repo Map и Context Package. |
 
 Как запускать batch, согласовывать шаги и восстанавливаться после сбоев, описано в
