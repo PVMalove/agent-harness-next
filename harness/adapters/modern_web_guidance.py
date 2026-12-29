@@ -37,9 +37,9 @@ RESOURCE_SPEC = f"skill:{RESOURCE_ID}"
 CLI_ENV_VAR = "HARNESS_MWG_CLI"
 VERSION_ENV_VAR = "HARNESS_MWG_VERSION"
 ENTRYPOINT_ENV_VAR = "HARNESS_MWG_ENTRYPOINT"
+# A cold start of Node.js on a loaded Windows machine takes longer than 15 seconds.
+NODE_PROBE_TIMEOUT_SECONDS = 60
 _NODE_MAJOR_RE = re.compile(r"^v?(\d+)\.")
-# The first start of Node.js on a loaded Windows machine takes longer than 15 s.
-NODE_TIMEOUT_SECONDS = 60
 
 
 class ModernWebGuidanceError(ValueError):
@@ -181,7 +181,7 @@ def _check_node(node_bin: str, min_major: int, repo: Path) -> str:
             capture_output=True,
             text=True,
             check=False,
-            timeout=NODE_TIMEOUT_SECONDS,
+            timeout=NODE_PROBE_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ModernWebGuidanceError(
@@ -455,13 +455,19 @@ def prepare_cli(
         )
 
         # Smoke-check the extracted entrypoint before publishing.
-        version_check = subprocess.run(
-            [resolved_node, str(staging_entry), "--version"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=NODE_TIMEOUT_SECONDS,
-        )
+        try:
+            version_check = subprocess.run(
+                [resolved_node, str(staging_entry), "--version"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=NODE_PROBE_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ModernWebGuidanceError(
+                f"the extracted CLI did not answer --version: {exc}",
+                remedy=f"ensure Node.js >={min_node_major} works and rerun {_prepare_remedy(repo_root)}",
+            ) from exc
         if version_check.returncode != 0 or version_check.stdout.strip() != expected_version:
             raise ModernWebGuidanceError(
                 f"CLI --version check failed: rc={version_check.returncode}, stdout={version_check.stdout.strip()!r}, stderr={version_check.stderr.strip()!r}",

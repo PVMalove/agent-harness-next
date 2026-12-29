@@ -40,8 +40,6 @@ DIFF_OPTIONS = (
 )
 # A hung git must not hold the Bash hook or the CI check indefinitely.
 GIT_TIMEOUT_SECONDS = 120
-# Deeper nesting of `$(...)` is unparsable: the answer must not depend on the size of the stack.
-MAX_NESTING = 32
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 # Hook: shell text is parsed only far enough to find publication commands and their files.
 HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
@@ -50,6 +48,9 @@ DYNAMIC = re.compile(r"[$`*?\[]")
 SEPARATORS = frozenset(";&|()\n")
 # A command substitution is replaced by a marker before shlex and analysed as a nested command.
 SUBSTITUTION = re.compile("\x00([0-9]+)\x00")
+# Every level of `$(...)` reads the rest of the text again. A deeper command is unparsable, as in
+# `harness/project/hooks/shell_parser.py`.
+MAX_DEPTH = 8
 # Shell words before a command name, and prefix commands that run the next word as a command
 # with their options that take a value.
 RESERVED = frozenset({"!", "{", "if", "then", "elif", "else", "do", "while", "until"})
@@ -576,10 +577,10 @@ def analyse_command(command: str, cwd: Path | None, depth: int = 0) -> list[Step
 
     Упоминание в кавычках остаётся одним аргументом другой команды и шагом не считается, а
     подстановка `$(...)` или в обратных кавычках вне одинарных кавычек разбирается как команда;
-    `cd` меняет каталог следующих команд. ValueError — текст не разбирается как shell или его
-    подстановки вложены глубже `MAX_NESTING`.
+    `cd` меняет каталог следующих команд. ValueError — текст не разбирается как shell или
+    подстановки вложены глубже `MAX_DEPTH`.
     """
-    if depth > MAX_NESTING:
+    if depth > MAX_DEPTH:
         raise ValueError("command substitutions are nested too deeply")
     steps: list[Step] = []
     current = cwd

@@ -467,7 +467,9 @@ class RuntimeTelemetrySource(Protocol):
     """Read-only incremental source for ``harness-runtime`` telemetry (never ``audit``)."""
 
     def read_new(
-        self, cursor: str | None = None, *, limit: int = 200
-    ) -> RuntimeTelemetryBatch: ...
+        self, cursor: str | None = None, *, limit: int = 512
+    ) -> RuntimeTelemetryBatch:
+        """Return the newest ``limit`` events of each sink that were written after ``cursor``."""
+        ...
 
     def close(self) -> None: ...
