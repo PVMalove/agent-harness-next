@@ -16,7 +16,7 @@ if [ -z "$PY" ]; then
 fi
 
 BRANCH_AND_CWD="$(printf '%s' "$INPUT" | HOOK_DIR="$SCRIPT_DIR" "$PY" -I -X utf8 -c '
-import json, os, re, sys
+import json, os, re, subprocess, sys
 
 # Share the shell parser with the other project hooks; do not write runtime bytecode.
 sys.dont_write_bytecode = True
@@ -49,32 +49,83 @@ CREATE = {
     "checkout": ("-b", "-B"),
     "switch": ("-c", "-C", "--create", "--force-create"),
 }
+# Global options of git that take the next word as their value.
+VALUE_OPTIONS = {
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix",
+    "--attr-source",
+}
+
+
+def repository(location=()):
+    """The common Git directory that git with these options works in; "" when git cannot tell."""
+    project = os.environ.get("GEMINI_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR")
+    start = (cwd_out if location else project) or cwd_out or project or "."
+    query = ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+    try:
+        answer = subprocess.run(
+            ["git", *location, *query], cwd=start, capture_output=True, text=True, timeout=10
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return ""
+    return os.path.realpath(answer.stdout.strip()) if answer.returncode == 0 else ""
+
+
+def created(words):
+    """Names of the branches that git with these arguments creates in the project."""
+    index = 0
+    location = []
+    while index < len(words) and words[index].startswith("-"):
+        size = 2 if words[index] in VALUE_OPTIONS else 1
+        if words[index].startswith(("-C", "--git-dir", "--work-tree")):
+            location += words[index : index + size]
+        index += size
+    options = CREATE.get(words[index]) if index < len(words) else None
+    if options is None:
+        return
+    # `git -C <path>` may name another repository, which has its own branch names.
+    if location and (repository(location) or "unknown") != repository():
+        return
+    rest = words[index + 1 :]
+    for option, value in zip(rest, [*rest[1:], ""]):
+        if option == "--":
+            break
+        name, _, attached = option.partition("=")
+        if option in options:
+            yield value
+        elif name in options and name.startswith("--"):
+            yield attached
+
+
+# Inline interpreter code is text for this check; other opaque text may still create a branch.
 for text in parsed.opaque:
-    if re.search(r"\bgit\b[^\n;|&]*\b(checkout|switch)\b[^\n;|&]*\s-", text):
-        sys.stderr.write("[branch-name] Не удалось разобрать git-команду создания ветки.\n")
-        sys.exit(2)
-branch = ""
-for argv in parsed.commands:
-    for start in pr_commands.positions(argv):
-        words = argv[start + 1 :]
-        if pr_commands.program(argv[start]) != "git" or words[:1] not in (["checkout"], ["switch"]):
-            continue
-        for option, value in zip(words[1:], words[2:]):
-            if option == "--":
-                break
-            if option in CREATE[words[0]]:
-                branch = branch or value
-sys.stdout.write(branch + "\t" + cwd_out)
+    if text in parsed.code:
+        continue
+    for part in re.split(r"[\n;|&]", text):
+        words = part.split()
+        for action, options in CREATE.items():
+            if "git" in part and action in words and any(
+                word.startswith(options) for word in words[words.index(action) + 1 :]
+            ):
+                sys.stderr.write("[branch-name] Не удалось разобрать git-команду создания ветки.\n")
+                sys.exit(2)
+branches = [
+    branch
+    for argv in parsed.commands
+    for start in pr_commands.positions(argv)
+    if pr_commands.program(argv[start]) == "git"
+    for branch in created(argv[start + 1 :])
+    if branch
+]
+sys.stdout.write("\n".join(dict.fromkeys(branches)) + "\t" + cwd_out)
 ')" || exit 2
 
-BRANCH="${BRANCH_AND_CWD%%	*}"
+# One name per line: a command may create several branches.
+BRANCHES="${BRANCH_AND_CWD%%	*}"
 PAYLOAD_CWD="${BRANCH_AND_CWD#*	}"
 
-if printf '%s' "$BRANCH" | grep -qxE 'release/[0-9]+\.[0-9]+'; then
-  exit 0
-fi
+BRANCHES="$(printf '%s\n' "$BRANCHES" | grep -vxE 'release/[0-9]+\.[0-9]+|')"
 
-if [ -n "$BRANCH" ]; then
+if [ -n "$BRANCHES" ]; then
   REPO_DIR="${GEMINI_PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-${PAYLOAD_CWD:-.}}}"
   PROJECT_JSON="$REPO_DIR/.harness/project.json"
   PATTERN=""
@@ -99,18 +150,20 @@ sys.stdout.write(raw_pattern or "")
   fi
   PATTERN=${PATTERN:-^feature/issue-[0-9]+-.+}
 
-  if ! echo "$BRANCH" | grep -qE "$PATTERN"; then
-    echo "[branch-name] Ветка '$BRANCH' не соответствует branch_pattern из .harness/project.json ('$PATTERN', .harness/instructions/git-workflow.md)." >&2
-    exit 2
-  fi
+  while IFS= read -r BRANCH; do
+    if ! echo "$BRANCH" | grep -qE "$PATTERN"; then
+      echo "[branch-name] Ветка '$BRANCH' не соответствует branch_pattern из .harness/project.json ('$PATTERN', .harness/instructions/git-workflow.md)." >&2
+      exit 2
+    fi
 
-  # Pattern match alone only proves the branch name has the right shape - confirm the ID it
-  # encodes is a real registered issue, not a made-up number. tracker-issue.py addresses the issue
-  # through the project tracker resolver and skips a local tracker or a missing gh/glab.
-  ID=$(echo "$BRANCH" | grep -oE '[0-9]+' | head -n1)
-  if [ -n "$ID" ]; then
-    "$PY" "$SCRIPT_DIR/tracker-issue.py" "$REPO_DIR" "$ID" "$BRANCH" || exit 2
-  fi
+    # Pattern match alone only proves the branch name has the right shape - confirm the ID it
+    # encodes is a real registered issue, not a made-up number. tracker-issue.py addresses the issue
+    # through the project tracker resolver and skips a local tracker or a missing gh/glab.
+    ID=$(echo "$BRANCH" | grep -oE '[0-9]+' | head -n1)
+    if [ -n "$ID" ]; then
+      "$PY" "$SCRIPT_DIR/tracker-issue.py" "$REPO_DIR" "$ID" "$BRANCH" </dev/null || exit 2
+    fi
+  done <<< "$BRANCHES"
 fi
 
 exit 0

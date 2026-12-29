@@ -288,6 +288,11 @@ API_BLOCKED = [
     f"glab api -X PUT projects/7/merge_requests/3/{'merge'}",
     f"GITLAB_HOST=git.example.com glab api projects/7/merge_requests/3/{'merge'} -X PUT",
     f"curl -sX PUT https://api.github.com/{PULL}",
+    'curl --json \'{"base":"master"}\' https://api.github.com/repos/o/r/merges',
+    'curl -sSd \'{"base":"master"}\' https://api.github.com/repos/o/r/merges',
+    "gh api graphql -f query='mutation {\n  mergePullRequest(input: {}) { clientMutationId }\n}'",
+    'gh api -X PUT "repos/o/r/pulls/$(gh pr view --json number -q .number)/merge"',
+    "gh api -X PUT repos/o/r/pulls/$(gh pr view --json number -q .number)/merge",
 ]
 API_ALLOWED = [
     # A GET of the same address answers whether the PR is merged.
@@ -297,6 +302,9 @@ API_ALLOWED = [
     "gh api repos/o/r/pulls/5 --jq .merged",
     "gh api repos/o/r/pulls/5/comments -f body=x",
     "gh api graphql -f query='query{viewer{login}}'",
+    "gh api graphql -f query='query {\n  viewer { login }\n}'",
+    # `-f` of curl is `--fail`, not a field: a plain GET.
+    f'curl -fsSL -H "Authorization: Bearer $T" https://api.github.com/{PULL}',
     "glab api projects/7/merge_requests -X POST -f source_branch=feature/issue-1-x",
     f"grep -rn 'gh api -X PUT {PULL}' docs",
     f"cat > note.md <<'EOF'\nNever run gh api -X PUT {PULL}\nEOF",

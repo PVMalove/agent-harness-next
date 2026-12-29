@@ -63,6 +63,13 @@ STDOUT_REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
 # pytest options whose value is the next word and may look like a test path.
 VALUE_OPTIONS = {
     "--deselect", "--ignore", "--ignore-glob", "--config-file", "-c", "-k", "-m", "-o", "-p", "-W",
+    "--basetemp", "--confcutdir", "--cov", "--cov-config", "--cov-report", "--junitxml", "--rootdir",
+}
+# Programs and subcommands that take the name of a program as text and do not run it.
+NAMING = {
+    ("command", "-v"), ("command", "-V"), ("pgrep",), ("pip",), ("pip3",), ("pkill",),
+    ("poetry", "add"), ("type",), ("uv", "add"), ("uv", "pip"), ("uv", "remove"), ("whereis",),
+    ("which",),
 }
 INFORMATION = {"--help", "--version", "-V", "-h"}
 
@@ -75,12 +82,14 @@ def limits(argv):
 
 def bounded(steps, index):
     """The command itself bounds the output of a step: a limiter follows it or stdout is a file."""
+    if not steps[index].argv:
+        return True
     for position in range(index, len(steps)):
         step = steps[position]
         if position > index:
             if step.link.strip() not in ("|", "|&"):
                 return False
-            if limits(step.argv):
+            if step.argv and limits(step.argv):
                 return True
         if any(
             operator in STDOUT_REDIRECTS
@@ -115,8 +124,25 @@ def candidates(argv):
             part[0] in pr_commands.PRINTERS
             or tuple(part[:2]) in pr_commands.TEXT_COMMANDS
             or tuple(part[:3]) in pr_commands.TEXT_COMMANDS
+            or tuple(part[:1]) in NAMING
+            or tuple(part[:2]) in NAMING
+            or PYTHON.fullmatch(part[0]) and part[1:3] == ["-m", "pip"]
         ):
             break
+
+
+def unbounded(command, depth=0):
+    """The text of the command without the steps whose output the command itself bounds."""
+    steps = pr_commands.variable_steps(command) if depth < pr_commands.MAX_DEPTH else None
+    # A shell that reads its commands from stdin runs a heredoc body, which the steps do not hold.
+    if steps is None or pr_commands.parse(command).stdin_shells:
+        return command
+    texts = []
+    for index, step in enumerate(steps):
+        if not bounded(steps, index):
+            texts.append(shlex.join(step.argv))
+        texts += [unbounded(body, depth + 1) for body in step.substitutions]
+    return "\n".join(texts)
 
 
 try:
@@ -135,17 +161,7 @@ try:
 except (OSError, ValueError, AttributeError):
     gates = []
 
-parsed = pr_commands.parse(command)
-steps = pr_commands.variable_steps(command)
-# A shell that reads its commands from stdin runs a heredoc body, which the steps do not hold.
-if steps is not None and not parsed.stdin_shells:
-    parsed = pr_commands.parse(
-        "\n".join(
-            shlex.join(step.argv)
-            for index, step in enumerate(steps)
-            if not bounded(steps, index)
-        )
-    )
+parsed = pr_commands.parse(unbounded(command))
 runnable = [part for argv in parsed.commands for part in candidates(argv)]
 for gate in gates:
     parts = pr_commands.parse(gate).commands if isinstance(gate, str) else []

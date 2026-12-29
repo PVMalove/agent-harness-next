@@ -22,15 +22,18 @@
 репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой ветке.
 Commit/push в тексте, который не разобрать, checkout, который не определить, git, который не
 ответил, и push, способный обновить все ветки (`--all`, `--mirror`, refspec с `*`), блокируются.
+Код `python -c` не считается вызовом, только если он лишь печатает текст (`_only_prints`).
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
 import shlex
 import subprocess
+import warnings
 import sys
 import tempfile
 from dataclasses import dataclass, replace
@@ -56,6 +59,9 @@ CALL_TEXT = re.compile(r"\bgit\b[\s\S]*\b(?:commit|push)\b")
 ACTION_TOKEN = r"(?<![\w-])(?:commit|push)(?![\w-])"
 ACTION_WORD = re.compile(ACTION_TOKEN)
 GIT_ACTION_TEXT = re.compile(rf"\bgit\b[\s\S]*{ACTION_TOKEN}")
+# Python calls that cannot start a process; code with any other call or an import stays a block.
+PRINT_CALLS = frozenset({"len", "print", "repr", "str"})
+OTHER_INTERPRETERS = re.compile(r"\b(?:node|perl|php|ruby)\b")
 # Environment variables that point git at a repository other than its working directory's.
 GIT_ENV = re.compile(r"\bGIT_(?:DIR|WORK_TREE)\b")
 DIR_COMMANDS = frozenset({"cd", "pushd", "popd"})
@@ -64,6 +70,8 @@ SWITCHES = {
     "checkout": ("-b", "-B", "--orphan"),
     "switch": ("-c", "-C", "--create", "--force-create", "--orphan"),
 }
+# With these options `git checkout` changes files or detaches HEAD: the branch stays.
+STAY_OPTIONS = frozenset({"--detach", "--ours", "--patch", "--theirs", "-p"})
 # Options that keep `git checkout|switch <branch>` a plain switch (`-p <branch>` is not one).
 SWITCH_FLAGS = frozenset({"-", "-q", "--quiet", "--no-track"})
 PIPES = frozenset({"|", "|&"})
@@ -155,7 +163,15 @@ def calls(command: str, start: Path) -> list[Call] | None:
     """Вызовы git commit/push и смены ветки по порядку; None — commit/push в тексте, который не
     разобрать."""
     parsed = pr_commands.parse(command)
-    if any(CALL_TEXT.search(fragment) for fragment in parsed.opaque):
+    printed = (
+        []
+        if OTHER_INTERPRETERS.search(command)
+        else list(filter(_only_prints, parsed.code))
+    )
+    if any(
+        CALL_TEXT.search(fragment) and fragment not in printed
+        for fragment in parsed.opaque
+    ):
         return None
     if _unparsed_computed(pr_commands.computed_analysis_text(command), parsed.commands):
         return None
@@ -169,6 +185,22 @@ def calls(command: str, start: Path) -> list[Call] | None:
     if walked is None or len(walked) != len(found):
         return [replace(call, cwd=None) for call in found]
     return walked
+
+
+def _only_prints(code: str) -> bool:
+    """Код Python без импортов, который вызывает только `PRINT_CALLS`: запустить git он не может."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            nodes = list(ast.walk(ast.parse(code)))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    return not any(
+        isinstance(node, (ast.Import, ast.ImportFrom))
+        or isinstance(node, ast.Call)
+        and not (isinstance(node.func, ast.Name) and node.func.id in PRINT_CALLS)
+        for node in nodes
+    )
 
 
 def _dynamic(word: str) -> bool:
@@ -347,7 +379,7 @@ def _switch_target(action: str, args: tuple[str, ...]) -> str:
 
     `git checkout <ref> -- <пути>` и `git checkout <ref> <путь>` меняют только файлы.
     """
-    if "--detach" in args or ("--" in args[:-1] and action == "checkout"):
+    if STAY_OPTIONS & set(args) or ("--" in args[:-1] and action == "checkout"):
         return ""
     plain: list[str] = []
     for index, arg in enumerate(args):
@@ -362,6 +394,9 @@ def _switch_target(action: str, args: tuple[str, ...]) -> str:
             plain.append(arg)
     if not plain or (action == "checkout" and len(plain) > 1):
         return ""
+    if any(arg == "-t" or arg.startswith("--track") for arg in args):
+        # `--track origin/x` creates the local branch `x`.
+        return plain[0].removeprefix("refs/remotes/").partition("/")[2]
     return plain[0]
 
 
@@ -508,18 +543,23 @@ def _answer(call: Call, *args: str) -> str:
 
 
 def _switched_to(call: Call, switches: list[Call]) -> str:
-    """Ветка, на которую команда переключила checkout вызова до него; "" — не переключала."""
-    for switch in reversed(switches):
+    """Ветка, на которую команда переключила checkout вызова до него; "" — осталась или вернулась
+    на ветку, с которой команда начала."""
+    # `-` goes back to the branch before the last switch; None — the one before this command.
+    current: str | None = ""
+    previous: str | None = None
+    for switch in switches:
         same = (switch.cwd, switch.location) == (call.cwd, call.location)
         if not same and switch.cwd is not None:
             top = ("rev-parse", "--show-toplevel")
             same = _answer(switch, *top) == _answer(call, *top)
         if same or switch.cwd is None:
             branch = _switch_target(switch.action, switch.args)
-            if branch in ("-", "@{-1}"):
-                return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
-            return branch
-    return ""
+            back = branch in ("-", "@{-1}")
+            current, previous = previous if back else branch, current
+    if current is None:
+        return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
+    return current
 
 
 def _surely_switches(
@@ -528,16 +568,23 @@ def _surely_switches(
     """Точно ли commit/push выполнится уже на ветке `branch`, а не на текущей.
 
     Да, если вся команда — цепочка `&&` с одним прямым переключением на созданную им или
-    существующую ветку: неудачное переключение останавливает такую цепочку.
+    существующую ветку: неудачное переключение останавливает такую цепочку. Вывод коммита может
+    уходить в конвейер (`git commit … | tail`), а сообщение — быть подстановкой `$(cat <<EOF …)`.
     """
-    steps = pr_commands.strict_steps(command)
-    if steps is None or any(link != "&&" for link, _ in steps[1:]):
+    steps = pr_commands.variable_steps(command)
+    if steps is None:
         return False
-    direct = [
-        argv
-        for _, argv in steps
-        if argv[:1] == ["git"] and _git_call(argv[1:], None) is not None
-    ]
+    links = [step.link.replace("\n", "") for step in steps[1:]] + [""]
+    direct = []
+    for step, following in zip(steps, links):
+        call = _git_call(step.argv[1:], None) if step.argv[:1] == ["git"] else None
+        if call is None:
+            continue
+        if call.action in SWITCHES and following != "&&":
+            return False
+        direct.append(call)
+    if not set(links[:-1]) <= {"&&", "|"}:
+        return False
     if len(direct) != len(found) or len(switches) != 1 or switches[0].cwd is None:
         return False
     creating = set(SWITCHES[switches[0].action])
@@ -550,6 +597,11 @@ def _surely_switches(
     )
 
 
+def _temp_dirs() -> set[Path]:
+    """Системные каталоги временных файлов: `TMPDIR` сессии и общий `/tmp`."""
+    return {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+
+
 def _throwaway(call: Call, project: Path) -> bool:
     """Коммит во временном репозитории: он лежит в системном temp вне проекта и не имеет remote."""
     if call.action != "commit":
@@ -560,10 +612,9 @@ def _throwaway(call: Call, project: Path) -> bool:
     remotes = _git(call, "remote")
     if not common or not own or remotes is None or remotes.returncode:
         return False
-    temp = Path(tempfile.gettempdir()).resolve()
     return (
         Path(common).resolve() != Path(own).resolve()
-        and temp in Path(common).resolve().parents
+        and not _temp_dirs().isdisjoint(Path(common).resolve().parents)
         and not remotes.stdout.strip()
     )
 
@@ -595,6 +646,8 @@ def block_reason(command: str, start: Path, project: Path) -> str:
         if result is None:
             return GIT_NO_ANSWER
         if result.returncode:
+            if _throwaway(call, project):
+                continue  # `git init` without a commit has no HEAD yet
             return UNRESOLVED if call.location else GIT_NO_ANSWER
         branch = result.stdout.strip()
         if _protected(switched, base_branch) or (

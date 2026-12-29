@@ -899,6 +899,47 @@ CONFIG_WRITES = [
     "git rm -r .claude/hooks",
     "python3 -c \"open('.claude/settings.json', 'w').write('{}')\"",
     "python3 -c \"import shutil; shutil.rmtree('.claude/hooks')\"",
+    # A shell runs the heredoc body as commands.
+    "bash <<'EOF'\nrm -rf .claude/hooks\nEOF",
+    "bash -s <<EOF\necho x > .claude/settings.json\nEOF",
+    "echo x && bash <<'EOF'\ncd .claude && rm -rf hooks\nEOF",
+    "cat <<'EOF' | sh\nrm .claude/settings.json\nEOF",
+    # Python runs it as code: a call that writes to a literal path.
+    "python3 - <<'EOF'\nopen('.claude/settings.json', 'w').write('{}')\nEOF",
+    "python3 <<'EOF'\nfrom pathlib import Path\np = Path('.claude/settings.json')\np.write_text('{}')\nEOF",
+    "python3 <<'EOF'\nfrom pathlib import Path\nPath('.claude/settings.json').open('w')\nEOF",
+    "python3 <<'EOF'\nfrom pathlib import Path\nPath('.claude/hooks').replace('/tmp/h')\nEOF",
+    "python3 - <<'EOF' && echo ok\nimport shutil\nshutil.rmtree('.claude/hooks')\nEOF",
+    "uv run python - <<'EOF'\nimport shutil\nshutil.copy('/tmp/x.sh', '.claude/hooks/x.sh')\nEOF",
+    "cd .claude && python3 - <<'EOF'\nwith open('settings.json', mode='a') as f:\n    f.write('x')\nEOF",
+    "python3 <<'EOF'\nfrom pathlib import Path\nPath('/srv/x').rename('.claude/settings.json')\nEOF",
+    # The name of a source inside the destination directory.
+    "cp -r /srv/main/.claude .",
+    "rsync -a /srv/main/.claude .",
+    "cp -r /srv/main/hooks .claude/",
+    # A redirection inside a nested shell, without a program and under a substitution.
+    "bash -c 'echo {} > .claude/settings.json'",
+    "timeout 5 bash -lc 'echo {} > .claude/settings.json'",
+    "bash -c 'cd .claude/hooks && rm -f a.sh'",
+    "> .claude/settings.json",
+    "echo '{}' > \"$(git rev-parse --show-toplevel)/.claude/settings.json\"",
+    "rm -rf $(git rev-parse --show-toplevel)/.claude/hooks",
+    "x=$(rm -rf .claude/hooks)",
+    'for f in a b; do echo x > ".claude/hooks/$f"; done',
+    "D=.claude/hooks; echo 'clean'; rm -rf $D",
+    # `cd` back to the project from a temporary directory.
+    "cd /tmp/build && make; cd - && rm -rf .claude/hooks",
+    "pushd /tmp/build >/dev/null; make; popd >/dev/null; rm -rf .claude/hooks",
+    'cd /tmp/build && make && cd "$CLAUDE_PROJECT_DIR" && rm -rf .claude/hooks',
+    # In-place edits.
+    "find .claude/hooks -name '*.sh' -exec sed -i 's/a/b/' {} +",
+    "find . -path './.claude/hooks/*' -delete",
+    "find /srv/new -name '*.sh' -exec cp {} .claude/hooks/ \\;",
+    "perl -0777pi -e 's/a/b/' .claude/settings.json",
+    "rsync -av --delete /srv/hooks/ .claude/hooks/",
+    "git clean -fdx .claude",
+    "git restore --staged --worktree .claude/settings.json",
+    "git stash push -- .claude/settings.json",
     # The hard refusal wins over the question about project.json in the same command.
     "rm -rf .claude/hooks .harness/project.json",
 ]
@@ -934,12 +975,78 @@ CONFIG_READS = [
     'cp -r .claude "$TMPDIR/" && rm -rf "$TMPDIR/.claude/hooks"',
     'D=$(mktemp -d); cp -r .claude "$D/"; rm -rf "$D/.claude/hooks"; echo x > "$D/.claude/settings.json"',
     'grep -rn exit "$CLAUDE_PROJECT_DIR/.claude/hooks"',
+    # Heredoc code that reads the configuration or only mentions it.
+    "bash <<'EOF'\nls .claude/hooks\nbash -n .claude/hooks/check-branch-name.sh\nEOF",
+    "python3 - <<'EOF'\nimport json\nprint(json.load(open('.claude/settings.json')))\nopen('/tmp/out', 'w').write('x')\nEOF",
+    "python3 - <<'EOF'\nimport shutil\nshutil.copy('.claude/hooks/a.sh', '/tmp/a.sh')\nEOF",
+    "python3 - <<'EOF'\np = 'docs/a.md'\nt = open(p).read().replace('a', '.claude/settings.json')\nopen(p, 'w').write(t)\nEOF",
+    "python3 - <<'EOF'\np = '.claude/settings.json'\nprint(p.replace('/', '_'))\nnames = [p]\nnames.remove(p)\nEOF",
+    "python3 - <<'EOF'\ntext = '''rm -rf .claude/hooks'''\nopen('notes.md', 'w').write(text)\nEOF",
+    "cat > notes.py <<'EOF'\nopen('.claude/settings.json', 'w').write('{}')\nEOF",
+    # Python does not start code that it cannot parse.
+    "python3 - <<'EOF'\nopen('.claude/settings.json', 'w'\nEOF",
+    "python3 -c \"print(open('.claude/settings.json').read().replace('a', 'b'))\"",
+    # An arrow or a redirection in a message, a comment and heredoc data.
+    "git commit -m \"$(cat <<'EOF'\nfix: sync\n\n- harness/project/hooks -> .claude/hooks\nEOF\n)\"",
+    'echo "installed -> .claude/hooks at $(date)"',
+    "# save notes\ncat > notes.md <<'EOF'\necho x > .claude/settings.json\nEOF",
+    # Filters and sources are not written.
+    "find . -name '*.pyc' -not -path './.claude/*' -delete",
+    "find . -path ./.claude -prune -o -name '__pycache__' -exec rm -rf {} +",
+    "find .claude/hooks -name '*.sh' -exec cp {} /srv/copy/ \\;",
+    "rsync -a --exclude .claude ./ /srv/copy/",
+    "rsync -a --exclude=.claude ./ /srv/copy/",
+    "rsync -av --delete .claude/hooks/ /srv/hooks-copy/",
+    "tar -xzf a.tgz --exclude=.claude -C /srv/x",
+    "git clean -fdx -e .claude",
+    # The index, a dry run and a listing.
+    "git restore --staged .claude/settings.json",
+    "git clean -nd .claude",
+    "git stash show -p stash@{0} -- .claude/settings.json",
+    # Temporary directories by any name.
+    "rm -rf /tmp/demo/.claude",
+    "D=/tmp/demo; echo '{}' > $D/.claude/settings.json",
+    'W="$TMPDIR/upd"; rsync -a .claude/ "$W/.claude/"',
+    'rm -rf "${TMPDIR:-/tmp}/demo/.claude"',
+    'cd "$TMPDIR/demo" && rm -rf .claude',
+    'D=$(mktemp -d); cd "$D" && mkdir -p .claude/hooks && cp /x/a.sh .claude/hooks/',
 ]
 
 
 @pytest.mark.parametrize("command", CONFIG_READS)
 def test_reading_the_hooks_config_is_allowed(project: Path, command: str) -> None:
     assert _bash(project, command) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # The copy replaces the directory or the file of the project.
+        ("cp -r /srv/main/.harness .", "project-json-shell-write"),
+        ("rsync -a /srv/main/.harness .", "project-json-shell-write"),
+        ("cp /srv/main/.harness/project.json .harness/", "project-json-shell-write"),
+        (
+            "cp /srv/main/.harness/mutation-waivers.json .harness/",
+            "hook-policy-protected",
+        ),
+        # A copy elsewhere is not the file of the project, even over a file of the same name.
+        ("cp -r .harness /srv/copy", None),
+        ("cp -p .harness/project.json backup/", None),
+    ],
+)
+def test_a_copy_is_decided_by_the_name_it_gets(
+    project: Path, command: str, expected: str | None
+) -> None:
+    (project / "backup").mkdir()
+    (project / "backup" / "project.json").write_text("{}", encoding="utf-8")
+
+    assert _bash(project, command) == expected
+
+
+def test_heredoc_operators_without_a_body_take_linear_time(project: Path) -> None:
+    code = "\n".join(f"std::cout << value{i} << std::endl;" for i in range(3000))
+
+    assert _bash(project, f"python3 -c '{code}'") is None
 
 
 def test_a_copy_in_the_system_temp_is_not_the_project_config(

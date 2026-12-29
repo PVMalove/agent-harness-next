@@ -154,12 +154,24 @@ API_MUTATION_TEXT = (
 )
 API_MERGE_PATH = re.compile(rf"\S*{API_ENDPOINT_TEXT}/?(?:[?#]\S*)?")
 API_MERGE_MUTATION = re.compile(API_MUTATION_TEXT)
-API_MERGE_TEXT = re.compile(
-    rf"\b(?:curl|gh|glab|wget)\b[^\n]*(?:{API_ENDPOINT_TEXT}|{API_MUTATION_TEXT})"
-)
+API_CLIENT_TEXT = re.compile(r"\b(?:curl|gh|glab|wget)\b")
+API_MERGE_TARGET = re.compile(f"{API_ENDPOINT_TEXT}|{API_MUTATION_TEXT}")
+# `…/pulls/$(gh pr view --json number)/merge`: the value is unknown, the endpoint is not.
+SUBSTITUTION = re.compile(r"\$\([^()]*\)")
 API_METHOD = re.compile(r"(?:-[A-Za-z]*X|--method|--request)(?:=?(?P<value>.*))")
-# A request body: without an explicit method the clients then send a POST.
-API_BODY = re.compile(r"(?:-[fFd]|--(?:raw-)?field|--input|--data).*")
+# A request body: without an explicit method the clients then send a POST. `-f` is a field for
+# `gh` and `glab`, and `--fail` for `curl`.
+FIELD_BODY = r"(?:-[fF]|--(?:raw-)?field|--input).*"
+CURL_BODY = r"(?:-[fgikLnNsSv0-9]*[dFT]|--(?:data|json|form|upload-file)).*"
+WGET_BODY = r"--(?:post|body)-(?:data|file).*"
+API_BODY = {
+    "curl": re.compile(CURL_BODY),
+    "gh": re.compile(FIELD_BODY),
+    "glab": re.compile(FIELD_BODY),
+    "wget": re.compile(WGET_BODY),
+    # The client of an unparsed text is unknown.
+    "": re.compile(f"{FIELD_BODY}|{CURL_BODY}|{WGET_BODY}"),
+}
 # The hook's check before #443, on the raw payload: whatever it blocked stays blocked.
 LEGACY_MERGE = re.compile(r'"command"\s*:\s*"[^"]*gh pr merge')
 # Exempt from the merge floor: programs that only print, count or search their text...
@@ -548,7 +560,7 @@ def _merge_outside_data(command: str) -> bool:
     )
 
 
-def _reads_only(args: list[str]) -> bool:
+def _reads_only(args: list[str], client: str = "") -> bool:
     """Только ли читает вызов API: метод `GET`/`HEAD` или ни метода, ни тела запроса."""
     methods = []
     for index, arg in enumerate(args):
@@ -557,32 +569,44 @@ def _reads_only(args: list[str]) -> bool:
             following = args[index + 1] if index + 1 < len(args) else ""
             methods.append(found["value"] or following)
     if not methods:
-        return not any(map(API_BODY.fullmatch, args))
+        return not any(map(API_BODY[client].fullmatch, args))
     return all(method.upper() in ("GET", "HEAD") for method in methods)
+
+
+def _names_api_merge(text: str) -> bool:
+    """Есть ли в тексте клиент API и адрес или мутация слияния, в том числе на разных строках."""
+    return bool(API_CLIENT_TEXT.search(text)) and any(
+        map(API_MERGE_TARGET.search, (text, SUBSTITUTION.sub("X", text)))
+    )
 
 
 def _api_merge(command: str) -> bool:
     """Сливает ли команда PR/MR или ветку вызовом API: `PUT …/pulls/5/merge`, `…/merges`,
     GraphQL-мутация. Чтение `GET …/pulls/5/merge` (слит ли PR) слиянием не считается."""
-    if not API_MERGE_TEXT.search(command.replace("\\\n", " ")):
+    if not _names_api_merge(command.replace("\\\n", " ")):
         return False
     parsed = parse(command)
-    for argv in parsed.commands:
+    known = SUBSTITUTION.sub("X", command)
+    commands = parsed.commands + (parse(known).commands if known != command else [])
+    for argv in commands:
         for start in positions(argv):
             args = argv[start + 1 :]
-            if program(argv[start]) not in API_CLIENTS:
+            client = program(argv[start])
+            if client not in API_CLIENTS:
                 continue
             if any(arg.rstrip("/").endswith("graphql") for arg in args) and any(
                 map(API_MERGE_MUTATION.search, args)
             ):
                 return True
-            if any(map(API_MERGE_PATH.fullmatch, args)) and not _reads_only(args):
+            if any(map(API_MERGE_PATH.fullmatch, args)) and not _reads_only(
+                args, client
+            ):
                 return True
     unread = [text for text in parsed.opaque if text not in parsed.code]
     if parsed.stdin_shells:
         unread.append(command)
     return any(
-        API_MERGE_TEXT.search(text) and not _reads_only(text.split()) for text in unread
+        _names_api_merge(text) and not _reads_only(text.split()) for text in unread
     )
 
 

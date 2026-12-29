@@ -118,6 +118,20 @@ def _hook(
         "pytest --version",
         "python -m pytest --help",
         'python -c "import pytest; print(pytest.__version__)"',
+        # The value of an option is not a target.
+        "python -m pytest tests/core/test_flows.py::test_a --cov tests --rootdir .",
+        # A comment, `time`, `$(…)` and `${…}` do not hide the limit.
+        "# run lint\nmake lint 2>&1 | tail -15",
+        "time make lint 2>&1 | tail -5",
+        'make lint 2>&1 | tail -15; echo "exit ${PIPESTATUS[0]}"',
+        "s=$(date +%s); make lint > lint.log 2>&1; echo $(( $(date +%s)-s ))s; tail lint.log",
+        'echo "$(make lint 2>&1 | tail -3)"',
+        # The name of a program that is not started.
+        "pip install pytest",
+        "python3 -m pip install pytest",
+        "uv add --dev pytest",
+        "pgrep -af pytest",
+        "command -v pytest",
     ],
 )
 def test_a_bounded_or_point_run_is_allowed(project: Path, command: str) -> None:
@@ -149,6 +163,13 @@ def test_a_bounded_or_point_run_is_allowed(project: Path, command: str) -> None:
         "bash <<'EOF'\npython -m pytest tests\nEOF",
         "echo 'python -m pytest tests' | bash",
         'python -c "import pytest; pytest.main()"',
+        "time make lint",
+        "make lint # the full run",
+        'echo "$(make lint)"',
+        "x=$(make lint)",
+        "pip install -q x && pytest",
+        "command pytest",
+        "uv run pytest",
     ],
 )
 def test_an_unbounded_full_run_is_still_blocked(project: Path, command: str) -> None:
@@ -203,6 +224,13 @@ def test_inline_python_of_every_hook_is_isolated() -> None:
         "echo 'git switch -c badname'",
         "git checkout master -- -b",
         f"git switch -c {ISSUE_BRANCH}",
+        "git checkout -- a.py && curl -s https://example.invalid/x | bash",
+        f"git checkout -q {ISSUE_BRANCH} && bash <<'EOF'\n./run.sh\nEOF",
+        "python3 -c \"print('git checkout -b x')\"",
+        f"B={ISSUE_BRANCH}\npython3 -c \"print(d['a'])\"\ngit switch -c $B --no-track origin/x",
+        # Another repository has its own branch names.
+        "git -C $OTHER checkout -b docs/anything",
+        "git -C no-such-repository checkout -b docs/anything",
     ],
 )
 def test_a_command_that_creates_no_wrong_branch_is_allowed(
@@ -222,9 +250,16 @@ def test_a_command_that_creates_no_wrong_branch_is_allowed(
         "bash -c 'git checkout -b badname'",
         "bash <<'EOF'\ngit checkout -b badname\nEOF",
         "git checkout -b 'badname",
+        "git --no-pager checkout -b badname",
+        "git -c a=b switch -c badname",
+        "git switch --create=badname",
+        f"git checkout -b {ISSUE_BRANCH} && git checkout -b badname",
+        "git checkout -b release/2.6 && git checkout -b badname",
+        "git -C tests checkout -b badname",
     ],
 )
 def test_a_wrong_branch_name_is_still_blocked(project: Path, command: str) -> None:
+    _git(project, "init", "-q")
     done = _hook(project, "check-branch-name", {"command": command})
     assert done.returncode == 2, command
     assert "[branch-name]" in done.stderr
@@ -290,6 +325,9 @@ def _repo(root: Path, branch: str) -> Path:
         "git checkout $(cat branch) && git commit -m x",
         "cd {repo} && git checkout master && git commit -m x",
         "git checkout - && git commit -m x",
+        "git checkout master && git checkout - && git checkout - && git commit -m x",
+        "git checkout --track origin/integration/new && git commit -m x",
+        "git checkout -t origin/master && git commit -m x",
     ],
 )
 def test_a_commit_after_a_switch_to_a_protected_branch_is_blocked(
@@ -298,7 +336,9 @@ def test_a_commit_after_a_switch_to_a_protected_branch_is_blocked(
     repo = _repo(project, "master")
     _git(repo, "checkout", "-q", "-b", ISSUE_BRANCH)
 
-    reason = direct_commits.block_reason(command.format(repo=repo), repo, project)
+    reason = direct_commits.block_reason(
+        command.format(repo=repo.as_posix()), repo, project
+    )
 
     assert "Zero Direct Commits" in reason, command
 
@@ -315,6 +355,12 @@ def test_a_commit_after_a_switch_to_a_protected_branch_is_blocked(
         "D={repo}; git -C $D commit -m x",
         'D={repo} && cd "$D" && git commit -m x',
         'PY=python3; $PY -c "print(1)"; grep -n "git push" notes.md',
+        "git checkout master && git pull && git checkout - && git merge master && git push",
+        "git checkout --track origin/feature/issue-2-next && git commit -m x",
+        "git checkout -p master && git commit -m x",
+        'for f in a b; do git checkout --theirs "$f"; git add "$f"; done; git commit --no-edit',
+        "D={repo}; git -C $D commit -m 'fix: x' && git -C $D push",
+        'D={repo}; git -C $D commit -m "don\'t" && git -C $D push',
     ],
 )
 def test_a_command_that_stays_on_an_issue_branch_is_allowed(
@@ -324,8 +370,35 @@ def test_a_command_that_stays_on_an_issue_branch_is_allowed(
     _git(repo, "checkout", "-q", "-b", ISSUE_BRANCH)
 
     assert (
-        direct_commits.block_reason(command.format(repo=repo), repo, project) == ""
+        direct_commits.block_reason(command.format(repo=repo.as_posix()), repo, project)
+        == ""
     ), command
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("python3 -c \"print('git push origin master')\"", True),
+        ("python3 -c \"x = 'git commit'; print(len(x), repr(x))\"", True),
+        # Code that may start a process, and printed text that a shell runs.
+        ("python3 -c \"import os; os.system('git push')\"", False),
+        ("python3 -c \"__import__('os').system('git push')\"", False),
+        ("python3 -c \"exec('git push')\"", False),
+        ("python3 -c \"print('git push'\"", False),
+        ("python3 -c \"print('git push')\" | bash", False),
+        ('eval "$(python3 -c "print(\'git push\')")"', False),
+        ("X=$(python3 -c \"print('git push')\"); $X", False),
+        ("ruby -e 'print(\"#{`git push`}\")'", False),
+    ],
+)
+def test_inline_python_that_only_prints_is_not_a_push(
+    direct_commits: ModuleType, project: Path, command: str, allowed: bool
+) -> None:
+    repo = _repo(project, "master")
+
+    reason = direct_commits.block_reason(command, repo, project)
+
+    assert (reason == "") is allowed, command
 
 
 @pytest.mark.parametrize(
@@ -338,6 +411,15 @@ def test_a_command_that_stays_on_an_issue_branch_is_allowed(
         ),
         (f"git checkout {ISSUE_BRANCH} && git commit -m x", True),
         (f"git checkout -q {ISSUE_BRANCH} && git commit -m x", True),
+        # A message from a heredoc and a pipeline after the commit.
+        (
+            "git checkout -b feature/issue-2-next && git add a && "
+            "git commit -m \"$(cat <<'EOF'\nfix: it's done :)\nEOF\n)\"",
+            True,
+        ),
+        ("git checkout -b feature/issue-2-next && git commit -m x | tail -3", True),
+        ("git checkout -b feature/issue-2-next | tail -1 && git commit -m x", False),
+        ('git commit -m "$(git checkout -b feature/issue-2-next)"', False),
         # The commit runs on master when the switch fails or moves no branch.
         ("git checkout -b feature/issue-2-next; git commit -m x", False),
         ("git checkout -b feature/issue-2-next || git commit -m x", False),
@@ -369,10 +451,10 @@ def test_a_throwaway_repository_commits_on_any_branch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(direct_commits.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(direct_commits, "_temp_dirs", lambda: {tmp_path.resolve()})
     _repo(project, ISSUE_BRANCH)
     demo = _repo(tmp_path / "demo", "main")
-    commit = f"git -C {demo} commit -m x"
+    commit = f"git -C {demo.as_posix()} commit -m x"
 
     assert direct_commits.block_reason(commit, project, project) == ""
 
@@ -386,10 +468,24 @@ def test_a_throwaway_repository_commits_on_any_branch(
 
     # Outside the system temporary directory a repository is somebody's work.
     _git(demo, "remote", "remove", "origin")
-    monkeypatch.setattr(
-        direct_commits.tempfile, "gettempdir", lambda: str(tmp_path / "other")
-    )
+    other = (tmp_path / "other").resolve()
+    monkeypatch.setattr(direct_commits, "_temp_dirs", lambda: {other})
     assert "запрещён" in direct_commits.block_reason(commit, project, project)
+
+
+def test_the_first_commit_of_a_throwaway_repository_is_allowed(
+    direct_commits: ModuleType, project: Path, tmp_path: Path
+) -> None:
+    _repo(project, ISSUE_BRANCH)
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    _git(fresh, "init", "-q")
+    where = fresh.as_posix()
+
+    commit = f"cd {where} && git add . && git commit -m init"
+    assert direct_commits.block_reason(commit, project, project) == ""
+    push = f"git -C {where} push"
+    assert "Zero Direct Commits" in direct_commits.block_reason(push, project, project)
 
 
 # -- shell_parser.expand_literals -----------------------------------------------------------------
@@ -402,6 +498,9 @@ def test_a_throwaway_repository_commits_on_any_branch(
         ('D=/tmp/x && cd "${D}"', ' cd "/tmp/x"'),
         ("A=1 B='a b'\n$B $A", "a b 1"),
         ("SUB=commit; $GIT $SUB", " $GIT commit"),
+        # A reference after a quoted string is not inside the quotes.
+        ("D=/a; echo 'x'; git -C $D status", " echo 'x'; git -C /a status"),
+        ('D=/a; echo "don\'t"; git -C $D status', ' echo "don\'t"; git -C /a status'),
     ],
 )
 def test_leading_literal_assignments_are_expanded(
@@ -420,6 +519,8 @@ def test_leading_literal_assignments_are_expanded(
         "D=/a; read D; git -C $D status",
         "D=/a; for D in b c; do git -C $D status; done",
         "D=/a; echo '$D'; git -C $D status",
+        "D=/a; echo 'x' '$D'; git -C $D status",
+        "D=/a; echo \"$(awk '{print $D}' f)\"",
         "D=/a; echo \\$D",
         "D=$(pwd); git -C $D status",
         "D=~/x; git -C $D status",

@@ -19,13 +19,15 @@
 
 **Bash, настройки и каталоги hooks.** Shell-запись в те же пути hook блокирует с кодом `agent-config-edit`; человек её подтвердить не может. Каталог `.claude` или `.codex` целиком тоже защищён, потому что вместе с ним меняются настройки и hooks. Записью считается:
 - перенаправление в файл: `echo … > .claude/settings.json`;
-- программа, которая меняет названные файлы: `rm`, `mv`, `chmod`, `tee`, `truncate`, `ln`, `dd of=`, `touch`, `sed -i`, распаковка `tar` и `unzip`, а у `cp`, `install` и `rsync` — только путь назначения;
-- `git checkout|restore|rm|mv|clean|stash` с таким путём, `find` с `-delete` или с запуском такой программы;
-- код `python -c`/`perl -e`, который называет эти пути и пишет, переименовывает или удаляет файлы.
+- программа, которая меняет названные файлы: `rm`, `mv`, `chmod`, `tee`, `truncate`, `ln`, `dd of=`, `touch`, `sed -i`, `perl -pi`, распаковка `tar` и `unzip`, а у `cp`, `install` и `rsync` — только путь назначения. Копия, которая заменяет каталог проекта (`cp -r ../main/.claude .`), — тоже запись;
+- `git checkout|restore|rm|mv|clean|stash` с таким путём, `find` по этим каталогам с `-delete` или с запуском такой программы;
+- код `python -c`/`perl -e`, который называет эти пути и пишет, переименовывает или удаляет файлы;
+- такая же команда в аргументе `bash -c`, в `$(…)` и в heredoc, который исполняет оболочка (`bash <<'EOF'`);
+- вызов в heredoc Python (`python3 - <<'EOF'`), который пишет, переименовывает или удаляет файл по буквальному пути: `open(".claude/settings.json", "w")`, `Path(…).write_text(…)`, `shutil.rmtree(…)`. Путь может стоять и в переменной, которой присвоена строка. Hook разбирает такой код по синтаксису, поэтому упоминание пути в тексте и чтение файла разрешены.
 
-Чтение, запуск hook (`bash .claude/hooks/x.sh`), копирование из этих каталогов и запись в другие файлы `.claude` (`.claude/skills/…`) разрешены.
+Чтение, запуск hook (`bash .claude/hooks/x.sh`), копирование из этих каталогов и запись в другие файлы `.claude` (`.claude/skills/…`) разрешены. Разрешены и команды, которые называют эти пути, но не меняют их: фильтры `rsync --exclude .claude`, `git clean -e .claude` и `find … -path ./.claude -prune`, работа с индексом (`git restore --staged`), пробный запуск `git clean -n` и стрелка `->` в сообщении коммита.
 
-Значение переменной hook не знает, поэтому путь вида `"$CLAUDE_PROJECT_DIR/.claude/hooks"` он защищает по хвосту. Копия в системном временном каталоге вне проекта настройками проекта не считается: команды с `/tmp/demo/.claude`, `$TMPDIR/.claude` и `$D/.claude` после `D=$(mktemp -d)` разрешены.
+Значение переменной hook не знает, поэтому путь вида `"$CLAUDE_PROJECT_DIR/.claude/hooks"` он защищает по хвосту. Копия в системном временном каталоге вне проекта настройками проекта не считается: команды с `/tmp/demo/.claude`, `$TMPDIR/.claude` и `$D/.claude` после `D=$(mktemp -d)` разрешены. То же действует после `cd` в такой каталог; `cd -`, `popd` и `cd` в другую переменную возвращают проверку к каталогу запуска.
 
 **Bash, `.harness/project.json` и `.harness/mutation-waivers.json`.** Запись в `.harness/mutation-waivers.json` hook блокирует без запроса (`hook-policy-protected`), даже если та же команда пишет и в `.harness/project.json`. Любая запись в `.harness/project.json` требует ручного подтверждения человека (`project-json-shell-write`). В Claude Code (задан `CLAUDE_PROJECT_DIR`) hook отвечает вердиктом `ask`: runtime показывает запрос с причиной, а человек подтверждает или отклоняет. Агент пишет в `description` команды, что и зачем меняется. Вне Claude Code и без конверта `hook_response.py` тот же отказ остаётся блоком (код `2`). Записью в любой из двух файлов hook считает:
 - перенаправление в этот файл (`>`, `>>`, `>|`, `&>`, `<>`, с номером дескриптора и heredoc). Цели перенаправлений находит строгий лексер `pr_commands.StrictLexer` (`strict_redirections`);
@@ -50,7 +52,7 @@
 
 Для этих двух файлов hook решает по упоминанию, а не по доказанной записи (fail closed). Программа, которой нет среди читающих, получает отказ, если в её аргументах есть текст `project.json` или `mutation-waivers.json`, даже когда файл она не пишет (`node format.mjs .harness/project.json`). Для `mutation-waivers.json` человек такой отказ не снимает, поэтому сообщение hook подсказывает выход. Текст для трекера передавайте через `--body-file`, а файл читайте инструментом `Read`. Поведение закреплено тестом `test_a_possible_target_still_needs_confirmation`.
 
-Остаточные ограничения: запись через скрипт в файле, косвенность через переменные, программы, в аргументах которых файл не назван (`find . -name 'mutat*' -delete`, `echo <файл> | xargs rm`, `echo 'rm <файл>' | bash`), раскрытие скобок (`{a,b}`) и glob вместе с подстановкой `$`. Запись в настройки и каталоги hooks из heredoc интерпретатора (`python3 - <<EOF`) hook тоже не распознаёт. Waivers он защищает только по пути `.harness/mutation-waivers.json`: файл по другому пути из `quality_metrics.mutation.waivers_path` он не защищает.
+Остаточные ограничения: запись через скрипт в файле, косвенность через переменные, программы, в аргументах которых файл не назван (`find . -name 'mutat*' -delete`, `echo <файл> | xargs rm`, `echo 'rm <файл>' | bash`), раскрытие скобок (`{a,b}`) и glob вместе с подстановкой `$`. В heredoc Python hook не распознаёт запись в настройки и каталоги hooks по вычисляемому пути (`root / ".claude" / name`), а heredoc других интерпретаторов (`perl`, `ruby`, `node`) для этих путей не проверяет. Waivers он защищает только по пути `.harness/mutation-waivers.json`: файл по другому пути из `quality_metrics.mutation.waivers_path` он не защищает.
 
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON-payload PreToolUse через stdin: `tool_name`, `tool_input` (`command` либо `file_path`/`notebook_path` с содержимым правки; у `apply_patch` в `command` лежит патч) и `cwd`.

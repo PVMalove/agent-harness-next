@@ -19,15 +19,18 @@ These runs pass without the wrapper:
   `grep`, or `rg` (`make lint 2>&1 | tail -15`), or its stdout is redirected to a file
   (`make lint > lint.log 2>&1`). `tail -n +1`, `grep -v`, `tee` without a limiter after it,
   `/dev/stdout`, and a redirection of stderr alone do not bound the output. The hook checks every run of
-  the command separately: `make lint | tail -5; make lint` is blocked.
+  the command separately: `make lint | tail -5; make lint` is blocked. A comment, `time`, `$(…)`, and
+  `${…}` next to such a run do not matter; inside a loop, an `if`, and `{ …; }` the hook does not see the limit.
 - **A targeted run.** `pytest` that gets only test files (`*.py`) or `::` node IDs and no directory, and
-  `unittest` with the full dotted path of the test. A path in `--ignore` or `--deselect` is not a target.
+  `unittest` with the full dotted path of the test. The value of an option (`--ignore`, `--deselect`,
+  `--cov`, `--rootdir`) is not a target.
 - **Help.** `pytest --version` and `pytest --help`.
 
 The hook starts Python in isolated mode (`-I`), so a module of the working directory that has the name of
 a standard library module (`ast.py`, `json.py`) does not affect its decision.
 
-Mentioning the name does not count as a run. The shared shell parser `pr_commands.py` keeps argument
+Mentioning the name does not count as a run, also in `pip install pytest`, `uv add pytest`,
+`pgrep -f pytest`, and `command -v pytest`. The shared shell parser `pr_commands.py` keeps argument
 boundaries and parses simple commands, nested shells, and executable substitutions. The DoD text in
 `gh issue create --body`, the `glab issue create` description, the `git commit` message, the arguments of
 `echo`/`printf`, and the arguments of read commands do not count as a check run. Comments and the literal text of a

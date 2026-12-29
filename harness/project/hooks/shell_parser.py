@@ -76,8 +76,10 @@ REDIRECTIONS = ("<<<", "<<-", "<<", "<>", "<&", "<", ">>", ">&", ">|", ">", "&>>
 COMMAND_SEPARATORS = ("&&", "||", "|&", ";", "&", "|")
 ASSIGNMENT_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\+?=|\[)")
 FD_NUMBER = re.compile(r"[0-9]+")
-# A parameter the variable-aware lexer keeps as text: `$NAME`, `${NAME}`, `$?`, `$1`.
-VARIABLE = re.compile(r"\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\}|[?$!#*@0-9])")
+# A parameter the variable-aware lexer keeps as text: `$NAME`, `${NAME}`, `${NAME:-x}`, `$?`, `$1`.
+VARIABLE = re.compile(r"\$(?:[A-Za-z_]\w*|\{[^{}$`'\"\\\s]+\}|[?$!#*@0-9])")
+# An escaped character or a quoted string.
+QUOTED = re.compile(r"\\.|\"(?:\\.|[^\"\\])*\"|'[^']*'", re.S)
 # `NAME=value` whose value bash takes as is; `expand_literals` replaces the variable with it.
 LITERAL_ASSIGNMENT = re.compile(
     r"\s*([A-Za-z_]\w*)=(?:'([\w ./:@%+,=-]*)'|\"([\w ./:@%+,=-]*)\"|([\w./:@%+,=-]*))"
@@ -123,6 +125,8 @@ class Parsed:
     code: list[str] = field(default_factory=list)
     # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
     stdin_shells: list[str] = field(default_factory=list)
+    # Targets of the redirections that write (`> file`), without quotes.
+    writes: list[str] = field(default_factory=list)
 
 
 def program(word: str) -> str:
@@ -199,12 +203,14 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
         out.opaque.append(source)
         return
     words: list[str] = []
-    target = False
+    target = ""
     for token in [*tokens, ";"]:
         if not (token and set(token) <= set(SEPARATORS)):
             if not target:
                 words.append(token)
-            target = False
+            elif ">" in target:
+                out.writes.append(token)
+            target = ""
             continue
         # A redirection (`>`, `2>&1`, `&>`, `<<<`) keeps the command going: its target word and
         # descriptor number are not arguments. `<(`/`>(` open a substitution parsed above.
@@ -221,7 +227,7 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
             words = []
         elif words and FD_NUMBER.fullmatch(words[-1]):
             words.pop()
-        target = True
+        target = token[redirect:]
 
 
 def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
@@ -394,15 +400,30 @@ def _backquote_end(text: str, start: int) -> int:
     return -1
 
 
-def _paren_end(text: str, start: int) -> int:
-    """Индекс скобки, закрывающей подстановку, с учётом вложенных скобок и кавычек, или -1."""
+def _paren_end(text: str, start: int, heredocs: bool = False) -> int:
+    """Индекс скобки, закрывающей подстановку, с учётом вложенных скобок и кавычек, или -1.
+
+    С `heredocs` скобки и кавычки в теле heredoc не считаются: `$(cat <<'EOF' … EOF)`.
+    """
     depth = 1
     quote = ""
     index = start
+    pending: list[tuple[str, str]] = []
     while index < len(text):
         char = text[index]
+        if pending and char == "\n" and not quote:
+            for dash, delimiter in pending:
+                index = _after_heredoc(text, index, bool(dash), delimiter)
+                if index < 0:
+                    return -1
+            pending = []
+            continue
         if quote == "'":
             quote = "" if char == "'" else quote
+        elif heredocs and not quote and (opened := HEREDOC.match(text, index)):
+            pending.append((opened.group(1), opened.group(4)))
+            index = opened.end()
+            continue
         elif char == "\\":
             index += 1
         elif char == '"':
@@ -416,6 +437,20 @@ def _paren_end(text: str, start: int) -> int:
             if not depth:
                 return index
         index += 1
+    return -1
+
+
+def _after_heredoc(text: str, index: int, dash: bool, delimiter: str) -> int:
+    """Индекс перевода строки после закрывающего разделителя (или конец текста); -1 — его нет.
+
+    `index` — перевод строки перед телом heredoc.
+    """
+    while 0 <= index < len(text):
+        end = text.find("\n", index + 1)
+        line = text[index + 1 : len(text) if end < 0 else end]
+        if (line.lstrip("\t") if dash else line) == delimiter:
+            return len(text) if end < 0 else end
+        index = end
     return -1
 
 
@@ -471,12 +506,17 @@ def _reads_stdin(argv: list[str], names: list[str]) -> bool:
 
 @dataclass(frozen=True)
 class Step:
-    """Simple command верхнего уровня: разделители перед ней, argv и её перенаправления."""
+    """Simple command верхнего уровня: разделители перед ней, argv и её перенаправления.
+
+    argv пуст, если программы нет, а перенаправление или подстановка есть: `> file`, `x=$(cmd)`.
+    """
 
     link: str
     argv: list[str]
     # (operator, target, descriptor number or "")
     redirects: list[tuple[str, str, str]]
+    # The commands of each `$(…)`; the word itself keeps the substitution as text.
+    substitutions: list[str]
 
 
 class OutsideSubset(Exception):
@@ -486,8 +526,8 @@ class OutsideSubset(Exception):
 class StrictLexer:
     """Строгий лексер небольшого подмножества bash: argv simple commands без тел heredoc.
 
-    С `variables` переменная (`$NAME`) остаётся в слове текстом, а присваивание перед программой
-    (`NAME=value cmd`) пропускается; подстановка команды по-прежнему вне подмножества.
+    С `variables` переменная (`$NAME`) и подстановка `$(…)` остаются в слове текстом, а комментарий,
+    `time` и присваивание перед программой (`NAME=value cmd`) пропускаются.
     """
 
     def __init__(self, text: str, variables: bool = False) -> None:
@@ -499,6 +539,8 @@ class StrictLexer:
         self.redirects: list[tuple[str, str]] = []
         self.descriptors: list[str] = []
         self.owners: list[int] = []
+        self.substitutions: list[str] = []
+        self.substitution_owners: list[int] = []
         self.bodies: list[tuple[int, int, int, bool]] = []
         self._descriptor = ""
 
@@ -515,6 +557,10 @@ class StrictLexer:
             separator = ""
             if text[self.index] in "()":
                 raise OutsideSubset
+            if self.variables and text[self.index] == "#":
+                end = text.find("\n", self.index)
+                self.index = len(text) if end < 0 else end
+                continue
             if text[self.index] == "\n":
                 self.index += 1
                 self._read_bodies()
@@ -529,23 +575,26 @@ class StrictLexer:
                 self._add_word(argv)
             if not separator:
                 continue
-            self._own(len(commands) if argv else -1)
-            if argv:
-                commands.append(argv)
-                self.links.append(link)
+            if self._finish(commands, argv, link):
                 argv, link = [], ""
             link += separator
         if self.heredocs:
             raise OutsideSubset
-        self._own(len(commands) if argv else -1)
-        if argv:
-            commands.append(argv)
-            self.links.append(link)
+        self._finish(commands, argv, link)
         return commands
 
-    def _own(self, owner: int) -> None:
-        """Отдать перенаправления, прочитанные с прошлой границы команды, команде `owner`."""
-        self.owners.extend([owner] * (len(self.redirects) - len(self.owners)))
+    def _finish(self, commands: list[list[str]], argv: list[str], link: str) -> bool:
+        """Добавить команду и отдать ей прочитанное с прошлой границы; False — команды нет."""
+        redirects = len(self.redirects) - len(self.owners)
+        bodies = len(self.substitutions) - len(self.substitution_owners)
+        found = bool(argv or (self.variables and (redirects or bodies)))
+        owner = len(commands) if found else -1
+        self.owners.extend([owner] * redirects)
+        self.substitution_owners.extend([owner] * bodies)
+        if found:
+            commands.append(argv)
+            self.links.append(link)
+        return found
 
     def _skip_blanks(self) -> None:
         """Пропустить пробелы, табуляции и переносы `\\` + перевод строки."""
@@ -573,8 +622,10 @@ class StrictLexer:
         if FD_NUMBER.fullmatch(raw) and self.text.startswith(("<", ">"), self.index):
             self._descriptor = raw
             return
-        if not argv and self.variables and ASSIGNMENT.fullmatch(raw):
-            return
+        if not argv and self.variables:
+            timed = raw == "time" and not re.match(r"[ \t]+-", self.text[self.index :])
+            if timed or ASSIGNMENT.fullmatch(raw):
+                return
         if not argv and (word in RESERVED_WORDS or ASSIGNMENT_WORD.match(raw)):
             raise OutsideSubset
         argv.append(word)
@@ -626,7 +677,15 @@ class StrictLexer:
         return "".join(chars)
 
     def _variable(self) -> str:
-        """Прочитать `$NAME` как текст; другая подстановка и строгий режим — вне подмножества."""
+        """Прочитать `$NAME` или `$(…)` как текст; `` `…` `` и строгий режим — вне подмножества."""
+        if self.variables and self.text.startswith("$(", self.index):
+            start = self.index
+            end = _paren_end(self.text, start + 2, heredocs=True)
+            if end < 0:
+                raise OutsideSubset
+            self.substitutions.append(self.text[start + 2 : end])
+            self.index = end + 1
+            return self.text[start : self.index]
         match = VARIABLE.match(self.text, self.index) if self.variables else None
         if match is None:
             raise OutsideSubset
@@ -673,7 +732,8 @@ class StrictLexer:
                     line = line.lstrip("\t")
                 if line == delimiter:
                     break
-                if not literal and any(char in line for char in "$`\\"):
+                runs = ("$(", "`") if self.variables else ("$", "`", "\\")
+                if not literal and any(text in line for text in runs):
                     raise OutsideSubset
             self.bodies.append((redirect, body, start, literal))
         self.heredocs = []
@@ -720,7 +780,10 @@ def variable_steps(command: str) -> list[Step] | None:
     ):
         if owner >= 0:
             redirects[owner].append((operator, target, descriptor))
-    return [Step(*step) for step in zip(lexer.links, commands, redirects)]
+    bodies: list[list[str]] = [[] for _ in commands]
+    for owner, body in zip(lexer.substitution_owners, lexer.substitutions):
+        bodies[owner].append(body)
+    return [Step(*step) for step in zip(lexer.links, commands, redirects, bodies)]
 
 
 def expand_literals(command: str) -> str:
@@ -749,12 +812,31 @@ def expand_literals(command: str) -> str:
         if (
             SHELL_STATE.fullmatch(name)
             or len(named) != len(reference.findall(text)) + 1
-            or re.search(rf"\\{reference.pattern}|'[^']*{reference.pattern}", text)
+            or _literal_reference(reference, text)
         ):
             return command
     for name, value in values.items():
         text = _reference(name).sub(value, text)
     return text
+
+
+def _literal_reference(reference: re.Pattern[str], text: str) -> bool:
+    """Есть ли обращение, которое bash оставит текстом: `\\$NAME` или в одинарных кавычках."""
+    if re.search(rf"\\{reference.pattern}", text):
+        return True
+    quoted = re.compile(rf"'[^']*{reference.pattern}")
+    if "<<" in text:
+        # An apostrophe of a heredoc body is not a quote: the pairs of quotes are unknown.
+        return bool(quoted.search(text))
+    return any(
+        reference.search(token)
+        if token[0] == "'"
+        # `"$(awk '{print $NAME}')"`: single quotes work inside a substitution.
+        else token[0] == '"'
+        and ("$(" in token or "`" in token)
+        and quoted.search(token)
+        for token in QUOTED.findall(text)
+    )
 
 
 def _reference(name: str) -> re.Pattern[str]:
