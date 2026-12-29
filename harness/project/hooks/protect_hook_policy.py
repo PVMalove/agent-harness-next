@@ -15,15 +15,15 @@
   или после правки, и правка, результат которой нельзя вычислить, — блок;
 - `.harness/mutation-waivers.json` — блок: подтверждённые эквивалентные мутанты ведёт человек.
 
-Bash: текст команды не разбирается, проверяется её результат. До команды hook записывает снимок
-защищённых значений (`_snapshot`) корня проекта и checkout из `cwd`, после команды (PostToolUse)
-сравнивает его с файлами. Изменение — код 2: команда уже выполнена, сообщение получает агент. Снимок
-при этом остаётся, и следующая команда этой сессии один раз спрашивает человека (код 3); дальше
-исходным считается новое состояние. PostToolUse не приходит после неудачной команды и в runtime без
-этого события, поэтому оставшийся снимок сверяет следующий вызов. Файлы hook не откатывает.
+Bash: текст команды не разбирается, проверяется её результат. У сессии один снимок защищённых значений
+(`_snapshot`) корня проекта и каждого checkout, из которого она запускала команды. После команды
+(PostToolUse) hook сравнивает его с файлами. Изменение — код 2: команда уже выполнена, сообщение
+получает агент. Следующая команда один раз спрашивает человека (код 3), и дальше исходным считается
+новое состояние. Перед каждой командой сравнение то же, поэтому изменение находится и после неудачной
+или фоновой команды, и в runtime без PostToolUse. Файлы hook не откатывает.
 
-Остаточные ограничения: изменение видно только после команды; команда может удалить сам снимок; без
-каталога `.harness` или с недоступным для записи каталогом снимков сравнивать нечего, и команда
+Остаточные ограничения: изменение видно только после команды; команда может удалить сам снимок (он
+лежит в каталоге git, `_state_dir`); если снимок нельзя записать, сравнивать нечего, и команда
 разрешена.
 """
 
@@ -51,8 +51,8 @@ CONFIG = "config"
 WAIVERS = "waivers"
 DEFAULT_REASON = "hook-policy-protected"
 PATH_FIELDS = ("file_path", "notebook_path")
-# Snapshots of the protected values taken before a shell command: `<session>.<call>.json`.
-STATE_DIR = os.path.join(".harness", ".sandboxes", "hook-state")
+# The last known protected values of a session: `<session>.json`.
+STATE_NAME = "harness-hook-state"
 STATE_MAX_AGE_SECONDS = 24 * 3600
 # Settings keys that decide which hooks run; the runtime itself writes the others (`permissions`).
 SETTINGS_KEYS = ("disableAllHooks", "env", "hooks")
@@ -337,6 +337,11 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest() if data else ""
 
 
+def _executable(path: str) -> str:
+    """Отметка бита исполнения: без него Git пропускает hook. В Windows бита нет."""
+    return ":x" if os.name != "nt" and os.access(path, os.X_OK) else ""
+
+
 def _file_bytes(path: str) -> bytes:
     """Содержимое обычного файла; пусто — файла нет, он пуст или это заглушка песочницы."""
     try:
@@ -370,11 +375,11 @@ def _snapshot(root: str) -> Snapshot:
         except Refusal:
             found[".harness/project.json"] = _digest(config)
         else:
-            found["ключ hook_policy в .harness/project.json"] = (
-                policies.hook_policy or ""
+            found["ключ hook_policy в .harness/project.json"] = _digest(
+                (policies.hook_policy or "").encode("utf-8")
             )
-            found["ключ quality_metrics.mutation в .harness/project.json"] = (
-                policies.mutation or ""
+            found["ключ quality_metrics.mutation в .harness/project.json"] = _digest(
+                (policies.mutation or "").encode("utf-8")
             )
     for relative in (
         ".harness/mutation-waivers.json",
@@ -390,7 +395,7 @@ def _snapshot(root: str) -> Snapshot:
             for name in names:
                 path = os.path.join(folder, name)
                 relative = os.path.relpath(path, root).replace(os.sep, "/")
-                found[relative] = _digest(_file_bytes(path))
+                found[relative] = _digest(_file_bytes(path)) + _executable(path)
     return {name: value for name, value in found.items() if value}
 
 
@@ -404,30 +409,43 @@ def _roots(root: str, cwd: str) -> List[str]:
     return list(dict.fromkeys([root] + ([str(checkout)] if checkout else [])))
 
 
-def _changed(record: Path, current: Dict[str, Snapshot]) -> List[str]:
-    """Защищённые значения, которые отличаются от снимка `record`; `current` — кэш по checkout."""
+def _state_dir(root: str) -> Path:
+    """Каталог снимков: в каталоге git проекта, чтобы удаление `.harness` тоже было видно."""
+    git = Path(root) / ".git"
     try:
-        before = json.loads(record.read_text(encoding="utf-8"))
+        if git.is_file():  # a linked worktree
+            git = git.parent / git.read_text(encoding="utf-8").split(":", 1)[1].strip()
+    except (OSError, ValueError, IndexError):
+        pass
+    if git.is_dir():
+        return git / STATE_NAME
+    return Path(root) / ".harness" / ".sandboxes" / STATE_NAME
+
+
+def _read_state(record: Path) -> Optional[Dict[str, Snapshot]]:
+    """Снимок сессии по checkout; None — его нет или он не читается."""
+    try:
+        state = json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return []
-    names: List[str] = []
-    for root, values in before.items():
-        if not os.path.isdir(root):
-            continue  # the worktree of the snapshot is removed
-        if root not in current:
-            current[root] = _snapshot(root)
-        now = current[root]
-        names += [
-            name
-            for name in sorted({*values, *now})
-            if values.get(name) != now.get(name)
-        ]
-    return list(dict.fromkeys(names))
+        return None
+    valid = isinstance(state, dict) and all(
+        isinstance(values, dict) for values in state.values()
+    )
+    return state if valid else None
 
 
-def _record_name(payload: Dict[str, object], field: str) -> str:
-    value = payload.get(field)
-    return re.sub(r"[^\w-]", "_", value)[:80] if isinstance(value, str) else "none"
+def _write_state(record: Path, state: Dict[str, Snapshot]) -> None:
+    """Записать снимок сессии целиком и удалить давно не менявшиеся снимки других сессий."""
+    temporary = record.with_name(f"{record.name}.{os.getpid()}.tmp")
+    try:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(state), encoding="utf-8")
+        os.replace(temporary, record)
+        for other in record.parent.iterdir():
+            if time.time() - other.stat().st_mtime > STATE_MAX_AGE_SECONDS:
+                other.unlink()
+    except OSError:
+        pass  # nothing to compare with: the file tools still refuse a direct edit
 
 
 def _state_refusal(names: List[str], ask: bool) -> Refusal:
@@ -446,42 +464,29 @@ def _state_refusal(names: List[str], ask: bool) -> Refusal:
 
 
 def check_shell_state(payload: Dict[str, object], root: str, cwd: str) -> None:
-    """Изменила ли команда Bash защищённые значения: снимок до неё, сравнение после."""
-    if not os.path.isdir(os.path.join(root, ".harness")):
+    """Изменились ли защищённые значения с прошлой команды Bash этой сессии."""
+    session = payload.get("session_id")
+    name = re.sub(r"[^\w-]", "_", session)[:80] if isinstance(session, str) else "none"
+    record = _state_dir(root) / f"{name}.json"
+    before = _read_state(record)
+    if before is None and not os.path.isdir(os.path.join(root, ".harness")):
         return
-    directory = Path(root) / STATE_DIR
-    session = _record_name(payload, "session_id")
-    own = directory / f"{session}.{_record_name(payload, 'tool_use_id')}.json"
-    if payload.get("hook_event_name") == "PostToolUse":
-        names = _changed(own, {})
-        if names:
-            raise _state_refusal(names, ask=False)
-        try:
-            own.unlink()
-        except OSError:
-            pass  # a snapshot left behind is compared again before the next command
-        return
-    pending: List[str] = []
-    current: Dict[str, Snapshot] = {}
-    for record in directory.glob("*.json"):
-        mine = record.name.startswith(f"{session}.")
-        changed = _changed(record, current) if mine else []
-        pending += changed
-        try:
-            if changed or time.time() - record.stat().st_mtime > STATE_MAX_AGE_SECONDS:
-                record.unlink()
-        except OSError:
-            continue  # a parallel command of the session has removed it
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        own.write_text(
-            json.dumps({path: _snapshot(path) for path in _roots(root, cwd)}),
-            encoding="utf-8",
-        )
-    except OSError:
-        pass  # nothing to compare with: the file tools still refuse a direct edit
-    if pending:
-        raise _state_refusal(list(dict.fromkeys(pending)), ask=True)
+    known = before or {}
+    after = payload.get("hook_event_name") == "PostToolUse"
+    roots = list(known) if after else list(dict.fromkeys([*known, *_roots(root, cwd)]))
+    # A removed worktree has nothing left to protect.
+    now = {path: _snapshot(path) for path in roots if os.path.isdir(path)}
+    names = [
+        value
+        for path, values in now.items()
+        if path in known
+        for value in sorted({*known[path], *values})
+        if known[path].get(value) != values.get(value)
+    ]
+    if not after:
+        _write_state(record, now)
+    if names:
+        raise _state_refusal(list(dict.fromkeys(names)), ask=not after)
 
 
 def decide(payload: object, root: str) -> None:

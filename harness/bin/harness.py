@@ -131,7 +131,9 @@ from harness.health.hook_settings import (
     ADAPTERS,
     RuntimeAdapter,
     critical_wiring,
+    merge_git_settings,
     merge_hooks,
+    render_settings,
     template_digests,
     without_scripts,
 )
@@ -806,33 +808,6 @@ def _matching_arg(pattern: str, rule: str) -> Callable[[str], str]:
     return parse
 
 
-# `GIT_CONFIG_*` of the template before `core.hooksPath` (#1189): `update` replaces it.
-FORMER_GIT_ENV = {
-    "GIT_CONFIG_COUNT": "1",
-    "GIT_CONFIG_KEY_0": "gc.auto",
-    "GIT_CONFIG_VALUE_0": "0",
-}
-
-
-def _missing_env(document: JsonObject, template: JsonObject) -> JsonObject | None:
-    """The document's `env` plus the template's, when the document sets none of its variables or
-    exactly the ones of the former template.
-
-    The template sets `gc.auto=0` (#1189) and `core.hooksPath` for the git of every agent command; a
-    project that already sets one of these variables itself keeps its own value and gets nothing.
-    """
-    wanted = template.get("env")
-    present = document.get("env", {})
-    if not isinstance(wanted, dict) or not wanted or not isinstance(present, dict):
-        return None
-    own = {
-        name: value for name, value in present.items() if name.startswith("GIT_CONFIG_")
-    }
-    if own != FORMER_GIT_ENV and any(name in present for name in wanted):
-        return None
-    return {**present, **wanted}
-
-
 def _install_hook_config(
     repo: Path, adapter: RuntimeAdapter, seeds: SeedInstall
 ) -> list[str]:
@@ -843,7 +818,9 @@ def _install_hook_config(
     Скрипт, чей hook_id не знает установленный `hook_response.py`, не подключается (новые записи
     не добавляются и не заменяются), пока конверт не обновлён; существующие записи остаются."""
     config = Path(adapter.config)
-    full_bytes = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
+    full_bytes = render_settings(
+        (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes(), repo
+    )
     full_document = json.loads(full_bytes.decode("utf-8"))
     withheld = unregistered_envelope_scripts(repo) or ()
     template_document = without_scripts(full_document, withheld)
@@ -877,11 +854,20 @@ def _install_hook_config(
                 f"{merge.problem or 'not valid JSON'}"
             )
         else:
-            env = _missing_env(merge.document, template_document)
-            if env is not None:
+            wanted, present = template_document.get("env"), merge.document.get("env", {})
+            env = present
+            if isinstance(wanted, dict) and isinstance(present, dict):
+                env = merge_git_settings(present, wanted)
+            if env is None:
+                print(
+                    f"[WARNING] {adapter.config}: набор GIT_CONFIG_* в env повреждён и оставлен "
+                    "без изменений, Git-hooks харнесса не подключены"
+                )
+            env_changed = env is not None and env != present
+            if env_changed:
                 merge.document["env"] = env
                 print(f"hooks merge: {adapter.config}: env of the template added")
-            if merge.changed or env is not None:
+            if merge.changed or env_changed:
                 if merge.document == template_document:
                     content = template_bytes
                 else:

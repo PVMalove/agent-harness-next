@@ -49,11 +49,6 @@ CREATE = {
     "checkout": ("-b", "-B"),
     "switch": ("-c", "-C", "--create", "--force-create"),
 }
-# Global options of git that take the next word as their value.
-VALUE_OPTIONS = {
-    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix",
-    "--attr-source",
-}
 
 
 def repository(location=()):
@@ -75,7 +70,7 @@ def created(words):
     index = 0
     location = []
     while index < len(words) and words[index].startswith("-"):
-        size = 2 if words[index] in VALUE_OPTIONS else 1
+        size = 2 if words[index] in pr_commands.GIT_VALUE_OPTIONS else 1
         if words[index].startswith(("-C", "--git-dir", "--work-tree")):
             location += words[index : index + size]
         index += size

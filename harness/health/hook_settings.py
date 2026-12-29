@@ -16,6 +16,7 @@ import re
 from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from harness.json_types import JsonObject
@@ -33,6 +34,67 @@ from .runtime_contract import (
 _FLAT_ANTIGRAVITY_EVENTS = frozenset(
     {"SessionStart", "PreInvocation", "PostInvocation", "Stop"}
 )
+
+
+HOOKS_DIR = ".claude/hooks"
+HOOKS_PATH_KEY = "core.hookspath"
+_GIT_SETTING = re.compile(r"GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)")
+
+
+def render_settings(template: bytes, repo: Path) -> bytes:
+    """Шаблон настроек runtime с абсолютным путём hooks проекта вместо `{{HOOKS_DIR}}`.
+
+    Относительный `core.hooksPath` Git считал бы от каждого чужого репозитория, а не от проекта."""
+    path = (repo.resolve() / HOOKS_DIR).as_posix()
+    return template.replace(b"{{HOOKS_DIR}}", json.dumps(path)[1:-1].encode("ascii"))
+
+
+def git_settings(env: JsonObject) -> list[tuple[str, str]] | None:
+    """Пары `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` в порядке Git; None — набор повреждён."""
+    present = {name for name in env if _GIT_SETTING.fullmatch(name)}
+    if not present:
+        return []
+    count = env.get("GIT_CONFIG_COUNT")
+    if not isinstance(count, str) or not count.isdecimal():
+        return None
+    names = [
+        (f"GIT_CONFIG_KEY_{n}", f"GIT_CONFIG_VALUE_{n}") for n in range(int(count))
+    ]
+    if present != {"GIT_CONFIG_COUNT", *(name for pair in names for name in pair)}:
+        return None
+    pairs = [(env[key], env[value]) for key, value in names]
+    return [(str(key), str(value)) for key, value in pairs]
+
+
+def merge_git_settings(env: JsonObject, template: JsonObject) -> JsonObject | None:
+    """`env` проекта с настройками Git из шаблона; None — набор проекта повреждён.
+
+    Значения проекта остаются. `core.hooksPath` харнесса стоит последним, потому что Git берёт
+    последнее значение, а `git_hook.py` сам запускает hook из предыдущего. Прежний путь харнесса
+    (относительный или до переноса проекта) заменяется."""
+    own, wanted = git_settings(env), git_settings(template)
+    if own is None or not wanted:
+        return None
+    pairs = [
+        (key, value)
+        for key, value in own
+        if key.lower() != HOOKS_PATH_KEY
+        or not value.replace("\\", "/").rstrip("/").endswith(HOOKS_DIR)
+    ]
+    present = {key.lower() for key, _ in pairs}
+    pairs += [
+        (key, value)
+        for key, value in wanted
+        if key.lower() == HOOKS_PATH_KEY or key.lower() not in present
+    ]
+    merged: JsonObject = {
+        name: value for name, value in env.items() if not _GIT_SETTING.fullmatch(name)
+    }
+    merged["GIT_CONFIG_COUNT"] = str(len(pairs))
+    for index, (key, value) in enumerate(pairs):
+        merged[f"GIT_CONFIG_KEY_{index}"] = key
+        merged[f"GIT_CONFIG_VALUE_{index}"] = value
+    return merged
 
 
 def _container_key(document: JsonObject) -> str:

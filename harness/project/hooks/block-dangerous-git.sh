@@ -5,8 +5,8 @@
 # Deliberately does NOT block `git push` outright: .harness/instructions/git-workflow.md requires
 # pushing issue branches, and block-direct-master.sh covers a push to base/integration. Only an
 # unconditional overwrite is blocked: `--force-with-lease` refuses to erase commits that the agent
-# has not seen. `--no-verify` of commit and push is blocked too, and so is another `core.hooksPath`
-# for them: both skip the Git hooks of the project and of git_hook.py.
+# has not seen. `--no-verify` of the commands that create or send commits is blocked too, and so is
+# another `core.hooksPath` for them: both skip the Git hooks of the project and of git_hook.py.
 # Only exit 0 of git_rules.py with the word `allow` lets the command run, so a missing interpreter,
 # any nonzero status or a partial copy of the helper blocks (fail closed).
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the

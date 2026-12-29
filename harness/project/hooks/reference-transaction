@@ -1,0 +1,17 @@
+#!/bin/sh
+# Git hook of an agent session. Git calls it several times for every change of a ref, so git_hook.py
+# starts only for a change of a local branch or when the repository has such a hook itself.
+UPDATES="$(cat)"
+case "$1 $UPDATES" in
+  prepared\ *refs/heads/*) ;;
+  *)
+    [ -e "$(git rev-parse --git-common-dir 2>/dev/null)/hooks/reference-transaction" ] ||
+      [ "$(git config --get-all core.hooksPath 2>/dev/null | wc -l)" -gt 1 ] || exit 0
+    ;;
+esac
+PY="$(command -v python3 || command -v python)"
+if [ -z "$PY" ]; then
+  echo "Невозможно проверить Git-команду: Python 3.9+ не найден." >&2
+  exit 1
+fi
+printf '%s\n' "$UPDATES" | "$PY" "$(dirname "$0")/git_hook.py" "$(basename "$0")" "$@"

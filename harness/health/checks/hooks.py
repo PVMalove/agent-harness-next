@@ -13,10 +13,13 @@ from ..context import HealthContext
 from ..hook_settings import (
     ADAPTERS,
     HOOK_CATALOG,
+    HOOKS_DIR,
+    HOOKS_PATH_KEY,
     HookSpec,
     RuntimeAdapter,
     critical_wiring,
     envelope_hook_ids,
+    git_settings,
     installed_bindings,
     is_wired,
     matcher_covers,
@@ -51,9 +54,8 @@ from .test_author import (
 GROUP = "hooks"
 CHECK_ID = "hooks.policy"
 HOOK_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
-HOOKS_DIR = ".claude/hooks"
 # Git-hooks, которые запрещают коммит и push в защищённую ветку (`git_hook.py`).
-GIT_GUARDS = ("pre-commit", "pre-merge-commit", "pre-push")
+GIT_GUARDS = ("pre-commit", "pre-merge-commit", "pre-push", "reference-transaction")
 ENVELOPE_REL = f"{HOOKS_DIR}/hook_response.py"
 ENVELOPE_SOURCE_REL = f"{HOOKS_DIR}/hook-envelope.sh"
 TEST_AUTHOR_AGENT = ".claude/agents/test-author.md"
@@ -195,6 +197,26 @@ def _script_problem(repo: Path, script: str) -> str | None:
     return None
 
 
+def _git_hooks_problem(repo: Path, document: JsonObject) -> str | None:
+    """Почему Git агента не запустит hooks, запрещающие коммит и push в защищённую ветку."""
+    env = document.get("env")
+    settings = git_settings(env) if isinstance(env, dict) else []
+    paths = [value for key, value in settings or [] if key.lower() == HOOKS_PATH_KEY]
+    if not paths:
+        return "Git-hooks не подключены: в env нет core.hooksPath"
+    directory = Path(paths[-1])
+    if not directory.is_absolute() or not (directory / "git_hook.py").is_file():
+        return f"Git-hooks не подключены: core.hooksPath указывает на '{paths[-1]}'"
+    # Git пропускает файл без бита исполнения, и защита веток молча отключается.
+    # Настройки worktree могут вести к hooks основного checkout: проверяются оба каталога.
+    problems = [
+        _script_problem(checkout, name)
+        for checkout in (repo, directory.parents[1])
+        for name in GIT_GUARDS
+    ]
+    return "; ".join(dict.fromkeys(filter(None, problems))) or None
+
+
 def _agent_wiring_problem(repo: Path, spec: HookSpec) -> str | None:
     """Подключён ли hook во frontmatter установленного агента; None — подключён или агента нет."""
     agent = repo / TEST_AUTHOR_AGENT
@@ -266,12 +288,8 @@ def _runtime_parts(
         fails.append(f"{adapter.config} не читается как JSON-объект")
         return
 
-    env = document.get("env")
-    if isinstance(env, dict) and HOOKS_DIR in env.values():
-        # Git пропускает файл без бита исполнения, и защита веток молча отключается.
-        for name in GIT_GUARDS:
-            if problem := _script_problem(repo, name):
-                fails.append(problem)
+    if adapter.runtime == "claude" and (problem := _git_hooks_problem(repo, document)):
+        fails.append(f"{adapter.config}: {problem}")
     wired, total, missing = critical_wiring(
         document, adapter.support, runtime=adapter.runtime
     )

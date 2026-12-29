@@ -4,7 +4,7 @@
 `python git_rules.py < payload.json` печатает `allow` и завершается с кодом 0, если команда не
 запускает ни одной из этих операций. Иначе причина выводится в stderr, код — 2.
 
-Вызовы git находит общий разбор `pr_commands.parse`, тот же, что у остальных hooks: цепочки,
+Вызовы git находит общий разбор `shell_parser.runs`, тот же, что у остальных hooks: цепочки,
 `bash -c`, `eval`, подстановки, heredoc оболочки, переменные с буквальным значением. Текст в
 аргументе, сообщении или коде другого интерпретатора — данные. Опции распознаются и в сокращённом
 виде (`--forc`), который принимает git. Команду, которую разбор не понял, hook пропускает: запись в
@@ -70,8 +70,6 @@ REMEDIES = {
     ),
     "git stash drop": STASH,
     "git stash clear": STASH,
-    "git commit --no-verify": NO_HOOKS,
-    "git push --no-verify": NO_HOOKS,
     "git reflog delete": HISTORY,
     "git reflog expire": HISTORY,
     "git gc --prune=now": HISTORY,
@@ -88,22 +86,21 @@ REMEDIES = {
 # Prefix of the analysed failure mode branch-force-delete (FMEA catalogue, ADR 0041).
 BRANCH_DELETE = "[branch-force-delete] "
 
-# Global options of `git` that take the next word as their value (`git --help`).
-VALUE_OPTIONS = frozenset(
-    {
-        "-C",
-        "-c",
-        "--git-dir",
-        "--work-tree",
-        "--namespace",
-        "--config-env",
-        "--super-prefix",
-        "--attr-source",
-        "--list-cmds",
-    }
+# These variables carry `core.hooksPath` of the session: `GIT_CONFIG_COUNT=0` takes it away.
+HOOKS_VARIABLE = re.compile(
+    r"GIT_CONFIG_(?:COUNT|PARAMETERS|(?:KEY|VALUE)_\d+)(?:=.*)?", re.S
 )
-# `GIT_CONFIG_COUNT=0` before a commit or push takes `core.hooksPath` of the session away.
-HOOKS_VARIABLE = re.compile(r"GIT_CONFIG_\w+(?:=.*)?", re.S)
+# `env` options that start a program without the variables of the session.
+CLEARED = frozenset({"-", "-i", "--ignore-environment"})
+# Subcommands that create commits or send them, so the Git hooks of the project check them.
+HOOKED = frozenset(
+    {"am", "cherry-pick", "commit", "merge", "pull", "push", "rebase", "revert"}
+)
+# A setting that makes a subcommand as unsafe as the option next to it.
+UNSAFE_SETTINGS = {
+    "clean": {"clean.requireforce=false": "--force"},
+    "gc": {"gc.pruneexpire=now": "--prune=now", "gc.pruneexpire=all": "--prune=now"},
+}
 VARIABLE_COMMANDS = frozenset({"declare", "export", "typeset", "unset"})
 # `--no-verify` and the abbreviations git accepts; `-n` means it for `commit`, a dry run for `push`.
 NO_VERIFY = re.compile(r"--no-verif?y?")
@@ -181,10 +178,6 @@ def _clean(words: list[str]) -> str:
     return "git clean -f" if forced else ""
 
 
-def _commit(words: list[str]) -> str:
-    return "git commit --no-verify" if _skips_hooks(words, commit=True) else ""
-
-
 def _gc(words: list[str]) -> str:
     return "git gc --prune=now" if any(map(PRUNE_NOW.fullmatch, words)) else ""
 
@@ -202,11 +195,13 @@ def _push(words: list[str]) -> str:
         word.startswith("+") or ":+" in word for word in refspecs
     ):
         return "git push --force"
-    return "git push --no-verify" if _skips_hooks(words, commit=False) else ""
+    return ""
 
 
 def _reflog(words: list[str]) -> str:
-    return f"git reflog {words[0]}" if words[:1] in (["delete"], ["expire"]) else ""
+    if words[:1] not in (["delete"], ["expire"]) or Args(words).has("--dry-run", "n"):
+        return ""
+    return f"git reflog {words[0]}"
 
 
 def _reset(words: list[str]) -> str:
@@ -241,7 +236,11 @@ def _switch(words: list[str]) -> str:
 
 
 def _update_ref(words: list[str]) -> str:
-    return "git branch -D" if "d" in Args(words, "m").letters else ""
+    args = Args(words, "m")
+    if "d" not in args.letters:
+        return ""
+    branch = args.operands[:1] and args.operands[0].startswith("refs/heads/")
+    return "git branch -D" if branch else "git update-ref -d"
 
 
 def _worktree(words: list[str]) -> str:
@@ -253,7 +252,6 @@ RULES: dict[str, Callable[[list[str]], str]] = {
     "branch": _branch,
     "checkout": _checkout,
     "clean": _clean,
-    "commit": _commit,
     "gc": _gc,
     "prune": _prune,
     "push": _push,
@@ -268,8 +266,9 @@ RULES: dict[str, Callable[[list[str]], str]] = {
 }
 
 
-def _skips_hooks(words: list[str], commit: bool) -> bool:
-    """Запускается ли `git commit` или `git push` без Git-hooks проекта."""
+def _skips_hooks(words: list[str], action: str) -> bool:
+    """Отключает ли опция `--no-verify` Git-hooks проекта; `-n` значит это только у `commit`."""
+    commit, message = action == "commit", action in ("commit", "merge")
     value = False
     for word in words:
         if value:
@@ -279,56 +278,47 @@ def _skips_hooks(words: list[str], commit: bool) -> bool:
         elif NO_VERIFY.fullmatch(word) or (commit and COMMIT_NO_VERIFY.match(word)):
             return True
         else:
-            value = commit and bool(COMMIT_VALUE.fullmatch(word))
+            value = message and bool(COMMIT_VALUE.fullmatch(word))
     return False
 
 
 def _git(words: list[str], hooks_changed: bool) -> str:
     """Опасная операция в аргументах `git`; "" — её нет."""
-    index = 0
-    while index < len(words) and words[index].startswith("-"):
-        index += 2 if words[index] in VALUE_OPTIONS else 1
-    action = words[index] if index < len(words) else ""
-    if action not in RULES:
-        return ""
-    found = RULES[action](words[index + 1 :])
-    if not found and action in ("commit", "push"):
-        settings = (word.lower() for word in words[:index])
-        if hooks_changed or any("core.hookspath=" in word for word in settings):
+    index = pr_commands.git_action(words)
+    action, args = "".join(words[index : index + 1]), words[index + 1 :]
+    settings = [word.lower() for word in words[:index]]
+    for setting, option in UNSAFE_SETTINGS.get(action, {}).items():
+        if any(word.endswith(setting) for word in settings):
+            args = [option, *args]
+    found = RULES[action](args) if action in RULES else ""
+    if not found and action in HOOKED:
+        no_hooks = any("core.hookspath=" in word for word in settings)
+        if no_hooks or hooks_changed or _skips_hooks(args, action):
             return f"git {action} --no-verify"
     return found
 
 
-def _sets_hooks_variable(argv: list[str]) -> bool:
-    """Меняет ли команда `GIT_CONFIG_*` для git: `export`, `unset`, `env GIT_CONFIG_…= git`."""
+def _drops_settings(argv: list[str]) -> bool:
+    """Отнимает ли команда у git настройки сессии: `export`, `unset`, `env GIT_CONFIG_…= git`,
+    `env -i git`."""
     names = [pr_commands.program(word) for word in argv]
     end = names.index("git") if "git" in names else len(argv)
     if names[0] not in VARIABLE_COMMANDS and end == len(argv):
         return False
-    return any(map(HOOKS_VARIABLE.fullmatch, argv[:end]))
+    before = argv[:end]
+    cleared = "env" in names[:end] and any(word in CLEARED for word in before)
+    return cleared or any(map(HOOKS_VARIABLE.fullmatch, before))
 
 
 def dangerous(command: str) -> str:
     """Опасная операция, которую запустит команда; "" — её нет."""
-    parsed = pr_commands.parse(pr_commands.expand_literals(command))
-    commands = list(parsed.commands)
-    # `echo "…" | sh`, `sh <<< "…"`, `sh <(echo "…")`: the printed text is a script.
-    shells = any(
-        pr_commands.program(argv[0]) in pr_commands.SHELLS for argv in commands
-    )
-    if parsed.stdin_shells or (shells and "<(" in command):
-        printed = [
-            word
-            for argv in commands
-            if pr_commands.program(argv[0]) in ("echo", "printf")
-            for word in argv[1:]
-        ]
-        for text in [*parsed.here_strings, *printed]:
-            commands += pr_commands.parse(text).commands
-    hooks_changed = any(map(HOOKS_VARIABLE.fullmatch, parsed.assignments)) or any(
-        map(_sets_hooks_variable, commands)
-    )
-    for argv in commands:
+    parsed = pr_commands.runs(command)
+    hooks_changed = any(
+        HOOKS_VARIABLE.fullmatch(word)
+        and (not argv or "git" in map(pr_commands.program, argv))
+        for word, argv in parsed.assignments
+    ) or any(map(_drops_settings, parsed.commands))
+    for argv in parsed.commands:
         for index in pr_commands.positions(argv):
             name = pr_commands.program(argv[index])
             words = argv[index + 1 :]
@@ -345,7 +335,8 @@ def refusal(command: str) -> Optional[str]:
     if not found:
         return None
     prefix = BRANCH_DELETE if found == "git branch -D" else ""
-    remedy = REMEDIES.get(found, ASK_USER)
+    default = NO_HOOKS if found.endswith("--no-verify") else ASK_USER
+    remedy = REMEDIES.get(found, default)
     return f"{prefix}Заблокировано: команда матчит деструктивный паттерн '{found}' — {remedy}"
 
 

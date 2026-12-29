@@ -13,6 +13,21 @@ from dataclasses import dataclass, field
 
 SEPARATORS = "();<>|&\n"
 SHELLS = frozenset({"bash", "dash", "ksh", "sh", "zsh"})
+# Global options of `git` that take the next word as their value (`git --help`).
+GIT_VALUE_OPTIONS = frozenset(
+    {
+        "-C",
+        "-c",
+        "--attr-source",
+        "--config-env",
+        "--git-dir",
+        "--namespace",
+        "--super-prefix",
+        "--work-tree",
+    }
+)
+# Options of a shell that take the next word as their value.
+SHELL_VALUE_OPTIONS = frozenset({"-O", "+O", "-o", "+o", "--init-file", "--rcfile"})
 # Any word after one of these may be a command string it runs (`bash -c`, `eval`, `ssh host`).
 EVALUATORS = SHELLS | {"eval", "runuser", "script", "ssh", "su", "watch"}
 # Their arguments are text they print or read, never a program they start.
@@ -38,7 +53,11 @@ KEYWORDS = frozenset(
     {"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until"}
 )
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.S)
-HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(\\?)([\x27\"]?)([A-Za-z_][A-Za-z0-9_.-]*)\3")
+# A quoted delimiter may hold any text: `<<'END OF FILE'`.
+HEREDOC = re.compile(
+    r"(?<!<)<<(-?)[ \t]*(\\?)([\x27\"]?)"
+    r"((?<=[\x27\"])[^\x27\"\n]+|[A-Za-z_][A-Za-z0-9_.-]*)\3"
+)
 WORD_BREAK = re.compile(r"[\s;&|()<>]+")
 # The strict lexer rejects these in command position: they open compound commands.
 RESERVED_WORDS = frozenset(
@@ -90,7 +109,7 @@ MAX_DEPTH = 8
 # Contexts of the heredoc scanner, named by what opened them. Commands run at the top level (""),
 # in `$(…)`/`(…)` (both "$(") and in backquotes: only there `<<` is an operator and `#` starts a
 # comment. In arithmetic (`((`, `$((`, `$[`, a subscript `[`, and "a(" for a group inside them)
-# `<<` is a shift, which the scanner cannot tell from an operator.
+# `<<` is a shift.
 COMMAND_CONTEXTS = frozenset({"", "$(", "`"})
 ARITHMETIC_CONTEXTS = frozenset({"((", "[", "a("})
 CLOSERS = {
@@ -116,9 +135,10 @@ class Parsed:
     commands: list[list[str]] = field(default_factory=list)
     # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
     stdin_shells: list[str] = field(default_factory=list)
-    # Words after `<<<` and the assignments before a command: `GIT_DIR=x git …`, `A=1; …`.
+    # Words after `<<<`.
     here_strings: list[str] = field(default_factory=list)
-    assignments: list[str] = field(default_factory=list)
+    # An assignment and the command it belongs to: `GIT_DIR=x git …`; [] — the shell (`A=1; …`).
+    assignments: list[tuple[str, list[str]]] = field(default_factory=list)
 
 
 def program(word: str) -> str:
@@ -141,6 +161,30 @@ def parse(command: str) -> Parsed:
     parsed = Parsed()
     _parse(command, parsed, 0)
     return parsed
+
+
+def runs(command: str) -> Parsed:
+    """`parse` команды с подставленными буквальными переменными (`G=git; $G …`) и текста, который она
+    печатает оболочке: `echo "…" | sh`, `sh <<< "…"`, `source <(echo "…")`."""
+    parsed = parse(expand_literals(command))
+    if parsed.stdin_shells:
+        printed = [
+            word
+            for argv in parsed.commands
+            if program(argv[0]) in ("echo", "printf")
+            for word in argv[1:]
+        ]
+        for text in [*parsed.here_strings, *printed]:
+            _parse(text, parsed, 1)
+    return parsed
+
+
+def git_action(words: list[str]) -> int:
+    """Индекс подкоманды в аргументах `git` после глобальных опций; `len(words)` — её нет."""
+    index = 0
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in GIT_VALUE_OPTIONS else 1
+    return min(index, len(words))
 
 
 def _parse(text: str, out: Parsed, depth: int) -> None:
@@ -202,7 +246,12 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
     stack: list[str] = []
     # (strip leading tabs, delimiter, literal body, stack depth at the operator)
     pending: list[tuple[bool, str, bool, int]] = []
-    undecided: tuple[str, list[str], list[str]] = ("", [], [])
+    # Without a heredoc there is no body to take for commands: the whole text is commands.
+    undecided: tuple[str, list[str], list[str]] = (
+        "" if HEREDOC.search(text) else text.replace("\\\n", ""),
+        [],
+        [],
+    )
     index = line_start = 0
     while index < len(text):
         top = stack[-1] if stack else ""
@@ -258,7 +307,7 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
             if any(op[3] > len(stack) for op in pending):
                 return undecided
         elif top in ARITHMETIC_CONTEXTS and text.startswith("<<", index):
-            return undecided
+            step = 2
         elif top in COMMAND_CONTEXTS and text.startswith("<<<", index):
             step = 3
         elif top in COMMAND_CONTEXTS and text.startswith("<<", index):
@@ -432,21 +481,40 @@ def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None
         words[start] in KEYWORDS or ASSIGNMENT.fullmatch(words[start])
     ):
         start += 1
-    out.assignments.extend(filter(ASSIGNMENT.fullmatch, words[:start]))
     argv = words[start:]
+    out.assignments.extend(
+        (word, argv) for word in words[:start] if ASSIGNMENT.fullmatch(word)
+    )
     if not argv:
         return
     out.commands.append(argv)
     if program(argv[0]) in PRINTERS:
         return
     names = [program(word) for word in argv]
-    evaluator = next((i for i, name in enumerate(names) if name in EVALUATORS), None)
-    if evaluator is not None:
-        # Every later word was already parsed once here, so later evaluators add nothing.
-        for word in argv[evaluator + 1 :]:
-            _parse(word, out, depth + 1)
-    if _reads_stdin(argv, names):
+    # Every word after the first evaluator is parsed once, so later evaluators add nothing.
+    for word in argv[_scripts(argv, names) :]:
+        _parse(word, out, depth + 1)
+    if names[-1] in (".", "source") or _reads_stdin(argv, names):
         out.stdin_shells.append(source)
+
+
+def _scripts(argv: list[str], names: list[str]) -> int:
+    """Индекс первого слова, которое команда может исполнить как скрипт; `len(argv)` — таких нет.
+
+    Аргументы файла-скрипта (`bash run.sh -m 'текст'`) оболочка не исполняет.
+    """
+    for index, name in enumerate(names):
+        if name not in EVALUATORS:
+            continue
+        if name not in SHELLS:
+            return index + 1
+        option = index + 1
+        while option < len(argv) and argv[option][:1] in ("-", "+"):
+            word = argv[option]
+            if word[:2] != "--" and "c" in word:
+                return option + 1
+            option += 2 if word in SHELL_VALUE_OPTIONS else 1
+    return len(argv)
 
 
 def _reads_stdin(argv: list[str], names: list[str]) -> bool:

@@ -20,7 +20,7 @@ from typing import TypedDict
 from harness import runtime_events, skill_profiles
 from harness.cleanup import _active_worktrees, _clear_read_only, _git
 from harness.runtime_adapters import ADAPTER_ROOT, adapter_problem
-from harness.health.hook_settings import ADAPTERS
+from harness.health.hook_settings import ADAPTERS, render_settings
 from harness.health.project_files import (
     DISCOVERY_LINKS,
     HOOK_POLICY_REL,
@@ -132,7 +132,7 @@ class UninstallResult(TypedDict):
     failed: list[dict[str, str]]
 
 
-def seed_templates() -> dict[str, bytes | None]:
+def seed_templates(repo: Path) -> dict[str, bytes | None]:
     """Seed-файлы, которые пишут `init`/`adopt`, и их исходное содержимое.
 
     `None` — файл формируется из шаблона с подстановками (`AGENTS.md`), поэтому сравнить его
@@ -142,7 +142,8 @@ def seed_templates() -> dict[str, bytes | None]:
         for source in seed_sources(PROJECT_TEMPLATE_DIR, folder, suffixes):
             seeds[f"{target}/{source.name}"] = source.read_bytes()
     for adapter in ADAPTERS:
-        seeds[adapter.config] = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
+        template = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
+        seeds[adapter.config] = render_settings(template, repo)
     seeds["CLAUDE.md"] = CLAUDE_MD_SEED.encode("utf-8")
     seeds["GEMINI.md"] = GEMINI_MD_SEED.encode("utf-8")
     seeds["AGENTS.md"] = None
@@ -155,7 +156,7 @@ def _harness_backups(repo: Path, managed: set[str]) -> list[str]:
     Seed-файлы внутри `.harness/` здесь не учитываются: их сверяет с шаблоном цикл seed-файлов."""
     root = repo / HARNESS_DIR
     backups: list[str] = []
-    seeded = set(seed_templates())
+    seeded = set(seed_templates(repo))
     template = PROJECT_TEMPLATE_DIR / "project.schema.json"
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or not path.is_file():
@@ -298,7 +299,7 @@ def plan_uninstall(repo: Path) -> UninstallPlan:
                 }
             )
 
-    for relative, pristine in seed_templates().items():
+    for relative, pristine in seed_templates(checkout).items():
         path = checkout / relative
         if path.is_symlink() or not path.is_file():
             continue

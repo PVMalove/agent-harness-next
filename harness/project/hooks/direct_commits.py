@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Zero Direct Commits: явные `git commit`/`git push` проверяются до запуска команды.
 
-Запрет в сессии Claude Code исполняют Git-hooks `pre-commit` и `pre-push` (`git_hook.py`): Git сам
-сообщает им ветку и целевые рефы, как бы команда ни была записана. Этот hook отвечает раньше и
+Запрет в сессии Claude Code исполняют Git-hooks (`git_hook.py`): Git сам сообщает им ветку и целевые
+рефы, как бы команда ни была записана. Этот hook отвечает раньше и
 понятнее на прямой вызов и остаётся единственной локальной проверкой в runtime, которые не передают
 командам `core.hooksPath`.
 
@@ -20,7 +20,8 @@
 `git checkout|switch <ветка>` раньше в команде меняет ветку, в которую попадёт commit/push. Команду,
 которую разбор не понял, и вызов, checkout или ветку которого не определить, hook пропускает.
 Коммит во временном репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой
-ветке. Payload, в котором команда или `workdir` не строка, блокируется.
+ветке. Payload, в котором команда или `workdir` не строка, блокируется, как и коммит или push, если git
+не ответил или `.harness/project.json` не читается.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ else:
     if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
         raise ImportError("pr_commands.py is truncated")
 
+PROJECT_JSON = Path(".harness") / "project.json"
 GUIDE = "(.harness/instructions/git-workflow.md)"
 ISSUE_BRANCH = f"работай на issue-ветке {GUIDE}."
 # Префикс проанализированного режима отказа direct-commit (каталог FMEA, ADR 0041).
@@ -66,10 +68,6 @@ PIPES = frozenset({"|", "|&"})
 CHDIR_OPTIONS = frozenset({"-C", "--chdir", "-D"})
 # Global git options that choose the repository: replayed when asking for the branch.
 LOCATION_OPTIONS = frozenset({"-C", "--git-dir", "--work-tree"})
-# Other global options whose value is the next word, not the subcommand.
-VALUE_OPTIONS = frozenset(
-    {"-c", "--config-env", "--namespace", "--super-prefix", "--attr-source"}
-)
 # The only `git commit` options of the /publish-epic grill docs commit: a message and output flags.
 # Paths, `-a`, `--amend` and every other option commit more than the staged index.
 COMMIT_MESSAGE_OPTIONS = frozenset({"-m", "--message", "-F", "--file"})
@@ -88,6 +86,16 @@ UNRESOLVED = (
     "[direct-commit-unresolved] Zero Direct Commits: в payload вызова команда или workdir не строка — "
     "checkout неизвестен, команда заблокирована. Выполни commit или push отдельной простой "
     f"командой {GUIDE}."
+)
+
+
+NO_BASE_BRANCH = (
+    "base_branch неизвестна: .harness/project.json не читается как JSON-объект. Исправь файл и "
+    "повтори команду"
+)
+GIT_NO_ANSWER = (
+    "Zero Direct Commits: git не ответил, ветку коммита или push проверить нельзя. Повтори "
+    f"команду {GUIDE}."
 )
 
 
@@ -248,7 +256,7 @@ def _git_call(args: list[str], cwd: Path | None) -> Call | None:
     index = 0
     while index < len(args):
         arg = args[index]
-        if arg in LOCATION_OPTIONS or arg in VALUE_OPTIONS:
+        if arg in pr_commands.GIT_VALUE_OPTIONS:
             if index + 1 == len(args):
                 return None
             if arg in LOCATION_OPTIONS:
@@ -490,6 +498,11 @@ def _temp_dirs() -> set[Path]:
     return {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
 
 
+def in_temp(common: str) -> bool:
+    """Лежит ли каталог git в системном каталоге временных файлов."""
+    return not _temp_dirs().isdisjoint(Path(common.strip()).resolve().parents)
+
+
 def _throwaway(call: Call, project: Path) -> bool:
     """Коммит во временном репозитории: он лежит в системном temp вне проекта и не имеет remote."""
     if call.action != "commit":
@@ -502,7 +515,7 @@ def _throwaway(call: Call, project: Path) -> bool:
         return False
     return (
         Path(common).resolve() != Path(own).resolve()
-        and not _temp_dirs().isdisjoint(Path(common).resolve().parents)
+        and in_temp(common)
         and not remotes.stdout.strip()
     )
 
@@ -516,15 +529,20 @@ def block_reason(command: str, start: Path, project: Path) -> str:
         if call.action in SWITCHES:
             switches.append(call)
             continue
+        if base_branch is None:
+            return f"Zero Direct Commits: {NO_BASE_BRANCH} {GUIDE}."
         if call.action == "push":
             reason = _push_block_reason(call, base_branch)
             if reason:
                 return reason
             if _explicit_destinations(call):
                 continue
-        branch = _switched_to(call, switches, base_branch) or _answer(
-            call, "symbolic-ref", "--quiet", "--short", "HEAD"
-        )
+        branch = _switched_to(call, switches, base_branch)
+        if not branch:
+            head = _git(call, "symbolic-ref", "--quiet", "--short", "HEAD")
+            if head is None and call.cwd is not None:
+                return GIT_NO_ANSWER
+            branch = head.stdout.strip() if head and not head.returncode else ""
         if (
             is_protected(branch, base_branch)
             and not _grill_docs_commit(command, call, branch)
@@ -538,15 +556,18 @@ def block_reason(command: str, start: Path, project: Path) -> str:
     return ""
 
 
-def project_base_branch(project: Path) -> str:
-    """`base_branch` из `.harness/project.json` проекта; "" — его нет."""
+def project_base_branch(project: Path) -> str | None:
+    """`base_branch` из `.harness/project.json` проекта; "" — файла или ключа нет, None — файл не
+    читается, и ветка неизвестна."""
     try:
-        data = json.loads(
-            (project / ".harness" / "project.json").read_text(encoding="utf-8")
-        )
-    except (OSError, ValueError):
+        data = json.loads((project / PROJECT_JSON).read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
         return ""
-    branch = data.get("base_branch", "") if isinstance(data, dict) else ""
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    branch = data.get("base_branch", "")
     return branch if isinstance(branch, str) else ""
 
 

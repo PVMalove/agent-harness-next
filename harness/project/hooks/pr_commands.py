@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         COMMAND_SEPARATORS as COMMAND_SEPARATORS,
         EVALUATORS as EVALUATORS,
         FD_NUMBER as FD_NUMBER,
+        GIT_VALUE_OPTIONS as GIT_VALUE_OPTIONS,
         HEREDOC as HEREDOC,
         KEYWORDS as KEYWORDS,
         MAX_DEPTH as MAX_DEPTH,
@@ -45,9 +46,11 @@ if TYPE_CHECKING:
         Step as Step,
         StrictLexer as StrictLexer,
         expand_literals as expand_literals,
+        git_action as git_action,
         parse as parse,
         positions as positions,
         program as program,
+        runs as runs,
         strict_steps as strict_steps,
         variable_steps as variable_steps,
     )
@@ -61,6 +64,7 @@ elif __package__:
         COMMAND_SEPARATORS as COMMAND_SEPARATORS,
         EVALUATORS as EVALUATORS,
         FD_NUMBER as FD_NUMBER,
+        GIT_VALUE_OPTIONS as GIT_VALUE_OPTIONS,
         HEREDOC as HEREDOC,
         KEYWORDS as KEYWORDS,
         MAX_DEPTH as MAX_DEPTH,
@@ -78,9 +82,11 @@ elif __package__:
         Step as Step,
         StrictLexer as StrictLexer,
         expand_literals as expand_literals,
+        git_action as git_action,
         parse as parse,
         positions as positions,
         program as program,
+        runs as runs,
         strict_steps as strict_steps,
         variable_steps as variable_steps,
     )
@@ -98,6 +104,7 @@ else:
         COMMAND_SEPARATORS as COMMAND_SEPARATORS,
         EVALUATORS as EVALUATORS,
         FD_NUMBER as FD_NUMBER,
+        GIT_VALUE_OPTIONS as GIT_VALUE_OPTIONS,
         HEREDOC as HEREDOC,
         KEYWORDS as KEYWORDS,
         MAX_DEPTH as MAX_DEPTH,
@@ -115,9 +122,11 @@ else:
         Step as Step,
         StrictLexer as StrictLexer,
         expand_literals as expand_literals,
+        git_action as git_action,
         parse as parse,
         positions as positions,
         program as program,
+        runs as runs,
         strict_steps as strict_steps,
         variable_steps as variable_steps,
     )
@@ -209,18 +218,32 @@ def _api_merge(client: str, args: list[str]) -> bool:
     return any(map(API_MERGE_PATH.fullmatch, args)) and not _reads_only(args, client)
 
 
+def _verbs(args: list[str]) -> list[str]:
+    """Группа и действие `gh`/`glab`: опция репозитория может стоять и до них (`gh pr -R o/r …`)."""
+    words = iter(args)
+    found: list[str] = []
+    for word in words:
+        if word in ("-R", "--repo"):
+            next(words, None)
+        elif not word.startswith("-"):
+            found.append(word)
+        if len(found) == 2:
+            break
+    return found
+
+
 def merge_blocked(command: str) -> bool:
     """Запускает ли команда merge PR/MR: `gh pr merge`, `glab mr merge|accept` или вызов API."""
     known = SUBSTITUTION.sub("X", command)
-    commands = parse(command).commands
+    commands = runs(command).commands
     if known != command:
-        commands = commands + parse(known).commands
+        commands = commands + runs(known).commands
     for argv in commands:
         for start in positions(argv):
             name, args = program(argv[start]), argv[start + 1 :]
-            if name == "gh" and args[:2] == ["pr", "merge"]:
+            if name == "gh" and _verbs(args) == ["pr", "merge"]:
                 return True
-            if name == "glab" and args[:2] in (["mr", "merge"], ["mr", "accept"]):
+            if name == "glab" and _verbs(args) in (["mr", "merge"], ["mr", "accept"]):
                 return True
             if name in API_CLIENTS and _api_merge(name, args):
                 return True

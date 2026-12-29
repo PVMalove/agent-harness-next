@@ -289,6 +289,8 @@ class SeedInstall:
         if target.exists():
             if target.read_bytes() == data:
                 self.baseline[relative] = digest(data)
+                if executable:  # Git and the runtime skip a hook without the bit
+                    target.chmod(target.stat().st_mode | 0o111)
                 return None
             if self.forced(relative):
                 self.overwrite(relative, FORCED_REASON)
