@@ -135,6 +135,7 @@ class TransitionDigestTests(unittest.TestCase):
                 "hook_policy_sha256",
                 "allowed_tools_sha256",
                 "skill_profile_sha256",
+                "mutation_policy_sha256",
                 "flow_stage_sha256",
                 "unenforced_restrictions_sha256",
             ),
@@ -391,6 +392,19 @@ def test_a_verification_plan_is_bound_only_when_the_brief_carries_one() -> None:
         _transition(), {"verification_plan": {**plan, "role": "code-review"}}
     )
     assert guards.transition_digest(changed) != guards.transition_digest(bound)
+
+
+def test_the_frozen_mutation_policy_is_bound_only_when_the_brief_carries_one() -> None:
+    bound = guards.bind_transition(_transition(), {"mutation_policy_sha256": "c" * 64})
+    other = guards.bind_transition(_transition(), {"mutation_policy_sha256": "d" * 64})
+
+    assert bound["mutation_policy_sha256"] == "c" * 64
+    assert guards.transition_digest(bound) != guards.transition_digest(other)
+    assert guards.transition_digest(bound) != guards.transition_digest(_transition())
+
+
+def test_the_mutation_phase_is_a_keyed_read_only_role() -> None:
+    assert guards.keyed_role("mutation-qa", "work") == "mutation-qa"
 
 
 def test_a_pinned_hook_policy_binds_the_allowed_tools_to_the_transition() -> None:

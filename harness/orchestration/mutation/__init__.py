@@ -26,10 +26,12 @@ from .model import (
     MutationComparisonError,
     MutationError,
     MutationPolicy,
+    MutationToolError,
     policy_from_mapping,
 )
 from .planner import CategoryCounter, SamplingPlan, plan_mutants
 from .registry import (
+    AdapterRuntime,
     ExecutionLimits,
     ExecutionResult,
     MutationAdapter,
@@ -45,6 +47,7 @@ __all__ = [
     "MODES",
     "OUTCOMES",
     "AdapterIdentity",
+    "AdapterRuntime",
     "CategoryCounter",
     "ExecutionLimits",
     "ExecutionResult",
@@ -58,6 +61,7 @@ __all__ = [
     "MutationReport",
     "MutationReportError",
     "MutationRun",
+    "MutationToolError",
     "SamplingPlan",
     "Score",
     "Waiver",

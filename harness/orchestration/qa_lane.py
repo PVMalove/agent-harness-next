@@ -26,6 +26,7 @@ from ..errors import HarnessError
 from ..storage import storage_path
 from . import (
     hook_policy,
+    mutation_phase,
     operation_access,
     operational_guards,
     operational_hold,
@@ -45,10 +46,12 @@ from .infrastructure_retry import pinned
 from .pinned_configuration import read_snapshot, capture_unaccepted
 from .core.config import _execution_policy, _lease_ttl, _qa_preparation_commands
 from .core.constants import (
+    MUTATION_QA_ROLE,
     QA_NOT_RUN_RESULT,
     QA_OWNER_FIELDS,
     QA_QUEUE_FIELDS,
     QA_LEASE_FIELDS,
+    RUNNER_OWNED_ROLES,
     STATE_REL,
     FailureDomain,
     QaOwnerKind,
@@ -737,10 +740,11 @@ def qa_log(args: argparse.Namespace, ops: QaWorkflowOps) -> JsonObject:
     ledger = LifecycleLedger(root)
     with read_state(ledger, repo):
         dispatch = ops._load_dispatch(root, args.dispatch)
-        if dispatch.get("role") != "qa":
+        if dispatch.get("role") not in RUNNER_OWNED_ROLES:
             raise CoordinatorError(
-                f"dispatch {args.dispatch} has role {dispatch.get('role')!r}, not 'qa'",
-                remedy="pass a QA dispatch id to 'qa log --dispatch <id>'",
+                f"dispatch {args.dispatch} has role {dispatch.get('role')!r}, not one of: "
+                f"{', '.join(RUNNER_OWNED_ROLES)}",
+                remedy="pass a dispatch id of the QA lane to 'qa log --dispatch <id>'",
             )
         batch = ops._load_batch(root, dispatch["batch_id"])
         entry = _batch_entry(batch, dispatch["dispatch_id"])
@@ -1159,7 +1163,7 @@ def _captured_report(
             and isinstance(acceptance.get("captured_at"), str)
             and isinstance(report, dict)
             and report.get("dispatch_id") == dispatch_id
-            and report.get("role") == "qa"
+            and report.get("role") == dispatch["role"]
         ):
             captured.append((str(acceptance["captured_at"]), record))
     if not captured:
@@ -1185,7 +1189,7 @@ def _run_attempt(
 
 
 @dataclass(frozen=True)
-class _AcquiredLane:
+class AcquiredLane:
     """The QA lane one run of ``dispatch`` acquired: its queue entry and lease in ``ledger``.
 
     Until the report is accepted, every failure of the run undoes the lane: it records the failed
@@ -1427,14 +1431,14 @@ class _Admission:
     """A run admitted to the lane: the lane, the captured evidence it accepts instead of a new
     run (or ``None``), the attempt of a container QA and the lifetime of its lease."""
 
-    lane: _AcquiredLane
+    lane: AcquiredLane
     captured: JsonObject | None
     attempt: int | None
     lease_seconds: int
 
 
 @dataclass(frozen=True)
-class _GateRun:
+class GateRun:
     """What the QA commands of one run left: the policy they ran under, the stage record of a run
     with preparation, the artifact text, the gate checks, the stage evidence and, for a container
     QA, the generated executable checks with the executable and gate command each checks."""
@@ -1448,7 +1452,7 @@ class _GateRun:
 
 
 @dataclass(frozen=True)
-class _PersistedEvidence:
+class PersistedEvidence:
     """The immutable evidence of one run: its artifact, checksum, stage-evidence trailer and the
     stage record proved against the artifact."""
 
@@ -1503,10 +1507,11 @@ def _admit(
         operational_hold.require_no_hold(root, dispatch["batch_id"])
         ops._validate_batch_integrity(root, batch)
         ops._validate_dispatch(repo, ops._config(repo), root, batch, dispatch)
-        if dispatch["role"] != "qa":
+        if dispatch["role"] not in RUNNER_OWNED_ROLES:
             raise CoordinatorError(
                 "clean-room QA runner accepts only QA dispatches",
-                remedy="pass --dispatch the ID of a dispatch whose role is qa",
+                remedy="pass --dispatch the ID of a dispatch whose role is one of: "
+                f"{', '.join(RUNNER_OWNED_ROLES)}",
             )
         if not dispatch["verification_commands"]:
             raise CoordinatorError(
@@ -1526,16 +1531,22 @@ def _admit(
             )
         _verify_access(ledger, repo, dispatch, ops)
         captured = _captured_report(ledger, dispatch)
-        # Strict fails closed before the lease, by the policy the brief pinned (ADR 0024, 2a).
-        hook_policy.check_strict_boundary(
-            repo,
-            hook_policy.dispatch_policy(dispatch),
-            role="qa",
-            boundary="qa run",
-            batch=batch,
-            candidate=str(dispatch.get("candidate_commit")),
-            plan=dispatch.get("verification_plan"),
-        )
+        if dispatch["role"] != MUTATION_QA_ROLE:
+            # Strict fails closed before the lease, by the policy the brief pinned (ADR 0024, 2a).
+            hook_policy.check_strict_boundary(
+                repo,
+                hook_policy.dispatch_policy(dispatch),
+                role="qa",
+                boundary="qa run",
+                batch=batch,
+                candidate=str(dispatch.get("candidate_commit")),
+                plan=dispatch.get("verification_plan"),
+            )
+        elif args.lease_seconds is None:
+            # The phase has a lease of its own, never the one of the ordinary QA (ADR 0054, 5).
+            lease_seconds = mutation_phase.operation_limits(
+                read_snapshot(dispatch)["config"]
+            ).lease_seconds
         if qa_lease.active(ledger) and args.lease_seconds is None:
             # The runtime lease is renewed by a heartbeat: its lifetime is the one the dispatch
             # pinned (lease_ttl_seconds), not the long lease of the file lane.
@@ -1545,7 +1556,7 @@ def _admit(
         )
         if admission["state"] == "queued":
             return {"dispatch_id": dispatch["dispatch_id"], **admission}
-        lane = _AcquiredLane(
+        lane = AcquiredLane(
             ledger,
             root,
             dispatch,
@@ -1565,9 +1576,15 @@ def _admit(
     return _Admission(lane, captured, attempt, lease_seconds)
 
 
+def pinned_config(dispatch: JsonObject) -> JsonObject:
+    """The configuration a dispatch pinned, with the QA commands its approval bound."""
+    config = cast(JsonObject, read_snapshot(dispatch)["config"])
+    return {**config, **(pinned(dispatch) or {})}
+
+
 def _run_gates(
-    lane: _AcquiredLane, repo: Path, attempt: int | None, lease_seconds: int
-) -> _GateRun:
+    lane: AcquiredLane, repo: Path, attempt: int | None, lease_seconds: int
+) -> GateRun:
     """Run the QA commands of the dispatch under its lease heartbeat; a failure undoes the lane.
 
     A gate runner error is an infrastructure ending of a container QA attempt; another failure
@@ -1598,10 +1615,7 @@ def _run_gates(
                 if attempt is not None
                 else CleanRoomPolicy(repo, dispatch["candidate_commit"])
             )
-            config = read_snapshot(dispatch)["config"]
-            pinned_commands = pinned(dispatch)
-            if pinned_commands is not None:
-                config = {**config, **pinned_commands}
+            config = pinned_config(dispatch)
             preparation = _qa_preparation_commands(config)
             executables: dict[str, tuple[str, str]] = {}
             if isinstance(policy, RuntimeQaPolicy):
@@ -1627,7 +1641,7 @@ def _run_gates(
                     ),
                     evidence=context,
                 )
-                return _GateRun(
+                return GateRun(
                     policy,
                     staged,
                     staged.artifact,
@@ -1641,12 +1655,12 @@ def _run_gates(
                 stop_on_failure=True,
                 evidence=context,
             )
-            return _GateRun(
+            return GateRun(
                 policy, None, gate.artifact, gate.checks, gate.evidence, executables
             )
 
 
-def _persist_evidence(lane: _AcquiredLane, gates: _GateRun) -> _PersistedEvidence:
+def persist_evidence(lane: AcquiredLane, gates: GateRun) -> PersistedEvidence:
     """Write the immutable QA evidence, then prove the stage record against it; a failure undoes
     the lane."""
     ledger = lane.ledger
@@ -1677,7 +1691,7 @@ def _persist_evidence(lane: _AcquiredLane, gates: _GateRun) -> _PersistedEvidenc
                 checksum,
                 artifact_text if store else None,
             )
-    return _PersistedEvidence(artifact, checksum, trailer, stages)
+    return PersistedEvidence(artifact, checksum, trailer, stages)
 
 
 def _unreported_failure(
@@ -1685,8 +1699,8 @@ def _unreported_failure(
     attempt: int | None,
     domain: FailureDomain | None,
     unrecorded: bool,
-    gates: _GateRun,
-    evidence: _PersistedEvidence,
+    gates: GateRun,
+    evidence: PersistedEvidence,
 ) -> CoordinatorError:
     """The error of a container QA attempt that ends without a report: the run is a new attempt
     after the QA environment is restored, and a missing gate executable is named."""
@@ -1735,11 +1749,11 @@ def _unreported_failure(
 
 
 def _settle(
-    lane: _AcquiredLane,
+    lane: AcquiredLane,
     repo: Path,
     attempt: int | None,
-    gates: _GateRun,
-    evidence: _PersistedEvidence,
+    gates: GateRun,
+    evidence: PersistedEvidence,
 ) -> JsonObject:
     """Accept the report of the run, or end a container QA attempt without one."""
     stages = evidence.stages
@@ -1809,8 +1823,12 @@ def run(args: argparse.Namespace, ops: QaWorkflowOps) -> JsonObject:
             lambda: cast(JsonObject, captured["input"]),
             str(accepted["sha256"]),
         )
+    if lane.dispatch["role"] == MUTATION_QA_ROLE:
+        from . import mutation_lane
+
+        return mutation_lane.run(lane, repo, admitted.lease_seconds)
     gates = _run_gates(lane, repo, admitted.attempt, admitted.lease_seconds)
-    evidence = _persist_evidence(lane, gates)
+    evidence = persist_evidence(lane, gates)
     return _settle(lane, repo, admitted.attempt, gates, evidence)
 
 

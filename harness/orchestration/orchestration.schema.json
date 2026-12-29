@@ -154,7 +154,7 @@
         "mutation_qa": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Контейнер и лимиты фазы mutation-qa (ADR 0054). Политика самой фазы задаётся в quality_metrics.mutation файла project.json. Сейчас значения только проверяются: раннер фазы появится отдельно.",
+          "description": "Контейнер и лимиты фазы mutation-qa (ADR 0054). Политика самой фазы задаётся в quality_metrics.mutation файла project.json. Фаза выполняется на хосте: worker_image и resources при включённой фазе отклоняет batch create.",
           "properties": {
             "worker_image": {
               "type": "string",

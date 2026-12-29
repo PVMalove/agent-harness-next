@@ -220,7 +220,10 @@ def _continue_stop(
 
 def _next_transition(root: Path, survey: Survey) -> JsonObject | None:
     """The command that continues the batch; a new transition needs its own approval."""
-    from harness.orchestration.core.constants import dispatch_role_for_action
+    from harness.orchestration.core.constants import (
+        RUNNER_OWNED_ROLES,
+        dispatch_role_for_action,
+    )
     from harness.orchestration.ledger.ledger_ops import _load_dispatch_status
 
     batch = survey.batch
@@ -232,7 +235,7 @@ def _next_transition(root: Path, survey: Survey) -> JsonObject | None:
         if entry.get("state") == "approved" and state == "approved":
             command = (
                 f"qa run --dispatch {dispatch_id}"
-                if entry.get("role") == "qa"
+                if entry.get("role") in RUNNER_OWNED_ROLES
                 else f"dispatch send --dispatch {dispatch_id}"
             )
             return {"command": command, "reason": "the approved brief was never sent"}

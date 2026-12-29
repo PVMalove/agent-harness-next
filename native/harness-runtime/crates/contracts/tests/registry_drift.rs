@@ -6,12 +6,12 @@ use std::path::Path;
 
 use contracts::{
     ErrorCode, ExecutionState, FailureDomain, MutationHardeningMode, MutationOutcome,
-    OperationState, QaEvidenceVerdict, QaEvidenceViolation,
+    MutationReason, OperationState, QaEvidenceVerdict, QaEvidenceViolation,
 };
 use serde_json::Value;
 
 /// Registry fields whose vocabulary the Rust `contracts` crate owns (ADR 0021 section 3).
-const RUST_OWNED_FIELDS: [&str; 8] = [
+const RUST_OWNED_FIELDS: [&str; 9] = [
     "runtime.error_code",
     "runtime.failure_domain",
     "runtime.operation_state",
@@ -19,6 +19,7 @@ const RUST_OWNED_FIELDS: [&str; 8] = [
     "qa_evidence.verdict",
     "qa_evidence.violation",
     "mutation.outcome",
+    "mutation.reason",
     "mutation.hardening_mode",
 ];
 /// Namespaces in which every registry field must be one of `RUST_OWNED_FIELDS`.
@@ -151,6 +152,13 @@ fn mutation_outcomes_match_the_registry() {
 }
 
 #[test]
+fn mutation_reasons_match_the_registry() {
+    let rust = rust_values(MutationReason::ALL.into_iter().map(MutationReason::as_str));
+
+    assert_eq!(rust, registry_values("mutation.reason"));
+}
+
+#[test]
 fn mutation_hardening_modes_match_the_registry() {
     let rust = rust_values(
         MutationHardeningMode::ALL
@@ -190,6 +198,10 @@ fn json_spelling_equals_the_machine_value() {
     for outcome in MutationOutcome::ALL {
         let json = serde_json::to_string(&outcome).expect("an outcome serializes");
         assert_eq!(json, format!("\"{}\"", outcome.as_str()));
+    }
+    for reason in MutationReason::ALL {
+        let json = serde_json::to_string(&reason).expect("a reason serializes");
+        assert_eq!(json, format!("\"{}\"", reason.as_str()));
     }
     for mode in MutationHardeningMode::ALL {
         let json = serde_json::to_string(&mode).expect("a mode serializes");

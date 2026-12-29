@@ -18,13 +18,23 @@ from typing import cast
 
 from harness.repo_map.backend import ParserBackend
 from harness.repo_map.change_impact import (
+    UNKNOWN_AMBIGUOUS_IMPORT,
+    UNKNOWN_DYNAMIC_IMPORT,
+    UNKNOWN_GRAPH_DEGRADED,
+    UNKNOWN_OUTSIDE_GRAPH,
+    UNKNOWN_PARSE_FAILED,
+    UNKNOWN_REMOVED_REFERENCED,
+    UNKNOWN_UNRESOLVED_IMPORT,
+    UNKNOWN_UNSEEN_IMPORTER,
     CargoTarget,
     ImpactSet,
     TicketDiffSelection,
     TicketImpactSelection,
     compute_change_impact,
+    pytest_testpaths,
     ticket_diff_selection,
     ticket_impact_selection,
+    under_testpaths,
 )
 from harness.repo_map.git_source import blob_contents
 from harness.repo_map.policy import RepoMapPolicy
@@ -32,6 +42,7 @@ from harness.repo_map.policy import RepoMapPolicy
 from . import operational_guards
 from .core.constants import (
     EXPECTED_FILES_SOURCE,
+    MUTATION_QA_ROLE,
     VERIFICATION_PLAN_SELECTIONS,
     VERIFICATION_STAGE_KINDS,
 )
@@ -41,6 +52,24 @@ from .core.utils import CoordinatorError, JsonObject
 # (``build_expected_plan``), остальные — по diff кандидата.
 PLAN_ROLES = ("developer", "code-review", "qa")
 PYTEST_KIND = "pytest"
+MUTATION_KIND = "mutation"
+MUTATION_STAGE_ID = "mutation-1"
+CHANGED_FILES = "changed-files"
+# The reasons that hide a related test from the import graph: a mutation run then takes every test,
+# because a hidden covering test would count as ``no_coverage``. The other reasons name changes that
+# hide no test of the mutated modules.
+_TESTS_HIDDEN = frozenset(
+    {
+        UNKNOWN_AMBIGUOUS_IMPORT,
+        UNKNOWN_DYNAMIC_IMPORT,
+        UNKNOWN_GRAPH_DEGRADED,
+        UNKNOWN_OUTSIDE_GRAPH,
+        UNKNOWN_PARSE_FAILED,
+        UNKNOWN_REMOVED_REFERENCED,
+        UNKNOWN_UNRESOLVED_IMPORT,
+        UNKNOWN_UNSEEN_IMPORTER,
+    }
+)
 IMPACT_NOT_COVERED = "impact_not_covered"
 TICKET_DIFF = "ticket-diff"
 # The selection of a bugfix batch QA: the ticket diff tests plus the ChangeImpact tests (#1539).
@@ -125,10 +154,9 @@ def plan_problems(plan: object) -> list[str]:
     if not isinstance(plan, dict):
         return ["verification_plan must be an object"]
     problems: list[str] = []
-    if plan.get("role") not in PLAN_ROLES:
-        problems.append(
-            f"verification_plan.role must be one of: {', '.join(PLAN_ROLES)}"
-        )
+    roles = (*PLAN_ROLES, MUTATION_QA_ROLE)
+    if plan.get("role") not in roles:
+        problems.append(f"verification_plan.role must be one of: {', '.join(roles)}")
     stages = plan.get("stages")
     if not isinstance(stages, list) or not stages:
         return [*problems, "verification_plan.stages must be a non-empty list"]
@@ -386,6 +414,56 @@ def build_plan(
         "stages": [
             _stage(template, impact, widen=widen, fingerprint=fingerprint)
             for template in cast(Sequence[Mapping[str, object]], policy["stages"])
+        ],
+    }
+
+
+def build_mutation_plan(
+    repo: Path,
+    *,
+    base: str,
+    candidate: str,
+    tool: str,
+    timeout_seconds: int,
+    backend: ParserBackend | None = None,
+    repo_map_policy: RepoMapPolicy | None = None,
+) -> JsonObject:
+    """The plan of the ``mutation-qa`` phase for ``base..candidate``: one ``mutation`` stage over
+    the changed files (ADR 0054, section 1).
+
+    ``argv`` names the operation of the runner, never a shell command. ``nodeids`` are the related
+    and the changed test modules inside the project's pytest ``testpaths``: a module of another
+    runner ends the project's pytest in code 4 (issue #1330). An empty list means the whole suite,
+    which the plan selects when no test is known or when the import graph may hide one.
+    """
+    impact = compute_change_impact(
+        repo, base, candidate, backend=backend, policy=repo_map_policy
+    )
+    diff = ticket_diff_selection(repo, base, candidate, policy=repo_map_policy)
+    hidden = any(reason.code in _TESTS_HIDDEN for reason in impact.unknown)
+    pyproject = blob_contents(repo, candidate, ["pyproject.toml"], _GIT_TIMEOUT_SECONDS)
+    roots = pytest_testpaths(pyproject["pyproject.toml"])
+    related = [
+        path
+        for path in impact.related_tests
+        if roots is None or under_testpaths(path, roots)
+    ]
+    tests = [] if hidden else sorted({*related, *diff.python_tests})
+    return {
+        "base_sha": base,
+        "candidate_sha": candidate,
+        "role": MUTATION_QA_ROLE,
+        "impact": impact.to_json(),
+        "stages": [
+            {
+                "stage_id": MUTATION_STAGE_ID,
+                "kind": MUTATION_KIND,
+                "argv": [MUTATION_QA_ROLE, tool],
+                "timeout_seconds": timeout_seconds,
+                "selection": CHANGED_FILES,
+                "nodeids": tests,
+                "environment_fingerprint": environment_fingerprint(repo, candidate),
+            }
         ],
     }
 

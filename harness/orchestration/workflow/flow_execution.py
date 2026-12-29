@@ -36,6 +36,7 @@ from harness.orchestration.core.constants import (
     PR_PREPARATION_ROLE,
     REVIEW_AXES,
     REVIEW_ROLES,
+    RUNNER_OWNED_ROLES,
     RUNTIME_PATH_PREFIXES,
 )
 from harness.orchestration.core.git_utils import _git
@@ -1872,7 +1873,13 @@ _AMBIGUOUS_EXECUTION_STATES = frozenset(
 _AMBIGUOUS_RUNTIME_FAILURE_KINDS = frozenset({"timeout", "worker-exited-without-report"})
 _AMBIGUOUS_FAILURE_DOMAINS = frozenset({"timeout", "unknown", "cancelled"})
 _READ_ONLY_FLOW_ROLES = frozenset(
-    {"architect", *REVIEW_ROLES, "qa", "verification", PR_PREPARATION_ROLE}
+    {
+        "architect",
+        *REVIEW_ROLES,
+        *RUNNER_OWNED_ROLES,
+        "verification",
+        PR_PREPARATION_ROLE,
+    }
 )
 _NETWORK_COMMAND_RE = re.compile(
     r"\b(?:git\s+push|curl|wget|gh\s+(?:pr|release|issue)|npm\s+publish|cargo\s+publish|twine\s+upload)\b",

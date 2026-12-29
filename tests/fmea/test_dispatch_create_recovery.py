@@ -94,7 +94,7 @@ def test_dispatch_not_next_action_recovers_with_the_prepared_role(
         FmeaId.DISPATCH_NOT_NEXT_ACTION,
     )
     assert "code-review" in error.message
-    # The mutation-qa role is registered, but no lifecycle action prepares it yet.
+    # The mutation phase follows an accepted qa of a batch with a mutation policy, never a review.
     _refused(
         lambda: fixture._dispatch(batch_id, "mutation-qa", candidate=candidate),
         FmeaId.DISPATCH_NOT_NEXT_ACTION,

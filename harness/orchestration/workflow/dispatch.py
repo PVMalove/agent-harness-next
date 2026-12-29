@@ -23,6 +23,7 @@ from harness.fmea.ids import FmeaId
 from harness.orchestration import (
     hook_policy,
     infrastructure_retry,
+    mutation_phase,
     operational_guards,
     operational_hold,
     runtime_access,
@@ -32,6 +33,7 @@ from harness.orchestration.contract import (
     REPO_MAP_TIER_ORDER,
     ContractError,
     low_risk_eligible,
+    mutation_plan_commands,
     paths_inside,
     require_accepted_verification_commands,
     resolve_allowed_tools,
@@ -47,9 +49,11 @@ from harness.orchestration.core import utils
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
     BATCH_WRITER_ROLES,
+    MUTATION_QA_ROLE,
     PR_PREPARATION_ROLE,
     REVIEW_AXIS_ROLES,
     REVIEW_ROLES,
+    RUNNER_OWNED_ROLES,
     ContextPackageFreshness,
     batch_writer_role,
 )
@@ -138,6 +142,7 @@ from harness.orchestration.workflow.decisions import (
 )
 from harness.orchestration.workflow.history import (
     _accepted_qa_for_candidate,
+    require_mutation_qa,
     coding_gate,
     is_bugfix,
     _context_package_freshness,
@@ -213,13 +218,27 @@ def _verification_plan(
     """План проверки brief по замороженной ``verification_plan_policy`` (ADR 0023), либо ``None``.
 
     План строится для developer-retry (diff до кандидата, который он дорабатывает), code-review
-    и qa (diff до кандидата роли). Первый developer своего diff не имеет: план ему строится только
+    и qa (diff до кандидата роли). У mutation-qa план свой и от этой политики не зависит
+    (ADR 0054). Первый developer своего diff не имеет: план ему строится только
     при выборе по diff тикета (``build_expected_plan``), чтобы сохранить статические стадии политики
     и уже закоммиченные тесты ``base..snapshot``, не угадывая тесты по ``expected_files`` (#1617).
     Без ``expected_files``, при выключенном флаге или при цели не ``integration/*`` он остаётся без
     плана, как и batch без политики.
     ``runtime_images`` — образы docker-dispatch, которые входят в ``environment_fingerprint`` стадий.
     """
+    if role_name == MUTATION_QA_ROLE and candidate is not None:
+        # The phase plans its own stage, with or without a policy for the ordinary stages.
+        frozen = batch[mutation_phase.POLICY_FIELD]
+        return verification_plan.build_mutation_plan(
+            repo,
+            base=_effective_base(batch),
+            candidate=candidate,
+            tool=mutation_phase.stage_command(frozen)[1],
+            timeout_seconds=frozen["stage_timeout_seconds"],
+            repo_map_policy=repo_map_policy_from_section(
+                cast(dict[str, object], batch.get("repo_map_policy") or {})
+            ),
+        )
     policy = batch.get("verification_plan_policy")
     if not isinstance(policy, dict) or purpose != "work":
         return None
@@ -1258,7 +1277,7 @@ def _execution_section(
     ``None`` keeps the adapter launch of ``dispatch send`` for every other dispatch."""
     if (
         brief.get("resolved_transport") != "external"
-        or brief.get("role") == "qa"
+        or brief.get("role") in RUNNER_OWNED_ROLES
         or brief.get("purpose") == "publish"
         or not open_state_repository(root).capabilities.supports_runtime_supervision
     ):
@@ -1390,6 +1409,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             "code-review": {("code-review", "work")},
             # A low-risk candidate goes straight to QA, but the fixed pipeline may still review it.
             "qa": {("qa", "work"), ("code-review", "work")},
+            MUTATION_QA_ROLE: {(MUTATION_QA_ROLE, "work")},
             "publish": {(writer_role, "publish")},
             "developer-retry": {(writer_role, "work")},
             "verification": {("verification", "work")},
@@ -1512,13 +1532,30 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     remedy=f"omit --candidate-commit or use {expected_start}",
                 )
         if is_flow and (
-            role_name in {"code-review", *REVIEW_AXIS_ROLES, PR_PREPARATION_ROLE, "qa", "verification"}
+            role_name
+            in {
+                "code-review",
+                *REVIEW_AXIS_ROLES,
+                PR_PREPARATION_ROLE,
+                *RUNNER_OWNED_ROLES,
+                "verification",
+            }
             or purpose == "publish"
         ):
             candidate = flow_execution.resolve_clean_candidate(
                 repo, root, batch, requested_candidate=candidate
             )
-        if role_name in {"verification", "code-review", *REVIEW_AXIS_ROLES, PR_PREPARATION_ROLE, "qa"} and candidate is None:
+        if (
+            role_name
+            in {
+                "verification",
+                "code-review",
+                *REVIEW_AXIS_ROLES,
+                PR_PREPARATION_ROLE,
+                *RUNNER_OWNED_ROLES,
+            }
+            and candidate is None
+        ):
             raise CoordinatorError(
                 f"{role_name} dispatch requires candidate_commit",
                 fmea=FmeaId.DISPATCH_CANDIDATE_MISSING,
@@ -1536,6 +1573,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 )
             conditions.require_closed(batch)
             _accepted_qa_for_candidate(root, batch, candidate)
+            require_mutation_qa(root, batch, candidate)
         elif purpose != "work":
             raise CoordinatorError(
                 "dispatch purpose is invalid",
@@ -1552,14 +1590,18 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 )
         if (
             requires_backend_checks
-            and role_name in {"code-review", "qa"}
+            and role_name in {"code-review", *RUNNER_OWNED_ROLES}
             and candidate != _latest_developer_candidate(repo, root, batch)
         ):
             raise CoordinatorError(
                 "review and QA dispatches must use the latest accepted developer candidate",
                 remedy="pin the latest accepted developer candidate_commit for this review/QA dispatch",
             )
-        if requires_backend_checks and role_name in {"code-review", "qa"} and risk is None:
+        if (
+            requires_backend_checks
+            and role_name in {"code-review", *RUNNER_OWNED_ROLES}
+            and risk is None
+        ):
             raise CoordinatorError(
                 "candidate commit has no coordinator risk assessment",
                 remedy="register a risk assessment for this candidate commit before dispatching review/QA",
@@ -1615,6 +1657,16 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 "--delta-review-of is only valid for a code-review dispatch",
                 remedy="only pass --delta-review-of for a code-review dispatch",
             )
+        if role_name == MUTATION_QA_ROLE:
+            # A flow graph may name the stage although the batch froze no policy for it.
+            if mutation_phase.POLICY_FIELD not in batch:
+                raise CoordinatorError(
+                    f"the batch froze no mutation policy, so it has no {MUTATION_QA_ROLE} gate",
+                    remedy="enable quality_metrics.mutation in .harness/project.json and plan a new "
+                    f"batch, or remove the {MUTATION_QA_ROLE} stage from the flow",
+                )
+            _accepted_qa_for_candidate(root, batch, cast(str, candidate))
+            mutation_phase.require_host_run(config)
         if role_name == "qa" and requires_backend_checks:
             if risk is None:
                 # The guard above raised when a qa dispatch has no risk.
@@ -1881,7 +1933,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if plan is not None and role_name in {"code-review", "qa"}:
             verification_plan.require_covered(plan)
         # A ticket-diff plan derives the commands the role reports from its own stages.
-        derived_commands = ticket_diff_plan_commands(plan)
+        derived_commands = mutation_plan_commands(plan) or ticket_diff_plan_commands(plan)
         if derived_commands is not None:
             dispatch_commands = derived_commands
         project_snapshot = (
@@ -1933,6 +1985,10 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             transition = operational_guards.bind_transition(
                 transition, {"runtime_images": runtime_images}
             )
+        mutation_fields = (
+            mutation_phase.frozen_fields(batch) if role_name == MUTATION_QA_ROLE else {}
+        )
+        transition = operational_guards.bind_transition(transition, mutation_fields)
         if batch.get("recovery_events"):
             transition["recovery_event_sha256"] = batch["recovery_events"][-1][
                 "record_sha256"
@@ -2067,6 +2123,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 proposal["delta_review_scope"] = delta_scope
             if plan is not None:
                 proposal["verification_plan"] = plan
+            proposal.update(mutation_fields)
             if runtime_images is not None:
                 proposal["runtime_images"] = runtime_images
             if qa_execution is not None:
@@ -2193,6 +2250,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             brief["qa_execution"] = qa_execution
         if plan is not None:
             brief["verification_plan"] = plan
+        brief.update(mutation_fields)
         if pinned_profile is not None:
             # Absent rather than null for a role without a profile.
             brief.update(pinned_profile)

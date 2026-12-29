@@ -11,6 +11,7 @@ from unittest import mock
 
 import pytest
 
+from harness.orchestration import mutation_phase
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger import (
@@ -1174,3 +1175,89 @@ def test_decide_batch_flow_records_structured_audit_context(
         assert rec["run_context"]["from_stage"] == "implement"
         assert rec["run_context"]["to_stage"] == "review"
         assert rec["run_context"]["batch_id"] == created["batch_id"]
+
+
+def _mutation_flow(repo: Path, mode: str | None) -> None:
+    """Point the default flow at one ``mutation-qa`` stage and set the project mutation mode."""
+    _copy_role(repo, "mutation-qa")
+    config = json.loads((repo / ".harness/orchestration.json").read_text(encoding="utf-8"))
+    config["assignment_plans"]["mutation-qa"] = copy.deepcopy(
+        config["assignment_plans"]["code-review"]
+    )
+    config["provider_profiles"]["local"]["capabilities"].append("independent-verification")
+    _write_json(repo / ".harness/orchestration.json", config)
+    flows = json.loads((repo / ".harness/flows.json").read_text(encoding="utf-8"))
+    flows["flows"]["dev_review"] = {
+        "start": "mutate",
+        "stages": {
+            "mutate": {
+                "kind": "role",
+                "role": "mutation-qa",
+                "on": {"completed": "end", "blocked": "halt", "failed": "halt"},
+            }
+        },
+    }
+    _write_json(repo / ".harness/flows.json", flows)
+    if mode is not None:
+        project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
+        project["quality_metrics"] = {"mutation": {"mode": mode}}
+        _write_json(repo / ".harness/project.json", project)
+
+
+def test_a_mutation_stage_of_a_flow_needs_the_frozen_policy(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import dispatch as dispatch_workflow
+
+    repo, wt = flow_repo
+    _mutation_flow(repo, None)
+    _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    _approve_batch(repo, created["batch_id"])
+
+    with pytest.raises(CoordinatorError, match="froze no mutation policy"):
+        dispatch_workflow.create_dispatch(
+            _dispatch_args(repo, created["batch_id"], "mutation-qa", propose=True)
+        )
+
+
+def test_a_flow_batch_freezes_the_mutation_policy_beside_its_contract(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import dispatch as dispatch_workflow
+
+    repo, wt = flow_repo
+    _mutation_flow(repo, "advisory")
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    history._validate_batch_integrity(root, batch)
+    assert batch["flow_contract"]["stages"]["mutate"]["role"] == "mutation-qa"
+    assert batch["mutation_policy"]["mode"] == "advisory"
+    # The phase still needs an accepted qa of the same candidate, as it does without a flow.
+    _approve_batch(repo, created["batch_id"])
+    with pytest.raises(CoordinatorError, match="accepted green QA evidence"):
+        dispatch_workflow.create_dispatch(
+            _dispatch_args(repo, created["batch_id"], "mutation-qa", propose=True)
+        )
+
+
+def test_a_refused_mutation_policy_releases_the_flow_pins(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    _seed_state(repo)
+
+    with (
+        mock.patch.object(
+            mutation_phase,
+            "freeze_policy",
+            side_effect=CoordinatorError("broken policy", remedy="fix it"),
+        ),
+        pytest.raises(CoordinatorError, match="broken policy"),
+    ):
+        batch_workflow.create_batch(_create_batch_args(repo, wt))
+
+    refs = repo / ".harness/.sandboxes/resource-snapshots/refs"
+    assert not refs.is_dir() or not list(refs.iterdir())

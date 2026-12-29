@@ -36,6 +36,11 @@ class MutationBaselineError(MutationError):
     """The unmutated test run failed, so no mutant outcome would mean anything."""
 
 
+class MutationToolError(MutationError):
+    """The mutation tool itself cannot run: a missing module, a broken interpreter or a usage error
+    of the test runner. It says nothing about the tests or the code."""
+
+
 @dataclass(frozen=True)
 class MutationPolicy:
     """The mutation policy; the defaults are those of ADR 0054, section 5."""
@@ -50,6 +55,7 @@ class MutationPolicy:
     per_mutant_timeout_min_seconds: int = 5
     per_mutant_timeout_multiplier: float = 3.0
     per_mutant_timeout_cap_seconds: int = 30
+    baseline_runs: int = 1
     local_cache_enabled: bool = True
     waivers_path: str = ".harness/mutation-waivers.json"
 
@@ -136,6 +142,9 @@ def policy_from_mapping(data: Mapping[str, object]) -> MutationPolicy:
                 "per_mutant_timeout_cap_seconds", default.per_mutant_timeout_cap_seconds
             ),
             "per_mutant_timeout_cap_seconds",
+        ),
+        baseline_runs=_positive_int(
+            data.get("baseline_runs", default.baseline_runs), "baseline_runs"
         ),
         local_cache_enabled=cache,
         waivers_path=waivers,

@@ -137,7 +137,8 @@ def test_pr_preparation_role_manifest_and_registrations() -> None:
     assert "pr-preparation" in contract.NO_GATE_WORK_ROLES
     assert "pr-preparation" in operational_guards.KEYED_READ_ONLY_ROLES
     assert "pr-preparation" in role_compatibility.STANDARD_CONTEXT_PACKAGE_ROLES
-    assert recovery.STAGE_RANKS["pr-preparation"] == 6
+    assert recovery.STAGE_RANKS["pr-preparation"] == recovery.STAGE_RANKS["publish"]
+    assert recovery.STAGE_RANKS["pr-preparation"] > recovery.STAGE_RANKS["mutation-qa"]
     assert runtime_attestation.requires_attestation({"role": "pr-preparation", "access": "read-only"})
 
 

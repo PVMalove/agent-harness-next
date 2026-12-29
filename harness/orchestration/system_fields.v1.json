@@ -107,6 +107,7 @@
         "verification": "Dispatch the read-only verification role on a registered blocked developer candidate.",
         "code-review": "Dispatch the code-review role on the assessed candidate.",
         "qa": "Dispatch the qa role on the reviewed candidate.",
+        "mutation-qa": "Dispatch the mutation-qa role on the candidate of the accepted qa; only for a batch that froze a mutation policy (ADR 0054).",
         "publish": "Dispatch the developer role with purpose publish to push the accepted candidate.",
         "resolve-conflict": "Dispatch the conflict-resolver role for a textual conflict with the integration target.",
         "rebase": "Dispatch the rebaser role to carry the accepted candidate onto the moved integration tip.",
@@ -164,7 +165,7 @@
         "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
         "frontend-developer": "Writer specialised in frontend work using the Modern Web Guidance skill and pinned CLI.",
         "messaging-integration": "Writer specialised in messaging integrations.",
-        "mutation-qa": "Read-only runner-owned mutation phase after an accepted qa (ADR 0054); no lifecycle action prepares a dispatch of it yet.",
+        "mutation-qa": "Read-only runner-owned mutation phase after an accepted qa (ADR 0054); qa run executes it, and only a batch that froze a mutation policy dispatches it.",
         "pr-preparation": "Read-only role that prepares verifiable PR metadata and enforces revision-bound confirmation before opening a PR.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
@@ -183,6 +184,7 @@
         "developer": "Return to the developer stage; a new writing attempt spends developer retry budget.",
         "code-review": "Return to the code-review stage.",
         "qa": "Return to the qa stage.",
+        "mutation-qa": "Return to the mutation-qa stage; only for a batch that froze a mutation policy.",
         "publish": "Return to the publish boundary.",
         "verification": "Return to the verification stage.",
         "resolve-conflict": "Return to the conflict-resolver stage."
@@ -1380,6 +1382,19 @@
         "timeout": "The mutant run exceeded its time limit; published separately and never counted as killed.",
         "error": "The tool failed on the mutant; published separately and never counted as killed.",
         "equivalent": "A valid waiver confirms that the mutant does not change the behavior; left out of the score."
+      }
+    },
+    "mutation.reason": {
+      "description": "Why a mutation-qa run has no score to compare with min_score (ADR 0054); null in the report when the score decides. The mode of the policy and this reason give the outcome of the dispatch.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "preparation-failed": "A qa_preparation command failed, so no test ran; the dispatch is blocked in every mode.",
+        "tool-failure": "The project interpreter, pytest, pytest-cov or coverage cannot run; the dispatch is blocked in every mode.",
+        "baseline-flaky": "The tests failed without a mutant, so no mutant ran; the dispatch is blocked in every mode.",
+        "partial": "The stage timeout left selected mutants unexecuted; blocked under blocking, a risk under advisory.",
+        "no-decided-mutants": "Every counted mutant ended with timeout or error; blocked under blocking, a risk under advisory.",
+        "no-mutants-in-scope": "The changed files hold no mutant to count, or waivers cover every one; the phase completes without a score."
       }
     },
     "mutation.hardening_mode": {
