@@ -173,7 +173,7 @@ def test_the_reference_reaches_the_runner_and_its_answer_returns(
 @pytest.mark.parametrize(
     ("reference", "reason"),
     [
-        (f"src/Age.cs:{FINGERPRINT}", "language_not_supported"),
+        (f"src/Age.ts:{FINGERPRINT}", "language_not_supported"),
         ("src/age.py", "mutant_ref_invalid"),
         (f"src/age.py:{FINGERPRINT}", "mutant_not_found"),
     ],

@@ -74,6 +74,10 @@ MASKED_ROOTS = (SANDBOX_TMP, "/run", "/dev", "/proc")
 # and the probe requires both paths to be empty.
 HIDDEN_ROOTS = ("/run", "/var/run")
 ENV_ALLOWLIST = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ")
+_DOTNET_PASSTHROUGH = ("DOTNET_ROOT", "NUGET_PACKAGES")
+_DOTNET_BUILD_ERROR = re.compile(
+    rb"(?::\s*error\s+(?:CS|FS|VB|NETSDK|NU)\d+:|(?:^|\n)\s*error\s+(?:CS|FS|VB|NETSDK|NU)\d+:)"
+)
 TIMEOUT_SECONDS = 300.0
 PROBE_TIMEOUT_SECONDS = 60.0
 LOG_LIMIT_BYTES = 4 * 1024 * 1024
@@ -449,6 +453,44 @@ def sandbox_environment(
         HARNESS_TEST_REPORT_DIR=str(reports),
     )
     return env
+
+
+def _is_dotnet_command(command: Sequence[str]) -> bool:
+    """True when ``command[0]`` invokes the ``dotnet`` CLI."""
+    return bool(command) and Path(command[0]).name.lower() in {"dotnet", "dotnet.exe"}
+
+
+def _dotnet_environment(
+    base: Mapping[str, str], environ: Mapping[str, str], *, has_build: bool
+) -> dict[str, str]:
+    """Extend ``sandbox_environment`` for ``dotnet`` inside the read-only sandbox."""
+    env = dict(base)
+    env.update(
+        DOTNET_CLI_HOME=SANDBOX_TMP,
+        NUGET_SCRATCH=f"{SANDBOX_TMP}/nuget-scratch",
+        DOTNET_CLI_TELEMETRY_OPTOUT="1",
+        DOTNET_NOLOGO="1",
+        DOTNET_EnableDiagnostics="0",
+        UseSharedCompilation="false",
+        MSBUILDDISABLENODEREUSE="1",
+    )
+    for name in _DOTNET_PASSTHROUGH:
+        if name in environ:
+            env[name] = environ[name]
+    if not has_build:
+        env["UseArtifactsOutput"] = "true"
+        env["ArtifactsPath"] = f"{SANDBOX_TMP}/dotnet-artifacts"
+    return env
+
+
+def _has_dotnet_build_error(log: Path) -> bool:
+    """True when the capped run log contains a compiler, SDK, or NuGet restore error."""
+    try:
+        with open(log, "rb") as handle:
+            data = handle.read(LOG_LIMIT_BYTES)
+    except OSError:
+        return False
+    return _DOTNET_BUILD_ERROR.search(data) is not None
 
 
 def launch(
@@ -904,6 +946,9 @@ def _run_once(
                 overlays=overlays,
             )
             build_command = settings.build.command
+            build_env = sandbox_environment(cache, reports, environ)
+            if _is_dotnet_command(build_command):
+                build_env = _dotnet_environment(build_env, environ, has_build=True)
             with _launch_tmp(run_dir) as tmp:
                 built = launcher(
                     lambda fd: sandbox_argv(
@@ -914,7 +959,7 @@ def _run_once(
                         fd,
                         tmp,
                     ),
-                    env=sandbox_environment(cache, reports, environ),
+                    env=build_env,
                     log=run_dir / "log.txt",
                     timeout=TIMEOUT_SECONDS,
                 )
@@ -928,6 +973,11 @@ def _run_once(
             *([] if readonly_tests else writable), *artifacts, cache, reports
         ]
         env = sandbox_environment(cache, reports, environ)
+        argv = command_for(settings.command, test_id)
+        if _is_dotnet_command(argv):
+            env = _dotnet_environment(
+                env, environ, has_build=settings.build is not None
+            )
         _probe(
             bwrap=bwrap,
             repo=repo,
@@ -939,7 +989,6 @@ def _run_once(
             readonly_targets=zones if readonly_tests else [],
             overlays=overlays,
         )
-        argv = command_for(settings.command, test_id)
         database = settings.database
         use_database = database is not None and any(
             fnmatch.fnmatchcase(test_id, selector)
@@ -981,6 +1030,13 @@ def _run_once(
         return Outcome(test_id, "timeout", "timeout", run_id=run_id)
     if result.exit_code == 0:
         return Outcome(test_id, "passed", "test_passed", exit_code=0, run_id=run_id)
+    if (
+        settings.build is None
+        and _is_dotnet_command(argv)
+        and run_dir is not None
+        and _has_dotnet_build_error(run_dir / "log.txt")
+    ):
+        return Outcome(test_id, "refused", "build_failed", run_id=run_id)
     return Outcome(
         test_id, "failed", "test_failed", exit_code=result.exit_code, run_id=run_id
     )
