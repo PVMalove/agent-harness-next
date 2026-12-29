@@ -1460,12 +1460,12 @@ def cmd_flows(args: argparse.Namespace) -> int:
     repo = Path(args.repo).expanduser().resolve()
     mutation_qa = False
     if builtin_flows.is_builtin_flow_name(args.flow):
-        # Граф встроенного flow зависит от политики мутаций; графу проекта она не нужна.
+        # Граф встроенного flow зависит от политики мутаций. Граф проекта с ней сверяет `batch create`.
         try:
             project = read_config_json(repo / ".harness/project.json")
             mutation_qa = isinstance(project, dict) and effective_policy(project) is not None
         except (OSError, ValueError) as exc:
-            fail(f"cannot read .harness/project.json: {exc}")
+            fail(f"invalid .harness/project.json: {exc}\nfix the file, then run `harness health`")
     try:
         selection = flows.select_flow(repo, args.flow, mutation_qa=mutation_qa)
     except flows.FlowConfigError as exc:
