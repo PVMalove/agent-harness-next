@@ -5,7 +5,7 @@ the batch record alone (``role``, ``state`` and ``decision`` of each dispatch in
 so listing every batch costs no extra file I/O on either ledger epoch.
 
 ``publish`` is a pseudo-role: a writer dispatch that follows an accepted ``qa`` in the active chain
-(or an accepted ``code-review`` when the batch has no ``qa`` gate). The batch record carries no
+(an accepted ``mutation-qa`` when the batch froze a mutation policy, or an accepted ``code-review`` when the batch has no ``qa`` gate). The batch record carries no
 dispatch ``purpose``, so the position in the chain is the only signal; in a batch with neither a
 ``review`` nor a ``qa`` gate a publish dispatch therefore counts as a writer attempt.
 """
@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
+    MUTATION_QA_ROLE,
     DispatchState,
     batch_writer_role,
 )
 from harness.orchestration.core.utils import JsonObject
+from harness.orchestration.mutation_phase import POLICY_FIELD
 from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.workflow.history import (
     _accepted_architect,
@@ -80,6 +82,8 @@ def _by_role(batch: JsonObject) -> dict[str, list[JsonObject]]:
     """Group the active chain by role, moving writer dispatches after the gate into publish."""
     writer = batch_writer_role(batch)
     gate = QA if QA in batch.get("required_gates", []) else CODE_REVIEW
+    if POLICY_FIELD in batch:
+        gate = MUTATION_QA_ROLE
     groups: dict[str, list[JsonObject]] = {}
     gate_passed = False
     for entry in active_dispatches(batch):
@@ -108,7 +112,8 @@ def batch_progress(batch: JsonObject) -> JsonObject:
     """Return ``{"segments": [{"role", "status", "attempts"}, ...]}`` in pipeline order.
 
     Order: ``architect``, the writer role, the optional roles present in the chain, other roles in
-    order of first appearance, ``code-review`` and ``qa`` when gated or present, ``publish`` last.
+    order of first appearance, ``code-review`` and ``qa`` when gated or present, ``mutation-qa``
+    when the batch froze its policy, ``publish`` last.
     """
     from harness.orchestration.workflow import flow_execution
 
@@ -125,7 +130,9 @@ def batch_progress(batch: JsonObject) -> JsonObject:
         tail.append(CODE_REVIEW)
     if QA in gates or QA in groups:
         tail.append(QA)
-    fixed = set(order) | {CODE_REVIEW, QA, PUBLISH}
+    if POLICY_FIELD in batch:
+        tail.append(MUTATION_QA_ROLE)
+    fixed = set(order) | {CODE_REVIEW, QA, MUTATION_QA_ROLE, PUBLISH}
     order += [role for role in groups if role not in fixed]
     order += tail + [PUBLISH]
     progress: JsonObject = {

@@ -258,9 +258,11 @@ fn admit(
             "only an external dispatch is launched by the runtime",
         ));
     }
-    if text(brief, "role") == Some("qa") || text(brief, "purpose") == Some("publish") {
+    if matches!(text(brief, "role"), Some("qa" | "mutation-qa"))
+        || text(brief, "purpose") == Some("publish")
+    {
         return Err(denied(
-            "a QA or publish dispatch never runs through the supervisor",
+            "a QA, mutation-qa or publish dispatch never runs through the supervisor",
         ));
     }
     let limits = limits(brief).ok_or_else(|| {
@@ -1045,6 +1047,37 @@ mod tests {
         }
         // A new watcher can take the execution over.
         assert!(supervisor.spawn_watched("panics".to_owned(), |_| {}));
+    }
+
+    #[test]
+    fn a_dispatch_the_coordinator_owns_never_becomes_a_worker() {
+        let request: Request = serde_json::from_value(json!({
+            "protocol_version": {"major": 1, "minor": 0},
+            "operation_id": "operation",
+            "operation": "execution.launch",
+            "request_deadline": 1,
+        }))
+        .unwrap();
+        let status = json!({"state": "dispatched"});
+        for (role, purpose) in [
+            ("qa", "work"),
+            ("mutation-qa", "work"),
+            ("developer", "publish"),
+        ] {
+            let brief = json!({"resolved_transport": "external", "role": role, "purpose": purpose});
+
+            let refused = admit(
+                brief.as_object().unwrap(),
+                status.as_object().unwrap(),
+                &request,
+                "dispatch-1",
+            );
+
+            let Err(error) = refused else {
+                panic!("{role}/{purpose} was admitted")
+            };
+            assert!(error.message.contains("never runs through"), "{error:?}");
+        }
     }
 
     #[test]

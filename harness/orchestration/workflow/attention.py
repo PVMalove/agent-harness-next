@@ -13,7 +13,12 @@ import hashlib
 import uuid
 from pathlib import Path
 
-from harness.orchestration import extensions, operational_guards, operational_hold
+from harness.orchestration import (
+    extensions,
+    mutation_phase,
+    operational_guards,
+    operational_hold,
+)
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
 from harness.orchestration.core.config import (
@@ -163,7 +168,12 @@ def _attention_findings(
                     recommended_human_action="establish why the role stopped from its structured evidence, then resolve this attention so a developer retry can be approved",
                 )
             )
-        if category in OPERATIONAL_REASON_CATEGORIES and isinstance(candidate, str):
+        if (
+            category in OPERATIONAL_REASON_CATEGORIES
+            and isinstance(candidate, str)
+            # The repeats of the mutation phase have a budget of their own (ADR 0054, section 5).
+            and not mutation_phase.is_retry_of_phase(routing)
+        ):
             repeated = sum(
                 1
                 for item in batch.get("coordinator_decisions", [])
@@ -171,6 +181,7 @@ def _attention_findings(
                 and item["routing"].get("reason_category")
                 in OPERATIONAL_REASON_CATEGORIES
                 and item["routing"].get("candidate_commit") == candidate
+                and not mutation_phase.is_retry_of_phase(item["routing"])
             )
             if repeated > policy["max_infrastructure_retries"]:
                 findings.append(

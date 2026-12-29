@@ -23,6 +23,7 @@ COVERING_STAGES: dict[str, frozenset[str]] = {
     "verification": frozenset({"code-review", "qa"}),
     "code-review": frozenset({"qa"}),
     "qa": frozenset({"qa"}),
+    "mutation-qa": frozenset({"mutation-qa"}),
     # Publish is an external effect: its evidence is the remote tip, checked at attestation.
     "publish": frozenset(),
 }
@@ -117,5 +118,5 @@ def require_closed(batch: JsonObject) -> None:
         )
         raise CoordinatorError(
             f"conditionally accepted stages are not independently verified: {stages}",
-            remedy="run and accept the later gate that covers each stage (code-review or qa), or rewind and rerun the stage",
+            remedy="run and accept the later gate that covers each stage (code-review, qa or mutation-qa), or rewind and rerun the stage",
         )

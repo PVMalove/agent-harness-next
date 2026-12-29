@@ -116,9 +116,14 @@ The frontmatter of the installed `.claude/agents/test-author.md` attaches
 
 - `Write` and `Edit` pass only after path normalization and only inside `test_paths`. A symlink
   that leads out of the test zone is refused.
-- `Bash` allows only one call of `.claude/hooks/run-test.sh <test-id>` (an equivalent call through
-  the trusted system `bash` is allowed). Shell metacharacters, `--probe`, extra arguments, and other
-  commands are refused.
+- An edit of an existing Python test file must not remove a test function, an assertion, or a
+  parameter case. The guard compares the result with the file on disk, so the author cannot delete a
+  test it has just written either; the developer does that. The Codex, Gemini and Antigravity
+  launchers refuse such a proposal with `test_weakened`, also without `--mutant-ref`. Set
+  `quality_metrics.mutation.hardening.diff_guard` to `false` to turn the comparison off.
+- `Bash` allows only one call of `.claude/hooks/run-test.sh <test-id>`, optionally with
+  `--mutant-ref <finding_ref>` (an equivalent call through the trusted system `bash` is allowed).
+  Shell metacharacters, `--probe`, other arguments, and other commands are refused.
 - A refusal is soft: the hook prints JSON with the reason, does not change the dispatch or the
   ledger, and exits with code 0. Other subagents do not get this protection and do not change their
   route.
@@ -201,6 +206,13 @@ The cycle is guidance for the developer, not a new role, state, or ledger record
    local retry of the author and a separate guard refusal do not create a dispatch or ledger state
    and do not bypass the recovery rules of `/implement`. Independent QA, its role, and the ledger do
    not change.
+
+A `mutation-finding` is closed in the separate `mutation-hardening` mode. That mode may strengthen an
+existing test and has its own statuses and its own rule for a Green test. Read
+`.harness/skills/tdd/references/test-author.md` → Close a mutation-finding before the handoff.
+In this mode the runner call is `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>`, and
+the launcher takes the same flag: `test_author.py run ... --mutant-ref <finding_ref>`. The runner
+supports mutants of Python files only and needs the mutation core of `backend-orchestration`.
 
 The optional `test_runner.build` and `test_runner.database` set up the build and a separate test
 database (see section 2). Test-author does not change artifacts: its `Write` and `Edit` stay in

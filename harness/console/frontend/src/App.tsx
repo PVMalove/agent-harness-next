@@ -20,6 +20,7 @@ import { Placeholder } from "./routes/Placeholder";
 import { RepoMap } from "./routes/RepoMap";
 import { Recovery } from "./routes/Recovery";
 import { Reports } from "./routes/Reports";
+import { ReviewBenchmark } from "./routes/ReviewBenchmark";
 import { TaskBoard } from "./routes/TaskBoard";
 import { UpdateHarness } from "./routes/UpdateHarness";
 import { ConsoleProvider, useConsole } from "./useConsole";
@@ -42,6 +43,7 @@ const ROUTES: Readonly<Record<string, ReactElement>> = {
   "repo-map": <RepoMap />,
   diagnostics: <Diagnostics />,
   fmea: <Fmea />,
+  "review-benchmark": <ReviewBenchmark />,
   harness: <Harness />,
   reports: <Reports />,
   recovery: <Recovery />,

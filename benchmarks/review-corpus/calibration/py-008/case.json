@@ -1,0 +1,33 @@
+{
+  "case_id": "py-008",
+  "language": "python",
+  "category": "duplicate-idempotency",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "one-contact-per-id",
+      "statement": "The result holds each contact id exactly once, even when the id repeats inside one batch."
+    },
+    {
+      "invariant_id": "newest-revision-wins",
+      "statement": "The contact with the highest revision is kept; an equal revision keeps the earlier one."
+    },
+    {
+      "invariant_id": "order-preserved",
+      "statement": "Contacts keep the order of their first appearance."
+    }
+  ],
+  "label": {
+    "invariant_id": "one-contact-per-id",
+    "file": "contacts.py",
+    "symbol": "merge",
+    "lines": [
+      22,
+      22
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "ids after the merge: \\['a', 'b', 'b'\\]",
+    "timeout_seconds": 30
+  }
+}

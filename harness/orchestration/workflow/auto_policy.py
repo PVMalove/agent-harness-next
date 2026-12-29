@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from harness.fmea.ids import FmeaId
+from harness.orchestration.mutation_phase import checks_are_settled
 from harness.orchestration.core import git_utils, utils
 from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.config import (
@@ -37,6 +38,7 @@ from harness.orchestration.core.report_evidence import (
     evidence_is_none,
 )
 from harness.orchestration.core.constants import (
+    RUNNER_OWNED_ROLES,
     BUGFIX_HOTFIX_TARGET_PREFIX,
     PLANNING_ROLES,
     RetryReason,
@@ -290,7 +292,7 @@ def accept_obstacles(
         obstacles.append("the report names blockers")
     for check in report.get("checks_run", []):
         result = check.get("result") if isinstance(check, dict) else None
-        if not check_counts_as_success(result):
+        if not check_counts_as_success(result) and not checks_are_settled(report):
             obstacles.append(f"{CHECK_OBSTACLE} ({result})")
             break
     if plan_rules.not_covered(report):
@@ -1695,7 +1697,7 @@ def resolve(
         dispatch,
         scope_warnings=scope,
         block_bypass=inputs.block_bypass,
-        candidate_moved=stage in {"code-review", "qa"}
+        candidate_moved=stage in {"code-review", *RUNNER_OWNED_ROLES}
         and dispatch.get("candidate_commit") != current,
         pressure_recorded=any(
             item.get("dispatch_id") == dispatch["dispatch_id"]

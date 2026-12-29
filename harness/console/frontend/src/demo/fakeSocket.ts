@@ -22,6 +22,9 @@ import ORCHESTRATION from "../../../../../tests/web/fixtures/orch-snapshot.json"
 import CONTAINER_ROUTE from "../../../../../tests/web/fixtures/container-route.json";
 import RECOVERY from "../../../../../tests/web/fixtures/recovery.json";
 import FMEA from "../../../../../tests/web/fixtures/fmea-snapshot.json";
+import BENCHMARK_RUNS from "../../../../../tests/web/fixtures/review-benchmark-runs.json";
+import BENCHMARK_COMPARE from "../../../../../tests/web/fixtures/review-benchmark-compare.json";
+import BENCHMARK_FINDINGS from "../../../../../tests/web/fixtures/review-benchmark-findings.json";
 import BATCH_COMMITS from "../../../../../tests/web/fixtures/batch-commits.json";
 import CONTEXT_MAP from "../../../../../tests/web/fixtures/context-map.json";
 import SKILL_PROFILES from "../../../../../tests/web/fixtures/skill-profiles.json";
@@ -74,6 +77,7 @@ const PAGED: Readonly<Record<string, unknown>> = {
   "recovery.view": RECOVERY,
   "fmea.snapshot": FMEA,
   "skill_profiles.snapshot": SKILL_PROFILES,
+  "review_benchmark.snapshot": BENCHMARK_RUNS,
   "task_board.specs": DEMO_SPECS,
   "task_board.snapshot": DEMO_BOARD,
 };
@@ -86,6 +90,8 @@ const UNCACHED: Readonly<Record<string, unknown>> = {
   "update_harness.diff": UPDATE_DIFF,
   "batch.commits": BATCH_COMMITS,
   "context_package.map": CONTEXT_MAP,
+  "review_benchmark.compare": BENCHMARK_COMPARE,
+  "review_benchmark.findings": BENCHMARK_FINDINGS,
 };
 
 const VERSION_ID = "20261116T101500Z-0123456789ab";

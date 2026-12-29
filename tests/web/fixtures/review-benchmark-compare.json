@@ -1,0 +1,184 @@
+{
+  "baseline": "20261227T101500Z-0a1b2c3d",
+  "categories": {
+    "boundary-condition": {
+      "fp_rate": {
+        "baseline": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "delta": 0.0,
+        "variant": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      },
+      "precision": {
+        "baseline": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0
+        },
+        "delta": 0.0,
+        "variant": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0
+        }
+      },
+      "recall": {
+        "baseline": {
+          "max": 1.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "delta": 1.0,
+        "variant": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0
+        }
+      }
+    },
+    "state-invariant": {
+      "fp_rate": {
+        "baseline": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "delta": 0.0,
+        "variant": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      },
+      "precision": {
+        "baseline": {
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "delta": null,
+        "variant": {
+          "max": null,
+          "median": null,
+          "min": null
+        }
+      },
+      "recall": {
+        "baseline": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "delta": 0.0,
+        "variant": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      }
+    }
+  },
+  "macro_average": {
+    "fp_rate": {
+      "baseline": {
+        "categories": 2,
+        "value": 0.0
+      },
+      "delta": 0.0,
+      "variant": {
+        "categories": 2,
+        "value": 0.0
+      }
+    },
+    "precision": {
+      "baseline": {
+        "categories": 1,
+        "value": 1.0
+      },
+      "delta": 0.0,
+      "variant": {
+        "categories": 1,
+        "value": 1.0
+      }
+    },
+    "recall": {
+      "baseline": {
+        "categories": 2,
+        "value": 0.0
+      },
+      "delta": 0.5,
+      "variant": {
+        "categories": 2,
+        "value": 0.5
+      }
+    }
+  },
+  "metrics": {
+    "fp_rate": {
+      "baseline": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "delta": 0.0,
+      "variant": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      }
+    },
+    "precision": {
+      "baseline": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "delta": 0.0,
+      "variant": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      }
+    },
+    "recall": {
+      "baseline": {
+        "max": 0.5,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "delta": 0.5,
+      "variant": {
+        "max": 0.5,
+        "median": 0.5,
+        "min": 0.5
+      }
+    }
+  },
+  "provisional": true,
+  "reasons": [],
+  "state": "comparable",
+  "usage": {
+    "cost_usd": {
+      "baseline": 3.0,
+      "delta": 0.0,
+      "variant": 3.0
+    },
+    "duration_ms": {
+      "baseline": 18000,
+      "delta": 0,
+      "variant": 18000
+    },
+    "tokens": {
+      "baseline": 14400,
+      "delta": 0,
+      "variant": 14400
+    }
+  },
+  "variant": "20261228T090000Z-4e5f6a7b"
+}

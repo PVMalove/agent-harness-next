@@ -115,7 +115,7 @@ const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.
 async function menuKeepsOrchestration(page: Page, width: number) {
   if (width < 600) await page.locator("#menu-toggle").click();
   const nav = page.getByRole("navigation", { name: "Разделы консоли" });
-  await expect(nav.getByRole("link")).toHaveCount(13);
+  await expect(nav.getByRole("link")).toHaveCount(14);
   await expect(nav.locator('a[href*="recovery"], a[href*="container-route"]')).toHaveCount(0);
   await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute("href", "#/orchestration");
 }

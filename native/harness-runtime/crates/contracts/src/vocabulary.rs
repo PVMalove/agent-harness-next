@@ -117,3 +117,43 @@ vocabulary! {
         CiNotCollected => "ci_not_collected",
     }
 }
+
+vocabulary! {
+    /// Outcome of one mutant in a `mutation-report.v1` (ADR 0054, section 3).
+    MutationOutcome {
+        Killed => "killed",
+        Survived => "survived",
+        NoCoverage => "no_coverage",
+        Timeout => "timeout",
+        Error => "error",
+        Equivalent => "equivalent",
+    }
+}
+
+vocabulary! {
+    /// Why a `mutation-qa` run has no score to compare with the threshold (ADR 0054).
+    MutationReason {
+        #[serde(rename = "preparation-failed")]
+        PreparationFailed => "preparation-failed",
+        #[serde(rename = "tool-failure")]
+        ToolFailure => "tool-failure",
+        #[serde(rename = "baseline-flaky")]
+        BaselineFlaky => "baseline-flaky",
+        #[serde(rename = "partial")]
+        Partial => "partial",
+        #[serde(rename = "no-decided-mutants")]
+        NoDecidedMutants => "no-decided-mutants",
+        #[serde(rename = "no-mutants-in-scope")]
+        NoMutantsInScope => "no-mutants-in-scope",
+    }
+}
+
+vocabulary! {
+    /// How a `mutation-finding` is closed (ADR 0054, section 6).
+    MutationHardeningMode {
+        #[serde(rename = "strengthen-existing")]
+        StrengthenExisting => "strengthen-existing",
+        #[serde(rename = "add-missing")]
+        AddMissing => "add-missing",
+    }
+}

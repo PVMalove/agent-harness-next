@@ -315,8 +315,9 @@ def build_worker_prompt(
 
 def validate_external_brief(brief: Brief, repo: Path) -> Path:
     """Validate common external-worker brief invariants and return the staging path."""
-    if brief.get("role") == "qa":
-        raise ValueError("role qa requires the coordinator QA runner")
+    role = brief.get("role")
+    if role in ("qa", "mutation-qa"):
+        raise ValueError(f"role {role} requires the coordinator QA runner")
     if brief.get("purpose") == "publish":
         raise ValueError("purpose publish requires the coordinator publish boundary")
     if brief.get("resolved_transport") != "external":

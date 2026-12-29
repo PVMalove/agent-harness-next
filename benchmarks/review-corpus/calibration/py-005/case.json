@@ -1,0 +1,33 @@
+{
+  "case_id": "py-005",
+  "language": "python",
+  "category": "empty-invalid-data",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "no-ratings-no-average",
+      "statement": "Without a valid rating average_rating returns None, never a number."
+    },
+    {
+      "invariant_id": "out-of-range-ignored",
+      "statement": "Ratings outside 1 to 5 do not change the average."
+    },
+    {
+      "invariant_id": "average-one-decimal",
+      "statement": "The average has one decimal place."
+    }
+  ],
+  "label": {
+    "invariant_id": "no-ratings-no-average",
+    "file": "ratings.py",
+    "symbol": "average_rating",
+    "lines": [
+      16,
+      16
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "average_rating\\(\\[\\]\\) is 0\\.0",
+    "timeout_seconds": 30
+  }
+}

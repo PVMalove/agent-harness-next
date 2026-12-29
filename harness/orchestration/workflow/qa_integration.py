@@ -10,6 +10,7 @@ import argparse
 from pathlib import Path
 
 from harness.orchestration import operation_access, qa_lane
+from harness.orchestration.core.constants import MUTATION_QA_ROLE
 from harness.orchestration.core.utils import JsonObject
 
 
@@ -68,7 +69,7 @@ def run_qa(args: argparse.Namespace) -> JsonObject:
         root = _state_root(args, repo)
         dispatch = _load_dispatch(root, args.dispatch)
         policy = pinned(dispatch)
-        if policy and policy["enabled"]:
+        if policy and policy["enabled"] and dispatch["role"] != MUTATION_QA_ROLE:
             record_operation_failure(repo, root, dispatch, "qa", exc.evidence)
         raise
     if result.get("state") != "reported":
@@ -117,7 +118,13 @@ def run_qa(args: argparse.Namespace) -> JsonObject:
     from harness.orchestration.workflow.completion import _run_policy_chain, _completion
 
     policy = pinned(dispatch)
-    if policy and policy["enabled"] and report.get("outcome") == "blocked":
+    if (
+        policy
+        and policy["enabled"]
+        and report.get("outcome") == "blocked"
+        # The mutation phase repeats only by a decision, within its own budget (ADR 0054).
+        and dispatch["role"] != MUTATION_QA_ROLE
+    ):
         chain = _run_policy_chain(repo, getattr(args, "state_dir", None), args.dispatch)
         result["next_dispatch_id"] = chain["next_dispatch_id"]
         if chain["failed_step"] is not None:

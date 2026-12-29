@@ -2425,6 +2425,13 @@ EN.update(
     }
 )
 
+# «Review benchmark»: the job that stores a human decision.
+EN.update(
+    {
+        "Записать решение по находке Review benchmark": "Store a decision on a Review benchmark finding",
+    }
+)
+
 # Web Task Board status change (drag and drop, the status select and its confirmation).
 EN.update(
     {

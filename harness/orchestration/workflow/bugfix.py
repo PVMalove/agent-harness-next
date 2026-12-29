@@ -14,6 +14,7 @@ from pathlib import Path
 
 from harness.fmea.ids import FmeaId
 from harness.orchestration.core.constants import (
+    MUTATION_QA_ROLE,
     BATCH_KINDS,
     BUGFIX_QA_SCOPES,
     BUGFIX_STORE_FEATURE,
@@ -123,6 +124,8 @@ def bugfix_fields(bugfix: JsonObject) -> JsonObject:
 _STAGE_OF_DISPATCH: dict[tuple[str, str], str] = {
     ("code-review", "work"): BugfixStage.CODE_REVIEW.value,
     ("qa", "work"): BugfixStage.QA.value,
+    # The mutation phase has no stage of its own: it holds the publish of its candidate back.
+    (MUTATION_QA_ROLE, "work"): BugfixStage.PUBLISH.value,
 }
 _NEXT_STEP: dict[str, str] = {
     BugfixStage.CODE_REVIEW.value: "dispatch the code-review of the candidate",

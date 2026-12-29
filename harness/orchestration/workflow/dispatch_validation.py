@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
-from harness.orchestration import runtime_access, verification_plan
+from harness.orchestration import mutation_phase, runtime_access, verification_plan
 from harness.orchestration.contract import (
     ContractError,
     accepted_verification_commands,
@@ -29,6 +29,7 @@ from harness.orchestration.core.constants import (
     DISPATCH_PURPOSES,
     PR_PREPARATION_ROLE,
     REVIEW_ROLES,
+    RUNNER_OWNED_ROLES,
     batch_writer_role,
 )
 from harness.orchestration.core.git_utils import _candidate_commit, _git_is_ancestor
@@ -77,6 +78,9 @@ class _HistoryHelpers(Protocol):
     def _accepted_qa_for_candidate(
         self, root: Path, batch: JsonObject, candidate: str
     ) -> object: ...
+    def require_mutation_qa(
+        self, root: Path, batch: JsonObject, candidate: str
+    ) -> None: ...
     def _latest_registered_verification_candidate(
         self, repo: Path, batch: JsonObject
     ) -> str | None: ...
@@ -162,6 +166,13 @@ def _validate_shape_and_sections(
         raise CoordinatorError(
             "dispatch verification_plan is malformed: " + "; ".join(problems),
             remedy="the dispatch record's verification_plan is malformed -- "
+            + INTERNAL_INVARIANT_REMEDY,
+        )
+    mutation_problem = mutation_phase.brief_problem(dispatch, batch)
+    if mutation_problem is not None:
+        raise CoordinatorError(
+            f"dispatch mutation policy is malformed: {mutation_problem}",
+            remedy="the dispatch record's mutation policy is malformed -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
     pinned_hook_policy = dispatch.get("hook_policy_sha256")
@@ -510,9 +521,12 @@ def _validate_candidate_and_risk_binding(
 ) -> None:
     """Stage 5: validate pinned candidate commit, publish QA gate, risk assessment, and review scope."""
     candidate = dispatch.get("candidate_commit")
-    if dispatch["role"] in {"verification", *REVIEW_ROLES, PR_PREPARATION_ROLE, "qa"} and not isinstance(
-        candidate, str
-    ):
+    if dispatch["role"] in {
+        "verification",
+        *REVIEW_ROLES,
+        PR_PREPARATION_ROLE,
+        *RUNNER_OWNED_ROLES,
+    } and not isinstance(candidate, str):
         raise CoordinatorError(
             "review and QA dispatches must pin a candidate commit",
             remedy="pass --candidate-commit for a review or QA dispatch",
@@ -526,6 +540,7 @@ def _validate_candidate_and_risk_binding(
                 remedy="only a pinned developer brief may be published",
             )
         history_mod._accepted_qa_for_candidate(root, batch, candidate)
+        history_mod.require_mutation_qa(root, batch, candidate)
     if dispatch["role"] == "verification":
         if candidate != history_mod._latest_registered_verification_candidate(
             repo, batch

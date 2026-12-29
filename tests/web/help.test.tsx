@@ -43,7 +43,7 @@ describe("the Help route", () => {
   test("asks for the guide in the UI language; the seven tabs carry counts computed from the data", () => {
     const { request } = renderPage();
     expect(request).toEqual({ id: request.id, type: "help.snapshot", language: "ru" });
-    expect(tabs()).toEqual(["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"]);
+    expect(tabs()).toEqual(["1Начало", "2Разделы14", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"]);
     // v4 R13: no KPI strip; the tabs bar names the snapshot and the UI language on its right.
     expect(document.querySelector("#help-kpis")).toBeNull();
     expect(document.querySelector(".ds-tabs-meta")?.textContent).toBe("help.snapshot · RU");
@@ -61,7 +61,7 @@ describe("the Help route", () => {
   test("Sections lists every menu section, Keys the web shortcuts as keycaps with the TUI keys table", () => {
     renderPage();
     act(() => fireEvent.click(screen.getByRole("tab", { name: /Разделы/ })));
-    expect(document.querySelectorAll(".ds-grid-3 a")).toHaveLength(13);
+    expect(document.querySelectorAll(".ds-grid-3 a")).toHaveLength(14);
     act(() => fireEvent.click(screen.getByRole("tab", { name: /Клавиши/ })));
     expect([...document.querySelectorAll(".ds-key-grid kbd")].map((item) => item.textContent)).toEqual(["g", "d", "o", "?"]);
     expect(document.querySelector("#help-section-2 table")).not.toBeNull();

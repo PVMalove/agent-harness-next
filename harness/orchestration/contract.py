@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import shlex
 from collections.abc import Iterable, Mapping, Iterator
@@ -29,6 +30,7 @@ from .core.constants import (
     DEFAULT_CONTINUATION_POLICY,
     DEFAULT_EXECUTION_POLICY,
     DEFAULT_PREFLIGHT_POLICY,
+    MUTATION_QA_ROLE,
     DEFAULT_RETRY_POLICY,
     EXPECTED_FILES_SOURCE,
     MAX_LEASE_TTL_SECONDS,
@@ -36,7 +38,7 @@ from .core.constants import (
     REVIEW_AXIS_ROLES,
     REVIEW_ROLES,
     SENSITIVE_KEY,
-    VERIFICATION_STAGE_KINDS,
+    VERIFICATION_POLICY_STAGE_KINDS,
 )
 from . import verification_plan
 from .core.scope import effective_allowed_paths
@@ -122,6 +124,7 @@ CONFIG_ALLOWED_FIELDS = frozenset(CONFIG_REQUIRED_FIELDS) | {
     "lease_ttl_seconds",
     "extensions",
     "access_policy",
+    "operations",
     "infrastructure_retry_policy",
     "auto_retry_min_severity",
     "autopilot_policy",
@@ -668,6 +671,17 @@ def expected_diff_plan(plan: object) -> bool:
     return isinstance(source, dict) and source.get("kind") == EXPECTED_FILES_SOURCE
 
 
+def mutation_plan_commands(plan: object) -> list[str] | None:
+    """The one ``verification_commands`` entry of a mutation-qa brief: the runner operation its
+    plan names, such as ``mutation-qa python-ast``; ``None`` for any other plan."""
+    if not isinstance(plan, dict) or plan.get("role") != MUTATION_QA_ROLE:
+        return None
+    stages = plan.get("stages")
+    if not isinstance(stages, list):
+        return None
+    return [shlex.join(stage["argv"]) for stage in stages]
+
+
 def ticket_diff_plan_commands(plan: object) -> list[str] | None:
     """The ``verification_commands`` a ticket-diff or ticket-impact plan derives, or ``None`` for
     any other plan.
@@ -749,7 +763,7 @@ def verification_plan_policy_problems(value: object) -> list[str]:
         else:
             seen.add(stage_id)
         if problem := enum_problem(
-            f"{where}.kind", stage.get("kind"), VERIFICATION_STAGE_KINDS
+            f"{where}.kind", stage.get("kind"), VERIFICATION_POLICY_STAGE_KINDS
         ):
             problems.append(problem)
         argv = stage.get("argv")
@@ -932,6 +946,9 @@ def resolve_assignment(
             remedy=f"add a non-empty required_capabilities list to the {role_name!r} role manifest",
         )
     plan = assignments.get(role_name)
+    if plan is None and role_name == MUTATION_QA_ROLE:
+        # No model runs the phase, so a project needs no separate assignment for it.
+        plan = assignments.get("qa")
     if not isinstance(plan, dict):
         raise ContractError(
             f"role {role_name!r} has no assignment plan",
@@ -1251,6 +1268,9 @@ def role_verification_commands(
     fallback = source.get("verification_commands")
     if purpose != "work":
         return fallback
+    if role == MUTATION_QA_ROLE:
+        # The command names an operation of the runner; only the plan of a brief derives it.
+        return []
     if role in NO_GATE_WORK_ROLES:
         return []
     if role in {"developer", "rebaser"}:
@@ -1311,6 +1331,10 @@ def accepted_verification_commands(
     (``ticket_diff_plan_commands``), в том числе brief первого developer с планом по ожидаемому
     diff (#1292).
     """
+    if role == MUTATION_QA_ROLE and purpose == "work":
+        # Never the full QA gate: the phase runs exactly the stage of its own plan.
+        planned = mutation_plan_commands(brief.get("verification_plan") if brief else None)
+        return [] if planned is None else [planned]
     accepted = [role_verification_commands(source, role, purpose)]
     if purpose != "work" or role not in FOCUSED_GATE_WORK_ROLES | NO_GATE_WORK_ROLES:
         gate = qa_gate_commands(source)
@@ -2227,6 +2251,96 @@ def access_policy_problems(value: object, roles: set[str]) -> list[str]:
     return errors
 
 
+MUTATION_QA_FIELDS = (
+    "worker_image",
+    "resources",
+    "offline",
+    "caches",
+    "lease_seconds",
+    "max_infrastructure_retries",
+)
+MUTATION_QA_RESOURCES = ("cpus", "memory_mb")
+MUTATION_QA_CACHE_FIELDS = ("path", "access", "variable")
+
+
+def _unknown_fields(value: JsonObject, known: Iterable[str], label: str) -> list[str]:
+    extra = sorted(set(value) - set(known))
+    return [f"{label} has unknown field(s): {', '.join(extra)}"] if extra else []
+
+
+def _mutation_cache_problems(caches: object, label: str) -> list[str]:
+    """A mutation cache is a ``cache`` requirement of ``access_policy`` without its ``resource``."""
+    if not isinstance(caches, list) or not all(isinstance(item, dict) for item in caches):
+        return [f"{label} must be a list of objects with path, access and variable"]
+    problems = [
+        problem
+        for index, item in enumerate(caches)
+        for problem in _unknown_fields(
+            item, MUTATION_QA_CACHE_FIELDS, f"{label}[{index}]"
+        )
+    ]
+    if problems:
+        return problems
+    filesystem = [{**item, "resource": "cache"} for item in caches]
+    return [
+        problem.replace("access_policy.defaults.filesystem", label)
+        for problem in access_policy_problems(
+            {"defaults": {"filesystem": filesystem}}, set()
+        )
+    ]
+
+
+def operations_problems(value: object) -> list[str]:
+    """Problems of the optional ``operations`` object: the container and the limits of the
+    ``mutation-qa`` phase (ADR 0054, section 5). Its mutation policy lives in ``project.json``."""
+    label = "orchestration operations"
+    if not isinstance(value, dict):
+        return [f"{label} must be an object"]
+    problems = _unknown_fields(value, ("mutation_qa",), label)
+    if "mutation_qa" not in value:
+        return problems
+    label = f"{label}.mutation_qa"
+    operation = value["mutation_qa"]
+    if not isinstance(operation, dict):
+        return [*problems, f"{label} must be an object"]
+    problems += _unknown_fields(operation, MUTATION_QA_FIELDS, label)
+    if "worker_image" in operation:
+        image = operation["worker_image"]
+        if not isinstance(image, str) or CONTAINER_IMAGE_REF.fullmatch(image) is None:
+            problems.append(
+                f"{label}.worker_image must be an image reference without spaces or a leading '-'"
+            )
+    if "resources" in operation:
+        resources = operation["resources"]
+        if not isinstance(resources, dict):
+            problems.append(f"{label}.resources must be an object")
+        else:
+            problems += _unknown_fields(
+                resources, MUTATION_QA_RESOURCES, f"{label}.resources"
+            )
+            cpus = resources.get("cpus", 1)
+            if not (
+                _is_int(cpus) or isinstance(cpus, float) and math.isfinite(cpus)
+            ) or not cpus > 0:
+                problems.append(f"{label}.resources.cpus must be a finite number > 0")
+            if not _positive_int(resources.get("memory_mb", 1)):
+                problems.append(
+                    f"{label}.resources.memory_mb must be a positive integer"
+                )
+    if operation.get("offline", True) is not True:
+        problems.append(f"{label}.offline must be true: the phase never gets a network")
+    if "caches" in operation:
+        problems += _mutation_cache_problems(operation["caches"], f"{label}.caches")
+    if not _positive_int(operation.get("lease_seconds", 1)):
+        problems.append(f"{label}.lease_seconds must be a positive integer")
+    retries = operation.get("max_infrastructure_retries", 0)
+    if not _is_int(retries) or retries < 0:
+        problems.append(
+            f"{label}.max_infrastructure_retries must be a non-negative integer"
+        )
+    return problems
+
+
 def health_problems(
     config_path: Path,
     roles_root: Path,
@@ -2407,6 +2521,8 @@ def configuration_problems(
             )
     if "access_policy" in config:
         problems.extend(access_policy_problems(config["access_policy"], set(roles)))
+    if "operations" in config:
+        problems.extend(operations_problems(config["operations"]))
     selected_extensions = config.get("extensions")
     if (
         isinstance(selected_extensions, dict)

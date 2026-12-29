@@ -15,7 +15,12 @@ from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
-from harness.orchestration import extensions, operational_hold, qa_lane
+from harness.orchestration import (
+    extensions,
+    mutation_phase,
+    operational_hold,
+    qa_lane,
+)
 from harness.orchestration.contract import low_risk_eligible
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view, utils
@@ -32,6 +37,8 @@ from harness.orchestration.core.report_evidence import (
     evidence_is_none,
 )
 from harness.orchestration.core.constants import (
+    MUTATION_QA_ROLE,
+    RUNNER_OWNED_ROLES,
     PLANNING_ROLES,
     BATCH_WRITER_ROLES,
     batch_writer_role,
@@ -231,7 +238,9 @@ def _auto_accept_policy(
                 return None
     for check in report.get("checks_run", []):
         result = check.get("result") if isinstance(check, dict) else None
-        if not check_counts_as_success(result):
+        if not check_counts_as_success(result) and not mutation_phase.checks_are_settled(
+            report
+        ):
             return None
     review = report.get("review")
     if review is not None:
@@ -567,7 +576,7 @@ class UnprovenFailureError(failure_domains.FailureRefusal):
 
 
 # A read-only stage (and the publish boundary) never sends a developer back on its own say.
-UNPROVEN_REFUSAL_STAGES = frozenset({*BLOCK_BYPASS_STAGES, "publish"})
+UNPROVEN_REFUSAL_STAGES = frozenset({*BLOCK_BYPASS_STAGES, MUTATION_QA_ROLE, "publish"})
 
 
 def _spends_developer_retry(routing: object) -> bool:
@@ -673,6 +682,61 @@ def _qa_runtime_failure(report: JsonObject) -> Failure | None:
     ):
         return failure
     return None
+
+
+# The failure domain of each reason a blocked mutation-qa report names. None of them judges the
+# code, so none sends a developer back.
+_MUTATION_DOMAINS = {
+    mutation_phase.REASON_PREPARATION: FailureDomain.ENVIRONMENT_PREPARATION,
+    mutation_phase.REASON_TOOL: FailureDomain.TOOLING,
+    mutation_phase.REASON_BASELINE: FailureDomain.INFRASTRUCTURE,
+    mutation_phase.REASON_PARTIAL: FailureDomain.TIMEOUT,
+    mutation_phase.REASON_UNDECIDED: FailureDomain.TOOLING,
+}
+
+
+def _mutation_failure(report: JsonObject) -> Failure | None:
+    """The structured failure of a blocked mutation-qa report; ``None`` for any other report."""
+    section = report.get("mutation")
+    reason = section.get("reason") if isinstance(section, dict) else None
+    domain = _MUTATION_DOMAINS.get(str(reason))
+    if domain is None or report.get("outcome") != "blocked":
+        return None
+    return failure_domains.structured(domain, f"mutation.reason={reason}")
+
+
+def _require_mutation_budget(
+    batch: JsonObject, dispatch: JsonObject, routing: JsonObject
+) -> None:
+    """Refuse a repeat of the mutation phase beyond its own budget on one candidate.
+
+    The limit is the one the dispatch pinned, ``operations.mutation_qa.max_infrastructure_retries``;
+    it is apart from the infrastructure retries of qa and from the developer retries.
+    """
+    if (
+        dispatch.get("role") != MUTATION_QA_ROLE
+        or routing.get("next_action") != MUTATION_QA_ROLE
+    ):
+        return
+    from harness.orchestration.pinned_configuration import read_snapshot
+
+    limit = mutation_phase.operation_limits(
+        read_snapshot(dispatch)["config"]
+    ).max_infrastructure_retries
+    used = sum(
+        1
+        for decision in batch.get("coordinator_decisions", [])
+        if mutation_phase.is_retry_of_phase(decision.get("routing"))
+        and decision["routing"].get("next_action") == MUTATION_QA_ROLE
+        and decision["routing"].get("candidate_commit") == routing.get("candidate_commit")
+    )
+    if used >= limit:
+        raise CoordinatorError(
+            f"the {MUTATION_QA_ROLE} retry budget is exhausted for this candidate: {used} of "
+            f"{limit} repeats ran",
+            remedy="fix the cause the report names, then block or abandon this batch, or pass "
+            f"--retry-role {batch_writer_role(batch)} when the code or the tests are at fault",
+        )
 
 
 def _retry_evidence(
@@ -864,7 +928,7 @@ def _retry_routing(
             f"{BLOCK_BYPASS_REASON_CATEGORY} re-runs only a read-only {', '.join(BLOCK_BYPASS_STAGES)} report, not a {stage} report",
             remedy=f"retry a {stage} that worked around a hook or tool block with a developer reason category ({', '.join(DEVELOPER_REASON_CATEGORIES)}), or block the batch",
         )
-    candidate_bound = stage in {"code-review", "qa", "publish"}
+    candidate_bound = stage in {"code-review", *RUNNER_OWNED_ROLES, "publish"}
     unchanged = (
         dispatch_candidate is not None and dispatch_candidate == current_candidate
     )
@@ -911,6 +975,16 @@ def _retry_routing(
             "candidate code was not judged"
         )
         failure = runtime
+    elif (
+        explicit_category in {None, QA_INFRASTRUCTURE_CATEGORY}
+        and (unjudged := _mutation_failure(report)) is not None
+    ):
+        category = QA_INFRASTRUCTURE_CATEGORY
+        basis = (
+            f"the mutation run gave no verdict ({unjudged.matched}), so neither the code nor its "
+            "tests were judged"
+        )
+        failure = unjudged
     elif (
         stage == "qa"
         and explicit_category is None
@@ -1207,6 +1281,9 @@ def _record_condition(
                 remedy="push the accepted candidate to origin, or retry the publish dispatch",
             )
         closed_by = "remote-branch-tip"
+    elif stage == MUTATION_QA_ROLE and mutation_phase.is_advisory(batch):
+        # An advisory phase never holds the publish, so nothing later has to cover it.
+        closed_by = "mutation-mode:advisory"
     decision.setdefault(
         "routing",
         {
@@ -2236,7 +2313,12 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                             ev_record["title"] = pr_payload["title"]
                             ev_record["ticket"] = pr_payload["ticket"]
                             bound_candidate = head
-                        elif role_name in {"code-review", "qa", "verification", *three_axis_review.REVIEW_AXIS_ROLES}:
+                        elif role_name in {
+                            "code-review",
+                            *RUNNER_OWNED_ROLES,
+                            "verification",
+                            *three_axis_review.REVIEW_AXIS_ROLES,
+                        }:
                             head = flow_execution.require_clean_delivery_state(repo, batch)
                             if isinstance(bound_candidate, str) and bound_candidate != head:
                                 raise CoordinatorError(
@@ -2392,8 +2474,8 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 batch["next_action"] = "risk-assessment"
             elif report["role"] == "code-review":
                 batch["next_action"] = "qa"
-            elif report["role"] == "qa":
-                batch["next_action"] = "publish"
+            elif report["role"] in RUNNER_OWNED_ROLES:
+                batch["next_action"] = _action_after(batch, report["role"])
         if args.decision == "retry":
             # A retry that cannot be trusted to loop safely halts automatic dispatch creation for a human.
             _apply_attention(
@@ -2823,8 +2905,17 @@ def _decide_retry_route(
         routing["next_role"] = owner
     if stage == "developer":
         routing["previous_role"] = dispatch["role"]
+    _require_mutation_budget(batch, dispatch, routing)
     _require_route(routing["route"])
     return routing
+
+
+def _action_after(batch: JsonObject, stage: str) -> str:
+    """The action after an accepted ``qa`` or ``mutation-qa``: the mutation phase stands between qa
+    and publish only when the batch froze its policy (ADR 0054, section 1)."""
+    if stage == "qa" and mutation_phase.POLICY_FIELD in batch:
+        return MUTATION_QA_ROLE
+    return "publish"
 
 
 def _accept_rebase_routing(
@@ -2834,13 +2925,13 @@ def _accept_rebase_routing(
     dispatch: JsonObject,
     report: JsonObject,
 ) -> JsonObject | None:
-    """The ``rebase`` routing record an accept of a code-review or QA report takes when
+    """The ``rebase`` routing record an accept of a code-review, QA or mutation report takes when
     ``origin/<integration_ref>`` moved past the reviewed candidate (issue #1010), else ``None``."""
     stage = _reporting_stage(dispatch, report)
     candidate = dispatch.get("candidate_commit")
-    if stage not in {"code-review", "qa"} or not isinstance(candidate, str):
+    if stage not in {"code-review", *RUNNER_OWNED_ROLES} or not isinstance(candidate, str):
         return None
-    instead = "QA" if stage == "code-review" else "publish"
+    instead = "QA" if stage == "code-review" else _action_after(batch, stage)
     return rebaser.routing(
         repo,
         config,
@@ -2871,7 +2962,7 @@ def _rebase_routing(
     and forces no developer has nothing to fix: it becomes ``rebase`` (issue #1010), and the
     rebaser carries the candidate onto the tip without spending a developer retry."""
     if (
-        stage in {"code-review", "qa", "publish"}
+        stage in {"code-review", *RUNNER_OWNED_ROLES, "publish"}
         and not developer_forced
         and not routing.get("retry_item_ids")
         and routing.get("reason_category") == RetryReason.CANDIDATE_CHANGE

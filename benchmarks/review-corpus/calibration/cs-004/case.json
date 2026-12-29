@@ -1,0 +1,33 @@
+{
+  "case_id": "cs-004",
+  "language": "csharp",
+  "category": "duplicate-idempotency",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "one-order-per-request-key",
+      "statement": "Requests with the same key create one order, whatever has happened to that order since."
+    },
+    {
+      "invariant_id": "new-key-new-order",
+      "statement": "A request with a new key always creates a new order."
+    },
+    {
+      "invariant_id": "complete-known-order",
+      "statement": "Complete raises InvalidOperationException for an unknown order number."
+    }
+  ],
+  "label": {
+    "invariant_id": "one-order-per-request-key",
+    "file": "OrderService.cs",
+    "symbol": "OrderService.Submit",
+    "lines": [
+      35,
+      35
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "2 orders for one request key",
+    "timeout_seconds": 30
+  }
+}

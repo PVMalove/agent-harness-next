@@ -545,6 +545,32 @@ BOARD_STATUS = CatalogEntry(
 )
 BOARD_COMMANDS: tuple[CatalogEntry, ...] = (BOARD_STATUS,)
 
+# The human decision on one Review benchmark finding (ADR 0055): it replaces `adjudications.json` of
+# the run and scores its report again, so another decision undoes it and no confirmation is asked.
+# Only the «Review benchmark» section starts it; no menu lists it. Each value is one argument with
+# its flag, so a rationale that starts with `-` stays a text.
+REVIEW_BENCHMARK_ADJUDICATE = CatalogEntry(
+    "review-benchmark-adjudicate",
+    "Записать решение по находке Review benchmark",
+    (
+        "python",
+        "-B",
+        str(
+            BIN_HARNESS_PATH.parents[1]
+            / "console" / "backend" / "infrastructure" / "review_benchmark_command.py"
+        ),
+        "--repo",
+        "{repo}",
+        *(
+            f"--{name}={{{name}}}"
+            for name in ("run", "finding", "verdict", "by", "rationale", "expected")
+        ),
+    ),
+    Reversibility.REVERSIBLE,
+    "harness/console/backend/infrastructure/review_benchmark_command.py:main",
+)
+REVIEW_BENCHMARK_COMMANDS: tuple[CatalogEntry, ...] = (REVIEW_BENCHMARK_ADJUDICATE,)
+
 # The Repo Map screen's build of the map for the HEAD it showed, run as a console server job whose
 # stdout is the map; it is not listed in the Harness menu.
 # The CLI of the harness package the server runs, so the build never depends on a copy installed

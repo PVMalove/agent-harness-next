@@ -96,7 +96,9 @@ timezone, and random source and waits on observable events instead of elapsed ti
 is the same on every run and in any order.
 
 Add flaky-test policies, seed policies, property-based testing, or mutation-testing
-infrastructure only when the project already requires them.
+infrastructure only when the project already requires them. When the task closes a
+`mutation-finding`, follow the `mutation-hardening` mode in
+[references/test-author.md](references/test-author.md), whether or not the subagent is enabled.
 
 ## Database and integration isolation
 
@@ -125,7 +127,8 @@ not the goal of this skill.
 
 Open [examples.md](examples.md) when a test needs a worked pattern: parameterized literals, a
 multi-step behavior with several assertions, a reference fixture, an independent oracle, a
-boundary with a query stub, a command effect, and a fixed clock, or a deterministic random source.
+boundary with a query stub, a command effect, a fixed clock, a deterministic random source, or
+an existing test strengthened against a surviving mutant.
 
 ## Review checklist
 
@@ -145,6 +148,7 @@ Before handing off a slice, confirm each item:
 - Database behavior runs on the production engine in an isolated environment; pure domain tests run
   without a database.
 - The test was red for the intended reason, Green came from a minimal change with the expectation
-  intact, and Refactor followed Green.
+  intact, and Refactor followed Green. In the `mutation-hardening` mode the evidence that the mode
+  requires replaces this item.
 - Each case protects contract behavior rather than a coverage number, and test tooling follows the
   project's existing policy.

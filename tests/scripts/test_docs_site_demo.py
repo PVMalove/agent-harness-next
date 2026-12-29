@@ -42,7 +42,7 @@ URL = re.compile(r"https?://([^/\s\"'`)<>\\]+)[^\s\"'`)<>\\]*")
 
 
 def _routes() -> list[str]:
-    """The 13 menu routes of the console (Home is the empty route)."""
+    """The 14 menu routes of the console (Home is the empty route)."""
     source = NAVIGATION.read_text(encoding="utf-8")
     routes = re.findall(r'\{ route: "([^"]*)", section:', source)
     return [route or "home" for route in routes]
@@ -72,7 +72,7 @@ def test_demo_embeds_the_v4_console_in_each_language() -> None:
 def test_about_block_describes_every_console_section() -> None:
     routes = _routes()
 
-    assert len(routes) == 13
+    assert len(routes) == 14
     for path in PAGES.values():
         page = path.read_text(encoding="utf-8")
         for route in routes:

@@ -163,9 +163,9 @@ Tables have two columns: the field and its contract — type, constraints, effec
 where useful. A path such as `test_runner.database.ready_command` names a nested field; `[]`
 denotes an array element.
 
-The schema declares `default` values only for the `standards_rag` fields. Values in the complete
-example and installer template are chosen settings, not universal defaults. Behavior when optional fields are absent is
-described separately.
+The schema declares `default` values only for the `standards_rag` and `quality_metrics.mutation`
+fields. Values in the complete example and installer template are chosen settings, not universal
+defaults. Behavior when optional fields are absent is described separately.
 
 ## Top-level fields
 
@@ -188,6 +188,7 @@ described separately.
 | `memory` | Optional object containing only the required `memory.enabled` field. Without the object, memory is off. |
 | `memory_policy` | Optional object selecting sources, redaction rules, and the memory budget. All six fields are required when present. |
 | `standards_rag` | Optional object with settings for local hybrid RAG search over engineering standards and its evaluation thresholds. Every nested field is optional. |
+| `quality_metrics` | Optional object with quality metrics policies. It currently has one optional field, `mutation`: the mutation QA policy. |
 
 `shell: bash` runs each QA command through `bash -lc`; `shell: powershell` uses
 `powershell -NoProfile -NonInteractive -Command`. Select the appropriate shell explicitly on
@@ -338,6 +339,46 @@ Every field is optional; the schema and validator reject other keys inside the o
 
 `harness standards eval` takes its thresholds from the `--min-recall` and `--max-noise` flags, which
 have the same defaults. See the [standards library guide](../../guides/standards-library.md).
+
+## Mutation QA: quality_metrics.mutation
+
+Mutation QA makes small changes (mutants) in the code and checks that the tests notice them. Every
+field is optional; the schema and validator reject other keys inside the objects. Without the object,
+`mode: off` applies and nothing changes for the project. This harness version only validates the
+settings: the phase itself does not run yet with any `mode`. A human edits the policy: the
+[`protect-hook-policy`](../../hooks/protect-hook-policy.md) hook prevents agent tools from changing this object.
+
+| Field | Contract |
+| --- | --- |
+| `quality_metrics.mutation.mode` | String: `off`, `advisory`, or `blocking`, default `off`. `off` disables the phase, `advisory` shows the result and blocks nothing, `blocking` makes the phase a required gate. |
+| `quality_metrics.mutation.tools.python` | String: `python-ast`, `cosmic-ray`, or `mutmut`, default `python-ast`. `python-ast` is built into the harness; the project installs the other tools in its own environment. |
+| `quality_metrics.mutation.tools.csharp` | String; the only value and the default is `stryker-net`. `dotnet-stryker` must exist in the project environment. |
+| `quality_metrics.mutation.tool_args.python` | Array of non-empty strings: additional arguments of the Python tool. No default. |
+| `quality_metrics.mutation.tool_args.csharp` | Array of non-empty strings: additional arguments of the C# tool. No default. |
+| `quality_metrics.mutation.categories` | Non-empty array of unique categories: `boolean-guard`, `comparison-boundary`, `error-handling`, `return-value`. All four are enabled by default. |
+| `quality_metrics.mutation.sampling_strategy` | String; the only value and the default is `category-round-robin`: above `max_mutants`, mutants are taken from each category in turn. |
+| `quality_metrics.mutation.scope` | String; the only value and the default is `changed-file`: every branching point of each changed production file is mutated. |
+| `quality_metrics.mutation.exclude_paths` | Array of unique relative globs without `..` segments, empty by default. These files are left out in addition to tests and configs. |
+| `quality_metrics.mutation.min_score` | Finite number from 0 to 1, default `0.7`: minimum share of killed mutants. Checked only with `blocking`. |
+| `quality_metrics.mutation.max_mutants` | Integer from 1, default `60`: maximum number of mutants in one run. |
+| `quality_metrics.mutation.stage_timeout_seconds` | Integer from 1, default `300`: time limit of the whole stage in seconds. |
+| `quality_metrics.mutation.per_mutant_timeout_min_seconds` | Integer from 1, default `5`: lower limit of the time for one mutant. Not greater than `per_mutant_timeout_cap_seconds`. |
+| `quality_metrics.mutation.per_mutant_timeout_multiplier` | Finite number greater than 0, default `3.0`: how many times longer than a run without a mutant one mutant may take. |
+| `quality_metrics.mutation.per_mutant_timeout_cap_seconds` | Integer from 1, default `30`: upper limit of the time for one mutant. |
+| `quality_metrics.mutation.baseline_runs` | Integer from 1, default `1`: how many times the tests run without a mutant before the first mutant. |
+| `quality_metrics.mutation.local_cache_enabled` | Boolean: `true` or `false`, default `true`. Allows the local cache in diagnostic runs and with `advisory`. With `blocking` the cache is not used. |
+| `quality_metrics.mutation.waivers_path` | Relative POSIX path of the file with the equivalent mutants a human confirmed, default `.harness/mutation-waivers.json`. No absolute paths, `:`, backslashes, empty segments, `.`/`..`, or trailing `/`. The `protect-hook-policy` hook protects only the default file from the agent; it does not protect a file at another path. |
+| `quality_metrics.mutation.hardening.enabled` | Boolean, default `true`. Allows the `mutation-hardening` mode, which strengthens a test against a found mutant. |
+| `quality_metrics.mutation.hardening.require_mutant_red` | Boolean, default `true`. Requires proof that the strengthened test fails on the target mutant. |
+| `quality_metrics.mutation.hardening.diff_guard` | Boolean, default `true`. Refuses a test diff that removes tests, assertions, or parameters. |
+| `quality_metrics.mutation.hardening.allow_new_test_on_no_coverage` | Boolean, default `true`. Allows a new test for a mutant whose code no test runs. |
+
+`per_mutant_timeout_min_seconds` is compared with `per_mutant_timeout_cap_seconds` after defaults are
+applied. A lone `per_mutant_timeout_min_seconds: 40` is therefore an error: the upper limit stays 30.
+The schema cannot express this rule, so `harness health` checks it.
+
+The image, resources, and caches of the phase are configured separately, in
+[`operations.mutation_qa`](orchestration/access.md) of `orchestration.json`.
 
 ## Complete example
 

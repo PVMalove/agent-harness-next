@@ -56,6 +56,37 @@ pub const BATCH_WRITER_ROLES: [&str; 4] = [
     "frontend-developer",
 ];
 
+/// The values of the registry field `pipeline.role`: the names of the shipped role manifests.
+pub const PIPELINE_ROLES: [&str; 16] = [
+    "architect",
+    "code-review",
+    "conflict-resolver",
+    "database-migrations",
+    "developer",
+    "diagnostician",
+    "frontend-developer",
+    "messaging-integration",
+    "mutation-qa",
+    "pr-preparation",
+    "qa",
+    "rebaser",
+    "review-spec",
+    "review-standards",
+    "review-unslop",
+    "verification",
+];
+
+/// `REQUIRED_GATES`: the gates a batch plan names in `required_gates`.
+pub const REQUIRED_GATES: [&str; 4] = ["none", "review", "qa", "mutation-qa"];
+
+/// `CARRIED_ITEM_SOURCES`: the kinds of source that raise a carried item.
+pub const CARRIED_ITEM_SOURCES: [&str; 4] = [
+    "coordinator-finding",
+    "review-finding",
+    "incomplete-item",
+    "mutation-finding",
+];
+
 /// `BATCH_KINDS`: the kinds a batch names as its `kind` (ADR 0052, section 1). A batch without
 /// `kind` is an ordinary batch.
 pub const BATCH_KINDS: [&str; 1] = ["bugfix"];

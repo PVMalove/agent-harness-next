@@ -18,6 +18,7 @@ import "./styles/ds-screen-agent-activity.css";
 import "./styles/ds-screen-orchestration.css";
 import "./styles/ds-screen-reports.css";
 import "./styles/ds-screen-fmea.css";
+import "./styles/ds-screen-review-benchmark.css";
 import "./styles/ds-screen-harness.css";
 import "./styles/ds-screen-repo-map.css";
 import "./styles/ds-screen-configuration.css";

@@ -100,6 +100,33 @@ user manager в `/run/user/<uid>`, движки контейнеров. Чере
 не поднялась, и результатом будет отказ `sandbox_failed`, а не провал теста. Diff-проверка файлов
 защитой не служит, и runner её не выполняет.
 
+**Запуск на мутанте.** `run-test.sh <test-id> --mutant-ref <finding_ref>` проверяет, ловит ли тест
+заданное изменение кода. Runner запускает тест дважды: сначала на текущем кандидате, затем, если
+тест прошёл, на одном мутанте. Ссылка `finding_ref` имеет вид `<файл>:<mutant_fingerprint>`; оба
+поля берутся дословно из записи `mutants[]` отчёта `mutation-report.v1`, а fingerprint состоит из 64
+символов `[0-9a-f]`. Если путь содержит пробел, скобки или не-ASCII символ, ссылки для него нет.
+
+Рабочее дерево кандидата при этом не меняется. Изменённый файл runner пишет в каталог запуска и
+монтирует только на чтение поверх исходного, последним в наборе bwrap, поэтому мутанта видит лишь
+процесс внутри песочницы. Каждую зону `test_paths` runner на время обоих запусков заменяет временной
+копией. У каждого запуска свой `run_id`, лог и `cache/`, иначе мутант мог бы получить байткод
+кандидата. Таймаут теста на мутанте равен трём длительностям запуска на кандидате, но не меньше 30 и
+не больше 300 секунд.
+
+Поддержаны мутанты Python (`.py`) и C# (`.cs`): язык runner определяет по расширению файла и для
+любого другого отказывает с `language_not_supported` на любой ОС. Мутант ищет ядро мутаций из
+`backend-orchestration`; без него ответом будет `mutation_unavailable`. Для `.cs` раннер сначала
+проверяет зарегистрированный адаптер `stryker-net`, а если его нет или он не вернул совпадений,
+использует встроенный детерминированный поиск `isolated_runner_csharp.py` по четырём категориям
+ADR 0054. Для команд `dotnet`/`dotnet.exe` runner дополняет окружение переменными для работы в
+read-only песочнице (`DOTNET_CLI_HOME=/tmp`, `NUGET_SCRATCH=/tmp/nuget-scratch`,
+`UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`, pass-through `DOTNET_ROOT` и
+`NUGET_PACKAGES`, а без `test_runner.build` ещё `UseArtifactsOutput=true` и
+`ArtifactsPath=/tmp/dotnet-artifacts`). Если `test_runner.build` не задан, ненулевой код `dotnet`
+с ошибками компиляции или restore (`CS`/`FS`/`VB`/`NETSDK`/`NU`, кроме `MSB3073`) в логе даёт
+отказ `build_failed` с кодом 3, поэтому несобирающийся проект отличим от `killed_mutant` и
+`mutant_survived`.
+
 **Локальные артефакты.** Каталог `.harness/.sandboxes/runs/isolated-test-<run_id>/` содержит
 `log.txt` (stdout и stderr probe и теста, потолок 4 MiB с маркером обрезки; его пишет runner вне
 песочницы), `cache/` и `reports/`. В песочницу монтируются только `cache/` и `reports/`. Старые
@@ -123,22 +150,41 @@ runner откажет с `probe_failed`. Runner скрывает только с
 
 ## 3. Контракты
 
-- **Вход:** `run-test.sh <test-id>` или `run-test.sh --probe`; любые другие аргументы дают отказ
-  `test_id_invalid`. Идентификатор соответствует `^[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}$`
+- **Вход:** `run-test.sh <test-id>`, `run-test.sh <test-id> --mutant-ref <finding_ref>` или
+  `run-test.sh --probe`; любые другие аргументы дают отказ `test_id_invalid`. Идентификатор соответствует `^[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}$`
   (node id pytest, dotted id unittest): ведущий `-`, пробел, `;`, `$`, обратная кавычка и перевод
   строки отклоняются. Настройки: `test_paths` и `test_runner` из `.harness/project.json`.
 - **Выход:** одна строка JSON не длиннее 512 байт с фиксированными ключами:
   - `test_id`: идентификатор или `null` для недопустимого;
-  - `result`: `passed`, `failed`, `timeout` или `refused`;
+  - `result`: `passed`, `failed`, `timeout` или `refused`; с `--mutant-ref` вместо первых трёх
+    ответ берётся из таблицы ниже;
   - `reason`: `test_passed`, `test_failed`, `timeout` или причина отказа;
   - `detail`: только для `isolation_unavailable`, иначе `null`;
   - `exit_code`: код теста или `null`;
-  - `run_id`: hex-идентификатор каталога запуска или `null`.
+  - `run_id`: hex-идентификатор каталога запуска или `null`. С `--mutant-ref` он и `exit_code`
+    относятся к последнему выполненному запуску.
 
   Вывод теста, абсолютные пути и переменные окружения в строку не попадают, stderr пуст.
+- **Ответы с `--mutant-ref`:**
+
+  | Кандидат | Мутант | `result` | `reason` | Код выхода |
+  | --- | --- | --- | --- | --- |
+  | прошёл | упал с кодом 1 | `killed_mutant` | `red_on_mutant` | 0 |
+  | прошёл | прошёл | `mutant_survived` | `green_on_mutant` | 1 |
+  | упал | не запускался | `candidate_failed` | `test_failed` | 1 |
+  | таймаут | не запускался | `candidate_failed` | `timeout` | 1 |
+  | прошёл | таймаут | `mutant_timeout` | `timeout` | 1 |
+  | прошёл | другой код | `mutant_error` | `test_failed` | 1 |
+  | отказ в любом запуске | — | `refused` | причина отказа | 3 |
+
+  `mutant_timeout` и `mutant_error` не доказывают ни убийство, ни выживание мутанта.
 - **Причины отказа (закрытый набор):**
   - `runner_unavailable`: нет Python, не загружается `.harness/health` или runner упал;
   - `test_id_invalid`: недопустимый идентификатор или лишние аргументы;
+  - `mutant_ref_invalid`: ссылка не соответствует формату, ведёт через symlink или в `test_paths`;
+  - `language_not_supported`: мутанты этого языка не поддержаны;
+  - `mutant_not_found`: файла или мутанта с таким fingerprint нет, либо мутант не компилируется;
+  - `mutation_unavailable`: в проекте не установлено ядро мутаций;
   - `config_invalid`: `project.json` нечитаем или поля не проходят проверку;
   - `test_paths_missing`, `test_runner_missing`: поле не задано;
   - `write_zone_rejected`: зона записи не прошла проверки;
@@ -146,8 +192,9 @@ runner откажет с `probe_failed`. Runner скрывает только с
   - `database_unavailable`: выбранному тесту не удалось подготовить отдельную БД;
   - `isolation_unavailable` с `detail`: `platform`, `bwrap_missing`, `checkout_masked`,
     `sandbox_failed` или `probe_failed`.
-- **Коды выхода:** `0`, если тест прошёл; `1`, если тест упал или превысил таймаут; `3` при отказе,
-  когда тест не запускался.
+- **Коды выхода:** `0`, если тест прошёл или убил мутанта; `1`, если тест упал, превысил таймаут или
+  не убил мутанта; `3` при отказе. Обычный запуск при отказе тест не выполняет, а с `--mutant-ref`
+  отказ возможен и после запуска на кандидате.
 - **`--probe`:** проверяет существующий `project.json` и планы монтирований обеих фаз, но не
   выполняет сборку, сервер или тест. Без `project.json` остаётся только проверка хоста. Выводит
   `{"status":"ok"}` с кодом `0` или `status: unavailable` с кодом `3` и фиксированной причиной:
@@ -158,8 +205,9 @@ runner откажет с `probe_failed`. Runner скрывает только с
 
 [run-test.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/run-test.sh),
 [isolated_runner.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner.py),
+[isolated_runner_mutant.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner_mutant.py),
 [project_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/project_files.py),
-ADR 0035
+ADR 0035, ADR 0054
 
 ### Сборка и тестовая БД
 

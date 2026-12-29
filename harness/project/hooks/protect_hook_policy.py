@@ -11,9 +11,10 @@ runtime это понимает, и в блок в остальных случа
 Инструменты файлов (Write, Edit, MultiEdit, NotebookEdit):
 - `.claude/settings*.json`, `.codex/hooks.json` и всё внутри каталогов `.claude/hooks` и
   `.codex/hooks` — блок;
-- `.harness/project.json` — правка разрешена, только если разобранный ключ `hook_policy` до и после
-  неё совпадает; JSON, который не разбирается до или после правки, и правка, результат которой
-  нельзя вычислить, — блок.
+- `.harness/project.json` — правка разрешена, только если разобранные ключи `hook_policy` и
+  `quality_metrics.mutation` (issue #1636) до и после неё совпадают; JSON, который не разбирается до
+  или после правки, и правка, результат которой нельзя вычислить, — блок;
+- `.harness/mutation-waivers.json` — блок: подтверждённые эквивалентные мутанты ведёт человек.
 
 Bash, настройки и каталоги hooks: блок, если `.claude/settings*.json`, `.codex/hooks.json`,
 `.claude/hooks`, `.codex/hooks` или весь каталог `.claude`/`.codex` меняет перенаправление, программа
@@ -22,21 +23,27 @@ Bash, настройки и каталоги hooks: блок, если `.claude/
 запуск hook и копирование из этих каталогов разрешены. Путь под переменной (`$ROOT/.claude/hooks`)
 защищён по хвосту; копия в системном temp вне проекта — нет.
 
-Bash, `.harness/project.json`: любая запись — блок. Записью считается перенаправление в этот файл
-(цели перенаправлений записывает строгий лексер `pr_commands`) и упоминание файла аргументом любой
-программы, кроме читающих (`cat`, `grep`, `sed` без `-i`, `find` без действий, `gh`, `glab`,
-безопасных подкоманд git и т. п.; источник `cp` тоже только читается): `tee`, `cp` в файл, `mv`,
-`dd of=`, `sed -i`, `git checkout --`, код интерпретатора. За обёрткой `command`, `env`,
+Bash: запись в `.harness/mutation-waivers.json` — жёсткий отказ (код 2), запись в
+`.harness/project.json` — отказ с кодом 3. Правила распознавания у обоих файлов одни. Записью
+считается перенаправление в файл (цели перенаправлений записывает строгий лексер `pr_commands`) и
+упоминание файла аргументом любой программы, кроме читающих (`cat`, `grep`, `sed` без `-i`, `find`
+без действий, `gh`, `glab`, безопасных подкоманд git и т. п.; источник `cp` тоже только читается):
+`tee`, `cp` в файл, `mv`, `dd of=`, `sed -i`, `git checkout --`, код интерпретатора. Запись — это и
+файл команды `w` у `sed`, файл опции `--output` у git, и имя файла в команде с heredoc или `<<<`,
+код которых исполняет интерпретатор. За обёрткой `command`, `env`,
 `sudo`, `timeout` решает запущенная ею программа; обёртка с опцией не из `WRAPPERS` — пишущая
 программа. Слово, указывающее на каталог `.harness`, для пишущей программы тоже упоминание:
 `git checkout <ref> -- .harness`, `git restore --source=<ref> .harness`,
-`cp -r <каталог>/. .harness/`, `tar -C .harness -xf <архив>` заменяют файл вместе с ключом
-hook_policy. Команда вне строгого подмножества разбирается общим разбором `pr_commands.parse`; цель
-перенаправления в ней ищется по тексту.
+`cp -r <каталог>/. .harness/`, `tar -C .harness -xf <архив>` заменяют `.harness/project.json`
+вместе с защищёнными ключами, поэтому для них действует отказ с кодом 3. Команда вне строгого
+подмножества разбирается общим разбором `pr_commands.parse`; цель перенаправления в ней ищется по
+тексту.
 
-Пути сравниваются после `realpath` по хвосту (`.harness/project.json`), поэтому symlink на защищённый
+Пути сравниваются после `realpath` по хвосту (`.harness/<файл>`), поэтому symlink на защищённый
 файл и другой checkout или worktree решение не меняют. Остаточные ограничения: запись через скрипт в
-файле или в heredoc интерпретатора, косвенность через переменные и программы, которых в команде нет.
+файле, косвенность через переменные, программы, в аргументах которых файл не назван (`find -delete`,
+`xargs`, `echo … | bash`), раскрытие скобок и glob вместе с подстановкой `$`; для настроек и
+каталогов hooks — ещё и код в heredoc интерпретатора.
 """
 
 from __future__ import annotations
@@ -52,7 +59,16 @@ import sys
 import tempfile
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Dict,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 if TYPE_CHECKING:
     from harness.project.hooks import apply_patch_payload, pr_commands
@@ -66,6 +82,7 @@ else:
 
 PROJECT = "project"
 CONFIG = "config"
+WAIVERS = "waivers"
 HARNESS_DIR = "harness-dir"
 DEFAULT_REASON = "hook-policy-protected"
 PATH_FIELDS = ("file_path", "notebook_path")
@@ -262,9 +279,22 @@ LEADING_VARIABLE = re.compile(r"\$(?=\{?(\w+))(?:\{\w+\}|\w+)")
 MKTEMP_VARIABLE = re.compile(r"\b(\w+)=[\"']?(?:\$\(|`)\s*mktemp\b")
 TEMP_VARIABLES = ("TMPDIR", "TMP", "TEMP")
 SED_IN_PLACE = re.compile(r"-[A-Za-z]*i.*|--in-place(?:=.*)?")
+# The file of a sed `w` command or flag: `w FILE`, `s/a/b/w FILE`, `w./FILE`.
+SED_WRITE = re.compile(r"[wW]\s+(\S+)|(?:^|[^A-Za-z_.-])[wW]([./]\S*)")
 GLOB_CHARACTERS = re.compile(r"[*?\[]")
-PROJECT_NAME = re.compile(r"project\.json", re.IGNORECASE)
+# Files protected from shell writes: the name in a word or in the text of a command.
+PROTECTED_NAME_PATTERNS = {
+    PROJECT: r"project\.json",
+    WAIVERS: r"mutation-waivers\.json",
+}
+PROTECTED_NAMES = {
+    kind: re.compile(name, re.IGNORECASE)
+    for kind, name in PROTECTED_NAME_PATTERNS.items()
+}
 PYTHON_NAME = re.compile(r"python(?:\d+(?:\.\d+)*)?$", re.IGNORECASE)
+INTERPRETERS = frozenset(
+    {"bash", "dash", "ksh", "node", "perl", "php", "ruby", "sh", "zsh"}
+)
 PYTHON_FLAGS = frozenset("bBdEOPqsSuvx")
 PYTHON_VALUE_OPTIONS = frozenset("WX")
 COORDINATOR_VALUE_OPTIONS = frozenset({"--repo", "--state-dir"})
@@ -303,8 +333,13 @@ COORDINATOR_SAFE_WORKTREE = frozenset(
     {"check", "commit", "create", "merge", "prepare", "rebase", "remove"}
 )
 # Outside the strict subset the redirection targets are not recorded: look for them in the text.
-RAW_REDIRECT = re.compile(r">[>|]?\s*[\"']?[^\s;&|<>]*project\.json", re.IGNORECASE)
-RAW_ASSIGNMENT = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*=\S*project\.json", re.IGNORECASE)
+RAW_WRITES = {
+    kind: re.compile(
+        rf">[>|&]?\s*[\"']?[^\s;&|<>]*{name}|\b[A-Za-z_][A-Za-z0-9_]*=\S*{name}",
+        re.IGNORECASE,
+    )
+    for kind, name in PROTECTED_NAME_PATTERNS.items()
+}
 
 
 class Refusal(Exception):
@@ -323,6 +358,8 @@ def classify(real: str) -> Optional[str]:
     parts = [part.casefold() for part in Path(real).parts]
     if parts[-2:] == [".harness", "project.json"]:
         return PROJECT
+    if parts[-2:] == [".harness", "mutation-waivers.json"]:
+        return WAIVERS
     if len(parts) >= 2 and parts[-2] == ".claude":
         if fnmatch.fnmatchcase(parts[-1], "settings*.json"):
             return CONFIG
@@ -336,12 +373,52 @@ def classify(real: str) -> Optional[str]:
     return None
 
 
+def _waivers_refusal() -> Refusal:
+    return Refusal(
+        DEFAULT_REASON,
+        "файл .harness/mutation-waivers.json создаёт, меняет и удаляет только человек: запись "
+        "подтверждает эквивалентность мутанта. Усиль тест или передай обоснование человеку. Если "
+        "команда только упоминает файл, передай текст через --body-file, а сам файл читай "
+        "инструментом Read или cat.",
+    )
+
+
+def _config_refusal(real: str) -> Refusal:
+    return Refusal(
+        "agent-config-edit",
+        "настройки hooks (.claude/settings*.json, .codex/hooks.json) и каталоги hooks "
+        f"агент не правит: {real}. Такие изменения делает человек.",
+    )
+
+
+def _refuse_human_only(real: str) -> None:
+    """Отказ для пути, который агент не меняет ни при каком содержимом правки."""
+    kind = classify(real)
+    if kind == CONFIG:
+        raise _config_refusal(real)
+    if kind == WAIVERS:
+        raise _waivers_refusal()
+
+
 def _real(path: str, cwd: str) -> str:
     return os.path.realpath(path if os.path.isabs(path) else os.path.join(cwd, path))
 
 
-def _policy(text: Optional[str], when: str) -> Optional[str]:
-    """Канонический `hook_policy` текста (None — ключа нет); неразбираемое — отказ."""
+class Policies(NamedTuple):
+    """Канонические значения защищённых ключей `.harness/project.json` (None — ключа нет)."""
+
+    hook_policy: Optional[str]
+    mutation: Optional[str]  # quality_metrics.mutation
+
+
+def _canonical(container: object, key: str) -> Optional[str]:
+    if not isinstance(container, dict) or key not in container:
+        return None
+    return json.dumps(container[key], sort_keys=True, ensure_ascii=True)
+
+
+def _policies(text: Optional[str], when: str) -> Policies:
+    """Защищённые ключи текста; неразбираемое — отказ."""
 
     def pairs(items: List[Tuple[str, object]]) -> Dict[str, object]:
         keys = [key for key, _ in items]
@@ -350,7 +427,7 @@ def _policy(text: Optional[str], when: str) -> Optional[str]:
         return dict(items)
 
     if text is None:
-        return None
+        return Policies(None, None)
     try:
         data = json.loads(text, object_pairs_hook=pairs)
     except (ValueError, RecursionError):
@@ -359,11 +436,31 @@ def _policy(text: Optional[str], when: str) -> Optional[str]:
         raise Refusal(
             "hook-policy-unparseable",
             f".harness/project.json {when} не разбирается как JSON-объект без повторяющихся "
-            "ключей: ключ hook_policy нельзя сравнить. Исправь файл вручную.",
+            "ключей: ключи hook_policy и quality_metrics.mutation нельзя сравнить. Исправь файл "
+            "вручную.",
         )
-    if "hook_policy" not in data:
-        return None
-    return json.dumps(data["hook_policy"], sort_keys=True, ensure_ascii=True)
+    return Policies(
+        _canonical(data, "hook_policy"),
+        _canonical(data.get("quality_metrics"), "mutation"),
+    )
+
+
+def _check_policies(before_text: Optional[str], after_text: Optional[str]) -> None:
+    """Отказ, если правка `.harness/project.json` меняет защищённый ключ."""
+    before = _policies(before_text, "до правки")
+    after = _policies(after_text, "после правки")
+    if before.hook_policy != after.hook_policy:
+        raise Refusal(
+            "hook-policy-changed",
+            "правка меняет ключ hook_policy в .harness/project.json: политику hooks меняет "
+            "только человек. Правка незащищённых ключей файла разрешена.",
+        )
+    if before.mutation != after.mutation:
+        raise Refusal(
+            DEFAULT_REASON,
+            "правка меняет ключ quality_metrics.mutation в .harness/project.json: политику "
+            "мутационного QA меняет только человек. Правка незащищённых ключей файла разрешена.",
+        )
 
 
 def _edited(
@@ -420,34 +517,10 @@ def check_file_tool(tool: str, tool_input: Dict[str, object], cwd: str) -> None:
             DEFAULT_REASON, "в вызове нет пути файла: правку нельзя проверить."
         )
     real = _real(raw, cwd)
-    kind = classify(real)
-    if kind == CONFIG:
-        raise Refusal(
-            "agent-config-edit",
-            "настройки hooks (.claude/settings*.json, .codex/hooks.json) и каталоги hooks "
-            f"агент не правит: {real}. Такие изменения делает человек.",
-        )
-    if kind != PROJECT:
-        return
-    try:
-        with open(real, "rb") as handle:
-            before_text: Optional[str] = handle.read().decode("utf-8")
-    except FileNotFoundError:
-        before_text = None
-    except (OSError, UnicodeError) as exc:
-        raise Refusal(
-            "hook-policy-unparseable",
-            f".harness/project.json не читается как UTF-8 ({type(exc).__name__}): ключ hook_policy "
-            "нельзя сравнить.",
-        ) from exc
-    before = _policy(before_text, "до правки")
-    after = _policy(_edited(tool, tool_input, before_text), "после правки")
-    if before != after:
-        raise Refusal(
-            "hook-policy-changed",
-            "правка меняет ключ hook_policy в .harness/project.json: политику hooks меняет "
-            "только человек. Правка других ключей файла разрешена.",
-        )
+    _refuse_human_only(real)
+    if classify(real) == PROJECT:
+        before_text = _read_text(real)
+        _check_policies(before_text, _edited(tool, tool_input, before_text))
 
 
 def _git_subcommand(argv: Sequence[str]) -> Optional[str]:
@@ -631,25 +704,55 @@ def _is_safe_coordinator(
     return bool(step_cwds) and all(_real(script, base) in allowed for base in step_cwds)
 
 
-def _writes(argv: Sequence[str], step_cwds: Sequence[str] = (), root: str = "") -> bool:
-    """Может ли программа команды изменить файл, названный в её аргументах."""
-    argv = _unwrapped(argv)
-    if not argv:
-        return False
-    name = pr_commands.program(argv[0])
+def _written_words(
+    argv: Sequence[str], step_cwds: Sequence[str] = (), root: str = ""
+) -> Sequence[str]:
+    """Слова команды, которые её программа может изменить как файлы."""
+    program = _unwrapped(argv)
+    if not program:
+        return ()
+    name = pr_commands.program(program[0])
     if name in READERS:
-        return False
+        return ()
     if name == "sed":
-        return any(SED_IN_PLACE.fullmatch(word) for word in argv[1:])
-    if name == "find":
-        return not FIND_ACTIONS.isdisjoint(argv)
-    if name in TRACKER_CLIS:
-        return not TRACKER_WRITES.isdisjoint(argv)
-    if name == "git":
-        return _git_subcommand(argv) not in GIT_READ | {None}
-    if root and _is_safe_coordinator(argv, step_cwds, root):
+        if any(SED_IN_PLACE.fullmatch(word) for word in program[1:]):
+            return argv[1:]
+        found = [match for word in program[1:] for match in SED_WRITE.findall(word)]
+        return [spaced or glued for spaced, glued in found]
+    if name == "find" and FIND_ACTIONS.isdisjoint(program):
+        return ()
+    if name in TRACKER_CLIS and TRACKER_WRITES.isdisjoint(program):
+        return ()
+    if name == "git" and _git_subcommand(program) in GIT_READ | {None}:
+        return _git_output(program)
+    if root and _is_safe_coordinator(program, step_cwds, root):
+        return ()
+    sources = _sources(argv)
+    return [word for word in argv[1:] if word not in sources]
+
+
+def _git_output(argv: Sequence[str]) -> List[str]:
+    """Файлы опции `--output`, в которые пишут `git diff`, `git log` и `git show`."""
+    targets = [
+        word[len("--output=") :] for word in argv if word.startswith("--output=")
+    ]
+    targets += [after for word, after in zip(argv, argv[1:]) if word == "--output"]
+    return targets
+
+
+def _runs_stdin(argv: Sequence[str]) -> bool:
+    """Может ли команда исполнить stdin как код: интерпретатор без файла скрипта, в том числе за
+    обёрткой или запускающей программой (`uv run python -`)."""
+    argv = _unwrapped(argv)
+    if not argv or pr_commands.program(argv[0]) in READERS | {"git"}:
         return False
-    return True
+    for index, word in enumerate(argv):
+        name = pr_commands.program(word)
+        if name in INTERPRETERS:
+            return True
+        if PYTHON_NAME.fullmatch(name):
+            return _python_script(argv[index:]) is None
+    return False
 
 
 def _sources(argv: Sequence[str]) -> Sequence[str]:
@@ -674,19 +777,22 @@ def _sources(argv: Sequence[str]) -> Sequence[str]:
     return [word for word in paths[:-1] if word != paths[-1]]
 
 
-def _mentions(word: str, bases: Sequence[str]) -> bool:
-    """Называет ли слово `.harness/project.json` или каталог `.harness` с ним: по имени, по пути после
-    realpath или по glob. Каталог считается целью для любой пишущей программы: `git checkout|restore`,
-    `cp -r`, `tar -C`, `mv`, `rm`, `rsync` заменяют файл вместе с ключом hook_policy."""
-    if PROJECT_NAME.search(word):
-        return True
-    wanted = (PROJECT, HARNESS_DIR)
+def _mentions(word: str, bases: Sequence[str]) -> Set[str]:
+    """Какие защищаемые файлы (`PROJECT`, `WAIVERS`) называет слово: по имени, по пути после realpath
+    или по glob. Каталог `.harness` считается упоминанием `.harness/project.json` для любой пишущей
+    программы: `git checkout|restore`, `cp -r`, `tar -C`, `mv`, `rm`, `rsync` заменяют файл вместе с
+    защищёнными ключами."""
+    kinds = {kind for kind, name in PROTECTED_NAMES.items() if name.search(word)}
     for base in bases:
         candidate = os.path.join(base, word)
         hits = glob.glob(candidate) if GLOB_CHARACTERS.search(word) else [candidate]
-        if any(classify(os.path.realpath(hit)) in wanted for hit in hits):
-            return True
-    return False
+        for hit in hits:
+            kind = classify(os.path.realpath(hit))
+            if kind in (PROJECT, HARNESS_DIR):
+                kinds.add(PROJECT)
+            elif kind == WAIVERS:
+                kinds.add(WAIVERS)
+    return kinds
 
 
 def _bases(argvs: Sequence[Sequence[str]], cwd: str, root: str) -> List[str]:
@@ -816,42 +922,55 @@ def check_bash_config(command: str, cwd: str, root: str) -> None:
 
 
 def check_bash(command: str, cwd: str, root: str) -> None:
-    """Shell-запись в `.harness/project.json` — отказ."""
+    """Shell-запись в `.harness/project.json` или `.harness/mutation-waivers.json` — отказ.
+
+    Жёсткий отказ для waivers сильнее вопроса о `.harness/project.json` в той же команде.
+    """
+    written = _shell_writes(command, cwd, root)
+    if WAIVERS in written:
+        raise _waivers_refusal()
+    if PROJECT in written:
+        raise Refusal(
+            "project-json-shell-write",
+            "запись в .harness/project.json через shell (перенаправление, tee, sed -i, cp, mv, dd, "
+            "git checkout и подобные) требует ручного подтверждения человека: результат нельзя "
+            "вычислить до исполнения. Команда над каталогом .harness затрагивает и "
+            ".harness/mutation-waivers.json. Укажи в description команды, что именно и зачем меняется. "
+            "Без подтверждения правь файл инструментом Edit/Write без изменения ключей hook_policy "
+            "и quality_metrics.mutation.",
+            ask=True,
+        )
+
+
+def _shell_writes(command: str, cwd: str, root: str) -> Set[str]:
+    """Защищаемые файлы (`PROJECT`, `WAIVERS`), в которые может писать команда."""
+    written: Set[str] = set()
     steps = pr_commands.strict_steps(command)
     redirects = pr_commands.strict_redirections(command)
-    refusal = Refusal(
-        "project-json-shell-write",
-        "запись в .harness/project.json через shell (перенаправление, tee, sed -i, cp, mv, dd, "
-        "git checkout и подобные) требует ручного подтверждения человека: результат нельзя "
-        "вычислить до исполнения. Укажи в description команды, что именно и зачем меняется. "
-        "Без подтверждения правь файл инструментом Edit/Write без изменения ключа hook_policy.",
-        ask=True,
-    )
     if steps is not None and redirects is not None:
         argvs = [argv for _, argv in steps]
         opaque: List[str] = []
     else:
         parsed = pr_commands.parse(command)
         argvs, opaque, redirects = parsed.commands, parsed.opaque, []
-        if (
-            RAW_REDIRECT.search(command)
-            or RAW_ASSIGNMENT.search(command)
-            or any(PROJECT_NAME.search(text) for text in opaque)
-        ):
-            raise refusal
+        for kind, name in PROTECTED_NAMES.items():
+            if RAW_WRITES[kind].search(command) or any(map(name.search, opaque)):
+                written.add(kind)
+    if "<<" in command and any(map(_runs_stdin, argvs)):
+        # The parsers drop the heredoc body: the code in it is searched for by the text.
+        written |= {
+            kind for kind, name in PROTECTED_NAMES.items() if name.search(command)
+        }
     bases = _bases(argvs, cwd, root)
     for operator, target in redirects or []:
-        if operator in WRITE_REDIRECTS and _mentions(target, bases):
-            raise refusal
+        if operator in WRITE_REDIRECTS:
+            written |= _mentions(target, bases)
     current_cwd: Optional[str] = cwd if steps is not None else None
     for argv in argvs:
         unwrapped = _unwrapped(argv)
         step_cwds: Sequence[str] = (current_cwd,) if current_cwd is not None else bases
-        sources = _sources(argv)
-        if _writes(argv, step_cwds, root) and any(
-            _mentions(word, bases) for word in argv[1:] if word not in sources
-        ):
-            raise refusal
+        for word in _written_words(argv, step_cwds, root):
+            written |= _mentions(word, bases)
         if current_cwd is not None and unwrapped:
             prog = pr_commands.program(unwrapped[0])
             if prog in ("cd", "pushd"):
@@ -865,6 +984,7 @@ def check_bash(command: str, cwd: str, root: str) -> None:
                     current_cwd = None
             elif prog == "popd":
                 current_cwd = None
+    return written
 
 
 def _read_text(real: str) -> Optional[str]:
@@ -877,8 +997,8 @@ def _read_text(real: str) -> Optional[str]:
     except (OSError, UnicodeError) as exc:
         raise Refusal(
             "hook-policy-unparseable",
-            f".harness/project.json не читается как UTF-8 ({type(exc).__name__}): ключ hook_policy "
-            "нельзя сравнить.",
+            f".harness/project.json не читается как UTF-8 ({type(exc).__name__}): защищённые "
+            "ключи нельзя сравнить.",
         ) from exc
 
 
@@ -892,26 +1012,18 @@ def _patch_adapter() -> ModuleType:
     )  # sibling in the hooks directory
 
 
-def _config_refusal(real: str) -> Refusal:
-    return Refusal(
-        "agent-config-edit",
-        "настройки hooks (.claude/settings*.json, .codex/hooks.json) и каталоги hooks "
-        f"агент не правит: {real}. Такие изменения делает человек.",
-    )
-
-
 def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
     """Операция патча с абсолютными путями: то же решение, что для Write/Edit по каждому пути.
 
-    Для `.harness/project.json` ключ hook_policy до и после вычисляется по семантике runtime:
+    Для `.harness/project.json` защищённые ключи до и после вычисляются по семантике runtime:
     Add — содержимое патча, Delete и Move с файла — файла нет, Update — применённые чанки.
     """
     adapter = _patch_adapter()
     source = os.path.realpath(op.path)
     target = None if op.move_to is None else os.path.realpath(op.move_to)
     for real in (source, target):
-        if real is not None and classify(real) == CONFIG:
-            raise _config_refusal(real)
+        if real is not None:
+            _refuse_human_only(real)
     unknown = Refusal(
         "hook-policy-unparseable",
         "результат патча .harness/project.json нельзя вычислить заранее: перечитай файл и "
@@ -931,8 +1043,7 @@ def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
             )
             if after_text is None:
                 raise unknown
-        if _policy(before_text, "до правки") != _policy(after_text, "после правки"):
-            raise _changed_refusal()
+        _check_policies(before_text, after_text)
     if target is not None and target != source and classify(target) == PROJECT:
         source_text = _read_text(source)
         moved = (
@@ -942,16 +1053,7 @@ def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
         )
         if moved is None:
             raise unknown
-        if _policy(_read_text(target), "до правки") != _policy(moved, "после правки"):
-            raise _changed_refusal()
-
-
-def _changed_refusal() -> Refusal:
-    return Refusal(
-        "hook-policy-changed",
-        "правка меняет ключ hook_policy в .harness/project.json: политику hooks меняет "
-        "только человек. Правка других ключей файла разрешена.",
-    )
+        _check_policies(_read_text(target), moved)
 
 
 def check_apply_patch(payload: Dict[str, object]) -> None:
@@ -984,14 +1086,13 @@ def check_bash_patch(payload: object, command: str, cwd: str, root: str) -> None
     for path in adapter.header_paths(command):
         for base in bases:
             real = _real(path, base)
-            if classify(real) == CONFIG:
-                raise _config_refusal(real)
+            _refuse_human_only(real)
             if classify(real) == PROJECT:
                 raise Refusal(
                     "hook-policy-unparseable",
                     "патч apply_patch в команде Bash трогает .harness/project.json, но команду "
                     "нельзя разобрать как вызов apply_patch: результат нельзя вычислить. Правь "
-                    "файл инструментом без изменения ключа hook_policy.",
+                    "файл инструментом без изменения ключей hook_policy и quality_metrics.mutation.",
                 )
 
 

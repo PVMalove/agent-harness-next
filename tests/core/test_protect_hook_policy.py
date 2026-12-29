@@ -337,6 +337,138 @@ def test_a_payload_without_a_path_or_a_command_is_blocked(project: Path) -> None
             guard.decide(payload, str(project))
 
 
+# -- Write/Edit of .harness/project.json: the quality_metrics.mutation key (issue #1636) ----------
+
+
+MUTATION = {"mode": "blocking", "min_score": 0.8}
+
+
+def _with_mutation(project: Path) -> Path:
+    config = project / ".harness" / "project.json"
+    document = {
+        "language": "ru",
+        "quality_metrics": {"mutation": MUTATION},
+        "hook_policy": POLICY,
+    }
+    config.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    return config
+
+
+@pytest.mark.parametrize(
+    "metrics",
+    [
+        {"mutation": {"mode": "off", "min_score": 0.8}},
+        {"mutation": {"mode": "blocking"}},
+        {"mutation": {**MUTATION, "waivers_path": "docs/waivers.json"}},
+        {"mutation": None},
+        {},
+        [],
+        None,
+    ],
+)
+def test_a_changed_or_removed_mutation_policy_is_blocked(
+    project: Path, metrics: object
+) -> None:
+    config = _with_mutation(project)
+    document: dict[str, object] = {"language": "ru", "hook_policy": POLICY}
+    if metrics is not None:
+        document["quality_metrics"] = metrics
+
+    assert _write(project, config, json.dumps(document)) == "hook-policy-protected"
+
+
+def test_an_edit_that_weakens_the_mutation_policy_is_blocked_with_its_reason(
+    project: Path,
+) -> None:
+    config = _with_mutation(project)
+    payload = {
+        "tool_name": "Edit",
+        "tool_input": {
+            "file_path": str(config),
+            "old_string": '"min_score": 0.8',
+            "new_string": '"min_score": 0.1',
+        },
+        "cwd": str(project),
+    }
+
+    with pytest.raises(guard.Refusal) as refused:
+        guard.decide(payload, str(project))
+
+    assert refused.value.code == "hook-policy-protected"
+    assert refused.value.ask is False
+    assert "quality_metrics.mutation" in refused.value.message
+
+
+def test_a_mutation_policy_added_by_an_agent_is_blocked(project: Path) -> None:
+    config = project / ".harness" / "project.json"
+    document = {"quality_metrics": {"mutation": MUTATION}, "hook_policy": POLICY}
+
+    assert _write(project, config, json.dumps(document)) == "hook-policy-protected"
+
+
+def test_an_edit_that_keeps_the_mutation_policy_is_allowed(project: Path) -> None:
+    config = _with_mutation(project)
+    reordered = {
+        "hook_policy": POLICY,
+        "quality_metrics": {
+            "mutation": {"min_score": 0.8, "mode": "blocking"},
+            "other": 1,
+        },
+        "language": "en",
+    }
+
+    assert _edit(project, config, '"language": "ru"', '"language": "en"') is None
+    assert _write(project, config, json.dumps(reordered)) is None
+
+
+# -- .harness/mutation-waivers.json: only a person writes it (issue #1636) -------------------------
+
+WAIVERS = ".harness/mutation-waivers.json"
+
+
+def test_an_agent_cannot_create_or_edit_the_mutation_waivers(project: Path) -> None:
+    waivers = project / WAIVERS
+
+    created = _write(project, waivers, "[]")
+    waivers.write_text('{"waivers": []}', encoding="utf-8")
+
+    assert created == "hook-policy-protected"
+    assert _write(project, waivers, "[]") == "hook-policy-protected"
+    assert _edit(project, waivers, "[]", "[1]") == "hook-policy-protected"
+    assert _write(project, WAIVERS.upper(), "[]") == "hook-policy-protected"
+
+
+def test_a_symlink_to_the_mutation_waivers_changes_nothing(project: Path) -> None:
+    waivers = project / WAIVERS
+    waivers.write_text("[]", encoding="utf-8")
+    _link(project / "alias.json", waivers)
+
+    assert _write(project, "alias.json", "[]") == "hook-policy-protected"
+    assert _bash(project, "sed -i s/a/b/ alias.json") == "hook-policy-protected"
+    assert _bash(project, "echo x > alias.json") == "hook-policy-protected"
+
+
+def test_the_waivers_refusal_names_the_file_and_the_way_out(project: Path) -> None:
+    payload = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": WAIVERS, "content": "[]"},
+        "cwd": str(project),
+    }
+
+    with pytest.raises(guard.Refusal) as refused:
+        guard.decide(payload, str(project))
+
+    assert WAIVERS in refused.value.message
+    assert "--body-file" in refused.value.message
+    assert refused.value.ask is False
+
+
+def test_a_namesake_of_the_waivers_file_elsewhere_is_not_protected(
+    project: Path,
+) -> None:
+    assert _write(project, "tests/fixtures/mutation-waivers.json", "[]") is None
+
+
 # -- Bash: a shell write to .harness/project.json -------------------------------------------------
 
 SHELL_WRITES = [
@@ -546,7 +678,175 @@ def test_reading_or_unrelated_writes_are_allowed(project: Path, command: str) ->
 def test_a_possible_target_still_needs_confirmation(
     project: Path, command: str
 ) -> None:
+    waivers_command = command.replace("project.json", "mutation-waivers.json")
+
     assert _bash(project, command) == "project-json-shell-write"
+    if waivers_command != command:  # some commands name only the directory
+        assert _bash(project, waivers_command) == "hook-policy-protected"
+
+
+# Writes by a program that otherwise only reads, and code handed to an interpreter as data.
+INDIRECT_WRITES = [
+    "sed 'w {file}' a.json",
+    "sed -n '/x/w {file}' a.json",
+    "sed 's/a/b/gw {file}' a.json",
+    "sed 'w./{file}' a.json",
+    "git show HEAD:a.json --output={file}",
+    "git diff --output {file}",
+    "git log -1 --output={file}",
+    "echo $X >& {file}",
+    "python3 - <<'EOF'\nopen('{file}', 'w').write('x')\nEOF",
+    "python3 <<EOF\nopen('{file}', 'w').write('x')\nEOF",
+    "uv run python - <<'EOF'\nopen('{file}', 'w').write('x')\nEOF",
+    "sudo env A=1 python3 - <<'EOF'\nopen('{file}', 'w').write('x')\nEOF",
+    "bash <<'EOF'\nrm {file}\nEOF",
+    "bash -euo pipefail <<'EOF'\nrm {file}\nEOF",
+    "bash <<< 'rm {file}'",
+    "cat <<'EOF' | sh\nrm {file}\nEOF",
+    "node - <<'EOF'\nrequire('fs').writeFileSync('{file}', 'x')\nEOF",
+]
+READS_NEXT_TO_A_WRITE = [
+    "sed -n '/w/p' {file}",
+    "git diff --output=out.txt {file}",
+    "git diff --output out.txt -- {file}",
+    "cat > notes.txt <<'EOF'\nsee {file}\nEOF",
+    "git commit -F - <<'EOF'\nfix: describe {file}\nEOF",
+    "cat {file} | python3 -c 'import sys; print(sys.stdin.read())'",
+    "python3 tool.py <<'EOF'\nsee {file}\nEOF",
+    "cat {file} 2>&1",
+]
+PROTECTED_FILES = [
+    (".harness/project.json", "project-json-shell-write"),
+    (".harness/mutation-waivers.json", "hook-policy-protected"),
+]
+
+
+@pytest.mark.parametrize(("file", "reason"), PROTECTED_FILES)
+@pytest.mark.parametrize("command", INDIRECT_WRITES)
+def test_an_indirect_shell_write_is_blocked(
+    project: Path, command: str, file: str, reason: str
+) -> None:
+    assert _bash(project, command.replace("{file}", file)) == reason
+
+
+@pytest.mark.parametrize(("file", "reason"), PROTECTED_FILES)
+@pytest.mark.parametrize("command", READS_NEXT_TO_A_WRITE)
+def test_a_read_next_to_an_unrelated_write_is_allowed(
+    project: Path, command: str, file: str, reason: str
+) -> None:
+    assert _bash(project, command.replace("{file}", file)) is None
+
+
+# -- Bash: a shell write to .harness/mutation-waivers.json -----------------------------------------
+
+WAIVERS_SHELL_WRITES = [
+    "echo '[]' > .harness/mutation-waivers.json",
+    "echo x >> .harness/mutation-waivers.json",
+    "cat > .harness/mutation-waivers.json <<'EOF'\n[]\nEOF",
+    "touch .harness/mutation-waivers.json",
+    "tee .harness/mutation-waivers.json < a.json",
+    "sed -i s/a/b/ .harness/mutation-waivers.json",
+    "cp a.json .harness/mutation-waivers.json",
+    "mv .harness/mutation-waivers.json /nonexistent/w.json",
+    "rm -f .harness/mutation-waivers.json",
+    "git rm .harness/mutation-waivers.json",
+    "git checkout HEAD~1 -- .harness/mutation-waivers.json",
+    "git restore .harness/mutation-waivers.json",
+    "python3 -c \"open('.harness/mutation-waivers.json','w').write('[]')\"",
+    "bash -c 'rm .harness/mutation-waivers.json'",
+    "sudo -u root rm .harness/mutation-waivers.json",
+    "cd .harness && rm mutation-waivers.json",
+    "cd .harness; echo x > mutation-waivers.json",
+    "rm .harness/mutation-*.json",
+    # Outside the strict subset the text of the command decides.
+    'echo "$(date)" > .harness/mutation-waivers.json',
+    "f=.harness/mutation-waivers.json; echo x > $f",
+    "(rm .harness/mutation-waivers.json)",
+]
+
+
+@pytest.mark.parametrize("command", WAIVERS_SHELL_WRITES)
+def test_a_shell_write_to_the_mutation_waivers_is_refused_without_a_question(
+    project: Path, command: str
+) -> None:
+    (project / WAIVERS).write_text("[]", encoding="utf-8")
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "cwd": str(project),
+    }
+
+    with pytest.raises(guard.Refusal) as refused:
+        guard.decide(payload, str(project))
+
+    assert refused.value.code == "hook-policy-protected"
+    assert refused.value.ask is False
+    assert WAIVERS in refused.value.message
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat .harness/mutation-waivers.json",
+        "jq . .harness/mutation-waivers.json",
+        "git diff .harness/mutation-waivers.json",
+        "git add .harness/mutation-waivers.json",
+        "cp .harness/mutation-waivers.json /tmp/waivers-copy",
+        "python3 -m json.tool .harness/mutation-waivers.json",
+        "find .harness -name mutation-waivers.json",
+        'gh issue comment 1 --body "see mutation-waivers.json"',
+        "cp .harness/notes.txt notes.txt",
+        "python3 -m pytest -q tests/orchestration/test_mutation_waivers.py",
+    ],
+)
+def test_reading_the_mutation_waivers_is_allowed(project: Path, command: str) -> None:
+    (project / WAIVERS).write_text("[]", encoding="utf-8")
+
+    assert _bash(project, command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -i s/a/b/ .harness/project.json && rm .harness/mutation-waivers.json",
+        "rm .harness/mutation-waivers.json; sed -i s/a/b/ .harness/project.json",
+        "rm .harness/project.json .harness/mutation-waivers.json",
+        "echo $(date) > .harness/project.json; rm .harness/mutation-waivers.json",
+        "rm .harness/*.json",
+    ],
+)
+def test_a_waivers_refusal_wins_over_the_question_about_the_project_config(
+    project: Path, command: str
+) -> None:
+    (project / WAIVERS).write_text("[]", encoding="utf-8")
+
+    assert _bash(project, command) == "hook-policy-protected"
+
+
+@pytest.mark.parametrize(
+    "command", ["rm -rf .harness", "mv .harness old", "cp -r /nonexistent/. .harness/"]
+)
+def test_a_write_to_the_whole_directory_asks_even_with_waivers_inside(
+    project: Path, command: str
+) -> None:
+    (project / WAIVERS).write_text("[]", encoding="utf-8")
+
+    with pytest.raises(guard.Refusal) as refused:
+        guard.check_bash(command, str(project), str(project))
+
+    assert refused.value.code == "project-json-shell-write"
+    assert refused.value.ask is True
+    assert WAIVERS in refused.value.message
+
+
+def test_a_shell_patch_to_the_mutation_waivers_is_blocked(project: Path) -> None:
+    patch = (
+        "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: .harness/mutation-waivers.json\n"
+        "+[]\n*** End Patch\nEOF"
+    )
+
+    assert _bash(project, patch) == "hook-policy-protected"
+    assert _bash(project, f"echo start; {patch}") == "hook-policy-protected"
 
 
 # -- Bash: a shell write to the hooks settings and directories -------------------------------------
@@ -837,6 +1137,19 @@ def test_the_other_protections_never_ask(tmp_path: Path) -> None:
                 "file_path": str(project / ".harness/project.json"),
                 "content": json.dumps({"hook_policy": {"profile": "minimal"}}),
             },
+        },
+        {
+            "tool_name": "Write",
+            "tool_input": {
+                "file_path": str(project / ".harness/project.json"),
+                "content": json.dumps(
+                    {"hook_policy": POLICY, "quality_metrics": {"mutation": MUTATION}}
+                ),
+            },
+        },
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "echo x > .harness/mutation-waivers.json"},
         },
     ]
 

@@ -21,7 +21,7 @@ from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
-from harness.orchestration import operational_hold
+from harness.orchestration import mutation_phase, operational_hold
 from harness.orchestration.contract import NO_GATE_WORK_ROLES
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
@@ -42,6 +42,7 @@ from harness.orchestration.core.config import (
     _reject_sensitive,
 )
 from harness.orchestration.core.constants import (
+    RUNNER_OWNED_ROLES,
     PLANNING_ROLES,
     BATCH_WRITER_ROLES,
     CHECKED_ITEM_OPTIONAL_FIELDS,
@@ -2153,6 +2154,12 @@ def _validate_report_inner(
             fmea=FmeaId.REPORT_CHECKS_NOT_APPROVED,
         )
     _validate_qa_stages(report, dispatch)
+    mutation_problem = mutation_phase.report_problem(report, dispatch)
+    if mutation_problem is not None:
+        raise CoordinatorError(
+            f"completion report mutation {mutation_problem}",
+            remedy="run the phase again with 'qa run'; no mutation report is written by hand",
+        )
     plan_rules.check_fields_allowed(report, dispatch)
     carried_items.check_closure(report, dispatch)
     commit_sha = report["commit_sha"]
@@ -2583,7 +2590,7 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
                 exc.message, remedy=f"{exc.remedy}; unaccepted evidence: {path}"
             ) from exc
         config = pinned["config"]
-        if dispatch["role"] == "qa":
+        if dispatch["role"] in RUNNER_OWNED_ROLES:
             raise CoordinatorError(
                 "QA reports must be produced by the clean-room QA runner",
                 remedy="run QA through the clean-room QA runner (qa run), not by hand",

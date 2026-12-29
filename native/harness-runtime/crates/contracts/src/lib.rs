@@ -23,6 +23,6 @@ pub use stage_evidence::{
     StageEvidenceError, StageKind, StageResult, StageSelection,
 };
 pub use vocabulary::{
-    ErrorCode, ExecutionState, FailureDomain, OperationState, QaEvidenceVerdict,
-    QaEvidenceViolation,
+    ErrorCode, ExecutionState, FailureDomain, MutationHardeningMode, MutationOutcome,
+    MutationReason, OperationState, QaEvidenceVerdict, QaEvidenceViolation,
 };

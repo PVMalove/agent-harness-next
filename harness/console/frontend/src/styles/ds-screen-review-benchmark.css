@@ -1,0 +1,59 @@
+/* Design v4 screen sheet: #/review-benchmark (ADR 0055). Classes start with ds-. The run list, the
+   report and the comparison scroll inside their island (data-scroll). */
+.ds-rb-page { gap: 10px; }
+.ds-rb-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); grid-template-rows: minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.ds-rb-island { gap: 9px; min-height: 0; padding: 12px 15px; overflow: hidden; }
+.ds-rb-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; flex: none; gap: 8px; }
+.ds-rb-title { margin: 0; font-family: var(--ds-display); font-size: var(--ds-fs-3); font-weight: 700; overflow-wrap: anywhere; }
+.ds-rb-meta { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-rb-list,
+.ds-rb-scroll { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: 2px; }
+.ds-rb-list { gap: 4px; }
+.ds-rb-list > *,
+.ds-rb-scroll > * { flex: none; }
+
+/* Rows */
+.ds-rb-row { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 7px 10px; border: 1.5px solid transparent; border-radius: 10px; background: var(--ds-raised); color: var(--ds-fg); text-align: left; cursor: pointer; }
+.ds-rb-row:hover { border-color: var(--ds-line-strong); }
+.ds-rb-row[aria-pressed="true"] { border-color: var(--ds-fg); background: var(--ds-surface); }
+.ds-rb-row-title { font-size: var(--ds-fs-s); font-weight: 700; overflow-wrap: anywhere; }
+.ds-rb-row-sub { color: var(--ds-faint); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+
+/* Report */
+.ds-rb-strip { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 6px 10px; border-radius: 9px; background: var(--ds-raised); color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-rb-strip b { color: var(--ds-fg); font-weight: 600; overflow-wrap: anywhere; }
+.ds-rb-alert { margin: 0; font-size: var(--ds-fs-s); }
+.ds-rb-alert code { overflow-wrap: anywhere; }
+.ds-rb-table { margin: 0; }
+.ds-rb-table .ds-table caption { padding: 4px 8px; }
+.ds-rb-table .ds-table th,
+.ds-rb-table .ds-table td { padding: 5px 8px; font-size: var(--ds-fs-s); }
+.ds-rb-table small { color: var(--ds-faint); }
+.ds-rb-facts { padding: 4px 8px; }
+
+/* Fields */
+.ds-rb-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none; gap: 10px; }
+.ds-rb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-rb-field .ds-select,
+.ds-rb-field .ds-input { width: 100%; min-width: 0; }
+
+/* Adjudication: the findings, the facts of one and the decision */
+.ds-rb-bar { flex: none; flex-wrap: wrap; }
+.ds-rb-bar .ds-select { flex: 1 1 260px; min-width: 0; }
+.ds-rb-judge { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.ds-rb-block { display: flex; flex-direction: column; gap: 4px; padding: 8px 11px; border: 1px solid var(--ds-line); border-radius: 11px; background: var(--ds-raised); font-size: var(--ds-fs-s); }
+.ds-rb-block h3 { margin: 0; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 700; }
+.ds-rb-block p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ds-rb-code { margin: 0; padding: 6px 8px; border: 1px solid var(--ds-line); border-radius: 7px; background: var(--ds-surface); font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ds-rb-verdicts { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+.ds-rb-verdicts legend { padding: 0 0 4px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-rb-verdict { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--ds-fs-s); cursor: pointer; }
+.ds-rb-verdict[data-off="true"] { color: var(--ds-faint); cursor: not-allowed; }
+.ds-rb-field textarea.ds-input { min-height: 96px; resize: vertical; line-height: 1.45; }
+
+@media (max-width: 900px) {
+  .ds-rb-split,
+  .ds-rb-judge,
+  .ds-rb-fields { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; flex: none; }
+  .ds-rb-list { max-height: 420px; }
+}

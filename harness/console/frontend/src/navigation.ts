@@ -1,5 +1,6 @@
-/* The 13 sections of the console menu in their three groups (design v4, docs/rfc/web-console-v4.md
-   §2): Reports and Publish are one section, FMEA sits in «Контекст». */
+/* The 14 sections of the console menu in their three groups (design v4, docs/rfc/web-console-v4.md
+   §2): Reports and Publish are one section, FMEA sits in «Контекст» with the research track
+   «Review benchmark» (ADR 0055), which is apart from orchestration and Mutation QA. */
 import type { IconName } from "./icons";
 
 export interface NavItem {
@@ -43,6 +44,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { route: "harness", section: "Harness", icon: "harness" },
       { route: "repo-map", section: "Repo Map", icon: "map" },
       { route: "fmea", section: "FMEA", icon: "shield" },
+      { route: "review-benchmark", section: "Review benchmark", icon: "review" },
       { route: "configuration", section: "Configuration", icon: "settings", label: "Настройки" },
       { route: "help", section: "Help", icon: "help" },
     ],

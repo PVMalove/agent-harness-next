@@ -1,0 +1,33 @@
+{
+  "case_id": "py-003",
+  "language": "python",
+  "category": "state-invariant",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "cancel-before-shipping",
+      "statement": "Only a new or a paid order can be cancelled; any other state raises TransitionError and stays unchanged."
+    },
+    {
+      "invariant_id": "ship-after-payment",
+      "statement": "Only a paid order can be shipped."
+    },
+    {
+      "invariant_id": "refund-for-paid",
+      "statement": "Cancelling a paid order marks a refund; cancelling a new order does not."
+    }
+  ],
+  "label": {
+    "invariant_id": "cancel-before-shipping",
+    "file": "orders.py",
+    "symbol": "Order.cancel",
+    "lines": [
+      40,
+      40
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "a shipped order became cancelled",
+    "timeout_seconds": 30
+  }
+}

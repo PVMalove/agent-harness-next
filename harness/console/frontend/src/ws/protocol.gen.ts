@@ -547,7 +547,8 @@ export type Type19 =
   | "update_harness.snapshot"
   | "configuration.snapshot"
   | "fmea.snapshot"
-  | "skill_profiles.snapshot";
+  | "skill_profiles.snapshot"
+  | "review_benchmark.snapshot";
 export type V13 = 1;
 export type Adapters = AdapterPayload[] | null;
 export type AgeSeconds2 = number;
@@ -650,7 +651,9 @@ export type Type22 =
   | "reports.timeline"
   | "update_harness.diff"
   | "batch.commits"
-  | "context_package.map";
+  | "context_package.map"
+  | "review_benchmark.findings"
+  | "review_benchmark.compare";
 export type V16 = 1;
 export type Done4 = boolean;
 export type Id25 = string | number | null;
@@ -854,6 +857,9 @@ export type ConsoleRequest =
   | ConfigurationSnapshotRequest
   | FmeaSnapshotRequest
   | SkillProfilesSnapshotRequest
+  | ReviewBenchmarkSnapshotRequest
+  | ReviewBenchmarkFindingsRequest
+  | ReviewBenchmarkCompareRequest
   | BatchCommitsRequest
   | ContextMapRequest
   | AdvisorCheckRequest
@@ -1000,34 +1006,44 @@ export type Type63 = "fmea.snapshot";
 export type Force18 = boolean;
 export type Id66 = string | number | null;
 export type Type64 = "skill_profiles.snapshot";
+export type Force19 = boolean;
+export type Id67 = string | number | null;
+export type Type65 = "review_benchmark.snapshot";
+export type Id68 = string | number | null;
+export type Run = string;
+export type Type66 = "review_benchmark.findings";
+export type Baseline = string;
+export type Id69 = string | number | null;
+export type Type67 = "review_benchmark.compare";
+export type Variant = string;
 export type Batch5 = string;
 export type DispatchId16 = string;
-export type Id67 = string | number | null;
-export type Type65 = "context_package.map";
-export type Id68 = string | number | null;
+export type Id70 = string | number | null;
+export type Type68 = "context_package.map";
+export type Id71 = string | number | null;
 export type Offset2 = number;
 export type SnapshotId3 = number;
-export type Type66 = "snapshot.page";
+export type Type69 = "snapshot.page";
 export type DispatchId17 = string;
-export type Id69 = string | number | null;
-export type Offset3 = number;
-export type Type67 = "worker.steps";
-export type DispatchId18 = string;
-export type Id70 = string | number | null;
-export type Offset4 = number;
-export type Type68 = "worker.subscribe";
-export type DispatchId19 = string;
-export type Id71 = string | number | null;
-export type Type69 = "worker.context";
 export type Id72 = string | number | null;
-export type Type70 = "steps.subscribe";
+export type Offset3 = number;
+export type Type70 = "worker.steps";
+export type DispatchId18 = string;
+export type Id73 = string | number | null;
+export type Offset4 = number;
+export type Type71 = "worker.subscribe";
+export type DispatchId19 = string;
+export type Id74 = string | number | null;
+export type Type72 = "worker.context";
+export type Id75 = string | number | null;
+export type Type73 = "steps.subscribe";
 export type Backlog = number;
 export type BatchId15 = string | null;
 export type CorrelationId1 = string | null;
 export type Cursor8 = number | null;
 export type DispatchId20 = string | null;
 export type EpicId1 = string | null;
-export type Id73 = string | number;
+export type Id76 = string | number;
 export type Level1 = ("Verbose" | "Debug" | "Information" | "Warning" | "Error" | "Fatal") | null;
 export type SagaId1 = string | null;
 export type Search = string | null;
@@ -1035,13 +1051,13 @@ export type Source7 = ("console" | "runtime") | null;
 export type SourceContext1 = string | null;
 export type StepId1 = string | null;
 export type Ticket12 = string | null;
-export type Type71 = "logs.subscribe";
-export type Id74 = string | number | null;
+export type Type74 = "logs.subscribe";
+export type Id77 = string | number | null;
 export type RequestId1 = string | number;
-export type Type72 = "logs.pause";
-export type Id75 = string | number | null;
+export type Type75 = "logs.pause";
+export type Id78 = string | number | null;
 export type RequestId2 = string | number;
-export type Type73 = "logs.resume";
+export type Type76 = "logs.resume";
 
 /**
  * Text frames on /ws: one request object per frame, replies by id.
@@ -2358,7 +2374,8 @@ export interface FeatureToggle {
 }
 /**
  * The first page of a report body, a dispatch brief, a batch chronology, an update diff,
- * the commits of a batch or the repo map of a Context Package as JSON text.
+ * the commits of a batch, the repo map of a Context Package, or the findings or the comparison
+ * of Review benchmark runs as JSON text.
  *
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "PagedReply".
@@ -3006,6 +3023,38 @@ export interface SkillProfilesSnapshotRequest {
   type: Type64;
 }
 /**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "ReviewBenchmarkSnapshotRequest".
+ */
+export interface ReviewBenchmarkSnapshotRequest {
+  force?: Force19;
+  id?: Id67;
+  type: Type65;
+}
+/**
+ * The unique findings of one run; read on every request, so no `force`.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "ReviewBenchmarkFindingsRequest".
+ */
+export interface ReviewBenchmarkFindingsRequest {
+  id?: Id68;
+  run: Run;
+  type: Type66;
+}
+/**
+ * The `variant` run against the `baseline` run; different corpora are refused in the reply.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "ReviewBenchmarkCompareRequest".
+ */
+export interface ReviewBenchmarkCompareRequest {
+  baseline: Baseline;
+  id?: Id69;
+  type: Type67;
+  variant: Variant;
+}
+/**
  * The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest
  * package of the batch when `dispatch_id` is empty or absent.
  *
@@ -3015,18 +3064,18 @@ export interface SkillProfilesSnapshotRequest {
 export interface ContextMapRequest {
   batch: Batch5;
   dispatch_id?: DispatchId16;
-  id?: Id67;
-  type: Type65;
+  id?: Id70;
+  type: Type68;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "SnapshotPageRequest".
  */
 export interface SnapshotPageRequest {
-  id?: Id68;
+  id?: Id71;
   offset: Offset2;
   snapshot_id: SnapshotId3;
-  type: Type66;
+  type: Type69;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -3034,9 +3083,9 @@ export interface SnapshotPageRequest {
  */
 export interface WorkerStepsRequest {
   dispatch_id: DispatchId17;
-  id?: Id69;
+  id?: Id72;
   offset: Offset3;
-  type: Type67;
+  type: Type70;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -3044,9 +3093,9 @@ export interface WorkerStepsRequest {
  */
 export interface WorkerSubscribeRequest {
   dispatch_id: DispatchId18;
-  id?: Id70;
+  id?: Id73;
   offset?: Offset4;
-  type: Type68;
+  type: Type71;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -3054,16 +3103,16 @@ export interface WorkerSubscribeRequest {
  */
 export interface WorkerContextRequest {
   dispatch_id: DispatchId19;
-  id?: Id71;
-  type: Type69;
+  id?: Id74;
+  type: Type72;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "StepsSubscribeRequest".
  */
 export interface StepsSubscribeRequest {
-  id?: Id72;
-  type: Type70;
+  id?: Id75;
+  type: Type73;
 }
 /**
  * Subscribe to the structured console and runtime log stream with server-side filtering.
@@ -3078,7 +3127,7 @@ export interface LogsSubscribeRequest {
   cursor?: Cursor8;
   dispatch_id?: DispatchId20;
   epic_id?: EpicId1;
-  id: Id73;
+  id: Id76;
   level?: Level1;
   saga_id?: SagaId1;
   search?: Search;
@@ -3086,7 +3135,7 @@ export interface LogsSubscribeRequest {
   source_context?: SourceContext1;
   step_id?: StepId1;
   ticket?: Ticket12;
-  type: Type71;
+  type: Type74;
 }
 /**
  * Pause delivery for an active ``logs.subscribe`` stream on the same connection.
@@ -3095,9 +3144,9 @@ export interface LogsSubscribeRequest {
  * via the `definition` "LogsPauseRequest".
  */
 export interface LogsPauseRequest {
-  id?: Id74;
+  id?: Id77;
   request_id: RequestId1;
-  type: Type72;
+  type: Type75;
 }
 /**
  * Resume delivery for an active ``logs.subscribe`` stream on the same connection.
@@ -3106,7 +3155,7 @@ export interface LogsPauseRequest {
  * via the `definition` "LogsResumeRequest".
  */
 export interface LogsResumeRequest {
-  id?: Id75;
+  id?: Id78;
   request_id: RequestId2;
-  type: Type73;
+  type: Type76;
 }

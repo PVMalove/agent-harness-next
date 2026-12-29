@@ -443,6 +443,7 @@ def run(ctx: SimpleNamespace) -> None:
         "diagnostician.md",
         "frontend-developer.md",
         "messaging-integration.md",
+        "mutation-qa.md",
         "pr-preparation.md",
         "qa.md",
         "rebaser.md",

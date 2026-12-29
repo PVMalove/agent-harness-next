@@ -1,0 +1,33 @@
+{
+  "case_id": "py-001",
+  "language": "python",
+  "category": "boundary-condition",
+  "origin": "synthetic",
+  "invariants": [
+    {
+      "invariant_id": "page-count-minimal",
+      "statement": "page_count returns the smallest number of pages that shows every item; it returns 0 for no items."
+    },
+    {
+      "invariant_id": "page-items-disjoint",
+      "statement": "Two different pages never share an item, and all pages together hold every item."
+    },
+    {
+      "invariant_id": "page-arguments-checked",
+      "statement": "A page number below 1 or a page size below 1 raises ValueError."
+    }
+  ],
+  "label": {
+    "invariant_id": "page-count-minimal",
+    "file": "pagination.py",
+    "symbol": "page_count",
+    "lines": [
+      12,
+      12
+    ]
+  },
+  "oracle": {
+    "expected_failure_pattern": "page_count\\(20, 10\\) is 3",
+    "timeout_seconds": 30
+  }
+}

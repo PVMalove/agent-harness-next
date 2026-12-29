@@ -79,6 +79,7 @@ const PAGED: Readonly<Record<string, unknown>> = {
   "task_board.snapshot": fixture("task-board.json"),
   "fmea.snapshot": fixture("fmea-snapshot.json"),
   "skill_profiles.snapshot": fixture("skill-profiles.json"),
+  "review_benchmark.snapshot": fixture("review-benchmark-runs.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED: Readonly<Record<string, unknown>> = {
@@ -87,6 +88,8 @@ const UNCACHED: Readonly<Record<string, unknown>> = {
   "reports.timeline": fixture("reports-timeline.json"),
   "batch.commits": fixture("batch-commits.json"),
   "context_package.map": fixture("context-map.json"),
+  "review_benchmark.compare": fixture("review-benchmark-compare.json"),
+  "review_benchmark.findings": fixture("review-benchmark-findings.json"),
 };
 /** «Ход работы»: the step feed, the shown session's steps and its launch facts. */
 const FEED = fixture("live-steps.json") as { roster: Record<string, unknown>; steps: Record<string, unknown> };
@@ -162,6 +165,7 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
   reports: [],
   publish: [],
   fmea: [],
+  "review-benchmark": [],
   "agent-activity": ["Вкладки сессии"],
 };
 
@@ -175,6 +179,7 @@ for (const [route, ready] of [
   ["open-project", "#open-project-list [data-path]"],
   ["configuration", "#configuration-files [data-file]"],
   ["fmea", "#fmea-list [data-fmea]"],
+  ["review-benchmark", "#benchmark-runs [data-run]"],
   ["agent-activity", '#work-chat .ds-aa-step[data-kind="output"]'],
 ] as const) {
   for (const [width, height] of SIZES) {
