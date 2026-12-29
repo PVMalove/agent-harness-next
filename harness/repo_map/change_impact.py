@@ -31,6 +31,7 @@ from harness.repo_map.policy import (
     DEFAULT_BUILD_CONFIG_NAMES,
     DEFAULT_CAPABILITIES_GLOBS,
     RepoMapPolicy,
+    matches,
     path_allowed,
 )
 
@@ -333,6 +334,74 @@ def path_unknown_code(path: str, *, policy: RepoMapPolicy | None = None) -> str 
     if any(fnmatch.fnmatchcase(path, pattern) for pattern in cap_globs):
         return UNKNOWN_CAPABILITIES
     return None
+
+
+# Тестовые шаблоны — те же, что `test_path_patterns` оркестрации.
+DEFAULT_TEST_GLOBS: tuple[str, ...] = (
+    "tests/**",
+    "**/tests/**",
+    "**/test_*.py",
+    "**/*_test.py",
+)
+# Причины исключения из production-области; закрытый список в порядке проверки.
+EXCLUDED_DELETED = "deleted"
+EXCLUDED_CONFIG = "config"
+EXCLUDED_TEST = "test"
+EXCLUDED_FIXTURE = "fixture"
+EXCLUDED_PATH = "excluded-path"
+_FIXTURE_PARTS = frozenset({"fixtures", "testdata"})
+
+
+@dataclass(frozen=True)
+class ProductionScope:
+    """Изменённые production-файлы и исключённые пути с причиной; оба набора отсортированы."""
+
+    files: tuple[str, ...]
+    excluded: tuple[tuple[str, str], ...]
+
+
+def _exclusion_reason(
+    item: ChangedPath,
+    exclude_paths: tuple[str, ...],
+    test_globs: tuple[str, ...],
+    policy: RepoMapPolicy | None,
+) -> str | None:
+    """Причина, по которой путь не production, или `None` для production-файла."""
+    path = item.path
+    if item.status == "deleted":
+        return EXCLUDED_DELETED
+    if path_unknown_code(path, policy=policy) is not None:
+        return EXCLUDED_CONFIG
+    if is_test_path(path) or matches(path, test_globs):
+        return EXCLUDED_TEST
+    if _FIXTURE_PARTS.intersection(PurePosixPath(path).parts):
+        return EXCLUDED_FIXTURE
+    if matches(path, exclude_paths):
+        return EXCLUDED_PATH
+    return None
+
+
+def production_paths(
+    changed: Sequence[ChangedPath],
+    *,
+    exclude_paths: tuple[str, ...] = (),
+    test_globs: tuple[str, ...] = DEFAULT_TEST_GLOBS,
+    policy: RepoMapPolicy | None = None,
+) -> ProductionScope:
+    """Production-файлы из `ImpactSet.changed` для мутационного тестирования (ADR 0054).
+
+    Для переименования и копирования берётся новый путь. Граф импортов не используется: мутации
+    идут только в изменённых файлах, а не в их замыкании.
+    """
+    files: set[str] = set()
+    excluded: set[tuple[str, str]] = set()
+    for item in changed:
+        reason = _exclusion_reason(item, exclude_paths, test_globs, policy)
+        if reason is None:
+            files.add(item.path)
+        else:
+            excluded.add((item.path, reason))
+    return ProductionScope(tuple(sorted(files)), tuple(sorted(excluded)))
 
 
 def _config_unknown(

@@ -140,8 +140,9 @@ and independent test expectations.
   adapter accepts one edit and one pytest node ID. It applies the edit within the allowed paths
   and returns the isolated runner's JSON. The test receives the checkout read-only.
 
-The guard confines `Write`/`Edit` to the test zone and `Bash` to one `run-test.sh <test-id>` call
-(including through trusted system Bash). Shell metacharacters, `--probe` and extra author
+The guard confines `Write`/`Edit` to the test zone and `Bash` to one `run-test.sh <test-id>` call,
+optionally with `--mutant-ref <finding_ref>` (including through trusted system Bash). It also refuses
+an edit that removes a test function, an assertion or a parameter case from a Python test. Shell metacharacters, `--probe` and extra author
 commands are refused. `--probe` is for preflight/developer diagnostics, not bypassing the guard.
 
 ## Preflight refusal reasons {#refusals}

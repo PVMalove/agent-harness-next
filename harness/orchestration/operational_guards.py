@@ -13,7 +13,11 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from ..errors import HarnessError, INTERNAL_INVARIANT_REMEDY
-from .core.constants import PR_PREPARATION_ROLE, REVIEW_AXIS_ROLES
+from .core.constants import (
+    PR_PREPARATION_ROLE,
+    REVIEW_AXIS_ROLES,
+    RUNNER_OWNED_ROLES,
+)
 
 # Everything an approval binds.  A dispatch that differs in any one of these needs a new approval.
 TRANSITION_FIELDS = (
@@ -51,6 +55,7 @@ OPTIONAL_TRANSITION_FIELDS = (
     "hook_policy_sha256",
     "allowed_tools_sha256",
     "skill_profile_sha256",
+    "mutation_policy_sha256",
     "flow_stage_sha256",
     "unenforced_restrictions_sha256",
 )
@@ -63,7 +68,7 @@ KEYED_READ_ONLY_ROLES = (
     "code-review",
     *REVIEW_AXIS_ROLES,
     PR_PREPARATION_ROLE,
-    "qa",
+    *RUNNER_OWNED_ROLES,
 )
 ATTENTION_REASONS = (
     "operational-hold",
@@ -191,6 +196,7 @@ def transition_digest(transition: Mapping[str, object]) -> str:
             "verification_plan_sha256 only when a brief carries a verification plan, and "
             "hook_policy_sha256 with allowed_tools_sha256 only when a brief pins its hook policy, "
             "and skill_profile_sha256 only when a brief pins a role skill profile, "
+            "and mutation_policy_sha256 only for a mutation-qa brief, "
             "and flow_stage_sha256 only when a brief belongs to a flow graph stage, "
             "and unenforced_restrictions_sha256 only when a brief records unenforced project-role restrictions",
         )
@@ -235,6 +241,7 @@ def _brief_bindings(brief: Mapping[str, object]) -> dict[str, object]:
     hook_policy_sha256 = brief.get("hook_policy_sha256")
     tools = brief.get("allowed_tools")
     skill_profile_sha256 = brief.get("skill_profile_sha256")
+    mutation_policy_sha256 = brief.get("mutation_policy_sha256")
     flow_stage = brief.get("flow_stage")
     unenforced = brief.get("unenforced_restrictions")
     # The allowed tools join the binding only with the pinned hook policy, so a brief written
@@ -268,6 +275,10 @@ def _brief_bindings(brief: Mapping[str, object]) -> dict[str, object]:
         # Bound by value, like the hook policy (issue #1316); a brief without it keeps its digest.
         "skill_profile_sha256": skill_profile_sha256
         if isinstance(skill_profile_sha256, str)
+        else None,
+        # The frozen policy of the mutation phase (ADR 0054, section 5); only its brief has one.
+        "mutation_policy_sha256": mutation_policy_sha256
+        if isinstance(mutation_policy_sha256, str)
         else None,
         "flow_stage_sha256": policy_digest(cast(Mapping[str, object], flow_stage))
         if isinstance(flow_stage, dict)
@@ -360,6 +371,7 @@ def validate_binding(dispatch: Mapping[str, object], batch_id: object) -> None:
         "hook_policy_sha256": ("pinned hook policy", "hook_policy_sha256"),
         "allowed_tools_sha256": ("allowed tools", "allowed_tools"),
         "skill_profile_sha256": ("pinned skill profile", "skill_profile_sha256"),
+        "mutation_policy_sha256": ("frozen mutation policy", "mutation_policy_sha256"),
         "flow_stage_sha256": ("pinned flow stage", "flow_stage"),
         "unenforced_restrictions_sha256": (
             "unenforced project-role restrictions",

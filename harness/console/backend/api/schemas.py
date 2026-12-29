@@ -18,6 +18,7 @@ from ...kernel.protocol import (
     MAX_ID_CHARS,
     MAX_PATH_CHARS,
     MAX_SKIPPED,
+    REVIEW_RUN_ID,
 )
 from .payload_schemas import ConsolePagedPayload
 from .request_router import RequestRouter
@@ -300,6 +301,32 @@ class SkillProfilesSnapshotRequest(_Strict):  # type: ignore[explicit-any]
     force: bool = False
 
 
+ReviewRunId = Annotated[str, Field(pattern=f"^{REVIEW_RUN_ID}$")]
+
+
+class ReviewBenchmarkSnapshotRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["review_benchmark.snapshot"]
+    force: bool = False
+
+
+class ReviewBenchmarkFindingsRequest(_Strict):  # type: ignore[explicit-any]
+    """The unique findings of one run; read on every request, so no `force`."""
+
+    id: RequestId = None
+    type: Literal["review_benchmark.findings"]
+    run: ReviewRunId
+
+
+class ReviewBenchmarkCompareRequest(_Strict):  # type: ignore[explicit-any]
+    """The `variant` run against the `baseline` run; different corpora are refused in the reply."""
+
+    id: RequestId = None
+    type: Literal["review_benchmark.compare"]
+    baseline: ReviewRunId
+    variant: ReviewRunId
+
+
 class BatchCommitsRequest(_Strict):  # type: ignore[explicit-any]
     """The commits of one batch; read on every request, so no `force`."""
 
@@ -464,6 +491,9 @@ ConsoleRequest = Annotated[
     | ConfigurationSnapshotRequest
     | FmeaSnapshotRequest
     | SkillProfilesSnapshotRequest
+    | ReviewBenchmarkSnapshotRequest
+    | ReviewBenchmarkFindingsRequest
+    | ReviewBenchmarkCompareRequest
     | BatchCommitsRequest
     | ContextMapRequest
     | AdvisorCheckRequest
@@ -642,6 +672,7 @@ class ScreenSnapshotReply(_Envelope):  # type: ignore[explicit-any]
         "configuration.snapshot",
         "fmea.snapshot",
         "skill_profiles.snapshot",
+        "review_benchmark.snapshot",
     ]
     ok: Literal[True]
     snapshot_id: int
@@ -844,7 +875,8 @@ class FeaturesSnapshotReply(_Envelope):  # type: ignore[explicit-any]
 
 class PagedReply(_Envelope):  # type: ignore[explicit-any]
     """The first page of a report body, a dispatch brief, a batch chronology, an update diff,
-    the commits of a batch or the repo map of a Context Package as JSON text."""
+    the commits of a batch, the repo map of a Context Package, or the findings or the comparison
+    of Review benchmark runs as JSON text."""
 
     type: Literal[
         "reports.report",
@@ -853,6 +885,8 @@ class PagedReply(_Envelope):  # type: ignore[explicit-any]
         "update_harness.diff",
         "batch.commits",
         "context_package.map",
+        "review_benchmark.findings",
+        "review_benchmark.compare",
     ]
     ok: Literal[True]
     snapshot_id: int

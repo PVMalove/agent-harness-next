@@ -24,6 +24,7 @@ from ..kernel.catalog import (
     HARNESS_MENU_HIDDEN,
     MEMORY_COMMANDS,
     REPO_MAP_COMMANDS,
+    REVIEW_BENCHMARK_COMMANDS,
     SETUP_COMMANDS,
     UPDATE_SEED_SELECTED,
 )
@@ -66,6 +67,7 @@ from .application.ports import (
     PrTimingsReader,
     RecoveryReader,
     RepoMapCollector,
+    ReviewBenchmarkReader,
     RouteReader,
     SkillProfilesCollector,
     UpdateDiffReader,
@@ -100,6 +102,7 @@ from .infrastructure.logging_setup import configure_logging
 from .infrastructure.native_permission import NATIVE_PERMISSION_COMMANDS
 from .infrastructure.orchestration_reader import ProjectReader
 from .infrastructure.processes import run_command
+from .infrastructure.review_benchmark import ReviewBenchmarkFacts
 from .infrastructure.runtime_telemetry import FileAndSqliteRuntimeTelemetrySource
 from .infrastructure.screen_facts import (
     CoordinatorFacts,
@@ -177,6 +180,7 @@ def screen_service(
     context_map: ContextMapReader | None = None,
     bugfix: BugfixReader | None = None,
     pr_timings: PrTimingsReader | None = None,
+    review_benchmark: ReviewBenchmarkReader | None = None,
     slow_executor: BlockingPool | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
@@ -223,6 +227,9 @@ def screen_service(
         context_map=read_context_map if context_map is None else context_map,
         bugfix=bugfix,
         pr_timings=enrich_pr_timings if pr_timings is None else pr_timings,
+        review_benchmark=(
+            ReviewBenchmarkFacts() if review_benchmark is None else review_benchmark
+        ),
         slow_executor=slow_executor,
         board=(
             TaskBoardService(
@@ -253,7 +260,7 @@ UPDATE_COMMANDS = ("update", "update-force-managed")
 
 def job_service(repo: Path, *, executor: JobExecutor | None = None) -> JobService:
     """The job service over the harness, the selected seed update, Diagnostics, Repo Map,
-    installation, configuration, memory, coordinator, native permission and task-board commands; without
+    installation, configuration, memory, coordinator, native permission, task-board and Review benchmark commands; without
     `executor` the commands run as subprocesses."""
     entries: tuple[CommandSpec, ...] = (
         *HARNESS_COMMANDS,
@@ -267,6 +274,8 @@ def job_service(repo: Path, *, executor: JobExecutor | None = None) -> JobServic
         *NATIVE_PERMISSION_COMMANDS,
         # The task board starts its status change itself; no section lists it.
         *BOARD_COMMANDS,
+        # So does the adjudication of the Review benchmark.
+        *REVIEW_BENCHMARK_COMMANDS,
     )
     listed: dict[str, tuple[CommandSpec, ...]] = {
         "harness": tuple(

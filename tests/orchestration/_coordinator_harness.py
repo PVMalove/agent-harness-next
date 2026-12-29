@@ -574,7 +574,7 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
             atexit.register(shutil.rmtree, root, ignore_errors=True)
             repo = _init_repo(root)
             roles = repo / ".harness" / "orchestration" / "roles"
-            for name in ("developer", "verification", "code-review", "qa"):
+            for name in ("developer", "verification", "code-review", "qa", "mutation-qa"):
                 (roles / f"{name}.md").write_text(
                     (ORCHESTRATION_ROOT / "roles" / f"{name}.md").read_text(
                         encoding="utf-8"

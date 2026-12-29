@@ -97,7 +97,7 @@ JSON-объект с обязательными полями `language`, `base_b
 где это помогает, пример. Путь вроде `test_runner.database.ready_command` обозначает вложенное поле,
 `[]` обозначает элемент массива.
 
-Схема объявляет `default` только у полей `standards_rag`. Значения в полном примере и в шаблоне
+Схема объявляет `default` только у полей `standards_rag` и `quality_metrics.mutation`. Значения в полном примере и в шаблоне
 установщика выбраны для примера и не служат общими значениями по умолчанию. Что происходит без необязательного поля,
 описано отдельно у каждого поля.
 
@@ -123,6 +123,7 @@ JSON-объект с обязательными полями `language`, `base_b
 | `memory_policy` | Необязательный объект: какие источники брать в память, что скрывать из чувствительных данных и какой бюджет у памяти. Если объект есть, нужны все шесть полей. |
 | `release` | Необязательный объект с настройками релиза: файлы версии, changelog и каталог фрагментов. Все три поля внутри необязательны. |
 | `standards_rag` | Необязательный объект: настройки локального гибридного RAG-поиска по инженерным стандартам и порогов его оценки. Все поля внутри необязательны. |
+| `quality_metrics` | Необязательный объект с политиками метрик качества. Сейчас в нём одно необязательное поле `mutation`: политика мутационного QA. |
 
 С `shell: bash` qa-gate запускает QA-команду через `bash -lc`, с `shell: powershell` через
 `powershell -NoProfile -NonInteractive -Command`. На native Windows выберите оболочку явно:
@@ -295,6 +296,46 @@ hooks берут самый строгий профиль из базового 
 
 Пороги `harness standards eval` задаются флагами `--min-recall` и `--max-noise` с теми же значениями
 по умолчанию. Подробнее в [руководстве по библиотеке стандартов](../../guides/standards-library.md).
+
+## Мутационный QA: quality_metrics.mutation
+
+Мутационный QA вносит в код мелкие изменения (мутанты) и проверяет, что тесты их замечают. Все поля
+необязательны; другие ключи внутри объектов схема и валидатор запрещают. Если объекта нет, действует
+`mode: off`, и для проекта ничего не меняется. Эта версия harness только проверяет настройки: сама
+фаза ещё не запускается ни при одном значении `mode`. Политику меняет человек: hook
+[`protect-hook-policy`](../../hooks/protect-hook-policy.md) не даёт инструментам агента править этот объект.
+
+| Поле | Контракт |
+| --- | --- |
+| `quality_metrics.mutation.mode` | Строка: `off`, `advisory` или `blocking`, по умолчанию `off`. `off` отключает фазу, `advisory` показывает результат и ничего не блокирует, `blocking` делает фазу обязательным gate. |
+| `quality_metrics.mutation.tools.python` | Строка: `python-ast`, `cosmic-ray` или `mutmut`, по умолчанию `python-ast`. `python-ast` встроен в harness, остальные инструменты проект ставит в своё окружение сам. |
+| `quality_metrics.mutation.tools.csharp` | Строка, единственное значение и значение по умолчанию — `stryker-net`. `dotnet-stryker` должен быть в окружении проекта. |
+| `quality_metrics.mutation.tool_args.python` | Массив непустых строк: дополнительные аргументы инструмента Python. Значения по умолчанию нет. |
+| `quality_metrics.mutation.tool_args.csharp` | Массив непустых строк: дополнительные аргументы инструмента C#. Значения по умолчанию нет. |
+| `quality_metrics.mutation.categories` | Непустой массив уникальных категорий: `boolean-guard`, `comparison-boundary`, `error-handling`, `return-value`. По умолчанию включены все четыре. |
+| `quality_metrics.mutation.sampling_strategy` | Строка, единственное значение и значение по умолчанию — `category-round-robin`: если мутантов больше `max_mutants`, их выбирают по очереди из каждой категории. |
+| `quality_metrics.mutation.scope` | Строка, единственное значение и значение по умолчанию — `changed-file`: мутируются все точки ветвления в каждом изменённом production-файле. |
+| `quality_metrics.mutation.exclude_paths` | Массив уникальных относительных glob-шаблонов без сегментов `..`, по умолчанию пустой. Эти файлы исключаются в дополнение к тестам и конфигам. |
+| `quality_metrics.mutation.min_score` | Конечное число от 0 до 1, по умолчанию `0.7`: минимальная доля убитых мутантов. Проверяется только при `blocking`. |
+| `quality_metrics.mutation.max_mutants` | Целое число от 1, по умолчанию `60`: наибольшее число мутантов в одном прогоне. |
+| `quality_metrics.mutation.stage_timeout_seconds` | Целое число от 1, по умолчанию `300`: предел времени всей стадии в секундах. |
+| `quality_metrics.mutation.per_mutant_timeout_min_seconds` | Целое число от 1, по умолчанию `5`: нижняя граница времени на одного мутанта. Не больше `per_mutant_timeout_cap_seconds`. |
+| `quality_metrics.mutation.per_mutant_timeout_multiplier` | Конечное число больше 0, по умолчанию `3.0`: во сколько раз время на мутанта больше времени прогона без мутанта. |
+| `quality_metrics.mutation.per_mutant_timeout_cap_seconds` | Целое число от 1, по умолчанию `30`: верхняя граница времени на одного мутанта. |
+| `quality_metrics.mutation.baseline_runs` | Целое число от 1, по умолчанию `1`: сколько раз тесты запускаются без мутанта перед первым мутантом. |
+| `quality_metrics.mutation.local_cache_enabled` | Boolean: `true` или `false`, по умолчанию `true`. Разрешает локальный кэш в диагностических прогонах и при `advisory`. При `blocking` кэш не используется. |
+| `quality_metrics.mutation.waivers_path` | Относительный POSIX-путь к файлу с эквивалентными мутантами, которые подтвердил человек, по умолчанию `.harness/mutation-waivers.json`. Запрещены абсолютные пути, `:`, обратный слеш, пустые сегменты, `.`/`..` и завершающий `/`. Hook `protect-hook-policy` защищает от агента только файл по умолчанию; файл по другому пути он не защищает. |
+| `quality_metrics.mutation.hardening.enabled` | Boolean, по умолчанию `true`. Разрешает режим `mutation-hardening`, в котором тест усиливают по найденному мутанту. |
+| `quality_metrics.mutation.hardening.require_mutant_red` | Boolean, по умолчанию `true`. Требует доказательства, что усиленный тест падает на целевом мутанте. |
+| `quality_metrics.mutation.hardening.diff_guard` | Boolean, по умолчанию `true`. Запрещает diff теста, который удаляет тесты, проверки или параметры. |
+| `quality_metrics.mutation.hardening.allow_new_test_on_no_coverage` | Boolean, по умолчанию `true`. Разрешает новый тест для мутанта, код которого не выполняет ни один тест. |
+
+`per_mutant_timeout_min_seconds` сравнивается с `per_mutant_timeout_cap_seconds` после подстановки
+значений по умолчанию. Поэтому одиночное `per_mutant_timeout_min_seconds: 40` — ошибка: верхняя
+граница остаётся равной 30. Схема это правило выразить не может, его проверяет `harness health`.
+
+Образ, ресурсы и кэши фазы задаются отдельно, в
+[`operations.mutation_qa`](orchestration/access.md) файла `orchestration.json`.
 
 ## Полный пример
 

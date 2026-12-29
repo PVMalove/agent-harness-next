@@ -309,6 +309,44 @@ fn a_batch_that_breaks_the_batch_contract_is_refused_with_the_python_wording() {
 }
 
 #[test]
+fn a_frozen_mutation_policy_must_equal_the_one_of_the_immutable_plan() {
+    let add = |path: &std::path::Path, min_score: &str| {
+        let text = fs::read_to_string(path).unwrap();
+        let fields = format!(
+            "{{\n  \"mutation_policy\": {{\"min_score\": {min_score}}},\n  \
+             \"mutation_policy_sha256\": \"abc\",\n"
+        );
+        fs::write(path, text.replacen("{\n", &fields, 1)).unwrap();
+    };
+    let id = "batch-aaaaaaaa-0000-4000-8000-000000000001";
+    for (plan_score, refusal) in [
+        (Some("0.7"), None),
+        (
+            Some("0.1"),
+            Some("the batch does not match its immutable plan"),
+        ),
+        (None, Some("batch record is incomplete")),
+    ] {
+        let scratch = Scratch::new("mutation-policy");
+        let generation = scratch.generation();
+        add(&generation.join(format!("batches/{id}.json")), "0.7");
+        if let Some(score) = plan_score {
+            add(&generation.join(format!("plans/{id}.json")), score);
+        }
+
+        let result = scratch.read().validate();
+
+        match refusal {
+            None => result.unwrap(),
+            Some(message) => {
+                let error = result.unwrap_err().to_string();
+                assert!(error.starts_with(message), "{error}");
+            }
+        }
+    }
+}
+
+#[test]
 fn an_orphaned_dispatch_is_refused() {
     let scratch = Scratch::new("orphan");
     let generation = scratch.generation();

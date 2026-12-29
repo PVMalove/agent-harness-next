@@ -149,7 +149,9 @@ worktree общие: `<main>/.harness/.sandboxes/runs/isolated-test-<run_id>/log
   и отдаёт JSON изолированного runner. Сам тест получает checkout в режиме чтения.
 
 Guard разрешает автору `Write` и `Edit` только в тестовой зоне, а `Bash` только для одного вызова
-`run-test.sh <test-id>` (в том числе через доверенный системный Bash). Shell-метасимволы, `--probe`
+`run-test.sh <test-id>`, при необходимости с `--mutant-ref <finding_ref>` (в том числе через
+доверенный системный Bash). Правку, которая удаляет из Python-теста тестовую функцию, ассерт или
+случай параметризации, guard тоже отклоняет. Shell-метасимволы, `--probe`
 и другие команды автора guard отклоняет. `--probe` вызывают preflight и developer, автору он
 недоступен, чтобы тот не обошёл guard.
 

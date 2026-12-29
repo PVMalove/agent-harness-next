@@ -228,7 +228,7 @@ fn rank(selection: StageSelection) -> u8 {
         StageSelection::Full => 3,
         StageSelection::TicketImpact => 2,
         StageSelection::TicketDiff => 1,
-        StageSelection::Focused | StageSelection::FailedOnly => 0,
+        StageSelection::Focused | StageSelection::FailedOnly | StageSelection::ChangedFiles => 0,
     }
 }
 

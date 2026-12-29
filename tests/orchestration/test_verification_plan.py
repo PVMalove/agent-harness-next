@@ -19,6 +19,7 @@ from harness.configuration_schema import value_problems
 from harness.orchestration import contract, verification_plan
 from harness.orchestration.core.constants import (
     VERIFICATION_PLAN_SELECTIONS,
+    VERIFICATION_POLICY_STAGE_KINDS,
     VERIFICATION_STAGE_KINDS,
 )
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
@@ -91,6 +92,9 @@ INVALID_POLICIES: dict[str, object] = {
     ),
     "empty stage_id": _with(stages=[_stage(stage_id="")]),
     "unknown kind": _with(stages=[_stage(kind="docs")]),
+    "mutation kind in ordinary QA": _with(
+        stages=[_stage(), _stage(stage_id="mutation", kind="mutation")]
+    ),
     "kind in another case": _with(stages=[_stage(kind="Pytest")]),
     "empty argv": _with(stages=[_stage(argv=[])]),
     "argv not strings": _with(stages=[_stage(argv=["pytest", 1])]),
@@ -169,8 +173,12 @@ class VerificationPlanPolicyContractTests(unittest.TestCase):
 
         self.assertNotEqual(_policy_problems(policy), [])
 
-    def test_every_kind_of_the_registry_vocabulary_is_a_valid_stage(self) -> None:
-        for kind in VERIFICATION_STAGE_KINDS:
+    def test_the_policy_takes_every_registered_kind_except_mutation(self) -> None:
+        self.assertEqual(
+            set(VERIFICATION_STAGE_KINDS) - set(VERIFICATION_POLICY_STAGE_KINDS),
+            {"mutation"},
+        )
+        for kind in VERIFICATION_POLICY_STAGE_KINDS:
             with self.subTest(kind=kind):
                 stages = [_stage(stage_id="other", kind=kind), _stage()]
                 self.assertEqual(_policy_problems(_with(stages=stages)), [])
@@ -771,6 +779,98 @@ def test_ticket_diff_plan_digest_follows_the_selection(repo: Path) -> None:
         flag_off
     )
     assert verification_plan.plan_problems(first) == []
+
+
+def test_a_recorded_plan_may_hold_a_mutation_stage(repo: Path) -> None:
+    """The mutation-qa phase plans its own stage; only the ordinary QA policy refuses the kind."""
+    base = _base(repo)
+    _write(repo, {"pkg/core.py": "VALUE = 2\n"})
+    _commit(repo, "change core")
+    plan = _plan(repo, base)
+    plan["stages"][0].update(kind="mutation", selection="changed-files")
+
+    assert verification_plan.plan_problems(plan) == []
+
+
+def _mutation_plan(repo: Path, base: str, backend: object | None = None) -> JsonObject:
+    return verification_plan.build_mutation_plan(
+        repo,
+        base=base,
+        candidate=_git(repo, "rev-parse", "HEAD"),
+        tool="python-ast",
+        timeout_seconds=300,
+        backend=backend or RegexBackend(repo),  # type: ignore[arg-type]
+    )
+
+
+def test_a_mutation_plan_takes_the_related_and_the_changed_tests(repo: Path) -> None:
+    base = _base(repo)
+    _write(
+        repo,
+        {
+            "pkg/core.py": "VALUE = 2\n",
+            "tests/test_new.py": "def test_new():\n    pass\n",
+            "README.md": "docs\n",
+        },
+    )
+    candidate = _commit(repo, "change core")
+
+    plan = _mutation_plan(repo, base)
+
+    assert verification_plan.plan_problems(plan) == []
+    assert (plan["role"], plan["base_sha"], plan["candidate_sha"]) == (
+        "mutation-qa",
+        base,
+        candidate,
+    )
+    (stage,) = plan["stages"]
+    assert stage == {
+        "stage_id": "mutation-1",
+        "kind": "mutation",
+        "argv": ["mutation-qa", "python-ast"],
+        "timeout_seconds": 300,
+        "selection": "changed-files",
+        "nodeids": ["tests/test_app.py", "tests/test_new.py"],
+        "environment_fingerprint": verification_plan.environment_fingerprint(repo, candidate),
+    }
+
+
+@pytest.mark.parametrize(
+    ("testpaths", "nodeids"),
+    [("tests", ["tests/test_app.py"]), ("unit", [])],
+    ids=["keeps-the-project-tests", "takes-the-whole-suite-when-none-is-left"],
+)
+def test_a_mutation_plan_leaves_out_the_related_tests_outside_testpaths(
+    repo: Path, testpaths: str, nodeids: list[str]
+) -> None:
+    """The project's pytest ends in code 4 on a module of another runner (#1330)."""
+    _write(
+        repo,
+        {
+            "pyproject.toml": f'[tool.pytest.ini_options]\ntestpaths = ["{testpaths}"]\n',
+            "e2e/test_flow.py": "from pkg import core\n",
+        },
+    )
+    base = _commit(repo, "add an e2e suite")
+    _write(repo, {"pkg/core.py": "VALUE = 2\n"})
+    _commit(repo, "change core")
+
+    plan = _mutation_plan(repo, base)
+
+    assert plan["impact"]["unknown"] == []
+    assert plan["impact"]["related_tests"] == ["e2e/test_flow.py", "tests/test_app.py"]
+    assert plan["stages"][0]["nodeids"] == nodeids
+
+
+def test_a_mutation_plan_takes_every_test_when_the_graph_may_hide_one(repo: Path) -> None:
+    base = _base(repo)
+    _write(repo, {"pkg/core.py": "import importlib\nVALUE = importlib\n"})
+    _commit(repo, "import dynamically")
+
+    plan = _mutation_plan(repo, base)
+
+    assert "dynamic-import" in {item["code"] for item in plan["impact"]["unknown"]}
+    assert plan["stages"][0]["nodeids"] == []
 
 
 if __name__ == "__main__":

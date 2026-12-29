@@ -59,6 +59,7 @@ PROJECT_JSON_ALLOWED_FIELDS = frozenset(PROJECT_JSON_REQUIRED_FIELDS) | {
     "memory",
     "memory_policy",
     "standards_rag",
+    "quality_metrics",
     "tracker",
     "ci_required_checks",
     "test_paths",
@@ -948,6 +949,11 @@ def validate_project_data(data: object, problems: list[str]) -> None:
             parse_release(data)
         except ValueError as exc:
             problems.append(f".harness/project.json {exc}")
+
+    if "quality_metrics" in data:
+        from .mutation_policy import quality_metrics_problems
+
+        problems.extend(quality_metrics_problems(data["quality_metrics"]))
 
     if "standards_rag" in data:
         rag = data["standards_rag"]

@@ -9,6 +9,9 @@ probe: любой провал до запуска даёт отказ. Выво
 одна JSON-строка не длиннее 512 байт без путей, вывода теста и окружения; полный лог остаётся
 локальным артефактом запуска.
 
+С `--mutant-ref <finding_ref>` тест запускается дважды: на кандидате и на одном мутанте, который
+виден только внутри песочницы (`isolated_runner_mutant.py`, docs/adr/0054, раздел 6).
+
 Модуль использует только stdlib и поставляется в `.harness/health/` целевого проекта; shim
 `run-test.sh` загружает его через `python3 -I -B`, не исполняя ничего из зон записи.
 """
@@ -101,6 +104,10 @@ REFUSAL_REASONS = frozenset(
         "build_failed",
         "build_timeout",
         "database_unavailable",
+        "mutant_ref_invalid",
+        "language_not_supported",
+        "mutant_not_found",
+        "mutation_unavailable",
         ISOLATION_UNAVAILABLE,
     }
 )
@@ -168,6 +175,14 @@ class Mount:
 
 
 @dataclass(frozen=True)
+class Mutant:
+    """A repository-relative source file and its content with one mutant applied."""
+
+    path: str
+    source: bytes
+
+
+@dataclass(frozen=True)
 class Outcome:
     """One runner answer before rendering."""
 
@@ -180,8 +195,8 @@ class Outcome:
 
     @property
     def status(self) -> int:
-        """Process exit status: 0 passed, 1 failed or timeout, 3 refused."""
-        if self.result == "passed":
+        """Process exit status: 0 passed or killed_mutant, 3 refused, 1 any other answer."""
+        if self.result in ("passed", "killed_mutant"):
             return EXIT_PASSED
         if self.result == "refused":
             return EXIT_REFUSED
@@ -620,9 +635,11 @@ def _probe(
     launcher: Launcher,
     run_id: str,
     readonly_targets: Sequence[Path] = (),
+    overlays: Sequence[Mount] = (),
 ) -> None:
     """Prove with the test's own mounts that the checkout is read-only, the host sockets are
-    hidden and the cache is writable."""
+    hidden and the cache is writable. `overlays` are read-only file mounts: they are mounted, but
+    no marker can be created inside a file."""
     blocked = repo / f".harness-isolation-probe-{run_id}"
     allowed = run_dir / "cache" / "isolation-probe"
     if os.path.lexists(blocked):
@@ -652,7 +669,9 @@ def _probe(
     try:
         with _launch_tmp(run_dir) as tmp:
             result = launcher(
-                lambda fd: sandbox_argv(bwrap, repo, binds, command, fd, tmp),
+                lambda fd: sandbox_argv(
+                    bwrap, repo, [*binds, *overlays], command, fd, tmp
+                ),
                 env=env,
                 log=run_dir / "log.txt",
                 timeout=PROBE_TIMEOUT_SECONDS,
@@ -755,6 +774,7 @@ def run_test(
     repo: Path,
     test_id: str,
     *,
+    mutant_ref: str | None = None,
     readonly_tests: bool = False,
     launcher: Launcher = launch,
     platform: str = sys.platform,
@@ -764,11 +784,94 @@ def run_test(
     """Run one test in the sandbox; every check before the test fails closed with a refusal.
 
     Order: id, settings, zones, host, run directory, protected build, selected-phase probe, test.
+    With `mutant_ref` the reference is checked right after the id, and the test runs on the
+    candidate and then on that mutant.
     """
     if not valid_test_id(test_id):
         return Outcome(None, "refused", "test_id_invalid")
     repo = repo.resolve()
+
+    def run_once(
+        mutant: Mutant | None = None,
+        private_zones: bool = False,
+        timeout: float | None = None,
+    ) -> Outcome:
+        return _run_once(
+            repo,
+            test_id,
+            mutant=mutant,
+            private_zones=private_zones,
+            timeout=TIMEOUT_SECONDS if timeout is None else timeout,
+            readonly_tests=readonly_tests,
+            launcher=launcher,
+            platform=platform,
+            which=which,
+            environ=environ,
+        )
+
+    if mutant_ref is None:
+        return run_once()
+    from .isolated_runner_mutant import run_on_mutant
+
+    return run_on_mutant(
+        repo, test_id, mutant_ref, run_once, private_zones=not readonly_tests
+    )
+
+
+def _mutant_mount(repo: Path, mutant: Mutant, run_dir: Path) -> Mount:
+    """The mutated file as a copy in the run directory, mounted read-only over the original."""
+    target = repo / mutant.path
+    copy = run_dir / "mutant" / target.name
+    copy.parent.mkdir()
+    copy.write_bytes(mutant.source)
+    copy.chmod(stat.S_IMODE(target.stat().st_mode))
+    return Mount(copy, target)
+
+
+def _zone_copies(zones: Sequence[Path], run_dir: Path) -> list[Path | Mount]:
+    """Writable copies of the test zones, so that the test never writes into the checkout."""
+    copies: list[Path | Mount] = []
+    for index, zone in enumerate(zones):
+        copy = run_dir / "zones" / str(index)
+        _copy_zone(zone, copy)
+        copies.append(Mount(copy, zone, True))
+    return copies
+
+
+def _copy_zone(zone: Path, copy: Path) -> None:
+    """Copy a directory with its symlinks kept as links, never followed out of the zone."""
+    links: list[Path] = []
+
+    def skip_links(directory: str, names: list[str]) -> list[str]:
+        found = [name for name in names if Path(directory, name).is_symlink()]
+        links.extend(Path(directory, name) for name in found)
+        return found
+
+    shutil.copytree(zone, copy, ignore=skip_links)
+    for link in links:
+        os.symlink(
+            os.readlink(link),
+            copy / link.relative_to(zone),
+            target_is_directory=link.is_dir(),
+        )
+
+
+def _run_once(
+    repo: Path,
+    test_id: str,
+    *,
+    mutant: Mutant | None,
+    private_zones: bool,
+    timeout: float,
+    readonly_tests: bool,
+    launcher: Launcher,
+    platform: str,
+    which: Callable[[str], str | None],
+    environ: Mapping[str, str],
+) -> Outcome:
+    """One sandboxed run in its own run directory; `mutant` is mounted over its source file."""
     run_id: str | None = None
+    run_dir: Path | None = None
     try:
         settings = load_settings(repo)
         zones = write_zones(repo, settings.test_paths)
@@ -777,6 +880,13 @@ def run_test(
         run_id = new_run_id()
         run_dir = _make_run_dir(repo, run_id)
         cache, reports = run_dir / "cache", run_dir / "reports"
+        try:
+            overlays = [_mutant_mount(repo, mutant, run_dir)] if mutant else []
+            writable: list[Path | Mount] = (
+                _zone_copies(zones, run_dir) if private_zones else [*zones]
+            )
+        except OSError:
+            raise Refused(ISOLATION_UNAVAILABLE, "sandbox_failed") from None
         artifacts = []
         for index, target in enumerate(targets):
             backing = run_dir / "artifacts" / str(index)
@@ -794,12 +904,18 @@ def run_test(
                 launcher=launcher,
                 run_id=run_id,
                 readonly_targets=zones,
+                overlays=overlays,
             )
             build_command = settings.build.command
             with _launch_tmp(run_dir) as tmp:
                 built = launcher(
                     lambda fd: sandbox_argv(
-                        bwrap, repo, prepare_binds, build_command, fd, tmp
+                        bwrap,
+                        repo,
+                        [*prepare_binds, *overlays],
+                        build_command,
+                        fd,
+                        tmp,
                     ),
                     env=sandbox_environment(cache, reports, environ),
                     log=run_dir / "log.txt",
@@ -812,7 +928,7 @@ def run_test(
             if built.exit_code != 0:
                 raise Refused("build_failed")
         binds: list[Path | Mount] = [
-            *([] if readonly_tests else zones),
+            *([] if readonly_tests else writable),
             *artifacts,
             cache,
             reports,
@@ -827,6 +943,7 @@ def run_test(
             launcher=launcher,
             run_id=run_id,
             readonly_targets=zones if readonly_tests else [],
+            overlays=overlays,
         )
         argv = command_for(settings.command, test_id)
         database = settings.database
@@ -846,10 +963,12 @@ def run_test(
         session_options = {"session": True} if use_database else {}
         with _launch_tmp(run_dir) as tmp:
             result = launcher(
-                lambda fd: sandbox_argv(bwrap, repo, binds, argv, fd, tmp),
+                lambda fd: sandbox_argv(
+                    bwrap, repo, [*binds, *overlays], argv, fd, tmp
+                ),
                 env=env,
                 log=run_dir / "log.txt",
-                timeout=TIMEOUT_SECONDS,
+                timeout=timeout,
                 **session_options,
             )
         if not result.started:
@@ -860,6 +979,10 @@ def run_test(
         return Outcome(
             test_id, "refused", refusal.reason, refusal.detail, run_id=run_id
         )
+    finally:
+        if run_dir is not None:
+            for name in ("mutant", "zones"):
+                shutil.rmtree(run_dir / name, ignore_errors=True)
     if result.timed_out:
         return Outcome(test_id, "timeout", "timeout", run_id=run_id)
     if result.exit_code == 0:
@@ -870,7 +993,8 @@ def run_test(
 
 
 def main(argv: Sequence[str]) -> int:
-    """Shim entry: `argv[0]` is the repository, the rest is `<test-id>` or `--probe`.
+    """Shim entry: `argv[0]` is the repository, the rest is `<test-id>`,
+    `<test-id> --mutant-ref <finding_ref>` or `--probe`.
 
     An unexpected runner error is reported as runner_unavailable, never as a traceback.
     """
@@ -883,11 +1007,16 @@ def main(argv: Sequence[str]) -> int:
             return EXIT_REFUSED
         print(render_probe(detail))
         return EXIT_PASSED if detail is None else EXIT_REFUSED
-    if len(arguments) != 1:
+    with_mutant = len(arguments) == 3 and arguments[1] == "--mutant-ref"
+    if len(arguments) != 1 and not with_mutant:
         outcome = Outcome(None, "refused", "test_id_invalid")
     else:
         try:
-            outcome = run_test(Path(argv[0]), arguments[0])
+            outcome = run_test(
+                Path(argv[0]),
+                arguments[0],
+                mutant_ref=arguments[2] if with_mutant else None,
+            )
         except Exception:
             outcome = Outcome(None, "refused", "runner_unavailable")
     print(render(outcome))

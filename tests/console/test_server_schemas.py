@@ -104,6 +104,9 @@ def test_screen_request_models_have_the_field_sets_of_the_screen_protocol() -> N
         "configuration.snapshot": schemas.ConfigurationSnapshotRequest,
         "fmea.snapshot": schemas.FmeaSnapshotRequest,
         "skill_profiles.snapshot": schemas.SkillProfilesSnapshotRequest,
+        "review_benchmark.snapshot": schemas.ReviewBenchmarkSnapshotRequest,
+        "review_benchmark.findings": schemas.ReviewBenchmarkFindingsRequest,
+        "review_benchmark.compare": schemas.ReviewBenchmarkCompareRequest,
         "batch.commits": schemas.BatchCommitsRequest,
         "context_package.map": schemas.ContextMapRequest,
     }
@@ -143,6 +146,12 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
         {"id": 25, "type": "batch.commits", "batch": "batch-1"},
         {"id": 26, "type": "context_package.map", "batch": "batch-1"},
         {"id": 27, "type": "context_package.map", "batch": "b", "dispatch_id": "d-1"},
+        {"id": 28, "type": "review_benchmark.snapshot", "force": True},
+        {"id": 29, "type": "review_benchmark.findings", "run": "20261228T090000Z-4e5f6a7b"},
+        {
+            "id": 30, "type": "review_benchmark.compare",
+            "baseline": "20261227T101500Z-0a1b2c3d", "variant": "20261228T090000Z-4e5f6a7b",
+        },
     ]
     for sample in samples:
         assert schemas.REQUESTS.validate_python(sample).type == sample["type"]
@@ -175,6 +184,9 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
         {"type": "container_route.view", "force": True},
         {"type": "fmea.snapshot", "online": True},
         {"type": "skill_profiles.snapshot", "version": "x"},
+        {"type": "review_benchmark.findings"},
+        {"type": "review_benchmark.findings", "run": "../qa-artifacts"},
+        {"type": "review_benchmark.compare", "baseline": "20261227T101500Z-0a1b2c3d"},
         {"type": "batch.commits"},
         {"type": "batch.commits", "batch": ""},
         {"type": "batch.commits", "batch": "b", "force": True},

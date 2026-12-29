@@ -45,6 +45,9 @@ const SCREENS: readonly ScreenRequest[] = [
   { type: "skill_profiles.snapshot" },
   { type: "batch.commits", params: { batch: "b-1" } },
   { type: "context_package.map", params: { batch: "b-1" } },
+  { type: "review_benchmark.snapshot" },
+  { type: "review_benchmark.compare", params: { baseline: "20261227T101500Z-0a1b2c3d", variant: "20261228T090000Z-4e5f6a7b" } },
+  { type: "review_benchmark.findings", params: { run: "20261227T101500Z-0a1b2c3d" } },
   { type: "help.snapshot", params: { language: "en" } },
 ];
 

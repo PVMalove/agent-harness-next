@@ -2,6 +2,8 @@
 name = "claude-agent-harness"
 version = "2.5.0"
 requires-python = ">=3.12"
+# No runtime dependencies (ADR 0001): tools that a project needs, such as cosmic-ray or mutmut, live in
+# its own environment. tests/core/test_dependency_groups.py keeps the list empty.
 dependencies = []
 
 [tool.uv]
@@ -22,6 +24,7 @@ mypy_path = "."
 explicit_package_bases = true
 files = [
     "harness",
+    "benchmarks/review_benchmark",
     "tests",
     "scripts/verify.py",
     "scripts/fmea_catalog.py",
@@ -62,6 +65,10 @@ patch = ["subprocess"]
 # of `patch`. It requires line coverage only: on Python 3.12 and 3.13 sysmon cannot measure branches,
 # and coverage then warns and falls back to the C tracer.
 core = "sysmon"
+
+[tool.ruff]
+# The review corpus is sealed by sha256 (ADR 0055): a formatter must never rewrite its files.
+extend-exclude = ["benchmarks/review-corpus"]
 
 [tool.ruff.lint.per-file-ignores]
 # Facade: `import x as x` marks explicit re-exports under mypy strict (no implicit reexport).

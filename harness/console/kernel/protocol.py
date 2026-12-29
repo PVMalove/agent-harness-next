@@ -56,6 +56,14 @@ BATCH_COMMITS_REQUEST = "batch.commits"
 # The repo map a Context Package of one batch recorded: seeds, files by graph step, the files
 # beyond the graph depth, tier and budgets («Repo Map» of «Ход работы», task mode of Repo Map).
 CONTEXT_MAP_REQUEST = "context_package.map"
+# «Review benchmark» (ADR 0055): the runs with their `review-benchmark-report.v1`, the findings of
+# one run for the human adjudication and the comparison of two runs. Paged; only the run list is
+# cached. A decision is written by the `review-benchmark-adjudicate` job, never by a request.
+REVIEW_BENCHMARK_REQUEST = "review_benchmark.snapshot"
+REVIEW_FINDINGS_REQUEST = "review_benchmark.findings"
+REVIEW_COMPARE_REQUEST = "review_benchmark.compare"
+# A run directory, as the benchmark's runner names it: no other path reaches the storage.
+REVIEW_RUN_ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}"
 # «Открыть проект»: the installation state of the served project and the candidate projects, each
 # with the command that starts the Web console there; the server never switches its project.
 OPEN_PROJECT_REQUEST = "open_project.snapshot"

@@ -28,6 +28,8 @@ logs.
 - `harness/project/instructions/` — shared agent procedures, installed to `.harness/instructions/`;
   `harness/project/rules/` — runtime rules, including the Technical English and Technical Russian
   language rules, installed to `.claude/rules/`; `harness/project/agents/` — subagents.
+- `benchmarks/review-corpus/` — review corpus data; `benchmarks/review_benchmark/` — its validator,
+  blind runner, and scorer; `benchmarks/` is never copied into target projects.
 - `third_party/mattpocock-skills/` — upstream manifest, lock, license, and checksums;
   `.github/workflows/` — CI.
 - `harness/CAPABILITIES.json` is the capability source of truth. `.harness/` and root

@@ -1,0 +1,1346 @@
+{
+  "directory": "/work/project/.harness/.sandboxes/reports/review-benchmark",
+  "hidden": 0,
+  "reason": "",
+  "runs": [
+    {
+      "problem": "",
+      "report": {
+        "adjudication": {
+          "open": [],
+          "sha256": "8574e87f73cd7c3bae0bc723d92582325b3804b6a6760ad9b0782011fd8c4ce5",
+          "status": "complete"
+        },
+        "adjudicator": {
+          "budget": {
+            "timeout_seconds": 600
+          },
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "judge",
+          "model": "model-b",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "budget": {
+          "timeout_seconds": 600
+        },
+        "categories": {
+          "boundary-condition": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": 1.0,
+              "median": 1.0,
+              "min": 1.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                }
+              ]
+            },
+            "recall": {
+              "max": 1.0,
+              "median": 1.0,
+              "min": 1.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                }
+              ]
+            }
+          },
+          "state-invariant": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": null,
+              "median": null,
+              "min": null,
+              "per_repeat": [
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            }
+          }
+        },
+        "comparison_fingerprint": "40a6184597f9ef9b446d6152930d707d3e166957ac6a2e63165c23c4103e1a53",
+        "corpus": {
+          "case_ids": [
+            "py-001",
+            "py-003"
+          ],
+          "corpus_version": "1.0.0",
+          "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "split": "calibration"
+        },
+        "detected": {
+          "cases": [
+            "py-001"
+          ],
+          "categories": [
+            "boundary-condition"
+          ]
+        },
+        "findings": {
+          "confirmed_fp": 0,
+          "confirmed_tp": 3,
+          "disputed": 0,
+          "duplicates": 0,
+          "other_valid": 0,
+          "reported": 3
+        },
+        "generated_at": "2026-12-28T12:00:00+00:00",
+        "incomplete_details": [],
+        "incomplete_runs": 0,
+        "layers": {
+          "advisory": {
+            "confirmed-FP": 0,
+            "confirmed-TP": 0,
+            "missing": 0,
+            "other-valid-finding": 0
+          },
+          "repro": {
+            "confirmed": 3,
+            "repro-error": 0,
+            "repro-missing": 0,
+            "repro-network": 0,
+            "repro-not-discriminating": 0,
+            "repro-timeout": 0
+          },
+          "structural": {
+            "correct_version": 0,
+            "matched": 3,
+            "mismatched": 0
+          }
+        },
+        "macro_average": {
+          "fp_rate": {
+            "categories": 2,
+            "value": 0.0
+          },
+          "precision": {
+            "categories": 1,
+            "value": 1.0
+          },
+          "recall": {
+            "categories": 2,
+            "value": 0.5
+          }
+        },
+        "metrics": {
+          "fp_rate": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          },
+          "precision": {
+            "max": 1.0,
+            "median": 1.0,
+            "min": 1.0,
+            "per_repeat": [
+              {
+                "denominator": 1,
+                "numerator": 1,
+                "value": 1.0
+              },
+              {
+                "denominator": 1,
+                "numerator": 1,
+                "value": 1.0
+              },
+              {
+                "denominator": 1,
+                "numerator": 1,
+                "value": 1.0
+              }
+            ]
+          },
+          "recall": {
+            "max": 0.5,
+            "median": 0.5,
+            "min": 0.5,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 1,
+                "value": 0.5
+              },
+              {
+                "denominator": 2,
+                "numerator": 1,
+                "value": 0.5
+              },
+              {
+                "denominator": 2,
+                "numerator": 1,
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "repeats": 3,
+        "reviewer": {
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "variant",
+          "model": "model-a",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "run_id": "20261228T090000Z-4e5f6a7b",
+        "run_sha256": "7b7a00c7bbad160884fd890da01b831360457833cfe706c88794f52f998580c8",
+        "schema": "review-benchmark-report.v1",
+        "sessions": {
+          "completed": 12,
+          "total": 12
+        },
+        "usage": {
+          "cost_usd": 3.0,
+          "duration_ms": 18000,
+          "tokens": 14400
+        }
+      },
+      "run_id": "20261228T090000Z-4e5f6a7b",
+      "state": "ok"
+    },
+    {
+      "problem": "",
+      "report": {
+        "adjudication": {
+          "open": [
+            {
+              "case_id": "py-001",
+              "finding_id": "f-disputed",
+              "reason": "repro-missing",
+              "version": "faulty"
+            },
+            {
+              "case_id": "py-001",
+              "finding_id": "f-side",
+              "reason": "correct-version",
+              "version": "correct"
+            }
+          ],
+          "sha256": "d82aa8aa54091179bba783804a49cefd6252e774d14b866821b9ddcade14fa08",
+          "status": "pending"
+        },
+        "adjudicator": {
+          "budget": {
+            "timeout_seconds": 600
+          },
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "judge",
+          "model": "model-b",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "budget": {
+          "timeout_seconds": 600
+        },
+        "categories": {
+          "boundary-condition": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": 1.0,
+              "median": 1.0,
+              "min": 1.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 1.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            }
+          },
+          "state-invariant": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": null,
+              "median": null,
+              "min": null,
+              "per_repeat": [
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            }
+          }
+        },
+        "comparison_fingerprint": "40a6184597f9ef9b446d6152930d707d3e166957ac6a2e63165c23c4103e1a53",
+        "corpus": {
+          "case_ids": [
+            "py-001",
+            "py-003"
+          ],
+          "corpus_version": "1.0.0",
+          "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "split": "calibration"
+        },
+        "detected": {
+          "cases": [
+            "py-001"
+          ],
+          "categories": [
+            "boundary-condition"
+          ]
+        },
+        "findings": {
+          "confirmed_fp": 0,
+          "confirmed_tp": 1,
+          "disputed": 2,
+          "duplicates": 1,
+          "other_valid": 0,
+          "reported": 4
+        },
+        "generated_at": "2026-12-28T12:00:00+00:00",
+        "incomplete_details": [],
+        "incomplete_runs": 0,
+        "layers": {
+          "advisory": {
+            "confirmed-FP": 0,
+            "confirmed-TP": 1,
+            "missing": 1,
+            "other-valid-finding": 0
+          },
+          "repro": {
+            "confirmed": 1,
+            "repro-error": 0,
+            "repro-missing": 2,
+            "repro-network": 0,
+            "repro-not-discriminating": 0,
+            "repro-timeout": 0
+          },
+          "structural": {
+            "correct_version": 1,
+            "matched": 2,
+            "mismatched": 0
+          }
+        },
+        "macro_average": {
+          "fp_rate": {
+            "categories": 2,
+            "value": 0.0
+          },
+          "precision": {
+            "categories": 1,
+            "value": 1.0
+          },
+          "recall": {
+            "categories": 2,
+            "value": 0.0
+          }
+        },
+        "metrics": {
+          "fp_rate": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          },
+          "precision": {
+            "max": 1.0,
+            "median": 1.0,
+            "min": 1.0,
+            "per_repeat": [
+              {
+                "denominator": 1,
+                "numerator": 1,
+                "value": 1.0
+              },
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              },
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              }
+            ]
+          },
+          "recall": {
+            "max": 0.5,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 1,
+                "value": 0.5
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          }
+        },
+        "repeats": 3,
+        "reviewer": {
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "baseline",
+          "model": "model-a",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "run_id": "20261227T101500Z-0a1b2c3d",
+        "run_sha256": "ffa72ec62ace68471b2cf5747af779a3e83c8a007e1e760820b2ceb3c2d43c15",
+        "schema": "review-benchmark-report.v1",
+        "sessions": {
+          "completed": 12,
+          "total": 12
+        },
+        "usage": {
+          "cost_usd": 3.0,
+          "duration_ms": 18000,
+          "tokens": 14400
+        }
+      },
+      "run_id": "20261227T101500Z-0a1b2c3d",
+      "state": "ok"
+    },
+    {
+      "problem": "",
+      "report": {
+        "adjudication": {
+          "open": [],
+          "sha256": "e0ddfeb1c2431ad19b0f2ec1008cda7eddf15634877ccca8c14837f11027bf0d",
+          "status": "complete"
+        },
+        "adjudicator": {
+          "budget": {
+            "timeout_seconds": 600
+          },
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "judge",
+          "model": "model-b",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "budget": {
+          "timeout_seconds": 600
+        },
+        "categories": {
+          "boundary-condition": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": 1.0,
+              "median": 1.0,
+              "min": 1.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 1.0,
+              "median": 0.5,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 1,
+                  "value": 1.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            }
+          },
+          "state-invariant": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": null,
+              "median": null,
+              "min": null,
+              "per_repeat": [
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            }
+          }
+        },
+        "comparison_fingerprint": "8d50a797e41c30b32fb036d5c438fff4619a3608d4eb62a623f513bda7c22807",
+        "corpus": {
+          "case_ids": [
+            "py-001",
+            "py-003"
+          ],
+          "corpus_version": "0.9.0",
+          "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "split": "calibration"
+        },
+        "detected": {
+          "cases": [
+            "py-001"
+          ],
+          "categories": [
+            "boundary-condition"
+          ]
+        },
+        "findings": {
+          "confirmed_fp": 0,
+          "confirmed_tp": 1,
+          "disputed": 0,
+          "duplicates": 0,
+          "other_valid": 0,
+          "reported": 1
+        },
+        "generated_at": "2026-12-28T12:00:00+00:00",
+        "incomplete_details": [
+          {
+            "case_id": "py-001",
+            "reason": "timeout",
+            "repeat": 3,
+            "version": "faulty"
+          }
+        ],
+        "incomplete_runs": 1,
+        "layers": {
+          "advisory": {
+            "confirmed-FP": 0,
+            "confirmed-TP": 0,
+            "missing": 0,
+            "other-valid-finding": 0
+          },
+          "repro": {
+            "confirmed": 1,
+            "repro-error": 0,
+            "repro-missing": 0,
+            "repro-network": 0,
+            "repro-not-discriminating": 0,
+            "repro-timeout": 0
+          },
+          "structural": {
+            "correct_version": 0,
+            "matched": 1,
+            "mismatched": 0
+          }
+        },
+        "macro_average": {
+          "fp_rate": {
+            "categories": 2,
+            "value": 0.0
+          },
+          "precision": {
+            "categories": 1,
+            "value": 1.0
+          },
+          "recall": {
+            "categories": 2,
+            "value": 0.25
+          }
+        },
+        "metrics": {
+          "fp_rate": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          },
+          "precision": {
+            "max": 1.0,
+            "median": 1.0,
+            "min": 1.0,
+            "per_repeat": [
+              {
+                "denominator": 1,
+                "numerator": 1,
+                "value": 1.0
+              },
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              },
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              }
+            ]
+          },
+          "recall": {
+            "max": 0.5,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 1,
+                "value": 0.5
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 1,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          }
+        },
+        "repeats": 3,
+        "reviewer": {
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "baseline",
+          "model": "model-a",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "run_id": "20261226T080000Z-1111aaaa",
+        "run_sha256": "3e83643d8dc1f0217e4981250f6bf9037aa0c64d43dc46c0d201f378782976d5",
+        "schema": "review-benchmark-report.v1",
+        "sessions": {
+          "completed": 11,
+          "total": 12
+        },
+        "usage": {
+          "cost_usd": 3.0,
+          "duration_ms": 18000,
+          "tokens": 14400
+        }
+      },
+      "run_id": "20261226T080000Z-1111aaaa",
+      "state": "ok"
+    },
+    {
+      "problem": "report-outdated",
+      "report": {
+        "adjudication": {
+          "open": [],
+          "sha256": "d7eddca1fac206b928f4277b01e859a061feadd04f8d0be52ed5dde80fddf99b",
+          "status": "complete"
+        },
+        "adjudicator": {
+          "budget": {
+            "timeout_seconds": 600
+          },
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "judge",
+          "model": "model-b",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "budget": {
+          "timeout_seconds": 600
+        },
+        "categories": {
+          "boundary-condition": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": null,
+              "median": null,
+              "min": null,
+              "per_repeat": [
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            }
+          },
+          "state-invariant": {
+            "fp_rate": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            },
+            "precision": {
+              "max": null,
+              "median": null,
+              "min": null,
+              "per_repeat": [
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                },
+                {
+                  "denominator": 0,
+                  "numerator": 0,
+                  "value": null
+                }
+              ]
+            },
+            "recall": {
+              "max": 0.0,
+              "median": 0.0,
+              "min": 0.0,
+              "per_repeat": [
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                },
+                {
+                  "denominator": 1,
+                  "numerator": 0,
+                  "value": 0.0
+                }
+              ]
+            }
+          }
+        },
+        "comparison_fingerprint": "40a6184597f9ef9b446d6152930d707d3e166957ac6a2e63165c23c4103e1a53",
+        "corpus": {
+          "case_ids": [
+            "py-001",
+            "py-003"
+          ],
+          "corpus_version": "1.0.0",
+          "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "split": "calibration"
+        },
+        "detected": {
+          "cases": [],
+          "categories": []
+        },
+        "findings": {
+          "confirmed_fp": 0,
+          "confirmed_tp": 0,
+          "disputed": 0,
+          "duplicates": 0,
+          "other_valid": 0,
+          "reported": 0
+        },
+        "generated_at": "2026-12-28T12:00:00+00:00",
+        "incomplete_details": [],
+        "incomplete_runs": 0,
+        "layers": {
+          "advisory": {
+            "confirmed-FP": 0,
+            "confirmed-TP": 0,
+            "missing": 0,
+            "other-valid-finding": 0
+          },
+          "repro": {
+            "confirmed": 0,
+            "repro-error": 0,
+            "repro-missing": 0,
+            "repro-network": 0,
+            "repro-not-discriminating": 0,
+            "repro-timeout": 0
+          },
+          "structural": {
+            "correct_version": 0,
+            "matched": 0,
+            "mismatched": 0
+          }
+        },
+        "macro_average": {
+          "fp_rate": {
+            "categories": 2,
+            "value": 0.0
+          },
+          "precision": {
+            "categories": 0,
+            "value": null
+          },
+          "recall": {
+            "categories": 2,
+            "value": 0.0
+          }
+        },
+        "metrics": {
+          "fp_rate": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          },
+          "precision": {
+            "max": null,
+            "median": null,
+            "min": null,
+            "per_repeat": [
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              },
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              },
+              {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              }
+            ]
+          },
+          "recall": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "per_repeat": [
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              }
+            ]
+          }
+        },
+        "repeats": 3,
+        "reviewer": {
+          "instructions": [
+            {
+              "path": "SKILL.md",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "label": "baseline",
+          "model": "model-a",
+          "runtime": "cli",
+          "tools": [
+            "read"
+          ]
+        },
+        "run_id": "20261225T080000Z-2222bbbb",
+        "run_sha256": "b2649ec0c14732b3b031cf3dd4bae94bed2c55860aa8f56193bae41d031489f1",
+        "schema": "review-benchmark-report.v1",
+        "sessions": {
+          "completed": 12,
+          "total": 12
+        },
+        "usage": {
+          "cost_usd": 3.0,
+          "duration_ms": 18000,
+          "tokens": 1
+        }
+      },
+      "run_id": "20261225T080000Z-2222bbbb",
+      "state": "stale"
+    },
+    {
+      "problem": "adjudications: missing keys: ['decisions', 'run_id', 'run_sha256', 'schema']; unknown keys: []",
+      "report": null,
+      "run_id": "20261224T080000Z-3333cccc",
+      "state": "invalid"
+    }
+  ],
+  "state": "ready"
+}

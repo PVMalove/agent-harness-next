@@ -974,6 +974,9 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
         "flow_contract",
         // ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
         "bugfix",
+        // ADR 0054, section 5: absent on both records means that the mutation phase is off.
+        "mutation_policy",
+        "mutation_policy_sha256",
     ] {
         if batch.contains_key(key) != plan.contains_key(key) {
             return fail("batch record is incomplete");
@@ -990,6 +993,8 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
                 .is_some_and(|role| BATCH_WRITER_ROLES.contains(&role))
         })
         || field(batch, "bugfix") != field(plan, "bugfix")
+        || field(batch, "mutation_policy") != field(plan, "mutation_policy")
+        || field(batch, "mutation_policy_sha256") != field(plan, "mutation_policy_sha256")
         || (field(batch, "kind").as_str() == Some("bugfix"))
             != (field(plan, "kind").as_str() == Some("bugfix"))
     {

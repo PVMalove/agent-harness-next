@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from harness.errors import HarnessError
-from harness.gate_runner import stage_evidence
+from harness.gate_runner import gate_runner, stage_evidence
 from harness.gate_runner.junit import failed_nodeids
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -121,6 +121,25 @@ def test_an_invalid_stage_value_is_refused(
         stage_evidence.StageEvidenceDocument.from_json(document)
 
 
+def test_the_report_of_a_mutation_stage_is_stored_beside_its_streams() -> None:
+    planned = gate_runner.PlannedStage("mutation-1", "mutation", "changed-files")
+    context = gate_runner.EvidenceContext("a" * 40, planned=(planned,))
+    ran = gate_runner.StageCommand("mutation-qa python-ast", "mutation-qa python-ast", 0, "")
+
+    bundle = gate_runner.build_stage_evidence(
+        context,
+        [("preparation-1", ran), ("mutation-1", ran)],
+        mutation_reports={"mutation-1": "{}\n"},
+    )
+
+    prepared, mutated = bundle.document.stages
+    assert prepared.mutation_report is None
+    stored = mutated.mutation_report
+    assert stored is not None
+    assert stored.path == f"qa-artifacts/{stored.sha256}.mutation-report.json"
+    assert bundle.files[stored.path] == "{}\n"
+
+
 def test_a_not_run_stage_may_carry_the_exit_code_of_a_run_that_selected_nothing() -> (
     None
 ):
@@ -216,7 +235,70 @@ def test_a_ticket_impact_stage_is_a_valid_selection() -> None:
     parsed = stage_evidence.StageEvidenceDocument.from_json(document)
 
     assert parsed.stages[0].selection == "ticket-impact"
-    assert _registry_values("verification_plan.selection")[-1] == "ticket-impact"
+    assert "ticket-impact" in _registry_values("verification_plan.selection")
+
+
+def test_the_golden_fixture_covers_a_mutation_stage_with_its_report() -> None:
+    stage = stage_evidence.parse(GOLDEN.read_text(encoding="utf-8")).stages[5]
+
+    assert (stage.kind, stage.selection) == ("mutation", "changed-files")
+    assert stage.mutation_report is not None
+    assert stage.mutation_report.path.endswith(".mutation-report.json")
+
+
+def test_the_golden_fixture_is_written_back_byte_for_byte() -> None:
+    text = GOLDEN.read_text(encoding="utf-8")
+
+    assert stage_evidence.parse(text).dumps() == text
+
+
+def test_a_document_without_a_mutation_report_stays_byte_for_byte() -> None:
+    document = _golden()
+    document["stages"] = _stages(document)[:5]
+    text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    assert "mutation_report" not in text
+
+    parsed = stage_evidence.parse(text)
+
+    assert all(stage.mutation_report is None for stage in parsed.stages)
+    assert parsed.dumps() == text
+
+
+def test_a_mutation_stage_may_lack_its_report() -> None:
+    document = _golden()
+    del _stages(document)[5]["mutation_report"]
+
+    parsed = stage_evidence.StageEvidenceDocument.from_json(document)
+
+    assert parsed.stages[5].mutation_report is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "report.json",
+        {"path": "", "sha256": "0" * 64},
+        {"path": "x", "sha256": "A" * 64},
+        {"path": "x", "sha256": "0" * 40},
+        {"path": "x"},
+        {"path": "x", "sha256": "0" * 64, "extra": 1},
+    ],
+)
+def test_an_invalid_mutation_report_is_refused(value: object) -> None:
+    document = _golden()
+    _stages(document)[5]["mutation_report"] = value
+
+    with pytest.raises(stage_evidence.StageEvidenceError, match="mutation_report"):
+        stage_evidence.StageEvidenceDocument.from_json(document)
+
+
+def test_only_a_mutation_stage_carries_a_mutation_report() -> None:
+    document = _golden()
+    _stages(document)[5]["kind"] = "custom"
+
+    with pytest.raises(stage_evidence.StageEvidenceError, match="mutation_report"):
+        stage_evidence.StageEvidenceDocument.from_json(document)
 
 
 def test_the_vocabularies_equal_the_system_fields_registry() -> None:
