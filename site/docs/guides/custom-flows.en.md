@@ -273,10 +273,11 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 ```
 
 !!! note "The file changes the default behaviour"
-    Without `--flow` a new batch uses `default_flow` if `.harness/flows.json` exists. This includes a
-    batch created by `/implement`. To go through the standard `architect → developer → code-review →
-    qa → publish` stages, pass `--flow builtin-backend`. A `bugfix` batch (`/fix-bug`) follows its own
-    route and does not use `default_flow`.
+    Without `--flow` a new batch uses `default_flow` if `.harness/flows.json` exists. To go through the
+    standard `architect → developer → code-review → qa → publish` stages, pass
+    `--flow builtin-backend` or set this name in `default_flow`. `/implement` passes `--flow` itself:
+    [Backend and frontend in one project](#two-flows) describes how it selects the flow. A `bugfix`
+    batch (`/fix-bug`) follows its own route and does not use `default_flow`.
 
 When a batch is created, it pins the graph, the roles and the resource snapshots. Edits to
 `flows.json`, roles and skills affect only new batches.
@@ -420,6 +421,67 @@ Additional rules apply to the roles of this flow:
     `publish` stages and change two transitions: `approved` of `review-gate` to `qa`, and `approved` of
     `pr-confirm` to `publish`. The new graph applies to new batches.
 
+## Backend and frontend in one project {#two-flows}
+
+A project can run backend tickets through the standard pipeline and frontend tickets through a flow
+from the file. Take the file from [The ready-made frontend flow](#frontend) and replace one line:
+
+```diff
+   "version": 1,
+-  "default_flow": "frontend",
++  "default_flow": "builtin-backend",
+```
+
+The project now has two flows:
+
+| Flow | Where it is described | Which tickets use it |
+| --- | --- | --- |
+| `builtin-backend` | Built into the harness; do not add it to `flows` | Backend; a batch without `--flow` uses it too |
+| `frontend` | `flows` in `.harness/flows.json` | UI |
+
+Harness 2.5.0 rejects this `default_flow`, so you need a newer version. The roles of the frontend flow
+need assignments in `assignment_plans`, as in [step 3](#assignment). Check both flows:
+
+```bash
+harness flows .
+harness flows . --flow frontend
+```
+
+The first command prints `"flow": "builtin-backend"` and `"selected_by": "default"`; the second prints
+the stages of the frontend flow.
+
+### How a ticket gets its flow
+
+`/to-tickets` proposes a flow for every `afk` ticket and states the reason; you approve the choice with
+the plan. The published ticket records the flow in its own section:
+
+```markdown
+## Flow
+frontend
+```
+
+On the local tracker this is the line `**Flow:** frontend`. Add the section yourself to a ticket that
+was created earlier or by hand. `/implement` reads it, shows the flow, the reason and the stages before
+it creates the batch, and passes `--flow` to `batch create`.
+
+`/implement` stops and asks you when:
+
+- the ticket has no `## Flow` section and `default_flow` is `builtin-backend`;
+- the ticket names more than one flow;
+- the ticket's paths belong to different flows, for example to backend and frontend, even if the ticket
+  names one of them. Split such a ticket with `/to-tickets`: one batch goes through one flow only;
+- the ticket's paths do not fit the chosen flow, for example a ticket with backend files names `frontend`.
+
+If the section is missing and `default_flow` names a flow from the file, `/implement` uses
+`default_flow`.
+
+Only `/implement` runs a flow, that is, for a ticket labeled `pipeline::full`. `/fast-implement` does
+not read the `## Flow` section.
+
+Batches with different flows can run at the same time, each in its own worktree. Set
+`concurrency_budget` to at least 2 in `.harness/orchestration.json`: the default is 1. A resource
+profile applies to one worktree and is not visible in another.
+
 ## Troubleshooting {#troubleshooting}
 
 | Message or symptom | What to do |
@@ -429,7 +491,7 @@ Additional rules apply to the roles of this flow:
 | `stage on a cycle requires max_visits` | Set `max_visits` on every stage the flow can return to. |
 | `unreachable stage` | Add a transition to the stage or remove it. |
 | `success outcome '…' requires a transition` | Add a `completed` transition for a role or `approved` for a gate. |
-| `reserved built-in flow name 'builtin-backend'` | Choose another name for your flow. |
+| `reserved built-in flow name 'builtin-backend'` | Choose another name for your flow. The name is forbidden in `flows` but allowed in `default_flow`. |
 | `frontmatter name '…' differs from the link name '…'` | Make `name` in `SKILL.md` match the directory name. |
 | The agent does not see a skill edit | A running batch uses its pinned snapshot. Create a new batch. |
 | The flow waits with a `blocked` reason | Remove the cause and run `batch resume-stop --batch <id> --approved-by <name> --approved-at <ISO-8601> --note "<what was fixed>"`. |

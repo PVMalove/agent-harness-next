@@ -272,10 +272,12 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 ```
 
 !!! note "После появления файла меняется поведение по умолчанию"
-    Без `--flow` новый batch берёт `default_flow`, если `.harness/flows.json` существует. Это касается
-    и batch, который создаёт `/implement`. Чтобы пройти штатные стадии `architect → developer →
-    code-review → qa → publish`, передайте `--flow builtin-backend`. Batch вида `bugfix` (`/fix-bug`)
-    идёт по своему маршруту и `default_flow` не использует.
+    Без `--flow` новый batch берёт `default_flow`, если `.harness/flows.json` существует. Чтобы пройти
+    штатные стадии `architect → developer → code-review → qa → publish`, передайте
+    `--flow builtin-backend` или укажите это имя в `default_flow`. `/implement` передаёт `--flow` сам:
+    как он выбирает flow, описано в разделе
+    [«Backend и frontend в одном проекте»](#two-flows). Batch вида `bugfix` (`/fix-bug`) идёт по своему
+    маршруту и `default_flow` не использует.
 
 При создании batch закрепляет граф, роли и снимки ресурсов. Правки `flows.json`, ролей и скиллов
 действуют только на новые batch.
@@ -419,6 +421,66 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
     Добавьте стадии `qa` и `publish` и замените два перехода: `approved` у `review-gate` на `qa`,
     `approved` у `pr-confirm` на `publish`. Новый граф действует на новые batch.
 
+## Backend и frontend в одном проекте {#two-flows}
+
+Проект может вести backend-тикеты по штатному pipeline, а frontend-тикеты по flow из файла. Для этого
+возьмите файл из раздела [«Готовый frontend-flow»](#frontend) и замените в нём одну строку:
+
+```diff
+   "version": 1,
+-  "default_flow": "frontend",
++  "default_flow": "builtin-backend",
+```
+
+Теперь проекту доступны два flow:
+
+| Flow | Где описан | Для каких тикетов |
+| --- | --- | --- |
+| `builtin-backend` | Встроен в harness, в `flows` его не добавляют | Backend; batch без `--flow` тоже идёт по нему |
+| `frontend` | `flows` в `.harness/flows.json` | UI |
+
+Harness 2.5.0 отклоняет такой `default_flow`, поэтому нужна более новая версия. Ролям frontend-flow
+нужны назначения в `assignment_plans`, как в [шаге 3](#assignment). Проверьте оба flow:
+
+```bash
+harness flows .
+harness flows . --flow frontend
+```
+
+Первая команда печатает `"flow": "builtin-backend"` и `"selected_by": "default"`, вторая — стадии
+frontend-flow.
+
+### Как тикет получает flow
+
+`/to-tickets` предлагает flow для каждого `afk`-тикета и называет причину, а вы утверждаете выбор
+вместе с планом. В опубликованном тикете flow записан отдельным разделом:
+
+```markdown
+## Flow
+frontend
+```
+
+В локальном трекере это строка `**Flow:** frontend`. В тикет, созданный раньше или вручную, добавьте
+раздел сами. `/implement` читает его, до создания batch показывает flow, причину выбора и стадии и
+передаёт `--flow` в `batch create`.
+
+`/implement` останавливается и спрашивает вас, если:
+
+- раздела `## Flow` нет, а `default_flow` равен `builtin-backend`;
+- в тикете названо несколько flow;
+- пути тикета относятся к разным flow, например к backend и frontend, даже если в тикете назван один.
+  Такой тикет лучше разделить через `/to-tickets`: один batch проходит только один flow;
+- пути тикета не подходят выбранному flow, например тикет с backend-файлами называет `frontend`.
+
+Если раздела нет, а `default_flow` называет flow из файла, `/implement` берёт `default_flow`.
+
+Flow исполняет только `/implement`, то есть тикет с меткой `pipeline::full`. `/fast-implement` раздел
+`## Flow` не читает.
+
+Batch с разными flow могут работать одновременно, каждый в своём worktree. Для этого задайте
+`concurrency_budget` не меньше 2 в `.harness/orchestration.json`: по умолчанию он равен 1. Профиль
+ресурсов применяется к одному worktree и не виден в другом.
+
 ## Если что-то не работает {#troubleshooting}
 
 | Сообщение или симптом | Что сделать |
@@ -428,7 +490,7 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
 | `stage on a cycle requires max_visits` | Задайте `max_visits` каждой стадии, в которую можно вернуться. |
 | `unreachable stage` | Добавьте переход к стадии или удалите её. |
 | `success outcome '…' requires a transition` | Добавьте переход `completed` для роли или `approved` для gate. |
-| `reserved built-in flow name 'builtin-backend'` | Назовите свой flow иначе. |
+| `reserved built-in flow name 'builtin-backend'` | Назовите свой flow иначе. В `flows` это имя запрещено, а в `default_flow` его указать можно. |
 | `frontmatter name '…' differs from the link name '…'` | Приведите `name` в `SKILL.md` к имени каталога. |
 | Правка скилла не видна агенту | Запущенный batch использует закреплённый снимок. Создайте новый batch. |
 | Flow ждёт с причиной `blocked` | Устраните причину и выполните `batch resume-stop --batch <id> --approved-by <имя> --approved-at <ISO-8601> --note "<что исправлено>"`. |
