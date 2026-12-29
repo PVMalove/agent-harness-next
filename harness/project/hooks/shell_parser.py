@@ -116,6 +116,9 @@ class Parsed:
     commands: list[list[str]] = field(default_factory=list)
     # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
     stdin_shells: list[str] = field(default_factory=list)
+    # Words after `<<<` and the assignments before a command: `GIT_DIR=x git …`, `A=1; …`.
+    here_strings: list[str] = field(default_factory=list)
+    assignments: list[str] = field(default_factory=list)
 
 
 def program(word: str) -> str:
@@ -168,6 +171,8 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
         if not (token and set(token) <= set(SEPARATORS)):
             if not target:
                 words.append(token)
+            elif target == "<<<":
+                out.here_strings.append(token)
             target = ""
             continue
         # A redirection (`>`, `2>&1`, `&>`, `<<<`) keeps the command going: its target word and
@@ -427,6 +432,7 @@ def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None
         words[start] in KEYWORDS or ASSIGNMENT.fullmatch(words[start])
     ):
         start += 1
+    out.assignments.extend(filter(ASSIGNMENT.fullmatch, words[:start]))
     argv = words[start:]
     if not argv:
         return
