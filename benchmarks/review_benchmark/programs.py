@@ -257,6 +257,8 @@ class ProgramRunner:
             "HOME": f"{inner}/.home",
             "DOTNET_CLI_HOME": f"{inner}/.home",
             "NUGET_PACKAGES": f"{inner}/.home/packages",
+            # Without NUGET_SCRATCH NuGet reads Environment.UserName and hangs in bwrap without /etc/passwd.
+            "NUGET_SCRATCH": f"{inner}/.home/scratch",
             "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
             "DOTNET_NOLOGO": "1",
             "DOTNET_EnableDiagnostics": "0",
