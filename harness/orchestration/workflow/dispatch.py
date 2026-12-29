@@ -117,7 +117,7 @@ from harness.orchestration.ledger.lifecycle import (
 from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.workflow import bugfix, carried_items, conditions
 from harness.orchestration.workflow import commit_plan as plan_rules
-from harness.orchestration.workflow import delta_review, flow_execution
+from harness.orchestration.workflow import delta_review, execution_reaction, flow_execution
 from harness.orchestration.workflow import rebase as rebase_rules
 from harness.orchestration.workflow import resolver as resolver_route
 from harness.orchestration.workflow import rebaser
@@ -1070,6 +1070,8 @@ def cancel_dispatch(args: argparse.Namespace) -> JsonObject:
                 "approved_by": "policy:infrastructure-retry",
                 "approved_at": utils._now(),
             }
+        # Before the links are restored: a running worker still owns its skill session.
+        execution_reaction.require_closable(repo, root, dispatch["dispatch_id"])
         # A worker stopped by its runtime may leave the skill session links switched (ADR 0044 §2).
         restore_skill_session_links(repo, [dispatch["dispatch_id"]])
         moment = utils._now()

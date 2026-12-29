@@ -1015,7 +1015,7 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
                     remedy="inspect the accepted ledger history and choose an explicit recovery path",
                 )
         moment = utils._now()
-        retired = _abandon_open_dispatches(ledger, root, batch, moment)
+        retired = _abandon_open_dispatches(repo, ledger, root, batch, moment)
         if stale_worker:
             keys = list(batch.get("attention_open_keys", []))
             batch["attention_acknowledged"] = sorted(
@@ -1119,7 +1119,7 @@ def abandon_batch(args: argparse.Namespace) -> JsonObject:
                 remedy=f"this batch is already {batch['state']!r}; nothing further to close",
             )
         moment = utils._now()
-        _abandon_open_dispatches(ledger, root, batch, moment)
+        _abandon_open_dispatches(repo, ledger, root, batch, moment)
         _record_abandon(repo, root, batch, approval, reason, moment, open_dispatches)
         batch.setdefault("coordinator_decisions", []).append(
             {
@@ -1185,7 +1185,7 @@ def mark_batch_not_required(args: argparse.Namespace) -> JsonObject:
                 continue
             entry["state"] = "cancelled"
             cancelled_dispatches.append(entry["dispatch_id"])
-        _close_open_statuses(ledger, root, batch, "cancelled", moment)
+        _close_open_statuses(repo, ledger, root, batch, "cancelled", moment)
         batch["state"] = "completed"
         batch["completion_kind"] = "no-implementation"
         batch.pop("next_action", None)
@@ -1323,6 +1323,7 @@ def _mark_delete_approval(
 
 
 def _mark_batch_deleting(
+    repo: Path,
     ledger: LifecycleLedger,
     root: Path,
     batch_id: str,
@@ -1353,7 +1354,9 @@ def _mark_batch_deleting(
             if not _settled(entry):
                 entry["state"] = BatchState.DELETING.value
         # Statuses move before the batch: the coordinator checks invariant I2 on staged records.
-        _close_open_statuses(ledger, root, batch, BatchState.DELETING.value, moment)
+        _close_open_statuses(
+            repo, ledger, root, batch, BatchState.DELETING.value, moment
+        )
         batch["state"] = BatchState.DELETING.value
         _replace_record(
             ledger,
@@ -1438,7 +1441,7 @@ def mark_delete_batch(args: argparse.Namespace) -> JsonObject:
                 if record.get(field) == value
             ]
         outcomes = [
-            _mark_batch_deleting(ledger, root, batch_id, kind, decision)
+            _mark_batch_deleting(repo, ledger, root, batch_id, kind, decision)
             for batch_id in batch_ids
         ]
     for bucket, entry in outcomes:
