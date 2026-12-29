@@ -266,7 +266,7 @@ def build_frontend_flows_config(
                         "kind": "gate",
                         "gate": "review-gate",
                         "on": {
-                            "approved": "pr_prep",
+                            "approved": "qa",
                             "changes_requested": "fix",
                             "changes_requested_unslop": "fix_unslop",
                             "blocked": "halt",
@@ -287,6 +287,16 @@ def build_frontend_flows_config(
                         "on": {"completed": "rev_standards"},
                         "max_visits": 3,
                     },
+                    "qa": {
+                        "kind": "role",
+                        "role": "qa",
+                        "on": {
+                            "completed": "pr_prep",
+                            "changes_requested": "fix",
+                            "failed": "fix",
+                        },
+                        "max_visits": 4,
+                    },
                     "pr_prep": {
                         "kind": "role",
                         "role": "pr-preparation",
@@ -296,8 +306,15 @@ def build_frontend_flows_config(
                     "pr_confirm": {
                         "kind": "gate",
                         "gate": "human-approval",
-                        "on": {"approved": "end", "rejected": "halt"},
+                        "on": {"approved": "publish", "rejected": "halt"},
                         "max_visits": 3,
+                    },
+                    "publish": {
+                        "kind": "role",
+                        "role": "frontend-developer",
+                        "profile": "frontend_dev",
+                        "purpose": "publish",
+                        "on": {"completed": "end"},
                     },
                 },
             }
@@ -497,6 +514,7 @@ def create_batch(
     auto_approve: bool = True,
     definition_of_done: list[str] | None = None,
     prohibited_change: list[str] | None = None,
+    required_gate: list[str] | None = None,
 ) -> JsonObject:
     created = batch_workflow.create_batch(
         argparse.Namespace(
@@ -515,7 +533,7 @@ def create_batch(
             auto_retry_min_severity=None,
             definition_of_done=definition_of_done or list(DEFAULT_DOD),
             prohibited_change=prohibited_change or list(DEFAULT_PROHIBITED),
-            required_gate=None,
+            required_gate=required_gate,
             dependency=None,
             expected_file=["src/Button.tsx"],
             expected_service=["web-console"],
@@ -805,6 +823,29 @@ def base_report(
         "next_coordinator_action": "Продолжить выполнение flow.",
         "report_language": "ru",
     }
+
+
+def record_qa_report(
+    env: ControlledEnv, batch_id: str, brief: JsonObject, *, outcome: str = "completed"
+) -> None:
+    """Persist a QA report the way the clean-room runner does; `submit_report` refuses the role."""
+    dispatch_id = str(brief["dispatch_id"])
+    mark_working(env, batch_id, dispatch_id)
+    report = base_report(
+        brief, commit_sha="not applicable — read-only role", outcome=outcome
+    )
+    if outcome == "failed":
+        for check in cast(list[JsonObject], report["checks_run"]):
+            check["result"] = "fail"
+    reports._persist_report(
+        LifecycleLedger(env.root),
+        env.root,
+        ledger_ops._load_batch(env.root, batch_id),
+        ledger_ops._load_dispatch(env.root, dispatch_id),
+        report,
+        auto_accept_policy=None,
+        report_relay=None,
+    )
 
 
 def make_axis_report(

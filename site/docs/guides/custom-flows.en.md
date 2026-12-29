@@ -303,7 +303,8 @@ python .harness/orchestration/coordinator.py --repo . batch gate \
 
 Harness ships roles for UI tasks: `frontend-developer`, three independent reviews (`review-standards`,
 `review-spec`, `review-unslop`) and `pr-preparation`. A `review-gate` connects them: it merges the
-findings of the three reviews into one fix task, after which all reviews run again.
+findings of the three reviews into one fix task, after which all reviews run again. `qa` checks the
+approved code, then you confirm the PR, and the `publish` stage publishes the branch.
 
 Prepare the pinned Modern Web Guidance CLI before the first run. It needs Node.js 22 or later and
 access to `registry.npmjs.org`:
@@ -367,7 +368,7 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
             "review-gate": {
               "kind": "gate", "gate": "review-gate", "max_visits": 4,
               "on": {
-                "approved": "pr-preparation",
+                "approved": "qa",
                 "changes_requested": "fix",
                 "changes_requested_unslop": "fix-unslop"
               }
@@ -380,13 +381,21 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
               "kind": "role", "role": "frontend-developer", "profile": "unslop-fix",
               "max_visits": 3, "on": {"completed": "review-standards"}
             },
+            "qa": {
+              "kind": "role", "role": "qa", "max_visits": 4,
+              "on": {"completed": "pr-preparation", "changes_requested": "fix", "failed": "fix"}
+            },
             "pr-preparation": {
               "kind": "role", "role": "pr-preparation",
               "max_visits": 3, "on": {"completed": "pr-confirm"}
             },
             "pr-confirm": {
               "kind": "gate", "gate": "human-approval",
-              "max_visits": 3, "on": {"approved": "end", "rejected": "halt"}
+              "max_visits": 3, "on": {"approved": "publish", "rejected": "halt"}
+            },
+            "publish": {
+              "kind": "role", "role": "frontend-developer", "profile": "frontend-dev",
+              "purpose": "publish", "on": {"completed": "end"}
             }
           }
         }
@@ -402,6 +411,14 @@ Additional rules apply to the roles of this flow:
   profile of regular development must not contain this skill.
 - There must be no path from `pr-preparation` to `end` that bypasses `human-approval`. A human opens the
   PR; see [Publish and PR](orchestration/publish.md#pr-preparation-role).
+- The `qa` and `publish` stages are required if you open the PR with `/to-pull-requests`: the
+  `integration prepare` command looks for a green QA and an accepted publish of the same commit.
+- A red QA returns the code to `fix` on the `fail` decision. The `retry` decision only repeats `qa`.
+
+!!! note "If you created the file from the 2.5.0 guide"
+    In that example the flow ended at `pr-confirm`, so the branch stayed unpublished. Add the `qa` and
+    `publish` stages and change two transitions: `approved` of `review-gate` to `qa`, and `approved` of
+    `pr-confirm` to `publish`. The new graph applies to new batches.
 
 ## Troubleshooting {#troubleshooting}
 

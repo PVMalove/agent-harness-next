@@ -302,7 +302,8 @@ python .harness/orchestration/coordinator.py --repo . batch gate \
 
 В поставке есть роли для UI-задач: `frontend-developer`, три независимых ревью (`review-standards`,
 `review-spec`, `review-unslop`) и `pr-preparation`. Их связывает `review-gate`: он сводит замечания
-трёх ревью в одну задачу исправления, после которой все ревью повторяются.
+трёх ревью в одну задачу исправления, после которой все ревью повторяются. Одобренный код проверяет
+`qa`, затем вы подтверждаете PR, и стадия `publish` публикует ветку.
 
 Перед первым запуском подготовьте закреплённый CLI Modern Web Guidance. Нужны Node.js 22 или новее и
 доступ к `registry.npmjs.org`:
@@ -366,7 +367,7 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
             "review-gate": {
               "kind": "gate", "gate": "review-gate", "max_visits": 4,
               "on": {
-                "approved": "pr-preparation",
+                "approved": "qa",
                 "changes_requested": "fix",
                 "changes_requested_unslop": "fix-unslop"
               }
@@ -379,13 +380,21 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
               "kind": "role", "role": "frontend-developer", "profile": "unslop-fix",
               "max_visits": 3, "on": {"completed": "review-standards"}
             },
+            "qa": {
+              "kind": "role", "role": "qa", "max_visits": 4,
+              "on": {"completed": "pr-preparation", "changes_requested": "fix", "failed": "fix"}
+            },
             "pr-preparation": {
               "kind": "role", "role": "pr-preparation",
               "max_visits": 3, "on": {"completed": "pr-confirm"}
             },
             "pr-confirm": {
               "kind": "gate", "gate": "human-approval",
-              "max_visits": 3, "on": {"approved": "end", "rejected": "halt"}
+              "max_visits": 3, "on": {"approved": "publish", "rejected": "halt"}
+            },
+            "publish": {
+              "kind": "role", "role": "frontend-developer", "profile": "frontend-dev",
+              "purpose": "publish", "on": {"completed": "end"}
             }
           }
         }
@@ -401,6 +410,14 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
   обычной разработки этого скилла быть не должно.
 - От `pr-preparation` до `end` нельзя пройти в обход `human-approval`. PR открывает человек; порядок
   описан на странице [«Публикация и PR»](orchestration/publish.md#pr-preparation-role).
+- Стадии `qa` и `publish` обязательны, если вы открываете PR через `/to-pull-requests`: команда
+  `integration prepare` ищет зелёный QA и принятый publish одного и того же commit.
+- Красный QA возвращает код в `fix` по решению `fail`. Решение `retry` только повторяет `qa`.
+
+!!! note "Если файл создан по руководству 2.5.0"
+    В том примере flow заканчивался на `pr-confirm`, поэтому ветка оставалась неопубликованной.
+    Добавьте стадии `qa` и `publish` и замените два перехода: `approved` у `review-gate` на `qa`,
+    `approved` у `pr-confirm` на `publish`. Новый граф действует на новые batch.
 
 ## Если что-то не работает {#troubleshooting}
 

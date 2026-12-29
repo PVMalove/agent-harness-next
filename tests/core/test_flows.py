@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -841,6 +842,39 @@ def test_check_reports_the_roles_the_builtin_default_misses(tmp_path: Path) -> N
 
     (tmp_path / ".harness/orchestration/roles/qa.md").write_text("# role\n", encoding="utf-8")
     assert flows.check(tmp_path) == []
+
+
+def _documented_frontend_config(page: str) -> JsonObject:
+    text = (_REPO_ROOT / "site/docs/guides" / page).read_text(encoding="utf-8")
+    block = text.split("{#frontend}", 1)[1].split("```json\n", 1)[1].split("```", 1)[0]
+    config: JsonObject = json.loads(block)
+    return config
+
+
+def test_documented_frontend_flow_is_valid_and_publishes_a_verified_candidate(
+    tmp_path: Path,
+) -> None:
+    """`integration prepare` needs an accepted publish and a green QA of the same candidate."""
+    config = _documented_frontend_config("custom-flows.md")
+    assert config == _documented_frontend_config("custom-flows.en.md")
+    shutil.copytree(
+        _REPO_ROOT / "harness/orchestration/roles", tmp_path / ".harness/orchestration/roles"
+    )
+    _write(tmp_path, config)
+    assert flows.check(tmp_path) == []
+
+    stages = config["flows"]["frontend"]["stages"]
+    assert stages["review-gate"]["on"]["approved"] == "qa"
+    assert stages["qa"]["role"] == "qa"
+    assert stages["qa"]["on"] == {
+        "completed": "pr-preparation",
+        "changes_requested": "fix",
+        "failed": "fix",
+    }
+    assert stages["pr-confirm"]["on"]["approved"] == "publish"
+    assert stages["publish"]["purpose"] == "publish"
+    assert stages["publish"]["role"] == stages["dev"]["role"]
+    assert stages["publish"]["on"] == {"completed": "end"}
 
 
 def _write_role(path: Path, body: str) -> None:
