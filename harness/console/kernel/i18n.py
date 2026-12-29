@@ -32,6 +32,8 @@ _SECTIONS = {
     "Configuration": {"ru": "Настройка", "en": "Configuration"},
     "Help": {"ru": "Справка", "en": "Help"},
     "FMEA": {"ru": "FMEA", "en": "FMEA"},
+    # The term of ADR 0055, the same in both languages.
+    "Review benchmark": {"ru": "Review benchmark", "en": "Review benchmark"},
 }
 
 # Command groups are keyed by their Russian title, the id the screens already use.

@@ -1,4 +1,5 @@
-/* The menu icons of the v4 design (docs/rfc/web-console-v4.html, the canonical 13-item menu): one
+/* The menu icons of the v4 design (docs/rfc/web-console-v4.html, its 13-item menu, and the
+   Review benchmark scales): one
    24px grid, stroke 1.8. The theme icons are the sun and the crescent of the sidebar footer. */
 import type { ReactElement } from "react";
 
@@ -35,6 +36,12 @@ const NAV_PATHS: Readonly<Record<string, ReactElement>> = {
     <>
       <path d="M12 3 4 6.5v5.5c0 4.6 3.4 8.2 8 9.5 4.6-1.3 8-4.9 8-9.5V6.5L12 3Z" />
       <path d="M12 8.5v4.5M12 16h.01" />
+    </>
+  ),
+  "review-benchmark": (
+    <>
+      <path d="M12 4v16M8 20h8M5 7h14" />
+      <path d="M5 7 2.5 13a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6a2.7 2.7 0 0 0 5 0z" />
     </>
   ),
   configuration: (
