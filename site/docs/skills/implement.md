@@ -135,13 +135,20 @@ coordinator останавливается, сообщает о нём разр�
   `human-approval` всегда требует решения разработчика через `batch gate`. Стадию `review-gate` при
   `approval_policy: auto` вычисляет `batch auto-decide`; при любой другой политике предложите
   `batch review-gate` и запускайте его только с `--approved-by` и `--approved-at` разработчика.
-- **Красный QA во flow.** Правило действует и для `builtin-backend`. Если красный отчёт `qa` вызван
-  изменением, предложите `batch decide --decision retry`: он возвращает код writer, когда у стадии `qa`
-  есть переход `changes_requested`. При `approval_policy: auto` такой `retry` делает сам
-  `batch auto-decide`. Без этого перехода `retry` только повторяет стадию `qa`: предложите
-  `batch decide --decision fail`, если у неё есть переход `failed`, иначе
-  `batch rewind --to <стадия writer>`. Если batch на паузе, предложите
-  `batch rewind --to <стадия writer>`. Каждая предложенная команда требует одобрения разработчика.
+- **Красный QA во flow.** Правило действует и для `builtin-backend`. При `approval_policy: auto` код
+  возвращает writer сам `batch auto-decide`, если упала проверка кода и у стадии writer остались
+  визиты; иначе он ставит batch на паузу. Во всех остальных случаях прочитайте отчёт `qa` и предложите
+  маршрут по причине. Каждая предложенная команда требует одобрения разработчика. Если batch на паузе,
+  перед командой `batch decide` предложите `batch resume-stop`.
+  - **Причина в изменении.** Если у стадии `qa` есть переход `changes_requested`, предложите
+    `batch decide --decision retry`: он возвращает код writer. Без этого перехода `retry` только
+    повторяет стадию `qa`: предложите `batch decide --decision fail`, если переход `failed` ведёт к
+    стадии writer, иначе `batch rewind --to <стадия writer>`.
+  - **Причина в окружении.** Если у стадии `qa` есть переход `changes_requested`, не предлагайте `retry`:
+    он тратит визит writer. Когда окружение исправлено, предложите `batch decide --decision block`, затем
+    `batch resume-stop`. Стадия `qa` без перехода `blocked` после этого повторяется на том же commit.
+  - **У стадии writer не осталось визитов.** Ни `retry`, ни `batch rewind` не вернут код на эту стадию.
+    Предложите `batch abandon` и новый batch.
 
 1. **Integration ref.** Возьмите значение секции `## Integration Branch` тикета (строку
    `**Integration branch:**` в локальном трекере). Если её нет,

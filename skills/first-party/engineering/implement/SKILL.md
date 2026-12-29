@@ -119,13 +119,21 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
   stage is evaluated by `batch auto-decide` under `approval_policy: auto`; under any other policy,
   propose `batch review-gate` and run it only with the developer's `--approved-by` and
   `--approved-at`.
-- **Red QA in a flow.** This rule also covers `builtin-backend`. When the change causes a red `qa`
-  report, propose `batch decide --decision retry`: it returns the code to the writer if the `qa` stage
-  has a `changes_requested` transition. Under `approval_policy: auto`, `batch auto-decide` makes this
-  retry itself. Without that transition, `retry` only repeats the `qa` stage: propose
-  `batch decide --decision fail` if the stage has a `failed` transition, otherwise
-  `batch rewind --to <writer stage>`. If the batch is paused, propose
-  `batch rewind --to <writer stage>`. Each command that you propose needs the developer's approval.
+- **Red QA in a flow.** This rule also covers `builtin-backend`. Under `approval_policy: auto`,
+  `batch auto-decide` returns the code to the writer itself if a code check failed and the writer
+  stage has visits left; otherwise it pauses the batch. In every other case, read the `qa` report and
+  propose the route for the cause. Each command that you propose needs the developer's approval. If
+  the batch is paused, propose `batch resume-stop` before the `batch decide` command.
+  - **The change causes the failure.** If the `qa` stage has a `changes_requested` transition, propose
+    `batch decide --decision retry`: it returns the code to the writer. Without that transition,
+    `retry` only repeats the `qa` stage: propose `batch decide --decision fail` if the `failed`
+    transition leads to the writer stage, otherwise `batch rewind --to <writer stage>`.
+  - **The environment causes the failure.** If the `qa` stage has a `changes_requested` transition, do
+    not propose `retry`: it spends a writer visit. After the environment is repaired, propose
+    `batch decide --decision block`, then `batch resume-stop`. A `qa` stage without a `blocked`
+    transition then runs again on the same commit.
+  - **The writer stage has no visits left.** Neither `retry` nor `batch rewind` returns the code to that
+    stage. Propose `batch abandon` and a new batch.
 
 1. **Integration ref.** Use the ticket's `## Integration Branch` value (the `**Integration branch:**`
    line on the local tracker). If the ticket has no such section, use its `## Git base` value. If it has neither, use the same section of the parent epic.
