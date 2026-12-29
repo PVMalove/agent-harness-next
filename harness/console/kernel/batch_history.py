@@ -147,7 +147,9 @@ class History:
         """The history a `to_payload` result describes; any schema break is `ValueError`."""
         found = _fields(payload, cls)
         return cls(
-            batches=tuple(_history_batch_from(item) for item in _list(found["batches"])),
+            batches=tuple(
+                _history_batch_from(item) for item in _list(found["batches"])
+            ),
             unavailable=_str(found["unavailable"]),
         )
 
@@ -271,7 +273,9 @@ def recovery_entry_from(batch_id: str, result: ApiResult) -> RecoveryEntry:
         or result.document is None
     ):
         text = result.problem_text or result.outcome.value
-        return RecoveryEntry(batch_id, False, State.NOT_CHECKED, f"не проверено: {text}")
+        return RecoveryEntry(
+            batch_id, False, State.NOT_CHECKED, f"не проверено: {text}"
+        )
     reason = recovery_reason(result.document)
     if reason:
         return RecoveryEntry(batch_id, True, State.WARN, reason)

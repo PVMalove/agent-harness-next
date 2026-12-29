@@ -36,6 +36,7 @@ def test_qa_role_is_the_qa_run_lane_without_a_model_worker() -> None:
 
 def test_mutation_qa_role_is_a_runner_phase_without_a_model_worker() -> None:
     from harness.orchestration.core.constants import (
+        BATCH_WRITER_ROLES,
         CARRIED_ITEM_BRIEF_ROLES,
         INCOMPLETE_ITEM_TARGET_ROLES,
         NEXT_ACTION_DISPATCH_ROLE,
@@ -50,7 +51,8 @@ def test_mutation_qa_role_is_a_runner_phase_without_a_model_worker() -> None:
     assert all(
         "mutation-qa" not in targets for targets in INCOMPLETE_ITEM_TARGET_ROLES.values()
     )
-    assert CARRIED_ITEM_BRIEF_ROLES["mutation-finding"] == ("developer", "code-review")
+    # The finding returns to the writer of the batch, whichever writer role it has.
+    assert CARRIED_ITEM_BRIEF_ROLES["mutation-finding"] == (*BATCH_WRITER_ROLES, "code-review")
 
 
 def test_specialist_manifests_describe_how_to_select_their_writer_route() -> None:
@@ -221,7 +223,11 @@ def test_no_report_hands_an_item_to_qa() -> None:
     report = {
         "role": "code-review",
         "incomplete_items": [
-            {"brief_item": "Run the e2e suite", "reason": "No browser", "target_role": "qa"}
+            {
+                "brief_item": "Run the e2e suite",
+                "reason": "No browser",
+                "target_role": "qa",
+            }
         ],
     }
     with pytest.raises(CoordinatorError, match="target_role 'qa'"):
@@ -233,7 +239,9 @@ def test_no_report_hands_an_item_to_qa() -> None:
 
 def test_placeholder_risk_triggers_are_gone() -> None:
     for name in ("qa", "verification", "rebaser", "conflict-resolver"):
-        assert "risk_triggers:" not in (ROLES / f"{name}.md").read_text(encoding="utf-8")
+        assert "risk_triggers:" not in (ROLES / f"{name}.md").read_text(
+            encoding="utf-8"
+        )
 
 
 def test_implement_carries_the_epic_non_goals_into_prohibited_changes() -> None:

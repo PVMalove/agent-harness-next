@@ -180,9 +180,7 @@ def _context_error(
     return ContextPackageError(message, remedy=remedy)
 
 
-def _read_files(
-    repository: Path, commit: str, paths: list[str]
-) -> dict[str, str]:
+def _read_files(repository: Path, commit: str, paths: list[str]) -> dict[str, str]:
     """Прочитать содержимое набора файлов коммита батчем через `git cat-file --batch`."""
     unique_paths = list(dict.fromkeys(paths))
     if not unique_paths:
@@ -227,7 +225,9 @@ _REDACTED_SYMBOL_MARKER = "[REDACTED-SYMBOL]"
 def _load_repo_map_policy(repository: Path) -> RepoMapPolicy:
     """Загрузить политику Repo Map из `.harness/orchestration.json` один раз на сборку пакета."""
     try:
-        return load_policy(repository / ".harness" / "orchestration.json", explicit=False)
+        return load_policy(
+            repository / ".harness" / "orchestration.json", explicit=False
+        )
     except HarnessError as exc:
         raise _context_error(
             f"Repo Map failed: {exc.message}", remedy=exc.remedy, fmea=exc.fmea
@@ -769,17 +769,13 @@ def _select_starting_files(
 
     if len(ordered) > max_files:
         return [
-            StartingFile(
-                path=path, reason=reasons[path], utility_score=scores[path]
-            )
+            StartingFile(path=path, reason=reasons[path], utility_score=scores[path])
             for path in ordered[:max_files]
         ]
 
     if len(ordered) >= min_files:
         return [
-            StartingFile(
-                path=path, reason=reasons[path], utility_score=scores[path]
-            )
+            StartingFile(path=path, reason=reasons[path], utility_score=scores[path])
             for path in ordered
         ]
 
@@ -896,7 +892,11 @@ def _markdown_sections(
         match = None if in_fence else _SECTION_HEADING_RE.match(line)
         if match:
             starts.append(
-                (number, len(match.group(1)), _redact_symbols(match.group(2), redact_patterns))
+                (
+                    number,
+                    len(match.group(1)),
+                    _redact_symbols(match.group(2), redact_patterns),
+                )
             )
     ends: list[int] = [number - 1 for number, _, _ in starts[1:]] + [len(lines)]
     return [
@@ -1314,7 +1314,9 @@ def _build_navigation_stage(
     memory_max_tokens: int,
     seed_paths: list[str] | None,
 ) -> _NavigationStage:
-    available_changed = [entry for entry in stage.changed if entry[0] in stage.files_set]
+    available_changed = [
+        entry for entry in stage.changed if entry[0] in stage.files_set
+    ]
     if available_changed:
         candidate_paths_for_size: set[str] = {
             *(path for path, _ in available_changed),

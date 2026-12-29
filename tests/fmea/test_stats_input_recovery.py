@@ -69,10 +69,17 @@ class UnauthenticatedGlab:
         self._real_run = delivery_stats._run
 
     def __call__(
-        self, command: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
+        self,
+        command: list[str],
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
         if command[0] == "glab":
-            return 1, "", "To authenticate, run: glab auth login --hostname gitlab.example.test"
+            return (
+                1,
+                "",
+                "To authenticate, run: glab auth login --hostname gitlab.example.test",
+            )
         return self._real_run(command, cwd, env)
 
 
@@ -98,12 +105,16 @@ def test_stats_rate_card_invalid_recovers_after_the_card_is_fixed(
     _assert_fmea(caught.value, FmeaId.STATS_RATE_CARD_INVALID)
     assert str(path) in caught.value.message
 
-    path.write_text(json.dumps({"models": {"m": {"input": 1.0, "output": 2.0}}}), encoding="utf-8")
+    path.write_text(
+        json.dumps({"models": {"m": {"input": 1.0, "output": 2.0}}}), encoding="utf-8"
+    )
     assert load_rates(path)["status"] == "ok"
 
 
 @pytest.mark.fmea
-def test_stats_project_config_invalid_recovers_after_the_json_is_fixed(tmp_path: Path) -> None:
+def test_stats_project_config_invalid_recovers_after_the_json_is_fixed(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path, "{not json")
     args = _args(repo, tmp_path / "home", "11")
 
@@ -185,7 +196,9 @@ def test_stats_tickets_invalid_recovers_with_issue_numbers(tmp_path: Path) -> No
 
 
 @pytest.mark.fmea
-def test_stats_epic_without_activity_recovers_with_the_right_tickets(tmp_path: Path) -> None:
+def test_stats_epic_without_activity_recovers_with_the_right_tickets(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path, {"base_branch": "main"})
     args = _args(repo, tmp_path / "home", "99")
 

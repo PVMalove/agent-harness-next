@@ -19,6 +19,7 @@ from typing import get_args
 import pytest
 
 import harness.orchestration
+from harness import flows
 from harness.orchestration import (
     contract,
     coordinator,
@@ -266,6 +267,9 @@ def test_the_defaults_and_groups_of_the_inventory() -> None:
         "worktree.session_network_access": "disabled",
         "dispatch.purpose": "work",
         "config.approval_policy": "manual_all",
+        "config.autopilot_profile": "prod",
+        "config.autopilot_on_ticket_failure": "stop",
+        "config.autopilot_final_pr_mode": "draft",
         "config.human_approval_gate": "trusted",
         "config.auto_retry_min_severity": "info",
         "role.transport": "in-process",
@@ -314,11 +318,13 @@ def test_the_fields_that_drive_no_automatic_decision() -> None:
         "worktree.session_runtime",
         "worktree.session_network_access",
         "pipeline.rewind_stage",
+        "flow.gate_outcome",
         "review.spec.criteria.status",
         "diagnostic.code",
         "diagnostic.severity",
         "attention.event_kind",
         "config.communication_language",
+        "config.logging_enrich_field",
         "assignment.effort",
         "extension.kind",
         "context_package.role",
@@ -673,6 +679,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     "dispatch.purpose": {"DISPATCH_PURPOSES": constants.DISPATCH_PURPOSES},
     "pipeline.role": {"roles/*.md": ROLE_STEMS},
     "pipeline.rewind_stage": {"recovery.REWIND_STAGES": recovery.REWIND_STAGES},
+    "flow.gate_outcome": {"flows.GATE_OUTCOMES": flows.GATE_OUTCOMES},
+    "flow.review_gate_outcome": {
+        "constants.REVIEW_GATE_OUTCOMES": constants.REVIEW_GATE_OUTCOMES
+    },
     "batch.decision": {"DECISIONS": constants.DECISIONS},
     "coordinator.decision": {"COORDINATOR_DECISIONS": constants.COORDINATOR_DECISIONS},
     "retry.reason": {
@@ -728,6 +738,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     },
     "report.evidence_status": {"EvidenceStatus": constants.EvidenceStatus},
     "review.severity": {"REVIEW_SEVERITIES": constants.REVIEW_SEVERITIES},
+    "review.axis": {"REVIEW_AXES": constants.REVIEW_AXES},
+    "review.visual_evidence_source": {
+        "VISUAL_EVIDENCE_SOURCES": constants.VISUAL_EVIDENCE_SOURCES
+    },
     "review.spec.criteria.status": {
         "SPEC_CRITERION_STATUSES": constants.SPEC_CRITERION_STATUSES
     },
@@ -800,6 +814,18 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     },
     "config.approval_policy": {
         "contract.APPROVAL_POLICIES": contract.APPROVAL_POLICIES
+    },
+    "config.autopilot_profile": {
+        "contract.AUTOPILOT_PROFILES": contract.AUTOPILOT_PROFILES
+    },
+    "config.autopilot_on_ticket_failure": {
+        "contract.AUTOPILOT_ON_TICKET_FAILURE": contract.AUTOPILOT_ON_TICKET_FAILURE
+    },
+    "config.autopilot_final_pr_mode": {
+        "contract.AUTOPILOT_FINAL_PR_MODES": contract.AUTOPILOT_FINAL_PR_MODES
+    },
+    "config.logging_enrich_field": {
+        "contract.LOGGING_ENRICH_FIELDS": contract.LOGGING_ENRICH_FIELDS
     },
     "config.human_approval_gate": {
         "contract.HUMAN_APPROVAL_GATES": contract.HUMAN_APPROVAL_GATES
@@ -913,6 +939,17 @@ SCHEMA_BINDINGS = {
     "/properties/access_policy/properties/roles/propertyNames": "pipeline.role",
     "/properties/access_policy/properties/operations/propertyNames": "access.operation",
     "/properties/approval_policy": "config.approval_policy",
+    "/properties/autopilot_policy/properties/profile": "config.autopilot_profile",
+    "/properties/autopilot_policy/properties/on_ticket_failure": (
+        "config.autopilot_on_ticket_failure"
+    ),
+    "/properties/autopilot_policy/properties/auto_accept_risk_triggers/items": (
+        "risk.trigger"
+    ),
+    "/properties/autopilot_policy/properties/final_pr_mode": (
+        "config.autopilot_final_pr_mode"
+    ),
+    "/properties/logging/properties/enrich/items": "config.logging_enrich_field",
     "/properties/human_approval_gate": "config.human_approval_gate",
     "/properties/tool_policy/properties/modes/propertyNames": "role.mode",
     "/properties/repo_map_policy/properties/tier": _TIER,
@@ -920,6 +957,9 @@ SCHEMA_BINDINGS = {
     "/properties/repo_map_policy/properties/min_tier_by_role/properties/architect": _TIER,
     "/properties/repo_map_policy/properties/min_tier_by_role/properties/developer": _TIER,
     "/properties/repo_map_policy/properties/min_tier_by_role/properties/code-review": _TIER,
+    "/properties/repo_map_policy/properties/min_tier_by_role/properties/review-standards": _TIER,
+    "/properties/repo_map_policy/properties/min_tier_by_role/properties/review-spec": _TIER,
+    "/properties/repo_map_policy/properties/min_tier_by_role/properties/review-unslop": _TIER,
     "/properties/auto_retry_min_severity": "config.auto_retry_min_severity",
     "/properties/verification_plan_policy/properties/stages/items/properties/kind": (
         "verification_plan.stage_kind"
@@ -957,7 +997,7 @@ CLI_BINDINGS: dict[CommandOption, tuple[str, str]] = {
     (("batch", "create"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "preflight"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "list"), "--state"): ("batch.state", EQUAL),
-    (("batch", "rewind"), "--to"): ("pipeline.rewind_stage", EQUAL),
+    (("batch", "gate"), "--outcome"): ("flow.gate_outcome", EQUAL),
     (("batch", "decide"), "--decision"): ("batch.decision", EQUAL),
     (("batch", "decide"), "--reason-category"): ("retry.reason", EQUAL),
     (("batch", "decide"), "--retry-role"): ("pipeline.role", SUBSET),
@@ -1424,6 +1464,21 @@ CONFIG_VALUES: dict[str, tuple[str, Setter, str]] = {
         _at("approval_policy"),
         "orchestration approval_policy",
     ),
+    "autopilot_policy profile": (
+        "config.autopilot_profile",
+        _at("autopilot_policy", "profile"),
+        "orchestration autopilot_policy.profile",
+    ),
+    "autopilot_policy on_ticket_failure": (
+        "config.autopilot_on_ticket_failure",
+        _at("autopilot_policy", "on_ticket_failure"),
+        "orchestration autopilot_policy.on_ticket_failure",
+    ),
+    "autopilot_policy final_pr_mode": (
+        "config.autopilot_final_pr_mode",
+        _at("autopilot_policy", "final_pr_mode"),
+        "orchestration autopilot_policy.final_pr_mode",
+    ),
     "human_approval_gate": (
         "config.human_approval_gate",
         _at("human_approval_gate"),
@@ -1620,7 +1675,7 @@ def test_unknown_enum_keys_name_the_allowed_keys() -> None:
             "(allowed: read-only, write)",
             f"orchestration tool_policy.roles names unknown entry 'Developer' (allowed: {roles})",
             "orchestration repo_map_policy.min_tier_by_role names unknown role 'QA' "
-            "(allowed: architect, code-review, developer)",
+            "(allowed: architect, code-review, developer, review-spec, review-standards, review-unslop)",
             f"access_policy.roles has unknown name 'dev' (allowed: {roles})",
             "access_policy.operations has unknown name 'push' (allowed: git, publish, qa)",
         ]
@@ -1676,8 +1731,8 @@ REQUIRED_ARGS: dict[tuple[str, ...], list[str]] = {
     ],
     ("batch", "preflight"): ["--ticket", "#1", "--definition-of-done", "done"],
     ("batch", "list"): [],
-    ("batch", "rewind"): [
-        *("--batch", "b", "--approved-by", "a", "--approved-at", "t", "--note", "n")
+    ("batch", "gate"): [
+        *("--batch", "b", "--approved-by", "a", "--approved-at", "t")
     ],
     ("batch", "decide"): [
         *("--batch", "b", "--decision", "retry", "--approved-by", "a"),

@@ -30,7 +30,9 @@ def test_the_metrics_of_a_ticket_come_from_the_runtime_store(
         # The generations of the file ledger stay after the cutover as the import source; the
         # metrics must not read them, so the test removes them.
         shutil.rmtree(store.repo / STATE_REL / "generations")
-        batch = store_records(store.repo, store.runtime, store.batch_path)[store.batch_path]
+        batch = store_records(store.repo, store.runtime, store.batch_path)[
+            store.batch_path
+        ]
         number = ticket_of_branch(batch["branch"])
         assert number is not None
 

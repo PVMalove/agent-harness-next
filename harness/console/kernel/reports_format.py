@@ -83,7 +83,9 @@ def stage_status(entry: StageEntry, *, narrow: bool = False) -> Status:
                 "running", "в работе · отчёта ещё нет", "in progress · no report yet"
             )
         return Status(
-            "warning", f"{entry.state} · отчёта ещё нет", f"{entry.state} · no report yet"
+            "warning",
+            f"{entry.state} · отчёта ещё нет",
+            f"{entry.state} · no report yet",
         )
     outcome = entry.report.outcome
     kind, ru, en = _OUTCOMES.get(outcome, ("warning", outcome, outcome))

@@ -432,6 +432,9 @@ def assess_risk(args: argparse.Namespace) -> JsonObject:
     with _ledger_lock(ledger):
         batch = _load_batch(root, args.batch)
         _validate_batch_integrity(root, batch)
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(batch)
         # `report complete` assesses a recorded report's candidate only while its batch still
         # awaits that assessment, so a repeated or concurrent completion never records it twice.
         expected = getattr(args, "_expected_next_action", None)
@@ -557,7 +560,7 @@ def assess_risk(args: argparse.Namespace) -> JsonObject:
         # finding (issue #499) or an incomplete item handed to code-review (issue #501) is a review
         # obligation of its own: the candidate goes to code-review even when no trigger matched,
         # and the risk record is left as assessed.
-        if pinned is None:
+        if pinned is None and not is_flow:
             review = (
                 (
                     risk["review_required"]
@@ -573,4 +576,4 @@ def assess_risk(args: argparse.Namespace) -> JsonObject:
         _replace_record(ledger, BatchRecord.from_dict(batch))
     # ``review_required`` says only that a trigger matched; the handoff is ``next_action``: an
     # accepted review that covers the candidate leaves it ``qa`` (issue #1438).
-    return {**risk, "next_action": batch["next_action"]}
+    return {**risk, "next_action": batch.get("next_action")}

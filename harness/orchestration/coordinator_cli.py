@@ -39,7 +39,9 @@ def build_parser(
     root.add_argument("--state-dir", help="coordinator state directory")
     commands = root.add_subparsers(dest="command", required=True)
 
-    config = commands.add_parser("config", help="inspect or explicitly normalize project config")
+    config = commands.add_parser(
+        "config", help="inspect or explicitly normalize project config"
+    )
     config_commands = config.add_subparsers(dest="config_command", required=True)
     validate = config_commands.add_parser(
         "validate",
@@ -63,7 +65,9 @@ def build_parser(
         action="store_true",
         help="explicitly persist safe normalization with a backup; runtime loading never writes",
     )
-    validate.add_argument("--dry-run", action="store_true", help="preview --fix without writing")
+    validate.add_argument(
+        "--dry-run", action="store_true", help="preview --fix without writing"
+    )
     validate.set_defaults(handler=handlers.validate_config)
 
     ledger = commands.add_parser(
@@ -159,6 +163,88 @@ def build_parser(
     )
     runtime_status.set_defaults(handler=handlers.runtime_status)
 
+    pilot = commands.add_parser(
+        "pilot",
+        help="start, inspect, or stop the embedded auto_pilot daemon on harness-runtime",
+    )
+    pilot_commands = pilot.add_subparsers(dest="pilot_command", required=True)
+    pilot_start_parser = pilot_commands.add_parser(
+        "start",
+        help="Start an epic_autopilot saga run on the runtime",
+    )
+    pilot_start_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    pilot_start_parser.add_argument("--epic", required=True, help="epic issue ID")
+    pilot_start_parser.add_argument(
+        "--integration-branch",
+        required=True,
+        help="target integration/* branch for ticket merges",
+    )
+    pilot_start_parser.add_argument(
+        "--base-branch",
+        default=None,
+        help="repository base branch (default: base_branch from .harness/project.json or master; never auto-merged)",
+    )
+    pilot_start_parser.add_argument(
+        "--tickets-file",
+        help="path to JSON array of queued ticket descriptors",
+    )
+    pilot_start_parser.add_argument(
+        "--worker-command",
+        help="optional literal command prefix executed for queued tickets without an open PR",
+    )
+    pilot_start_parser.add_argument(
+        "--timeout", type=float, default=10.0, help="IPC timeout in seconds"
+    )
+    pilot_start_parser.set_defaults(handler=handlers.pilot_start)
+
+    pilot_status_parser = pilot_commands.add_parser(
+        "status",
+        help="Read-only: report current or last auto_pilot run status",
+    )
+    pilot_status_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    pilot_status_parser.add_argument(
+        "--timeout", type=float, default=5.0, help="IPC timeout in seconds"
+    )
+    pilot_status_parser.set_defaults(handler=handlers.pilot_status)
+
+    pilot_stop_parser = pilot_commands.add_parser(
+        "stop",
+        help="Request graceful stop of the active auto_pilot epic run",
+    )
+    pilot_stop_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    pilot_stop_parser.add_argument(
+        "--timeout", type=float, default=15.0, help="IPC timeout in seconds"
+    )
+    pilot_stop_parser.set_defaults(handler=handlers.pilot_stop)
+
+    saga = commands.add_parser(
+        "saga",
+        help="read-only inspection of saga_steps across all seven operational contours",
+    )
+    saga_commands = saga.add_subparsers(dest="saga_command", required=True)
+    saga_status_parser = saga_commands.add_parser(
+        "status",
+        help="Show incomplete sagas or replay a single saga by ID",
+    )
+    saga_status_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    saga_status_parser.add_argument("--saga-id", help="replay a specific saga ID")
+    saga_status_parser.add_argument(
+        "--contour",
+        help="filter incomplete sagas by contour name",
+    )
+    saga_status_parser.add_argument(
+        "--timeout", type=float, default=5.0, help="IPC timeout in seconds"
+    )
+    saga_status_parser.set_defaults(handler=handlers.saga_status)
+
     worktree = commands.add_parser(
         "worktree",
         help="manage an issue worktree and prepare or check in-process session access",
@@ -189,7 +275,8 @@ def build_parser(
     message = worktree_commit.add_mutually_exclusive_group(required=True)
     message.add_argument("--message", help="the commit message")
     message.add_argument(
-        "--message-file", help="a UTF-8 file outside the worktree with the commit message"
+        "--message-file",
+        help="a UTF-8 file outside the worktree with the commit message",
     )
     worktree_commit.add_argument(
         "--pathspec",
@@ -374,6 +461,10 @@ def build_parser(
     create.add_argument(
         "--architect-confirmed-at", help="time of the --carry-architect confirmation"
     )
+    create.add_argument(
+        "--flow",
+        help="named flow from .harness/flows.json or built-in 'builtin-backend' to pin for this batch (defaults to default_flow when .harness/flows.json exists)",
+    )
     create.set_defaults(handler=handlers.create_batch)
     batch_preflight = batch_commands.add_parser(
         "preflight", help="reject an oversized ticket before creating a batch"
@@ -454,7 +545,9 @@ def build_parser(
     )
     _common(batch_mark_delete)
     mark_delete_selector = batch_mark_delete.add_mutually_exclusive_group(required=True)
-    mark_delete_selector.add_argument("--batch", help="one completed or abandoned batch")
+    mark_delete_selector.add_argument(
+        "--batch", help="one completed or abandoned batch"
+    )
     mark_delete_selector.add_argument(
         "--ticket", help="every closed batch of this ticket; open ones are skipped"
     )
@@ -465,7 +558,9 @@ def build_parser(
     mark_delete_selector.add_argument(
         "--dispatch", help="the status of one dispatch of a closed batch"
     )
-    batch_mark_delete.add_argument("--approved-by", help="the human who approves the deletion")
+    batch_mark_delete.add_argument(
+        "--approved-by", help="the human who approves the deletion"
+    )
     batch_mark_delete.add_argument("--approved-at", help="when the human approved it")
     batch_mark_delete.add_argument("--reason", help="why the work may be deleted")
     batch_mark_delete.add_argument(
@@ -474,7 +569,8 @@ def build_parser(
         help="approve by policy:after-merge; needs --merge-commit in origin/<base_branch>",
     )
     batch_mark_delete.add_argument(
-        "--merge-commit", help="the merge commit the local git finds in origin/<base_branch>"
+        "--merge-commit",
+        help="the merge commit the local git finds in origin/<base_branch>",
     )
     batch_mark_delete.set_defaults(handler=handlers.mark_delete_batch)
     batch_purge = batch_commands.add_parser(
@@ -483,7 +579,8 @@ def build_parser(
     )
     _common(batch_purge)
     batch_purge.add_argument(
-        "--batch", help="one batch marked deleting; without it, every batch marked deleting"
+        "--batch",
+        help="one batch marked deleting; without it, every batch marked deleting",
     )
     batch_purge.set_defaults(handler=handlers.purge_batch)
     batch_extend_scope = batch_commands.add_parser(
@@ -552,16 +649,7 @@ def build_parser(
     rewind.add_argument(
         "--to",
         required=True,
-        choices=[
-            "architect",
-            "developer",
-            "code-review",
-            "qa",
-            "mutation-qa",
-            "publish",
-            "verification",
-            "resolve-conflict",
-        ],
+        help="gate or reached flow stage id to rewind to",
     )
     rewind.add_argument("--approved-by", required=True)
     rewind.add_argument("--approved-at", required=True)
@@ -611,6 +699,39 @@ def build_parser(
         "--reason", required=True, help="evidence that no implementation is required"
     )
     batch_not_required.set_defaults(handler=handlers.mark_batch_not_required)
+    gate = batch_commands.add_parser(
+        "gate", help="resolve a human-approval gate stage of a flow-graph batch"
+    )
+    _common(gate)
+    gate.add_argument("--batch", required=True)
+    gate.add_argument(
+        "--outcome", choices=("approved", "rejected"), required=True
+    )
+    gate.add_argument("--approved-by", required=True)
+    gate.add_argument("--approved-at", required=True)
+    gate.add_argument("--candidate-commit", default=None)
+    gate.add_argument("--note", default="none")
+    gate.set_defaults(handler=handlers.decide_flow_gate)
+    pr_handoff = batch_commands.add_parser(
+        "pr-handoff",
+        help="verify revision-bound developer PR confirmation and emit a non-merging PR handoff",
+    )
+    _common(pr_handoff)
+    pr_handoff.add_argument("--batch", required=True)
+    pr_handoff.add_argument("--candidate-commit", default=None)
+    pr_handoff.add_argument("--stage-body-file", action="store_true", default=False)
+    pr_handoff.set_defaults(handler=handlers.pr_handoff)
+    review_gate = batch_commands.add_parser(
+        "review-gate",
+        help="deterministically evaluate the shared review-gate stage over single-axis review reports",
+    )
+    _common(review_gate)
+    review_gate.add_argument("--batch", required=True)
+    review_gate.add_argument("--approved-by", required=True)
+    review_gate.add_argument("--approved-at", required=True)
+    review_gate.add_argument("--override-warning", action="store_true", default=False)
+    review_gate.add_argument("--note", default="none")
+    review_gate.set_defaults(handler=handlers.decide_review_gate)
     batch_red_test = batch_commands.add_parser(
         "red-test",
         help="run the red_test of the pending diagnostician report of a bugfix batch in a "
@@ -828,7 +949,9 @@ def build_parser(
     context_package_register.add_argument("--batch", required=True)
     context_package_register.add_argument("--candidate-commit", required=True)
     context_package_register.add_argument(
-        "--starting-file", action="append", default=None,
+        "--starting-file",
+        action="append",
+        default=None,
         help="required repository-relative read input at the pinned snapshot; repeatable",
     )
     context_package_register.add_argument(
@@ -872,7 +995,8 @@ def build_parser(
     _common(context_package_show)
     context_package_show.add_argument("--dispatch", required=True)
     context_package_show.add_argument(
-        "--section", help="return one field, for example starting_files, related_tests or symbol_graph"
+        "--section",
+        help="return one field, for example starting_files, related_tests or symbol_graph",
     )
     context_package_show.set_defaults(
         handler=handlers.show_context_package, installed_runtime_only=True

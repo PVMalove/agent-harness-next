@@ -65,7 +65,9 @@ def _record_paths(records: Mapping[str, object]) -> list[str]:
     for path, record in records.items():
         if not isinstance(record, dict):
             continue
-        if path.startswith("batches/") and isinstance(record.get("dispatches", []), list):
+        if path.startswith("batches/") and isinstance(
+            record.get("dispatches", []), list
+        ):
             for entry in _active(record):
                 if entry.get("state") == "reported" and "decision" not in entry:
                     found.add(f"reports/{text(entry.get('dispatch_id'))}.json")
@@ -139,7 +141,9 @@ def collect_decisions(repo: Path) -> DecisionsSnapshot:
         # decisions use.
         client = RuntimeClient(repo)
 
-        def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+        def read(
+            collections: Sequence[str], paths: Sequence[str]
+        ) -> Mapping[str, object]:
             return read_state(
                 client,
                 {"collections": list(collections), "paths": list(paths)},

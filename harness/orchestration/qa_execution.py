@@ -84,14 +84,21 @@ def _signals_held(main: bool) -> Iterator[None]:
     def hold(signum: int, frame: object) -> None:
         held.append(signum)
 
-    previous = {signum: signal.signal(signum, hold) for signum in (signal.SIGINT, signal.SIGTERM)}
+    previous = {
+        signum: signal.signal(signum, hold)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
     try:
         yield
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
         if held:
-            raise KeyboardInterrupt if held[0] == signal.SIGINT else QaTerminated(128 + held[0])
+            raise (
+                KeyboardInterrupt
+                if held[0] == signal.SIGINT
+                else QaTerminated(128 + held[0])
+            )
 
 
 def container_brief(dispatch: Mapping[str, object]) -> bool:
@@ -134,8 +141,8 @@ def executable_check(name: str) -> str:
     """The preparation command that fails (exit 1, not 127: no runtime domain) when ``name`` is no
     executable on the QA environment's ``PATH``."""
     return (
-        f"command -v {name} >/dev/null 2>&1 || {{ echo \"QA environment has no executable "
-        f"{name} on PATH; a gate command needs it\" >&2; exit 1; }}"
+        f'command -v {name} >/dev/null 2>&1 || {{ echo "QA environment has no executable '
+        f'{name} on PATH; a gate command needs it" >&2; exit 1; }}'
     )
 
 
@@ -144,23 +151,60 @@ def executable_checks(commands: Sequence[str | list[str]]) -> list[str]:
     return [executable_check(name) for name, _ in gate_executables(commands)]
 
 
+def egress_reachability_probe() -> str:
+    """Return a portable shell probe checking container egress or proxy reachability."""
+    return (
+        'proxy="${HTTPS_PROXY:-${HTTP_PROXY:-${https_proxy:-${http_proxy:-}}}}"; '
+        'target="https://pypi.org/simple/"; '
+        'if [ ! -f uv.lock ] && [ -f Cargo.lock ]; then target="https://index.crates.io/"; '
+        'elif [ ! -f uv.lock ] && [ -f package-lock.json ]; then target="https://registry.npmjs.org/"; fi; '
+        'if [ -n "$proxy" ]; then echo "checking egress via configured proxy" >&2; fi; '
+        'if command -v curl >/dev/null 2>&1; then '
+        'curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null "$target"; '
+        'else '
+        'python3 -c "import sys, urllib.request; '
+        "req=urllib.request.Request(sys.argv[1], method='HEAD'); "
+        'urllib.request.urlopen(req, timeout=10).close()" "$target"; '
+        'fi'
+    )
+
+
+def offline_lockfile_checks() -> str:
+    """Return a portable shell check verifying tracked lockfiles offline."""
+    return (
+        "checked=0; "
+        "if [ -f uv.lock ]; then checked=1; uv lock --offline --check || exit $?; fi; "
+        "if [ -f Cargo.lock ]; then checked=1; cargo metadata --locked --offline --format-version 1 >/dev/null || exit $?; fi; "
+        "if [ -f package-lock.json ] && command -v npm >/dev/null 2>&1; then "
+        "checked=1; npm ls --package-lock-only >/dev/null 2>&1 || exit $?; fi; "
+        'test "$checked" -eq 1 || { echo "no supported lockfile found for offline check" >&2; exit 1; }'
+    )
+
+
 def with_executable_checks(
     policy: JsonObject, commands: Sequence[str | list[str]]
 ) -> JsonObject:
     """The infrastructure-retry snapshot of a container QA brief with a check of every bare gate
     executable after the project's own preparation (which may install it) and again as an
     environment probe: an image without it stops QA before any gate command, with that executable
-    named. The runtime runs only commands the brief names, so the checks are pinned here. Without a
-    declared preparation the snapshot stays as it is."""
+    named. When ``qa_preparation`` is set and both ``qa_environment_probes`` and
+    ``qa_project_file_checks`` are empty, portable egress-reachability and offline lockfile checks
+    are pinned as defaults. The runtime runs only commands the brief names, so the checks are
+    pinned here. Without a declared preparation the snapshot stays as it is."""
     preparation = cast(list[str], policy["qa_preparation"])
     if not preparation:
         return policy
     checks = executable_checks(commands)
     probes = cast(list[str], policy["qa_environment_probes"])
+    file_checks = cast(list[str], policy["qa_project_file_checks"])
+    if not probes and not file_checks:
+        probes = [egress_reachability_probe()]
+        file_checks = [offline_lockfile_checks()]
     return {
         **policy,
         "qa_preparation": [*preparation, *checks],
         "qa_environment_probes": [*probes, *checks],
+        "qa_project_file_checks": list(file_checks),
     }
 
 
@@ -226,11 +270,15 @@ class RuntimeQaPolicy:
         exit_ = execution.get("exit")
         found = {
             str(item["stage_id"]): item
-            for item in _records(exit_.get("commands") if isinstance(exit_, dict) else None)
+            for item in _records(
+                exit_.get("commands") if isinstance(exit_, dict) else None
+            )
         }
         commands_dir = self.repo / STATE_REL / "executions" / execution_id
         runs = [
-            self._group_run(group, stages, found, commands_dir / "commands", checkout, run)
+            self._group_run(
+                group, stages, found, commands_dir / "commands", checkout, run
+            )
             for group, stages in zip(groups, ids, strict=True)
         ]
         if execution.get("state") != "exited":
@@ -261,7 +309,9 @@ class RuntimeQaPolicy:
                     )
                 deadline = datetime.fromisoformat(str(receipt["execution_deadline"]))
                 left = (deadline - datetime.now(UTC)).total_seconds()
-                ended = self._wait(execution_id, left + self._grace() + BACKSTOP_SECONDS)
+                ended = self._wait(
+                    execution_id, left + self._grace() + BACKSTOP_SECONDS
+                )
                 if ended is not None:
                     return ended
                 self.domain = FailureDomain.TIMEOUT
@@ -287,7 +337,10 @@ class RuntimeQaPolicy:
             RuntimeClient(self.repo).call(
                 "qa.stop",
                 operation_id=f"qa.stop-{uuid.uuid4().hex}",
-                payload={"dispatch_id": self.dispatch["dispatch_id"], "attempt": self.attempt},
+                payload={
+                    "dispatch_id": self.dispatch["dispatch_id"],
+                    "attempt": self.attempt,
+                },
             )
         except RuntimeClientError as exc:
             if exc.code == "not_found" and self.interrupted is not None:
@@ -389,7 +442,9 @@ class RuntimeQaPolicy:
                     domain=None if domain is None else str(domain),
                 )
             )
-        skipped = not ran and all(found.get(stage, {}).get("result") != "ran" for stage in stages)
+        skipped = not ran and all(
+            found.get(stage, {}).get("result") != "ran" for stage in stages
+        )
         return GroupRun(group, ran, unreached, checks, skipped)
 
 

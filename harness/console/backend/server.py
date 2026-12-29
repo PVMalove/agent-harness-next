@@ -10,12 +10,16 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import secrets
 import socket
+
+from harness.orchestration.core.logging_context import log_guard_event
 
 from .application.decisions import DecisionService
 from .application.jobs import JobService
 from .application.events import OrchestrationEvents
+from .application.ports import LoggingConfigurator, LoggingHandle
 from .api.request_router import (
     MAX_SUBSCRIPTIONS as MAX_SUBSCRIPTIONS,
     MAX_UNFINISHED_REQUESTS as MAX_UNFINISHED_REQUESTS,
@@ -25,11 +29,13 @@ from .application.screens import ScreenService
 from .application.snapshots import SnapshotService
 from . import composition
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
 _STARTUP_POLL = 0.01
 DEFAULT_STATIC_ROOT = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+_logger = logging.getLogger("harness.console.backend.server")
+_SOURCE_CONTEXT = "harness.console.backend.server"
 
 
 class _Discovery(Protocol):
@@ -65,6 +71,8 @@ class ConsoleServer:
         events: OrchestrationEvents | None = None,
         screens: ScreenService | None = None,
         static_root: Path = DEFAULT_STATIC_ROOT,
+        configure_logging: LoggingConfigurator | None = None,
+        logging_config: Mapping[str, object] | None = None,
     ) -> None:
         self.repo = repo.resolve()
         self._static_root = static_root
@@ -82,6 +90,12 @@ class ConsoleServer:
         self._events = parts.events
         self._router = parts.router
         self._slow_pool = parts.slow_pool
+        self._logs = parts.logs
+        self._configure_logging: LoggingConfigurator = (
+            parts.configure_logging if configure_logging is None else configure_logging
+        )
+        self._logging_config = logging_config
+        self._logging_handle: LoggingHandle | None = None
         self._new_discovery: Callable[[Path], _Discovery] = parts.discovery
         self._idle_grace = idle_grace_seconds
         self._clients = 0
@@ -145,6 +159,12 @@ class ConsoleServer:
             listener.setblocking(False)
             self._port = listener.getsockname()[1]
             self._token = secrets.token_hex(32)
+            self._logging_handle = self._configure_logging(
+                self.repo,
+                sink=self._logs,
+                secret_supplier=lambda: (self._token,) if self._token else (),
+                config=self._logging_config,
+            )
             self._discovery.publish(self._port, self._token)
             server = create_server(create_app(self), self)
             self._uvicorn = server
@@ -155,7 +175,34 @@ class ConsoleServer:
                     raise RuntimeError("console server stopped during startup")
                 await asyncio.sleep(_STARTUP_POLL)
             self._idle_task = asyncio.create_task(self._exit_when_idle())
-        except BaseException:
+            log_guard_event(
+                _logger,
+                "server.started",
+                "Console server started on 127.0.0.1:%s",
+                self._port,
+                level=logging.INFO,
+                source_context=_SOURCE_CONTEXT,
+                port=self._port,
+            )
+        except BaseException as exc:
+            if type(exc).__name__ == "DiscoveryBusyError":
+                log_guard_event(
+                    _logger,
+                    "server.discovery_busy",
+                    "Console server startup refused: project discovery lock is busy",
+                    level=logging.WARNING,
+                    source_context=_SOURCE_CONTEXT,
+                )
+            else:
+                log_guard_event(
+                    _logger,
+                    "server.start_failed",
+                    "Console server failed to start: %s",
+                    type(exc).__name__,
+                    level=logging.ERROR,
+                    source_context=_SOURCE_CONTEXT,
+                    error_type=type(exc).__name__,
+                )
             await self.close()
             raise
 
@@ -196,10 +243,27 @@ class ConsoleServer:
                 self._slow_pool.close()
         finally:
             try:
-                if self._discovery is not None:
-                    self._discovery.close()
+                if self._logging_handle is not None:
+                    self._logging_handle.close()
+                    self._logging_handle = None
+                if self._logs is not None:
+                    self._logs.close()
             finally:
-                self._closed.set()
+                try:
+                    if self._discovery is not None:
+                        self._discovery.close()
+                finally:
+                    if self._port:
+                        log_guard_event(
+                            _logger,
+                            "server.stopped",
+                            "Console server stopped on 127.0.0.1:%s",
+                            self._port,
+                            level=logging.INFO,
+                            source_context=_SOURCE_CONTEXT,
+                            port=self._port,
+                        )
+                    self._closed.set()
 
     async def wait_closed(self) -> None:
         await self._closed.wait()

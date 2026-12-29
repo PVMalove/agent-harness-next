@@ -262,7 +262,9 @@ class ConfigurationVersionsScreen(ConsoleShell):
 
 def _label(version: ConfigurationVersion) -> str:
     if version.problem:
-        return f"{icons.STATUS_ICONS['warn']} {version.id} · повреждена: {version.problem}"
+        return (
+            f"{icons.STATUS_ICONS['warn']} {version.id} · повреждена: {version.problem}"
+        )
     return (
         f"{version.created_at} · {version.description or version.id} · "
         f"Harness {version.package_version} · {', '.join(version.files) or 'без файлов'}"

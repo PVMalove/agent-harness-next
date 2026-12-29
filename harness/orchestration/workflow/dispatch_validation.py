@@ -15,16 +15,20 @@ from harness.orchestration.contract import (
     valid_tool_list,
     validate_brief_policy,
 )
+from harness.orchestration.core import role_compatibility
 from harness.orchestration.core.config import (
     _project,
     _reject_sensitive,
     _resolve_assignment,
+    _role_with_source,
     _roles_dir,
 )
 from harness.orchestration.core.constants import (
     BATCH_WRITER_ROLES,
     DEFAULT_COMMUNICATION_POLICY,
     DISPATCH_PURPOSES,
+    PR_PREPARATION_ROLE,
+    REVIEW_ROLES,
     RUNNER_OWNED_ROLES,
     batch_writer_role,
 )
@@ -41,6 +45,7 @@ from harness.orchestration.core.workspace import (
     _validate_harness_runtime_snapshot,
 )
 from harness.orchestration.ledger.ledger_ops import _load_context_package
+
 
 class _HistoryHelpers(Protocol):
     def _dispatch_fields_accepted(self, keys: frozenset[str]) -> bool: ...
@@ -237,10 +242,22 @@ def _validate_identity_and_context_package(
             remedy="the dispatch record has an invalid purpose -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
+    flow_stage = dispatch.get("flow_stage")
+    flow_contract = batch.get("flow_contract")
+    flow_stage_writer_ok = (
+        isinstance(flow_contract, dict)
+        and not (
+            flow_contract.get("flow_source") == "builtin"
+            and flow_contract.get("flow_name") == "builtin-backend"
+        )
+        and isinstance(flow_stage, dict)
+        and flow_stage.get("role") == dispatch.get("role")
+    )
     if (
         dispatch.get("purpose") == "work"
         and dispatch.get("role") in BATCH_WRITER_ROLES
         and dispatch["role"] != batch_writer_role(batch)
+        and not flow_stage_writer_ok
     ):
         raise CoordinatorError(
             "dispatch writer role does not match its immutable batch plan",
@@ -248,13 +265,15 @@ def _validate_identity_and_context_package(
         )
     package_id = dispatch.get("context_package_id")
     package_sha = dispatch.get("context_package_sha256")
-    if dispatch["role"] in {
-        "architect",
-        "diagnostician",
-        *BATCH_WRITER_ROLES,
-        "verification",
-        "code-review",
-    }:
+    role_source: str | None = None
+    contract = batch.get("flow_contract")
+    if isinstance(contract, dict) and isinstance(contract.get("roles"), dict):
+        entry_meta = contract["roles"].get(dispatch["role"])
+        if isinstance(entry_meta, dict) and entry_meta.get("source") in ("builtin", "project"):
+            role_source = str(entry_meta["source"])
+    if role_source is None and "unenforced_restrictions" in dispatch:
+        role_source = "project"
+    if role_compatibility.uses_context_package(dispatch["role"], role_source=role_source):
         if not isinstance(package_id, str) or not isinstance(package_sha, str):
             raise CoordinatorError(
                 "architect, developer, verification and code-review briefs require a Context Package reference",
@@ -282,7 +301,7 @@ def _validate_identity_and_context_package(
                 package,
                 role=dispatch["role"],
                 review_focus=(
-                    dispatch["role"] == "code-review"
+                    dispatch["role"] in REVIEW_ROLES
                     and isinstance(summary, dict)
                     and summary.get("review_focus") is True
                 ),
@@ -322,13 +341,26 @@ def _validate_identity_and_context_package(
             remedy="the dispatch record was modified after its brief integrity hash was recorded -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
+    if "unenforced_restrictions" in dispatch:
+        restriction_problems = role_compatibility.validate_unenforced_restrictions(
+            dispatch["unenforced_restrictions"]
+        )
+        if restriction_problems:
+            raise CoordinatorError(
+                "; ".join(restriction_problems),
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
     if "transition" in dispatch:
         history_mod._validate_transition_binding(dispatch, batch)
     history_mod._validate_skill_profile(dispatch)
+    from harness.orchestration.workflow import flow_execution
+
+    flow_execution.validate_flow_stage(batch, dispatch)
     if "transition" in dispatch:
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
-            or dispatch["transition"].get("allowed_paths") not in historical_scopes(batch)
+            or dispatch["transition"].get("allowed_paths")
+            not in historical_scopes(batch)
         ):
             raise CoordinatorError(
                 "dispatch approval does not match its planned writer and scope",
@@ -369,6 +401,24 @@ def _validate_batch_parity_and_assignment(
             remedy="the dispatch record's verification_commands diverged from its batch/role -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
+    from harness.orchestration.workflow import flow_execution
+
+    pinned_manifest = (
+        pinned["role"]
+        if pinned is not None
+        else (
+            flow_execution.pinned_role_manifest(batch, dispatch["role"])
+            if flow_execution.has_flow(batch)
+            else None
+        )
+    )
+    if pinned_manifest is None and not (
+        _roles_dir(repo) / f"{dispatch['role']}.md"
+    ).is_file():
+        try:
+            pinned_manifest, _ = _role_with_source(repo, dispatch["role"])
+        except CoordinatorError:
+            pinned_manifest = None
     if config.get("assignment_plans"):
         try:
             _, assignment = validate_brief_policy(
@@ -376,7 +426,7 @@ def _validate_batch_parity_and_assignment(
                 pinned["project"] if pinned is not None else _project(repo),
                 config,
                 _roles_dir(repo),
-                role_manifest=pinned["role"] if pinned is not None else None,
+                role_manifest=pinned_manifest,
                 allowed_paths=cast(list[str] | None, batch.get("allowed_paths")),
             )
         except ContractError as exc:
@@ -393,7 +443,7 @@ def _validate_batch_parity_and_assignment(
                 session_model=dispatch["resolved_model"],
                 session_effort=dispatch["resolved_effort"],
                 replay=True,
-                role_manifest=pinned["role"] if pinned is not None else None,
+                role_manifest=pinned_manifest,
             )
         )
         if (
@@ -425,18 +475,16 @@ def _validate_batch_parity_and_assignment(
         not isinstance(design, dict)
         or not core_design <= set(design) <= core_design | {"red_test", "root_cause"}
         or not all(isinstance(design[key], str) and design[key] for key in core_design)
-        or not all(
-            isinstance(design[key], dict) for key in set(design) - core_design
-        )
+        or not all(isinstance(design[key], dict) for key in set(design) - core_design)
     ):
         raise CoordinatorError(
             "dispatch record accepted_design is malformed",
             remedy="the dispatch record accepted_design is malformed -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
-    if "allowed_paths" in dispatch and dispatch["allowed_paths"] not in historical_scopes(
-        batch
-    ):
+    if "allowed_paths" in dispatch and dispatch[
+        "allowed_paths"
+    ] not in historical_scopes(batch):
         raise CoordinatorError(
             "dispatch record allowed paths do not match the batch scope",
             remedy="the dispatch record allowed_paths do not match the batch scope -- "
@@ -475,7 +523,8 @@ def _validate_candidate_and_risk_binding(
     candidate = dispatch.get("candidate_commit")
     if dispatch["role"] in {
         "verification",
-        "code-review",
+        *REVIEW_ROLES,
+        PR_PREPARATION_ROLE,
         *RUNNER_OWNED_ROLES,
     } and not isinstance(candidate, str):
         raise CoordinatorError(
@@ -493,7 +542,9 @@ def _validate_candidate_and_risk_binding(
         history_mod._accepted_qa_for_candidate(root, batch, candidate)
         history_mod.require_mutation_qa(root, batch, candidate)
     if dispatch["role"] == "verification":
-        if candidate != history_mod._latest_registered_verification_candidate(repo, batch):
+        if candidate != history_mod._latest_registered_verification_candidate(
+            repo, batch
+        ):
             raise CoordinatorError(
                 "verification dispatch must pin the latest registered candidate",
                 remedy="pin the candidate_commit recorded by the infrastructure retry decision",
@@ -506,6 +557,17 @@ def _validate_candidate_and_risk_binding(
                 remedy="set the dispatch's candidate_commit to its full resolved commit SHA",
             )
         risk = history_mod._risk_for_candidate(root, batch, candidate)
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(batch)
+        is_builtin_backend = flow_execution.is_builtin_backend_flow(batch)
+        if (
+            risk is None
+            and is_flow
+            and not is_builtin_backend
+            and dispatch.get("risk_assessment_id") is None
+        ):
+            return
         if (
             risk is None
             and (

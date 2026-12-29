@@ -31,7 +31,9 @@ def _section_one(text: str) -> str:
     return text[start : text.index("### 2. Workflow Sequence")]
 
 
-def test_delivery_rules_live_in_the_runtime_rule_and_the_old_section_names_them() -> None:
+def test_delivery_rules_live_in_the_runtime_rule_and_the_old_section_names_them() -> (
+    None
+):
     rule = _text(RULES / "git-delivery.md")
     pointer = _section_one(_text(INSTRUCTIONS / "git-workflow.md"))
     for name in DELIVERY_RULES:

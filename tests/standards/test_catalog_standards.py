@@ -17,19 +17,27 @@ ORIGINAL = {
 }
 # Original 193 standards per ADR 0052 / epic #1462 R5; P45-P57 stay excluded until a Python reference exists.
 THEORY = {"A70", *(f"P{n}" for n in range(38, 45))}
-REFERENCE = {"A52", *(f"A{n}" for n in range(54, 74)), *(f"S{n:02}" for n in range(1, 59))} - THEORY
+REFERENCE = {
+    "A52",
+    *(f"A{n}" for n in range(54, 74)),
+    *(f"S{n:02}" for n in range(1, 59)),
+} - THEORY
 
 
 def check_content(body: str) -> str:
     text = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     text = re.sub(r"^#+ .*", "", text, flags=re.M)
     text = " ".join(text.split())
-    assert not re.search(r"\b(TODO|TBD|FIXME|placeholder|lorem ipsum)\b", text, re.I), text
+    assert not re.search(
+        r"\b(TODO|TBD|FIXME|placeholder|lorem ipsum)\b", text, re.I
+    ), text
     assert len(re.findall(r"\w+", text)) >= 3, text
     return text
 
 
-@pytest.mark.parametrize("body", ["### Heading\n<!-- hidden -->", "...", "TODO add real example"])
+@pytest.mark.parametrize(
+    "body", ["### Heading\n<!-- hidden -->", "...", "TODO add real example"]
+)
 def test_reject_empty_sections(body: str) -> None:
     with pytest.raises(AssertionError):
         check_content(body)
@@ -40,7 +48,10 @@ def test_catalog(tmp_path: Path) -> None:
     assert router not in package_files(["engineering-suite"])
     files = package_files(["standards-core", "standards-python", "standards-csharp"])
     assert router in files
-    assert files[".harness/standards.schema.json"] == (PACKAGE / "project/standards.schema.json").read_bytes()
+    assert (
+        files[".harness/standards.schema.json"]
+        == (PACKAGE / "project/standards.schema.json").read_bytes()
+    )
     for name, data in files.items():
         if name.startswith(".harness/standards/"):
             path = tmp_path / name

@@ -297,7 +297,10 @@ def run_author(
 
         try:
             return antigravity_test_author.run(
-                repo, binary, selection, prompt,
+                repo,
+                binary,
+                selection,
+                prompt,
                 brief=_object(brief) if brief else None,
                 mutant_ref=mutant_ref,
             )
@@ -312,7 +315,10 @@ def run_author(
 
         try:
             return codex_test_author.run(
-                repo, binary, selection, prompt,
+                repo,
+                binary,
+                selection,
+                prompt,
                 brief=_object(brief) if brief else None,
                 mutant_ref=mutant_ref,
             )
@@ -327,7 +333,10 @@ def run_author(
 
         try:
             return gemini_test_author.run(
-                repo, binary, selection, prompt,
+                repo,
+                binary,
+                selection,
+                prompt,
                 brief=_object(brief) if brief else None,
                 mutant_ref=mutant_ref,
             )

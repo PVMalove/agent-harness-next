@@ -383,7 +383,11 @@ def test_cmd_health_check_requires_fix_and_rejects_manual_or_unknown_checks(
     assert (
         CLI["cmd_health"](
             SimpleNamespace(
-                repo=str(tmp_path), json=True, fix=False, online=False, checks=["files.skill_registry"]
+                repo=str(tmp_path),
+                json=True,
+                fix=False,
+                online=False,
+                checks=["files.skill_registry"],
             )
         )
         == 2
@@ -393,7 +397,11 @@ def test_cmd_health_check_requires_fix_and_rejects_manual_or_unknown_checks(
     assert (
         CLI["cmd_health"](
             SimpleNamespace(
-                repo=str(tmp_path), json=True, fix=True, online=False, checks=["hooks.policy"]
+                repo=str(tmp_path),
+                json=True,
+                fix=True,
+                online=False,
+                checks=["hooks.policy"],
             )
         )
         == 2
@@ -403,7 +411,11 @@ def test_cmd_health_check_requires_fix_and_rejects_manual_or_unknown_checks(
     assert (
         CLI["cmd_health"](
             SimpleNamespace(
-                repo=str(tmp_path), json=True, fix=True, online=False, checks=["tracker.labels"]
+                repo=str(tmp_path),
+                json=True,
+                fix=True,
+                online=False,
+                checks=["tracker.labels"],
             )
         )
         == 2
@@ -424,4 +436,3 @@ def test_cmd_health_check_requires_fix_and_rejects_manual_or_unknown_checks(
         == 2
     )
     assert "--hook" in capsys.readouterr().err
-

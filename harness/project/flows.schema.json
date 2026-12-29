@@ -1,0 +1,292 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Harness project flows",
+  "description": "Optional .harness/flows.json: resource catalog, named profiles and flow graphs. Without the file the built-in pipeline applies. harness/flows.py mirrors this schema without a jsonschema dependency and also checks references, reachability and loop limits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "default_flow", "flows"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "default_flow": {
+      "$ref": "#/definitions/name",
+      "description": "Flow used when no flow is requested explicitly; must name a flow."
+    },
+    "resources": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/definitions/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/resource"
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/definitions/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/profile"
+      }
+    },
+    "flows": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "allOf": [
+          {
+            "$ref": "#/definitions/name"
+          },
+          {
+            "not": {
+              "enum": ["builtin-backend"]
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/flow"
+      }
+    }
+  },
+  "definitions": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source"],
+      "properties": {
+        "kind": {
+          "enum": ["skill", "rule", "agent"]
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "path"],
+              "properties": {
+                "type": {
+                  "const": "local"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Project-relative path without '..' and without an absolute prefix; after symlink resolution it must stay inside the project."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "name"],
+              "properties": {
+                "type": {
+                  "const": "installed"
+                },
+                "name": {
+                  "$ref": "#/definitions/name",
+                  "description": "Installed resource of the main checkout: .harness/skills/<name>/, .claude/rules/<name>.md or .claude/agents/<name>.md."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "url", "commit", "path"],
+              "properties": {
+                "type": {
+                  "const": "git"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "https://, ssh://, file:// or user@host:path; no credentials, query or fragment."
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+                  "description": "Full lowercase commit ID; branches, tags and short IDs are rejected."
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Repository-relative resource path without '..', '.' and an absolute prefix."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resources"],
+      "properties": {
+        "resources": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/name"
+          }
+        }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "stages"],
+      "properties": {
+        "start": {
+          "$ref": "#/definitions/name",
+          "description": "Id of the first stage."
+        },
+        "stages": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/name"
+              },
+              {
+                "not": {
+                  "enum": ["end", "halt"]
+                }
+              }
+            ]
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/definitions/roleStage"
+              },
+              {
+                "$ref": "#/definitions/gateStage"
+              },
+              {
+                "$ref": "#/definitions/reviewGateStage"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/name"
+        },
+        {
+          "enum": ["end", "halt"]
+        }
+      ],
+      "description": "Stage id of the same flow or a terminal: end or halt."
+    },
+    "maxVisits": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Visit limit; required for a stage that lies on a cycle."
+    },
+    "roleStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "role", "on"],
+      "properties": {
+        "kind": {
+          "const": "role"
+        },
+        "role": {
+          "$ref": "#/definitions/name",
+          "description": "Installed built-in role manifest under .harness/orchestration/roles/ or project role manifest under .harness/roles/."
+        },
+        "profile": {
+          "$ref": "#/definitions/name"
+        },
+        "purpose": {
+          "enum": ["work", "publish"],
+          "description": "Dispatch purpose for the role stage; defaults to work. Role 'pr-preparation' must not use 'publish', and every path from a 'pr-preparation' stage to 'end' must pass through a 'human-approval' gate."
+        },
+        "on": {
+          "type": "object",
+          "required": ["completed"],
+          "propertyNames": {
+            "enum": ["completed", "changes_requested", "blocked", "failed"]
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          },
+          "description": "Outcome to target; omitted 'blocked' preserves the blocker reason and waits for resolution before retry, while other omitted outcomes halt."
+        },
+        "max_visits": {
+          "$ref": "#/definitions/maxVisits"
+        }
+      }
+    },
+    "gateStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "gate", "on"],
+      "properties": {
+        "kind": {
+          "const": "gate"
+        },
+        "gate": {
+          "enum": ["human-approval"]
+        },
+        "on": {
+          "type": "object",
+          "required": ["approved"],
+          "propertyNames": {
+            "enum": ["approved", "rejected"]
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          },
+          "description": "Outcome to target; an outcome without a transition means halt."
+        },
+        "max_visits": {
+          "$ref": "#/definitions/maxVisits"
+        }
+      }
+    },
+    "reviewGateStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "gate", "on"],
+      "properties": {
+        "kind": {
+          "const": "gate"
+        },
+        "gate": {
+          "const": "review-gate"
+        },
+        "on": {
+          "type": "object",
+          "required": ["approved"],
+          "propertyNames": {
+            "enum": ["approved", "changes_requested", "changes_requested_unslop", "blocked"]
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          },
+          "description": "Deterministic review-gate outcome to target; omitted 'blocked' waits for resolution. When a review-unslop stage is present and changes_requested targets a stage, changes_requested_unslop must target a separate role stage whose profile includes skill:unslop, isolated from regular development profiles."
+        },
+        "max_visits": {
+          "$ref": "#/definitions/maxVisits"
+        }
+      }
+    }
+  }
+}

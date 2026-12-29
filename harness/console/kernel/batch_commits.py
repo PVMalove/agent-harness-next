@@ -71,7 +71,9 @@ def parse_log(text: str) -> tuple[list[dict[str, object]], Logged]:
     logged: Logged = {}
     for chunk in text.split(RECORD)[1:]:
         header, _, body = chunk.partition(END)
-        sha, tree, authored_at, subject, message = (header.split(FIELD, 4) + [""] * 4)[:5]
+        sha, tree, authored_at, subject, message = (header.split(FIELD, 4) + [""] * 4)[
+            :5
+        ]
         logged[sha] = (tree, message)
         statuses: dict[str, str] = {}
         counts: dict[str, tuple[int | None, int | None]] = {}
@@ -80,7 +82,10 @@ def parse_log(text: str) -> tuple[list[dict[str, object]], Logged]:
                 meta, _, path = line.partition("\t")
                 statuses[path] = meta.split()[-1][:1]
             elif found := _NUMSTAT.match(line):
-                counts[found.group(3)] = (_count(found.group(1)), _count(found.group(2)))
+                counts[found.group(3)] = (
+                    _count(found.group(1)),
+                    _count(found.group(2)),
+                )
         files = [
             {
                 "status": status,
@@ -221,7 +226,12 @@ def publication(
                 "published_sha": _text(report, "commit_sha"),
                 "remote_tip": remote_tip,
             }
-    return {"state": "local", "dispatch_id": None, "published_sha": None, "remote_tip": remote_tip}
+    return {
+        "state": "local",
+        "dispatch_id": None,
+        "published_sha": None,
+        "remote_tip": remote_tip,
+    }
 
 
 def dispatch_rows(
@@ -266,7 +276,11 @@ def reported_tests(
             continue
         sha = _text(report, "commit_sha")
         checks = report.get("checks_run")
-        if _text(report, "outcome") != "completed" or sha is None or not isinstance(checks, list):
+        if (
+            _text(report, "outcome") != "completed"
+            or sha is None
+            or not isinstance(checks, list)
+        ):
             continue
         if not checks:
             continue
@@ -291,8 +305,14 @@ def qa_gate_passes(journal: str) -> list[TreePass]:
         if not isinstance(entry, dict):
             continue
         tree, mode, at = entry.get("tree"), entry.get("mode"), entry.get("at")
-        if isinstance(tree, str) and _HEX.fullmatch(tree) and mode in {"record", "mark"}:
-            found.append((tree, f"qa-gate {mode} {at if isinstance(at, str) else ''}".strip()))
+        if (
+            isinstance(tree, str)
+            and _HEX.fullmatch(tree)
+            and mode in {"record", "mark"}
+        ):
+            found.append(
+                (tree, f"qa-gate {mode} {at if isinstance(at, str) else ''}".strip())
+            )
     return found[::-1]
 
 

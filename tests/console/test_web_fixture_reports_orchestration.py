@@ -44,7 +44,10 @@ from harness.console.kernel.screen_views import (
 )
 from harness.console.tui import icons, stats
 from harness.console.tui.ledger_lock import lock_text
-from harness.console.tui.screens.orchestration import history_batch_label, history_filter_items
+from harness.console.tui.screens.orchestration import (
+    history_batch_label,
+    history_filter_items,
+)
 from harness.json_types import JsonObject
 
 from .test_console_container_route import (
@@ -196,7 +199,11 @@ def ledger() -> LedgerView:
                 "Не изменять файлы рабочего дерева: роль QA только читает.",
                 "Не коммитить в master и integration/*.",
             ],
-            "verification_commands": ["make lint", "pytest -q tests/console", "npm run test:e2e"],
+            "verification_commands": [
+                "make lint",
+                "pytest -q tests/console",
+                "npm run test:e2e",
+            ],
             "required_gates": ["review", "qa"],
             "qa_execution": {
                 "command_timeout_seconds": 900,
@@ -204,7 +211,9 @@ def ledger() -> LedgerView:
                 "stop_grace_seconds": 30,
                 "supervisor": "harness-runtime",
             },
-            "runtime_access": {"container": {"engine": "docker", "worker_image": "harness-qa:local"}},
+            "runtime_access": {
+                "container": {"engine": "docker", "worker_image": "harness-qa:local"}
+            },
             "runtime_images": {"proxy": None, "worker": "sha256:" + "a" * 64},
         },
         "d-wip": {
@@ -212,7 +221,10 @@ def ledger() -> LedgerView:
             "created_at": "2026-11-08T11:30:00+00:00",
             "execution": {"supervisor": "harness-runtime", "timeout_seconds": 3600},
             "runtime_access": {
-                "container": {"engine": "docker", "worker_image": "harness-worker:local"}
+                "container": {
+                    "engine": "docker",
+                    "worker_image": "harness-worker:local",
+                }
             },
             "runtime_images": {"proxy": None, "worker": "sha256:" + "b" * 64},
         },
@@ -376,8 +388,15 @@ def _progress(*segments: tuple[str, str, int]) -> tuple[ProgressSegment, ...]:
 ORCHESTRATION_HISTORY = History(
     (
         HistoryBatch(
-            "b-887", "#887", "feature/issue-887", "active",
-            "2026-11-08T09:00:00+00:00", False, 4, 1, "developer",
+            "b-887",
+            "#887",
+            "feature/issue-887",
+            "active",
+            "2026-11-08T09:00:00+00:00",
+            False,
+            4,
+            1,
+            "developer",
             _progress(
                 ("architect", "done", 1),
                 ("developer", "running", 2),
@@ -387,8 +406,15 @@ ORCHESTRATION_HISTORY = History(
             ),
         ),
         HistoryBatch(
-            "b-888", "#888", "feature/issue-888", "active",
-            "2026-11-08T08:00:00+00:00", False, 1, 1, "architect",
+            "b-888",
+            "#888",
+            "feature/issue-888",
+            "active",
+            "2026-11-08T08:00:00+00:00",
+            False,
+            1,
+            1,
+            "architect",
             _progress(
                 ("architect", "running", 1),
                 ("developer", "waiting", 0),
@@ -398,8 +424,15 @@ ORCHESTRATION_HISTORY = History(
             ),
         ),
         HistoryBatch(
-            "b-886", "#886", "feature/issue-886", "completed",
-            "2026-11-01T08:00:00+00:00", True, 5, 0, "",
+            "b-886",
+            "#886",
+            "feature/issue-886",
+            "completed",
+            "2026-11-01T08:00:00+00:00",
+            True,
+            5,
+            0,
+            "",
             _progress(
                 ("architect", "done", 1),
                 ("developer", "done", 1),
@@ -409,8 +442,15 @@ ORCHESTRATION_HISTORY = History(
             ),
         ),
         HistoryBatch(
-            "b-885", "#885", "feature/issue-885", "abandoned",
-            "2026-10-30T08:00:00+00:00", True, 2, 0, "",
+            "b-885",
+            "#885",
+            "feature/issue-885",
+            "abandoned",
+            "2026-10-30T08:00:00+00:00",
+            True,
+            2,
+            0,
+            "",
             _progress(
                 ("architect", "done", 1),
                 ("developer", "cancelled", 1),
@@ -419,8 +459,15 @@ ORCHESTRATION_HISTORY = History(
         ),
         # A hotfix at its release gate (`ORCHESTRATION_BUGFIX`); the ledger view does not hold it.
         HistoryBatch(
-            "b-889", "#889", "feature/issue-889", "active",
-            "2026-10-29T08:00:00+00:00", False, 4, 0, "",
+            "b-889",
+            "#889",
+            "feature/issue-889",
+            "active",
+            "2026-10-29T08:00:00+00:00",
+            False,
+            4,
+            0,
+            "",
             _progress(
                 ("diagnostician", "done", 1),
                 ("developer", "done", 1),

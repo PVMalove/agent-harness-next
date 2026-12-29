@@ -34,6 +34,9 @@ from .core.constants import (
     DEFAULT_RETRY_POLICY,
     EXPECTED_FILES_SOURCE,
     MAX_LEASE_TTL_SECONDS,
+    PR_PREPARATION_ROLE,
+    REVIEW_AXIS_ROLES,
+    REVIEW_ROLES,
     SENSITIVE_KEY,
     VERIFICATION_POLICY_STAGE_KINDS,
 )
@@ -56,7 +59,21 @@ DOCKER_CONTAINER_PROBLEM = (
     f"{DOCKER_PROBLEM_PREFIX} requires access_policy.defaults.container with a worker_image, "
     "or, without defaults, access_policy.operations.qa.container"
 )
-ROLE_FIELDS = frozenset({"name", "mode", "required_capabilities", "risk_triggers"})
+ROLE_FIELDS = frozenset(
+    {
+        "name",
+        "mode",
+        "required_capabilities",
+        "risk_triggers",
+        "tools",
+        "required_resources",
+    }
+)
+ROLE_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+RESOURCE_KINDS = frozenset({"skill", "rule", "agent"})
+PROJECT_ROLE_WRITE_TOOLS = frozenset(
+    {"Edit", "Write", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "replace"}
+)
 # The roles directory also holds the shared role contract, which is no role manifest.
 ROLE_CONTRACT_STEM = "common"
 # Existing 1.x installations named the shared contract "_common.md".
@@ -110,6 +127,8 @@ CONFIG_ALLOWED_FIELDS = frozenset(CONFIG_REQUIRED_FIELDS) | {
     "operations",
     "infrastructure_retry_policy",
     "auto_retry_min_severity",
+    "autopilot_policy",
+    "logging",
 }
 # The working set a brief records for a role when the project states no `tool_policy`. It is the
 # role's own set, not a deny-list: global runtime tools stay available whatever a brief records.
@@ -118,14 +137,103 @@ DEFAULT_ALLOWED_TOOLS = {
     "write": ("Read", "Grep", "Glob", "Bash", "Edit", "Write"),
 }
 TOOL_POLICY_SECTIONS = ("modes", "roles")
-APPROVAL_POLICIES = {"manual_all", "milestone", "low_risk", "auto"}
+APPROVAL_POLICIES = {"manual_all", "milestone", "low_risk", "auto", "auto_pilot"}
 # `auto` takes every path decision by policy (issue #643), so it needs a project that can trust
 # what a worker reports about its own runtime and that does not demand a human on a terminal.
 AUTO_TTY_PROBLEM = "orchestration approval_policy 'auto' cannot be combined with human_approval_gate 'tty'"
 AUTO_ATTESTATION_PROBLEM = (
     "orchestration approval_policy 'auto' requires worker_attestation_required true"
 )
+AUTO_PILOT_TTY_PROBLEM = "orchestration approval_policy 'auto_pilot' cannot be combined with human_approval_gate 'tty'"
+AUTO_PILOT_ATTESTATION_PROBLEM = "orchestration approval_policy 'auto_pilot' requires worker_attestation_required true"
 HUMAN_APPROVAL_GATES = {"trusted", "tty"}
+AUTOPILOT_PROFILES = ("dev", "stage", "prod")
+AUTOPILOT_ON_TICKET_FAILURE = ("stop", "defer", "skip")
+AUTOPILOT_FINAL_PR_MODES = ("draft", "ready")
+AUTOPILOT_PLATFORM_BREAKER_FIELDS = frozenset(
+    {"enabled", "failure_threshold", "window_seconds"}
+)
+AUTOPILOT_BUDGET_CEILING_FIELDS = frozenset(
+    {"max_tickets", "max_total_dispatches", "max_wall_seconds"}
+)
+AUTOPILOT_POLICY_FIELDS = frozenset(
+    {
+        "profile",
+        "on_ticket_failure",
+        "auto_accept_risk_triggers",
+        "max_fix_chain_steps",
+        "veto_breaker_threshold",
+        "platform_breaker",
+        "final_pr_mode",
+        "budget_ceiling",
+    }
+)
+DEFAULT_AUTOPILOT_PLATFORM_BREAKER: dict[str, object] = {
+    "enabled": True,
+    "failure_threshold": 3,
+    "window_seconds": 600,
+}
+DEFAULT_AUTOPILOT_BUDGET_CEILING: dict[str, object] = {
+    "max_tickets": 20,
+    "max_total_dispatches": 200,
+    "max_wall_seconds": 28_800,
+}
+DEFAULT_AUTOPILOT_POLICY: dict[str, object] = {
+    "profile": "prod",
+    "on_ticket_failure": "stop",
+    "auto_accept_risk_triggers": [],
+    "max_fix_chain_steps": 3,
+    "veto_breaker_threshold": 3,
+    "platform_breaker": DEFAULT_AUTOPILOT_PLATFORM_BREAKER,
+    "final_pr_mode": "draft",
+    "budget_ceiling": DEFAULT_AUTOPILOT_BUDGET_CEILING,
+}
+LOGGING_LEVELS = ("Verbose", "Debug", "Information", "Warning", "Error", "Fatal")
+LOGGING_SOURCE_CONTEXT_PATTERN = re.compile(
+    r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*"
+)
+LOGGING_ENRICH_FIELDS = (
+    "saga_id",
+    "step_id",
+    "epic_id",
+    "batch_id",
+    "dispatch_id",
+    "ticket",
+    "correlation_id",
+)
+LOGGING_FIELDS = frozenset(
+    {
+        "minimum_level",
+        "enrich",
+        "redact_secrets",
+        "redirect_in_tui",
+        "write_to",
+    }
+)
+LOGGING_MINIMUM_LEVEL_FIELDS = frozenset({"default", "override"})
+LOGGING_WRITE_TO_SINKS = ("file", "sqlite")
+LOGGING_FILE_SINK_FIELDS = frozenset(
+    {"enabled", "max_size", "max_age", "retained_files"}
+)
+LOGGING_SQLITE_SINK_FIELDS = frozenset({"enabled", "retention_days", "max_rows"})
+DEFAULT_LOGGING_OVERRIDES: dict[str, str] = {
+    "harness.runtime.saga": "Debug",
+    "harness.runtime.autopilot": "Debug",
+    "harness.runtime.ipc": "Warning",
+    "harness.runtime.poll": "Warning",
+    "harness.orchestration.poll": "Warning",
+}
+DEFAULT_LOGGING_FILE_SINK: dict[str, object] = {
+    "enabled": True,
+    "max_size": 10_485_760,
+    "max_age": 14,
+    "retained_files": 10,
+}
+DEFAULT_LOGGING_SQLITE_SINK: dict[str, object] = {
+    "enabled": True,
+    "retention_days": 14,
+    "max_rows": 100_000,
+}
 COMMUNICATION_POLICY_FIELDS = frozenset(
     {"agent_to_agent_language", "coordinator_report_language"}
 )
@@ -192,6 +300,9 @@ def _is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+_NON_SENSITIVE_BOOLEAN_LOGGING_FIELDS = frozenset({"redact_secrets"})
+
+
 def reject_sensitive(value: object, location: str) -> None:
     """Рекурсивно отклонить структуры данных, содержащие имена полей, похожие на секреты или токены доступа."""
     if isinstance(value, dict):
@@ -201,7 +312,11 @@ def reject_sensitive(value: object, location: str) -> None:
                     f"{location} contains a non-string key",
                     remedy=f"use only string keys in {location}",
                 )
-            if SENSITIVE_KEY.search(key):
+            if SENSITIVE_KEY.search(key) and not (
+                key in _NON_SENSITIVE_BOOLEAN_LOGGING_FIELDS
+                and location.endswith(".logging")
+                and isinstance(child, bool)
+            ):
                 raise ContractError(
                     f"{location} contains secret-shaped field {key!r}",
                     remedy=f"remove the secret-shaped field {key!r} from {location}; credentials never belong in this config",
@@ -253,9 +368,156 @@ def load_role_manifest(path: Path) -> JsonObject:
                 remedy=f"in {path.name}, use only 'key: value' or '  - item' lines in the frontmatter block",
             )
         key, value = field.groups()
-        current = key if not value else None
-        metadata[key] = [] if not value else value
+        if value == "[]":
+            current = None
+            metadata[key] = []
+        elif not value:
+            current = key
+            metadata[key] = []
+        else:
+            current = None
+            metadata[key] = value
     return metadata
+
+
+def parse_resource_dependency(spec: object) -> tuple[str | None, str]:
+    """Parse `<resource_id>` or `<kind>:<resource_id>` into `(kind | None, resource_id)`."""
+    if not isinstance(spec, str) or not spec.strip():
+        raise ContractError(
+            f"invalid required_resources entry {spec!r}",
+            remedy="use '<resource_id>' or '<kind>:<resource_id>' with kind in skill, rule, agent",
+        )
+    if ":" in spec:
+        kind, sep, resource_id = spec.partition(":")
+        if not sep or kind not in RESOURCE_KINDS or not ROLE_NAME_PATTERN.fullmatch(resource_id):
+            raise ContractError(
+                f"invalid required_resources entry {spec!r}",
+                remedy="use '<resource_id>' or '<kind>:<resource_id>' with kind in skill, rule, agent",
+            )
+        return kind, resource_id
+    if not ROLE_NAME_PATTERN.fullmatch(spec):
+        raise ContractError(
+            f"invalid required_resources entry {spec!r}",
+            remedy=f"use a resource id matching {ROLE_NAME_PATTERN.pattern}",
+        )
+    return None, spec
+
+
+def role_required_resources(
+    manifest: Mapping[str, object],
+) -> tuple[tuple[str | None, str], ...]:
+    """Return parsed `required_resources` of a role manifest; legacy manifests yield `()`."""
+    raw = manifest.get("required_resources")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ContractError(
+            f"role manifest {manifest.get('name')!r} required_resources must be a list",
+            remedy="declare required_resources as a YAML list or [] in the role manifest",
+        )
+    return tuple(parse_resource_dependency(item) for item in raw)
+
+
+def role_required_resource_specs(manifest: Mapping[str, object]) -> tuple[str, ...]:
+    """Return raw `required_resources` strings of a role manifest; legacy manifests yield `()`."""
+    raw = manifest.get("required_resources")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ContractError(
+            f"role manifest {manifest.get('name')!r} required_resources must be a list",
+            remedy="declare required_resources as a YAML list or [] in the role manifest",
+        )
+    for item in raw:
+        parse_resource_dependency(item)
+    return tuple(str(item) for item in raw)
+
+
+def validate_role_manifest_data(
+    role: Mapping[str, object], stem: str, label: str, *, source: str = "builtin"
+) -> list[str]:
+    """Validate a parsed role manifest without mutating it; `source` is `builtin` or `project`."""
+    prefix = (
+        f"project role manifest {label}"
+        if source == "project"
+        else f"orchestration role manifest {label}"
+    )
+    problems: list[str] = []
+    unknown = sorted(set(role) - ROLE_FIELDS)
+    if unknown:
+        problems.append(f"{prefix} has unknown field(s): {', '.join(unknown)}")
+    if role.get("name") != stem:
+        problems.append(f"{prefix} name must be {stem!r}")
+    if source == "project" and (
+        stem in ROLE_CONTRACT_STEMS or not ROLE_NAME_PATTERN.fullmatch(stem)
+    ):
+        problems.append(f"{prefix} has invalid or reserved role name {stem!r}")
+    if problem := enum_problem(f"{prefix} mode", role.get("mode"), ROLE_MODES):
+        problems.append(problem)
+    if source == "builtin":
+        if not string_list(role.get("required_capabilities")):
+            problems.append(f"{prefix} required_capabilities must be a non-empty list")
+    elif "required_capabilities" in role and (
+        not string_list(role["required_capabilities"]) or not role["required_capabilities"]
+    ):
+        problems.append(f"{prefix} required_capabilities must be a non-empty list")
+    if source == "project":
+        tools = role.get("tools")
+        if not valid_tool_list(tools):
+            problems.append(
+                f"{prefix} tools must be a non-empty list of unique tool names"
+            )
+        elif role.get("mode") == "read-only":
+            write_tools = sorted(
+                tool
+                for tool in tools
+                if tool.split("(", 1)[0].strip() in PROJECT_ROLE_WRITE_TOOLS
+            )
+            if write_tools:
+                problems.append(
+                    f"{prefix} read-only role cannot declare write tool(s): "
+                    + ", ".join(write_tools)
+                )
+    elif "tools" in role:
+        tools = role["tools"]
+        if not valid_tool_list(tools):
+            problems.append(
+                f"{prefix} tools must be a non-empty list of unique tool names"
+            )
+        elif role.get("mode") == "read-only":
+            write_tools = sorted(
+                tool
+                for tool in tools
+                if tool.split("(", 1)[0].strip() in PROJECT_ROLE_WRITE_TOOLS
+            )
+            if write_tools:
+                problems.append(
+                    f"{prefix} read-only role cannot declare write tool(s): "
+                    + ", ".join(write_tools)
+                )
+    if "risk_triggers" in role and (
+        not string_list(role["risk_triggers"])
+        or (source == "project" and not role["risk_triggers"])
+    ):
+        problems.append(f"{prefix} risk_triggers must be a non-empty list")
+    if "required_resources" in role:
+        raw_deps = role["required_resources"]
+        if not isinstance(raw_deps, list):
+            problems.append(f"{prefix} required_resources must be a list")
+        else:
+            seen: set[str] = set()
+            for item in raw_deps:
+                try:
+                    parse_resource_dependency(item)
+                except ContractError as exc:
+                    problems.append(f"{prefix} {exc.message}")
+                    continue
+                if item in seen:
+                    problems.append(
+                        f"{prefix} required_resources has duplicate '{item}'"
+                    )
+                seen.add(str(item))
+    return problems
 
 
 def is_clean_path_pattern(path: str) -> bool:
@@ -671,7 +933,14 @@ def resolve_assignment(
             remedy=f"set the role manifest's name to {role_name!r} and mode to one of {sorted(ROLE_MODES)}",
         )
     required = role.get("required_capabilities")
-    if not isinstance(required, list) or not all(non_empty(item) for item in required):
+    if required is not None and (
+        not isinstance(required, list) or not all(non_empty(item) for item in required)
+    ):
+        raise ContractError(
+            f"role manifest {role_name!r} has invalid required capabilities",
+            remedy=f"set required_capabilities to a non-empty list on the {role_name!r} role manifest",
+        )
+    if required is not None and not required:
         raise ContractError(
             f"role manifest {role_name!r} has no required capabilities",
             remedy=f"add a non-empty required_capabilities list to the {role_name!r} role manifest",
@@ -728,8 +997,9 @@ def resolve_assignment(
                 remedy=f"define provider_profiles[{candidate_id!r}] as an object",
             )
         capabilities = profile.get("capabilities")
-        if not isinstance(capabilities, list) or not set(required).intersection(
-            capabilities
+        if required is not None and (
+            not isinstance(capabilities, list)
+            or not set(required).intersection(capabilities)
         ):
             raise ContractError(
                 f"provider profile {candidate_id!r} is incompatible with role {role_name!r}",
@@ -976,14 +1246,14 @@ def _policy_problem(
 
 
 REPO_MAP_TIER_ORDER = ("minimal", "full")
-REPO_MAP_POLICY_ROLES = ("architect", "developer", "code-review")
+REPO_MAP_POLICY_ROLES = ("architect", "developer", "code-review", *REVIEW_AXIS_ROLES)
 # Work roles that own no verification gate: the architect runs only decision-specific checks
 # (roles/architect.md), so it must never receive the batch's full QA suite in its brief. The
 # diagnostician's full suite would fail on its own red test (roles/diagnostician.md).
-NO_GATE_WORK_ROLES = frozenset({"architect", "diagnostician"})
+NO_GATE_WORK_ROLES = frozenset({"architect", "diagnostician", PR_PREPARATION_ROLE})
 # Work roles with a focused verification list of their own (``role_verification_commands``): they
 # never receive the full QA gate.
-FOCUSED_GATE_WORK_ROLES = frozenset({"developer", "rebaser", "code-review"})
+FOCUSED_GATE_WORK_ROLES = frozenset({"developer", "rebaser", *REVIEW_ROLES})
 
 
 def role_verification_commands(
@@ -1006,7 +1276,7 @@ def role_verification_commands(
     if role in {"developer", "rebaser"}:
         # The rebaser adds no behaviour: the developer's focused proof is enough (ADR 0034).
         return source.get("developer_verification_commands", fallback)
-    if role == "code-review":
+    if role in REVIEW_ROLES:
         return source.get("review_verification_commands", fallback)
     return fallback
 
@@ -1026,7 +1296,11 @@ def qa_gate_commands(source: Mapping[str, object]) -> object:
 
 
 # The field of a verification profile that holds the commands of each work role.
-PROFILE_FIELD_BY_ROLE = {"developer": "developer", "code-review": "review"}
+PROFILE_FIELD_BY_ROLE = {
+    "developer": "developer",
+    "code-review": "review",
+    **dict.fromkeys(REVIEW_AXIS_ROLES, "review"),
+}
 
 
 def accepted_verification_commands(
@@ -1235,10 +1509,43 @@ def resolve_allowed_tools(
     role_name: str,
     mode: str,
     *,
+    role_manifest: Mapping[str, object] | None = None,
     test_author: bool = False,
 ) -> list[str]:
-    """Инструменты, фиксируемые в brief роли: запись роли в проекте, иначе запись для режима, иначе встроенный дефолт режима манифеста."""
+    """Инструменты, фиксируемые в brief роли.
+
+    Если манифест роли объявляет `tools`, этот список является потолком: `tool_policy.roles[role]`
+    может только сужать его (непустое подмножество), а отсутствие записи роли не откатывается к
+    `tool_policy.modes[mode]` или `DEFAULT_ALLOWED_TOOLS[mode]`.
+    """
     policy = config.get("tool_policy")
+    role_entries = (
+        policy.get("roles")
+        if isinstance(policy, dict) and isinstance(policy.get("roles"), dict)
+        else None
+    )
+    if isinstance(role_manifest, Mapping) and "tools" in role_manifest:
+        ceiling = role_manifest["tools"]
+        if not valid_tool_list(ceiling):
+            raise ContractError(
+                f"role manifest {role_name!r} tools must be a non-empty list of unique tool names",
+                remedy=f"fix tools in the {role_name!r} role manifest",
+            )
+        if role_entries is not None and role_name in role_entries:
+            override = role_entries[role_name]
+            if not valid_tool_list(override):
+                raise ContractError(
+                    f"tool_policy.roles.{role_name} must be a non-empty list of unique tool names",
+                    remedy=f"set tool_policy.roles.{role_name} to a non-empty subset of manifest tools",
+                )
+            extra = sorted(set(override) - set(ceiling))
+            if extra:
+                raise ContractError(
+                    f"tool_policy.roles.{role_name} exceeds manifest tools: {', '.join(extra)}",
+                    remedy=f"keep tool_policy.roles.{role_name} within the role manifest tools {ceiling}",
+                )
+            return list(override)
+        return list(ceiling)
     if isinstance(policy, dict):
         for section, key in (("roles", role_name), ("modes", mode)):
             entries = policy.get(section)
@@ -1256,7 +1563,9 @@ def valid_tool_list(value: object) -> TypeGuard[list[str]]:
 
 
 def _tool_policy_problems(
-    config: Mapping[str, object], role_names: set[str]
+    config: Mapping[str, object],
+    role_names: set[str],
+    roles: Mapping[str, JsonObject] | None = None,
 ) -> list[str]:
     """Валидировать структуру и допустимые значения конфигурации tool_policy."""
     if "tool_policy" not in config:
@@ -1287,6 +1596,16 @@ def _tool_policy_problems(
                 problems.append(
                     f"orchestration tool_policy.{section}.{name} must be a non-empty list of unique tool names"
                 )
+                continue
+            if section == "roles" and roles is not None and name in roles:
+                ceiling = roles[name].get("tools")
+                if valid_tool_list(ceiling):
+                    extra = sorted(set(tools) - set(ceiling))
+                    if extra:
+                        problems.append(
+                            f"orchestration tool_policy.roles.{name} exceeds manifest tools: "
+                            + ", ".join(extra)
+                        )
     return problems
 
 
@@ -1381,6 +1700,273 @@ def _operational_policy_problems(config: Mapping[str, object]) -> list[str]:
     return problems
 
 
+def autopilot_policy_problems(value: object) -> list[str]:
+    """Validate the optional ``autopilot_policy`` orchestration configuration section."""
+    if value is None:
+        return ["orchestration autopilot_policy must be an object (got null)"]
+    if not isinstance(value, dict):
+        return ["orchestration autopilot_policy must be an object"]
+    problems: list[str] = []
+    unknown = sorted(set(value) - AUTOPILOT_POLICY_FIELDS)
+    if unknown:
+        problems.append(
+            f"orchestration autopilot_policy has unknown field(s): {', '.join(unknown)}"
+            + _allowed_names(AUTOPILOT_POLICY_FIELDS)
+        )
+    enum_fields = {"profile", "on_ticket_failure", "final_pr_mode"}
+    for key, item in value.items():
+        if key in AUTOPILOT_POLICY_FIELDS and key not in enum_fields and item is None:
+            problems.append(f"orchestration autopilot_policy.{key} must not be null")
+    if "profile" in value:
+        if problem := enum_problem(
+            "orchestration autopilot_policy.profile",
+            value["profile"],
+            AUTOPILOT_PROFILES,
+        ):
+            problems.append(problem)
+    if "on_ticket_failure" in value:
+        if problem := enum_problem(
+            "orchestration autopilot_policy.on_ticket_failure",
+            value["on_ticket_failure"],
+            AUTOPILOT_ON_TICKET_FAILURE,
+        ):
+            problems.append(problem)
+    if "final_pr_mode" in value:
+        if problem := enum_problem(
+            "orchestration autopilot_policy.final_pr_mode",
+            value["final_pr_mode"],
+            AUTOPILOT_FINAL_PR_MODES,
+        ):
+            problems.append(problem)
+    if (
+        "auto_accept_risk_triggers" in value
+        and value["auto_accept_risk_triggers"] is not None
+    ):
+        triggers = value["auto_accept_risk_triggers"]
+        if not isinstance(triggers, list):
+            problems.append(
+                "orchestration autopilot_policy.auto_accept_risk_triggers must be an array of risk trigger strings"
+            )
+        else:
+            seen: set[str] = set()
+            for index, trigger in enumerate(triggers):
+                if problem := enum_problem(
+                    f"orchestration autopilot_policy.auto_accept_risk_triggers[{index}]",
+                    trigger,
+                    CODE_REVIEW_REQUIRED_RISK_TRIGGERS,
+                ):
+                    problems.append(problem)
+                elif isinstance(trigger, str):
+                    if trigger in seen:
+                        problems.append(
+                            f"orchestration autopilot_policy.auto_accept_risk_triggers contains duplicate trigger {trigger!r}"
+                        )
+                    seen.add(trigger)
+    for int_field in ("max_fix_chain_steps", "veto_breaker_threshold"):
+        if int_field in value and value[int_field] is not None:
+            item = value[int_field]
+            if not _is_int(item) or item < 1:
+                problems.append(
+                    f"orchestration autopilot_policy.{int_field} must be a positive integer (>= 1)"
+                )
+    if "platform_breaker" in value and value["platform_breaker"] is not None:
+        breaker = value["platform_breaker"]
+        if not isinstance(breaker, dict):
+            problems.append(
+                "orchestration autopilot_policy.platform_breaker must be an object"
+            )
+        else:
+            unknown_breaker = sorted(set(breaker) - AUTOPILOT_PLATFORM_BREAKER_FIELDS)
+            if unknown_breaker:
+                problems.append(
+                    f"orchestration autopilot_policy.platform_breaker has unknown field(s): {', '.join(unknown_breaker)}"
+                    + _allowed_names(AUTOPILOT_PLATFORM_BREAKER_FIELDS)
+                )
+            if "enabled" in breaker and not isinstance(breaker["enabled"], bool):
+                problems.append(
+                    "orchestration autopilot_policy.platform_breaker.enabled must be a boolean"
+                )
+            for field in ("failure_threshold", "window_seconds"):
+                if field in breaker and (
+                    not _is_int(breaker[field]) or cast(int, breaker[field]) < 1
+                ):
+                    problems.append(
+                        f"orchestration autopilot_policy.platform_breaker.{field} must be a positive integer (>= 1)"
+                    )
+    if "budget_ceiling" in value and value["budget_ceiling"] is not None:
+        ceiling = value["budget_ceiling"]
+        if not isinstance(ceiling, dict):
+            problems.append(
+                "orchestration autopilot_policy.budget_ceiling must be an object"
+            )
+        else:
+            unknown_ceiling = sorted(set(ceiling) - AUTOPILOT_BUDGET_CEILING_FIELDS)
+            if unknown_ceiling:
+                problems.append(
+                    f"orchestration autopilot_policy.budget_ceiling has unknown field(s): {', '.join(unknown_ceiling)}"
+                    + _allowed_names(AUTOPILOT_BUDGET_CEILING_FIELDS)
+                )
+            for field in ("max_tickets", "max_total_dispatches", "max_wall_seconds"):
+                if field in ceiling and (
+                    not _is_int(ceiling[field]) or cast(int, ceiling[field]) < 1
+                ):
+                    problems.append(
+                        f"orchestration autopilot_policy.budget_ceiling.{field} must be a positive integer (>= 1)"
+                    )
+    return problems
+
+
+def logging_problems(value: object) -> list[str]:
+    """Validate the optional Serilog-style ``logging`` orchestration configuration section."""
+    if value is None:
+        return ["orchestration logging must be an object (got null)"]
+    if not isinstance(value, dict):
+        return ["orchestration logging must be an object"]
+    problems: list[str] = []
+    unknown = sorted(set(value) - LOGGING_FIELDS)
+    if unknown:
+        problems.append(
+            f"orchestration logging has unknown field(s): {', '.join(unknown)}"
+            + _allowed_names(LOGGING_FIELDS)
+        )
+    for key, item in value.items():
+        if key in LOGGING_FIELDS and item is None:
+            problems.append(f"orchestration logging.{key} must not be null")
+    if "minimum_level" in value and value["minimum_level"] is not None:
+        minimum = value["minimum_level"]
+        if not isinstance(minimum, dict):
+            problems.append("orchestration logging.minimum_level must be an object")
+        else:
+            unknown_min = sorted(set(minimum) - LOGGING_MINIMUM_LEVEL_FIELDS)
+            if unknown_min:
+                problems.append(
+                    f"orchestration logging.minimum_level has unknown field(s): {', '.join(unknown_min)}"
+                    + _allowed_names(LOGGING_MINIMUM_LEVEL_FIELDS)
+                )
+            if "default" in minimum:
+                if problem := enum_problem(
+                    "orchestration logging.minimum_level.default",
+                    minimum["default"],
+                    LOGGING_LEVELS,
+                ):
+                    problems.append(problem)
+            if "override" in minimum:
+                overrides = minimum["override"]
+                if not isinstance(overrides, dict):
+                    problems.append(
+                        "orchestration logging.minimum_level.override must be an object"
+                    )
+                else:
+                    for ctx, level in overrides.items():
+                        if (
+                            not isinstance(ctx, str)
+                            or LOGGING_SOURCE_CONTEXT_PATTERN.fullmatch(ctx) is None
+                        ):
+                            problems.append(
+                                f"orchestration logging.minimum_level.override has invalid source_context key {ctx!r}; "
+                                "expected dot-separated identifier segments matching ^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                            )
+                        if problem := enum_problem(
+                            f"orchestration logging.minimum_level.override.{ctx}",
+                            level,
+                            LOGGING_LEVELS,
+                        ):
+                            problems.append(problem)
+    if "enrich" in value and value["enrich"] is not None:
+        enrich = value["enrich"]
+        if not isinstance(enrich, list):
+            problems.append(
+                "orchestration logging.enrich must be an array of enrich field strings"
+            )
+        else:
+            seen: set[str] = set()
+            for index, field in enumerate(enrich):
+                if problem := enum_problem(
+                    f"orchestration logging.enrich[{index}]",
+                    field,
+                    LOGGING_ENRICH_FIELDS,
+                ):
+                    problems.append(problem)
+                elif isinstance(field, str):
+                    if field in seen:
+                        problems.append(
+                            f"orchestration logging.enrich contains duplicate field {field!r}"
+                        )
+                    seen.add(field)
+    for bool_field in ("redact_secrets", "redirect_in_tui"):
+        if bool_field in value and value[bool_field] is not None:
+            if not isinstance(value[bool_field], bool):
+                problems.append(f"orchestration logging.{bool_field} must be a boolean")
+    if "write_to" in value and value["write_to"] is not None:
+        write_to = value["write_to"]
+        if not isinstance(write_to, dict):
+            problems.append("orchestration logging.write_to must be an object")
+        else:
+            unknown_sinks = sorted(set(write_to) - set(LOGGING_WRITE_TO_SINKS))
+            if unknown_sinks:
+                problems.append(
+                    f"orchestration logging.write_to has unknown sink(s): {', '.join(unknown_sinks)}"
+                    + _allowed_names(LOGGING_WRITE_TO_SINKS)
+                )
+            if "file" in write_to:
+                file_sink = write_to["file"]
+                if not isinstance(file_sink, dict):
+                    problems.append(
+                        "orchestration logging.write_to.file must be an object"
+                    )
+                else:
+                    unknown_file = sorted(set(file_sink) - LOGGING_FILE_SINK_FIELDS)
+                    if unknown_file:
+                        problems.append(
+                            f"orchestration logging.write_to.file has unknown field(s): {', '.join(unknown_file)}"
+                            + _allowed_names(LOGGING_FILE_SINK_FIELDS)
+                        )
+                    if "enabled" in file_sink and not isinstance(
+                        file_sink["enabled"], bool
+                    ):
+                        problems.append(
+                            "orchestration logging.write_to.file.enabled must be a boolean"
+                        )
+                    for field in ("max_size", "max_age", "retained_files"):
+                        if field in file_sink and (
+                            not _is_int(file_sink[field])
+                            or cast(int, file_sink[field]) < 1
+                        ):
+                            problems.append(
+                                f"orchestration logging.write_to.file.{field} must be a positive integer (>= 1)"
+                            )
+            if "sqlite" in write_to:
+                sqlite_sink = write_to["sqlite"]
+                if not isinstance(sqlite_sink, dict):
+                    problems.append(
+                        "orchestration logging.write_to.sqlite must be an object"
+                    )
+                else:
+                    unknown_sqlite = sorted(
+                        set(sqlite_sink) - LOGGING_SQLITE_SINK_FIELDS
+                    )
+                    if unknown_sqlite:
+                        problems.append(
+                            f"orchestration logging.write_to.sqlite has unknown field(s): {', '.join(unknown_sqlite)}"
+                            + _allowed_names(LOGGING_SQLITE_SINK_FIELDS)
+                        )
+                    if "enabled" in sqlite_sink and not isinstance(
+                        sqlite_sink["enabled"], bool
+                    ):
+                        problems.append(
+                            "orchestration logging.write_to.sqlite.enabled must be a boolean"
+                        )
+                    for field in ("retention_days", "max_rows"):
+                        if field in sqlite_sink and (
+                            not _is_int(sqlite_sink[field])
+                            or cast(int, sqlite_sink[field]) < 1
+                        ):
+                            problems.append(
+                                f"orchestration logging.write_to.sqlite.{field} must be a positive integer (>= 1)"
+                            )
+    return problems
+
+
 def _docker_container_named(policy: object) -> bool:
     """Whether the built-in container executor has a container to run: the defaults name it,
     or, without defaults, ``operations.qa`` does (#1014)."""
@@ -1469,7 +2055,11 @@ def context_limit_warnings(config: Mapping[str, object]) -> list[str]:
         if "reserved_prompt_tokens" not in package
         else package.get("reserved_prompt_tokens")
     )
-    if not (_is_int(window) and _is_int(reserve)) or reserve >= window or max_tokens > window - reserve:
+    if (
+        not (_is_int(window) and _is_int(reserve))
+        or reserve >= window
+        or max_tokens > window - reserve
+    ):
         return []
     if limit < max_tokens:
         return [
@@ -1751,7 +2341,12 @@ def operations_problems(value: object) -> list[str]:
     return problems
 
 
-def health_problems(config_path: Path, roles_root: Path) -> list[str]:
+def health_problems(
+    config_path: Path,
+    roles_root: Path,
+    *,
+    project_roles_root: Path | None = None,
+) -> list[str]:
     """Вернуть диагностические замечания к здоровью конфигурации без изменения состояния проекта."""
     problems: list[str] = []
     try:
@@ -1763,11 +2358,20 @@ def health_problems(config_path: Path, roles_root: Path) -> list[str]:
         return [f"{config_path.as_posix()} is not valid JSON: {exc}"]
     if not isinstance(config, dict):
         return [f"{config_path.as_posix()} must contain a JSON object"]
-    return configuration_problems(config, roles_root, config_path.as_posix())
+    return configuration_problems(
+        config,
+        roles_root,
+        config_path.as_posix(),
+        project_roles_root=project_roles_root,
+    )
 
 
 def configuration_problems(
-    config: JsonObject, roles_root: Path, location: str = ".harness/orchestration.json"
+    config: JsonObject,
+    roles_root: Path,
+    location: str = ".harness/orchestration.json",
+    *,
+    project_roles_root: Path | None = None,
 ) -> list[str]:
     """Validate a draft without writing it to the active project config."""
     problems: list[str] = []
@@ -1827,36 +2431,78 @@ def configuration_problems(
                     str(exc).replace("role manifest", "orchestration role manifest")
                 )
                 continue
-            unknown = sorted(set(role) - ROLE_FIELDS)
-            if unknown:
-                problems.append(
-                    f"orchestration role manifest {path.name} has unknown field(s): {', '.join(unknown)}"
-                )
-            if role.get("name") != path.stem:
-                problems.append(
-                    f"orchestration role manifest {path.name} name must be {path.stem!r}"
-                )
-            if problem := enum_problem(
-                f"orchestration role manifest {path.name} mode",
-                role.get("mode"),
-                ROLE_MODES,
-            ):
-                problems.append(problem)
-            if not string_list(role.get("required_capabilities")):
-                problems.append(
-                    f"orchestration role manifest {path.name} required_capabilities must be a non-empty list"
-                )
-            # Only the code-review triggers route a change (#1234); another role may omit them.
-            if "risk_triggers" in role and not string_list(role["risk_triggers"]):
-                problems.append(
-                    f"orchestration role manifest {path.name} risk_triggers must be a non-empty list"
-                )
+            role_problems = validate_role_manifest_data(
+                role, path.stem, path.name, source="builtin"
+            )
+            problems.extend(role_problems)
             if isinstance(role.get("name"), str):
                 if role["name"] in roles:
                     problems.append(
                         f"duplicate orchestration role manifest: {role['name']}"
                     )
                 roles[role["name"]] = role
+    project_role_names: set[str] = set()
+    if project_roles_root is not None and (
+        project_roles_root.exists() or project_roles_root.is_symlink()
+    ):
+        repo_boundary = (
+            project_roles_root.parent.parent.resolve()
+            if project_roles_root.parts[-2:] == (".harness", "roles")
+            else project_roles_root.resolve()
+        )
+        try:
+            resolved_dir = project_roles_root.resolve(strict=True)
+        except (OSError, RuntimeError):
+            problems.append("project roles directory '.harness/roles' cannot be resolved")
+            resolved_dir = None
+        if resolved_dir is not None and not resolved_dir.is_relative_to(repo_boundary):
+            problems.append(
+                "project roles directory '.harness/roles' resolves outside the project"
+            )
+            resolved_dir = None
+        if resolved_dir is not None and resolved_dir.is_dir():
+            for path in sorted(project_roles_root.glob("*.md")):
+                if path.stem in ROLE_CONTRACT_STEMS:
+                    problems.append(
+                        f"project role manifest {path.name} uses reserved contract stem {path.stem!r}"
+                    )
+                    continue
+                if not ROLE_NAME_PATTERN.fullmatch(path.stem):
+                    problems.append(
+                        f"project role manifest {path.name} has invalid role name {path.stem!r}"
+                    )
+                    continue
+                if path.stem in roles:
+                    problems.append(
+                        f"project role manifest {path.name} collides with built-in role {path.stem!r}"
+                    )
+                    continue
+                try:
+                    resolved_file = path.resolve(strict=True)
+                except (OSError, RuntimeError):
+                    problems.append(
+                        f"project role manifest {path.name} cannot be resolved"
+                    )
+                    continue
+                if not resolved_file.is_relative_to(repo_boundary):
+                    problems.append(
+                        f"project role manifest {path.name} resolves outside the project"
+                    )
+                    continue
+                try:
+                    role = load_role_manifest(resolved_file)
+                except ContractError as exc:
+                    problems.append(
+                        str(exc).replace("role manifest", "project role manifest")
+                    )
+                    continue
+                role_problems = validate_role_manifest_data(
+                    role, path.stem, path.name, source="project"
+                )
+                problems.extend(role_problems)
+                if not role_problems and isinstance(role.get("name"), str):
+                    roles[role["name"]] = role
+                    project_role_names.add(role["name"])
     review = roles.get("code-review")
     if review is not None:
         if review.get("mode") != "read-only":
@@ -2074,15 +2720,18 @@ def configuration_problems(
                 ):
                     problems.append(problem)
                 for profile_id in profile_ids:
+                    required_caps = roles[role_name].get("required_capabilities")
                     if profile_id not in profiles:
                         problems.append(
                             f"unknown provider profile {profile_id!r} for role {role_name!r}"
                         )
-                    elif not set(
-                        roles[role_name].get("required_capabilities", [])
-                    ).intersection(profile_capabilities.get(profile_id, set())):
+                    elif (
+                        required_caps is not None or role_name not in project_role_names
+                    ) and not set(required_caps or []).intersection(
+                        profile_capabilities.get(profile_id, set())
+                    ):
                         problems.append(
-                            f"provider profile {profile_id!r} has incompatible capability for role {role_name!r}; requires one of {', '.join(sorted(roles[role_name].get('required_capabilities', [])))}"
+                            f"provider profile {profile_id!r} has incompatible capability for role {role_name!r}; requires one of {', '.join(sorted(required_caps or []))}"
                         )
                 try:
                     resolve_assignment(
@@ -2147,6 +2796,11 @@ def configuration_problems(
             problems.append(AUTO_TTY_PROBLEM)
         if config.get("worker_attestation_required", False) is not True:
             problems.append(AUTO_ATTESTATION_PROBLEM)
+    elif approval_policy == "auto_pilot":
+        if human_gate == "tty":
+            problems.append(AUTO_PILOT_TTY_PROBLEM)
+        if config.get("worker_attestation_required", False) is not True:
+            problems.append(AUTO_PILOT_ATTESTATION_PROBLEM)
     low_risk_zones = config.get("low_risk_zones")
     if low_risk_zones is not None and (
         not string_list(low_risk_zones) or not set(low_risk_zones).issubset(zones)
@@ -2201,7 +2855,7 @@ def configuration_problems(
             problems.append(
                 "orchestration communication_policy coordinator_report_language must be ru"
             )
-    problems.extend(_tool_policy_problems(config, set(roles)))
+    problems.extend(_tool_policy_problems(config, set(roles), roles))
     problems.extend(_operational_policy_problems(config))
     problems.extend(
         _policy_problem(
@@ -2270,4 +2924,8 @@ def configuration_problems(
         )
     ):
         problems.append(problem)
+    if "autopilot_policy" in config:
+        problems.extend(autopilot_policy_problems(config["autopilot_policy"]))
+    if "logging" in config:
+        problems.extend(logging_problems(config["logging"]))
     return problems

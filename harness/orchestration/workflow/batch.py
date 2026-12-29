@@ -99,8 +99,7 @@ from harness.orchestration.ledger.repository import (
 )
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
-from harness.orchestration.workflow import bugfix
-from harness.orchestration.workflow import supersede
+from harness.orchestration.workflow import bugfix, flow_execution, supersede
 from harness.orchestration.workflow.batch_progress import batch_progress
 from harness.orchestration.workflow.bugfix_target import bugfix_target_preflight
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
@@ -583,8 +582,48 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     developer_commands, review_commands = _batch_verification_commands(
         config, allowed_paths
     )
+    requested_flow = getattr(args, "flow", None)
+    allow_default_flow = True
+    if getattr(args, "_disable_flow", False):
+        if requested_flow is not None:
+            raise CoordinatorError(
+                f"cannot pass --flow {requested_flow!r} for a batch without flow execution",
+                remedy="omit --flow",
+            )
+        allow_default_flow = False
+    if planned_bugfix is not None:
+        if requested_flow is not None:
+            raise CoordinatorError(
+                f"cannot pass --flow {requested_flow!r} with --kind bugfix",
+                remedy="omit --flow: bugfix batches follow the bugfix lifecycle (ADR 0052)",
+            )
+        allow_default_flow = False
+    if superseded is not None:
+        source_batch = supersede._load_source(root, superseded[0])
+        if not flow_execution.has_flow(source_batch):
+            if requested_flow is not None:
+                raise CoordinatorError(
+                    f"cannot pass --flow {requested_flow!r} when superseding legacy batch "
+                    f"{superseded[0]} without a flow_contract",
+                    remedy="omit --flow to keep the superseded batch on the built-in pipeline, "
+                    "or create a new batch without --supersedes",
+                )
+            allow_default_flow = False
+    batch_id = f"batch-{uuid.uuid4()}"
+    project_snapshot = getattr(config, "project_snapshot", None)
+    if not isinstance(project_snapshot, dict):
+        project_snapshot = core_config._project(repo)
+    pinned_flow = flow_execution.pin_flow_contract(
+        repo,
+        batch_id,
+        requested_flow,
+        config=config,
+        project_snapshot=project_snapshot,
+        allow_default=allow_default_flow,
+        writer_role=writer_role,
+    )
     record: JsonObject = {
-        "batch_id": f"batch-{uuid.uuid4()}",
+        "batch_id": batch_id,
         "created_at": utils._now(),
         "base_commit": pinned_base,
         "integration_ref": integration_ref.strip()
@@ -620,6 +659,13 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         "risk_escalations": [],
         "risk_reassessment_required": False,
     }
+    if pinned_flow is not None:
+        flow_contract, flow_state = pinned_flow
+        record["flow_contract"] = flow_contract
+        record["flow_state"] = flow_state
+        next_action = flow_execution.stage_next_action(record)
+        if next_action is not None:
+            record["next_action"] = next_action
     if getattr(args, "writer_role", None) is not None:
         record["writer_role"] = writer_role
     if planned_bugfix is not None:
@@ -634,64 +680,74 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         record["repo_map_policy"] = (
             repo_map_policy if isinstance(repo_map_policy, dict) else {}
         )
-    # ADR 0054, section 5: the phase reads only this frozen copy, never a later project.json.
-    project = getattr(config, "project_snapshot", None)
-    mutation_fields = mutation_phase.freeze_policy(
-        project if isinstance(project, dict) else core_config._project(repo), config
-    )
-    record.update(mutation_fields)
-    _reject_sensitive(record, "batch")
-    ledger = LifecycleLedger(root)
     try:
-        # Before the snapshot of the runtime: a refused batch leaves nothing behind.
-        ledger.refuse_new_project(repo)
-    except LedgerError as exc:
-        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-    _store_runtime_snapshot(
-        root, _runtime_snapshot_root(repo).parent, record["harness_runtime_sha256"]
-    )
-    with _ledger_lock(ledger):
+        # ADR 0054, section 5: the phase reads only this frozen copy, never a later project.json.
+        project = getattr(config, "project_snapshot", None)
+        mutation_fields = mutation_phase.freeze_policy(
+            project if isinstance(project, dict) else core_config._project(repo), config
+        )
+        record.update(mutation_fields)
+        _reject_sensitive(record, "batch")
+        ledger = LifecycleLedger(root)
         try:
-            ledger.ensure()
+            # Before the snapshot of the runtime: a refused batch leaves nothing behind.
+            ledger.refuse_new_project(repo)
         except LedgerError as exc:
             raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-        _safe_id(record["batch_id"], "batch")
-        _reject_duplicate_work(
-            root, record["ticket"], record["branch"], record["worktree"]
+        _store_runtime_snapshot(
+            root, _runtime_snapshot_root(repo).parent, record["harness_runtime_sha256"]
         )
-        audit = (
-            supersede.attach(repo, root, record, *superseded)
-            if superseded is not None
-            else None
-        )
-        _write_record(
-            ledger,
-            PlanRecord.from_dict(
-                {
-                    **{field: record[field] for field in PLAN_FIELDS},
-                    "goal": record["goal"],
-                    **({"writer_role": writer_role} if "writer_role" in record else {}),
-                    # ADR 0052, section 1: the kind and the bugfix object are immutable.
-                    **(
-                        {"kind": record["kind"], "bugfix": record["bugfix"]}
-                        if "bugfix" in record
-                        else {}
-                    ),
-                    **mutation_fields,
-                    # The link is immutable: integrity compares it with the batch's own copy.
-                    **(
-                        {"supersedes": record["supersedes"]}
-                        if "supersedes" in record
-                        else {}
-                    ),
-                }
-            ),
-        )
-        _write_record(ledger, BatchRecord.from_dict(record))
-        if audit is not None:
-            # The supersede decision is stored on a batch transition audit record, as every
-            # `batch decide` decision is; the planned batch itself does not change.
-            _replace_record(ledger, BatchRecord.from_dict(record), decision=audit)
+        with _ledger_lock(ledger):
+            try:
+                ledger.ensure()
+            except LedgerError as exc:
+                raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+            _safe_id(record["batch_id"], "batch")
+            _reject_duplicate_work(
+                root, record["ticket"], record["branch"], record["worktree"]
+            )
+            audit = (
+                supersede.attach(repo, root, record, *superseded)
+                if superseded is not None
+                else None
+            )
+            _write_record(
+                ledger,
+                PlanRecord.from_dict(
+                    {
+                        **{field: record[field] for field in PLAN_FIELDS},
+                        "goal": record["goal"],
+                        **({"writer_role": writer_role} if "writer_role" in record else {}),
+                        # ADR 0052, section 1: the kind and the bugfix object are immutable.
+                        **(
+                            {"kind": record["kind"], "bugfix": record["bugfix"]}
+                            if "bugfix" in record
+                            else {}
+                        ),
+                        **mutation_fields,
+                        # The link is immutable: integrity compares it with the batch's own copy.
+                        **(
+                            {"supersedes": record["supersedes"]}
+                            if "supersedes" in record
+                            else {}
+                        ),
+                        **(
+                            {"flow_contract": record["flow_contract"]}
+                            if "flow_contract" in record
+                            else {}
+                        ),
+                    }
+                ),
+            )
+            _write_record(ledger, BatchRecord.from_dict(record))
+            if audit is not None:
+                # The supersede decision is stored on a batch transition audit record, as every
+                # `batch decide` decision is; the planned batch itself does not change.
+                _replace_record(ledger, BatchRecord.from_dict(record), decision=audit)
+    except BaseException:
+        if pinned_flow is not None:
+            flow_execution.release_flow_pins(repo, record)
+        raise
     return record
 
 
@@ -882,34 +938,59 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="inspect the dispatch status and preserve its immutable evidence before retrying",
             )
         next_action = batch.get("next_action")
-        if not isinstance(next_action, str):
-            if (
-                latest.get("role") == batch_writer_role(batch)
-                and coding_gate(batch, batch_writer_role(batch)) is None
-            ):
-                next_action = (
-                    "publish" if latest.get("purpose") == "publish" else "developer"
+        if flow_execution.has_flow(batch):
+            flow_execution.verify_recovery_snapshots(repo, batch)
+            next_action = flow_execution.stage_next_action(batch)
+            if not isinstance(next_action, str):
+                raise CoordinatorError(
+                    "blocked flow batch has no resumable stage",
+                    remedy="inspect flow_state before choosing a recovery path",
                 )
-            elif latest.get("role") == "diagnostician":
-                next_action = "diagnose"
-            else:
-                next_action = latest.get("role")
-        if not isinstance(next_action, str) or next_action not in {
-            "architect",
-            "diagnose",
-            "developer",
-            "developer-retry",
-            "verification",
-            "code-review",
-            "qa",
-            "mutation-qa",
-            "publish",
-            "resolve-conflict",
-        }:
-            raise CoordinatorError(
-                "blocked batch has no resumable next action",
-                remedy="inspect the accepted ledger history and choose an explicit recovery path",
-            )
+            if operator is None:
+                verdict = flow_execution.assess_retry_safety(
+                    repo,
+                    root,
+                    batch,
+                    _load_dispatch(root, latest["dispatch_id"]),
+                    status=status,
+                    config=core_config._config(repo),
+                )
+                if not verdict.safe:
+                    raise CoordinatorError(
+                        f"automatic operational recovery refused for flow batch ({verdict.reason}): "
+                        f"{verdict.details}",
+                        remedy="stop or verify the worker outcome, then pass explicit human "
+                        "--approved-by, --approved-at and --note",
+                    )
+        else:
+            if not isinstance(next_action, str):
+                if (
+                    latest.get("role") == batch_writer_role(batch)
+                    and coding_gate(batch, batch_writer_role(batch)) is None
+                ):
+                    next_action = (
+                        "publish" if latest.get("purpose") == "publish" else "developer"
+                    )
+                elif latest.get("role") == "diagnostician":
+                    next_action = "diagnose"
+                else:
+                    next_action = latest.get("role")
+            if not isinstance(next_action, str) or next_action not in {
+                "architect",
+                "diagnose",
+                "developer",
+                "developer-retry",
+                "verification",
+                "code-review",
+                "qa",
+                "mutation-qa",
+                "publish",
+                "resolve-conflict",
+            }:
+                raise CoordinatorError(
+                    "blocked batch has no resumable next action",
+                    remedy="inspect the accepted ledger history and choose an explicit recovery path",
+                )
         moment = utils._now()
         retired = _abandon_open_dispatches(ledger, root, batch, moment)
         if stale_worker:
@@ -935,18 +1016,43 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
             )
         batch["next_action"] = next_action
         batch["state"] = "awaiting-approval"
-        batch.setdefault("coordinator_decisions", []).append(
-            {
-                "decision": "resume",
-                "dispatch_id": latest["dispatch_id"],
-                "approved_by": operator["approved_by"]
-                if operator
-                else "policy:operational-recovery",
-                "approved_at": operator["approved_at"] if operator else moment,
-                "note": reason,
-                "next_role": next_action,
-            }
-        )
+        resume_entry: JsonObject = {
+            "decision": "resume",
+            "dispatch_id": latest["dispatch_id"],
+            "approved_by": operator["approved_by"]
+            if operator
+            else "policy:operational-recovery",
+            "approved_at": operator["approved_at"] if operator else moment,
+            "note": reason,
+            "next_role": next_action,
+        }
+        if flow_execution.has_flow(batch):
+            stage_id = flow_execution.current_stage_id(batch)
+            ctx = flow_execution.build_decision_context(
+                batch,
+                decision="resume",
+                gate_kind="recovery",
+                gate_name="resume",
+                stage_id=stage_id,
+                visit=flow_execution._stage_visit(batch.get("flow_state") or {}, stage_id),
+                outcome="stage_retry",
+                timestamp=resume_entry["approved_at"],
+                identity_kind="human" if operator else "policy",
+                identity_name=resume_entry["approved_by"],
+                dispatch_id=latest["dispatch_id"],
+                to_stage=stage_id,
+                stage_retry=flow_execution._stage_retry_count(
+                    batch.get("flow_state") or {}, stage_id
+                ),
+                reason=reason,
+                note=reason,
+            )
+            resume_entry["gate"] = ctx["gate"]
+            resume_entry["timestamp"] = ctx["timestamp"]
+            resume_entry["identity"] = ctx["identity"]
+            resume_entry["run_context"] = ctx["run_context"]
+            resume_entry["reason"] = ctx["reason"]
+        batch.setdefault("coordinator_decisions", []).append(resume_entry)
         _replace_record(ledger, BatchRecord.from_dict(batch))
     return {
         "batch_id": batch["batch_id"],
@@ -1014,6 +1120,7 @@ def abandon_batch(args: argparse.Namespace) -> JsonObject:
             },
         )
         _discard_batch_leftovers(repo, ledger, batch, open_dispatches)
+        flow_execution.release_flow_pins(repo, batch)
     return {
         "batch_id": batch["batch_id"],
         "ticket": batch["ticket"],
@@ -1077,6 +1184,7 @@ def mark_batch_not_required(args: argparse.Namespace) -> JsonObject:
             }
         )
         _replace_record(ledger, BatchRecord.from_dict(batch))
+        flow_execution.release_flow_pins(repo, batch)
     return {
         "batch_id": batch["batch_id"],
         "ticket": batch["ticket"],
@@ -1215,7 +1323,8 @@ def _mark_batch_deleting(
             return "skipped", {"batch_id": batch_id, "state": state}
         moment = utils._now()
         live = [
-            dispatch for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
+            dispatch
+            for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
         ]
         for entry in batch.get("dispatches", []):
             if not _settled(entry):
@@ -1322,7 +1431,9 @@ _PURGE_MARK_DELETE_REMEDY = (
 )
 
 
-def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str, JsonObject]:
+def _purge_one(
+    repo: Path, ledger: LifecycleLedger, root: Path, batch_id: str
+) -> tuple[str, JsonObject]:
     """Delete every row of one batch marked ``deleting`` in one store request.
 
     The rows come from reads filtered by the batch, because the store refuses the batch while any
@@ -1339,7 +1450,10 @@ def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str,
                     "batch purge works only in the runtime-store epoch",
                     remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
                 )
-            statuses = view.collection(DispatchStatusRecord.directory, batch_id=batch_id)
+            batch_record = _load_batch(root, batch_id)
+            statuses = view.collection(
+                DispatchStatusRecord.directory, batch_id=batch_id
+            )
             dispatches = view.collection(DispatchRecord.directory, batch_id=batch_id)
             for relative in sorted(statuses) + sorted(dispatches):
                 ledger.delete(records / relative, reason=PURGE_REASON)
@@ -1347,8 +1461,10 @@ def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str,
             if state_view.exists(plan):
                 ledger.delete(plan, reason=PURGE_REASON)
             ledger.delete(
-                records / BatchRecord.directory / f"{batch_id}.json", reason=PURGE_REASON
+                records / BatchRecord.directory / f"{batch_id}.json",
+                reason=PURGE_REASON,
             )
+            flow_execution.release_flow_pins(repo, batch_record)
     except RuntimeClientError as exc:
         if exc.code != "invariant_violation":
             raise
@@ -1391,6 +1507,6 @@ def purge_batch(args: argparse.Namespace) -> JsonObject:
     ledger = LifecycleLedger(root)
     answer: JsonObject = {"purged": [], "refused": []}
     for batch_id in batch_ids:
-        bucket, entry = _purge_one(ledger, root, batch_id)
+        bucket, entry = _purge_one(repo, ledger, root, batch_id)
         cast(list[JsonObject], answer[bucket]).append(entry)
     return answer

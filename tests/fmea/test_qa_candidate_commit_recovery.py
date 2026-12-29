@@ -17,13 +17,19 @@ def test_qa_candidate_commit_recovers_after_a_fetch(tmp_path: Path) -> None:
     origin = tmp_path / "origin"
     origin.mkdir()
     _git(origin, "init", "-q")
-    for key, value in (("user.email", "test@example.invalid"), ("user.name", "FMEA Test")):
+    for key, value in (
+        ("user.email", "test@example.invalid"),
+        ("user.name", "FMEA Test"),
+    ):
         _git(origin, "config", key, value)
     _commit(origin, "base.txt")
     branch = _git(origin, "branch", "--show-current")
     clone = tmp_path / "clone"
     _git(tmp_path, "clone", "-q", str(origin), str(clone))
-    for key, value in (("user.email", "test@example.invalid"), ("user.name", "FMEA Test")):
+    for key, value in (
+        ("user.email", "test@example.invalid"),
+        ("user.name", "FMEA Test"),
+    ):
         _git(clone, "config", key, value)
     candidate = _commit(clone, "candidate.txt")
     policy = CleanRoomPolicy(origin, candidate)

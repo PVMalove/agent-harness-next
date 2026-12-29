@@ -33,7 +33,9 @@ def test_existing_capabilities_do_not_include_standards_without_opt_in() -> None
                 for path in files
             ), cap
         else:
-            assert not any(path.startswith(".harness/standards/") for path in files), cap
+            assert not any(
+                path.startswith(".harness/standards/") for path in files
+            ), cap
         assert ".harness/standards.schema.json" not in files, cap
         assert not any(path.startswith("docs/") for path in files), cap
 
@@ -103,7 +105,9 @@ def test_shipped_standards_and_reading_maps_validate_for_each_slice(
 
     root = tmp_path / ".harness/standards"
     documents = {p for p in root.rglob("*.md") if "_templates" not in p.parts}
-    maps = {p.stem.split("-", 1)[0]: p for p in documents if p.parent.name == "navigation"}
+    maps = {
+        p.stem.split("-", 1)[0]: p for p in documents if p.parent.name == "navigation"
+    }
     expected = {"N01", "N02", "N05"}
     if "standards-python" in selected:
         expected.add("N03")

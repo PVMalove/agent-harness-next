@@ -44,6 +44,8 @@
 | [Драйверы hooks для нескольких runtime](./adr/0051-runtime-hook-drivers.md) | ADR 0051: декларативный слой `RuntimeHookDriver` и stdlib-модуль `hook_drivers.py` для `claude`, `codex` и `gemini`, матрица `GEMINI_SUPPORT` без `mark-qa-gate-passed.sh` и доверие каталогу через `trustedFolders.json`. |
 | [Маршрут bugfix](./adr/0052-bugfix-route.md) | ADR 0052: batch bugfix со своей машиной стадий, роль `diagnostician` с воспроизводящим тестом вместо architect, цель по метке `type::hotfix`/`type::bug`, patch-релиз hotfix, Target Version эпика, выбор `ticket-impact` и Sync-PR. |
 | [Модель релизов](./adr/0053-release-model.md) | ADR 0053: фрагменты `changelog.d/<issue>.md` вместо правок `CHANGELOG.md` в PR тикета, версия при выпуске релиза из `harness/VERSION` ветки, release-ветки `release/X.Y` для hotfix и цепочка Sync-PR. |
+| [Пользовательские flow и исполнение графа](./adr/0057-custom-flows-and-execution.md) | ADR 0057: `.harness/flows.json`, проверка графа, неизменяемый `flow_contract` и `flow_state` в runtime store, одноэтапное исполнение в worktree, совместимость со штатным pipeline и целевой контракт ролей/frontend-flow. |
+| [Профили ресурсов и неизменяемые снимки](./adr/0058-worktree-resource-profiles-and-snapshots.md) | ADR 0058: каталог ресурсов и профили worktree, content-addressed снимки с лицензиями и provenance, транзакционное переключение с блокировкой и журналом, совместимость `install`/`update`/`health` и границы discovery. |
 
 Порядок выпуска описан в [releases.md](../site/docs/agents/releases.md), рабочий процесс — в
 [git-workflow.md](../harness/project/instructions/git-workflow.md). Дизайн публичного сайта и макеты — в

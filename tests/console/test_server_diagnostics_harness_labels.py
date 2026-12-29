@@ -343,4 +343,7 @@ def test_the_unavailable_ledger_reason_has_an_english_label(tmp_path: Path) -> N
     assert cast(dict[str, str], _catalog()["en"])[reason] == (
         "the orchestration ledger is not found or not initialized"
     )
-    assert tr_text("en", reason) == "the orchestration ledger is not found or not initialized"
+    assert (
+        tr_text("en", reason)
+        == "the orchestration ledger is not found or not initialized"
+    )

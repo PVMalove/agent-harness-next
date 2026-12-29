@@ -137,7 +137,10 @@ class OpenProjectFacts:
             error,
             {name: _strings(paths) for name, paths in blockers.items()},
             tuple(_candidate(item) for item in _list(found["candidates"])),
-            {name: _contents(item) for name, item in _object(found["contents"]).items()},
+            {
+                name: _contents(item)
+                for name, item in _object(found["contents"]).items()
+            },
         )
 
 
@@ -197,4 +200,6 @@ def _candidate(value: object) -> Candidate:
         and isinstance(remote, str)
     ):
         raise ValueError("open project candidate")
-    return Candidate(path, installed, current, worktree, branch, commit, version, tracker, remote)
+    return Candidate(
+        path, installed, current, worktree, branch, commit, version, tracker, remote
+    )

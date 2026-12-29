@@ -40,18 +40,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
-    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
     from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
 elif __name__ == "__main__":
     sys.dont_write_bytecode = True
     # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import modern_web_guidance  # type: ignore[import-not-found]
     import skill_session  # type: ignore[import-not-found]
     import worker_common  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
     from worker_common import Brief, Liveness as Liveness, WorkerExited
 else:
-    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
     from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
 
 STARTUP_CHECK_SECONDS = 15
@@ -133,7 +134,9 @@ class Job(TypedDict):
 
 def in_container() -> bool:
     """The container executor sets ``HARNESS_EXECUTOR=docker`` (ADR 0025)."""
-    return os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    return (
+        os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    )
 
 
 def supervised(brief: Brief) -> bool:
@@ -225,9 +228,7 @@ def check_directories(brief: Brief) -> list[Path]:
     return directories
 
 
-def native_write_probe(
-    brief: Brief, worktree: Path, directories: list[Path]
-) -> str:
+def native_write_probe(brief: Brief, worktree: Path, directories: list[Path]) -> str:
     """Build the native shell write probe command verified inside the ACP session."""
     writer = not is_read_only(brief)
     targets = worker_write_probe.write_targets(
@@ -243,7 +244,13 @@ def native_write_probe(
 
 
 def build_prompt(
-    brief: Brief, brief_path: Path, repo: Path, worktree: Path, sha: str
+    brief: Brief,
+    brief_path: Path,
+    repo: Path,
+    worktree: Path,
+    sha: str,
+    *,
+    mwg_cli: modern_web_guidance.InstalledCli | None = None,
 ) -> str:
     return worker_common.build_worker_prompt(
         brief,
@@ -254,6 +261,7 @@ def build_prompt(
         container=in_container(),
         include_foreground_rule=True,
         adapter_file=Path(__file__),
+        mwg_cli=mwg_cli,
     )
 
 
@@ -365,7 +373,9 @@ def _select_permission_option(
 ) -> dict[str, object]:
     options = params.get("options")
     preferred = "proceed_once" if allow else "cancel"
-    fallback_kinds = ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    fallback_kinds = (
+        ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    )
     chosen = preferred
     if isinstance(options, list):
         ids = [
@@ -543,7 +553,9 @@ class AcpClient:
             line = self.messages.get(timeout=timeout)
         except queue.Empty as exc:
             detail = worker_write_probe.safe_detail("".join(list(self.stderr_tail)))
-            shown_timeout = original_timeout if original_timeout is not None else timeout
+            shown_timeout = (
+                original_timeout if original_timeout is not None else timeout
+            )
             label = method or "rpc"
             elapsed = f" after {shown_timeout:g}s" if shown_timeout is not None else ""
             message = f"native ACP runtime timed out waiting for {label}{elapsed}"
@@ -583,7 +595,8 @@ class AcpClient:
         *,
         timeout: float | None = STARTUP_CHECK_SECONDS,
         on_notification: Callable[[dict[str, object]], None] | None = None,
-        on_request: Callable[[dict[str, object]], dict[str, object] | None] | None = None,
+        on_request: Callable[[dict[str, object]], dict[str, object] | None]
+        | None = None,
     ) -> dict[str, object]:
         self.sequence += 1
         request_id = self.sequence
@@ -592,10 +605,14 @@ class AcpClient:
         )
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+            remaining = (
+                None if deadline is None else max(0.0, deadline - time.monotonic())
+            )
             message = self.receive(remaining, method=method, original_timeout=timeout)
             if "method" in message and "id" in message:
-                response_result = on_request(message) if on_request is not None else None
+                response_result = (
+                    on_request(message) if on_request is not None else None
+                )
                 if response_result is not None:
                     self.send(
                         {
@@ -713,7 +730,9 @@ def _run_probe_turn(
                 if line.startswith("write probe refused: "):
                     probe_refusal.append(line)
             if update.get("status") == "failed" and not probe_refusal:
-                detail = worker_write_probe.safe_detail(text) or "tool_call_update failed"
+                detail = (
+                    worker_write_probe.safe_detail(text) or "tool_call_update failed"
+                )
                 probe_refusal.append(detail)
 
     probe_prompt = (
@@ -892,7 +911,9 @@ def serve_turn(
             on_request=handle_task_request,
         )
         stop_reason = turn_result.get("stopReason")
-        stop_label = stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
+        stop_label = (
+            stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
+        )
         ok = stop_label in ("end_turn", "completed")
         if emit is not None:
             emit(
@@ -957,7 +978,13 @@ def run_worker(args: argparse.Namespace) -> int:
                 emit=None,
                 receipt=Path(str(job["receipt"])),
             )
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
         safe_error = worker_write_probe.safe_detail(str(exc)) or "worker startup failed"
         print(f"gemini worker could not start: {safe_error}", file=sys.stderr)
     finally:
@@ -997,13 +1024,6 @@ def start(args: argparse.Namespace) -> int:
     sha = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    prompt = build_prompt(brief, brief_path, repo, worktree, sha)
-    if args.extra_prompt_file:
-        prompt += "\n" + Path(args.extra_prompt_file).read_text(encoding="utf-8")
-    binary = resolve_gemini(args.gemini_bin)
-    directories = check_directories(brief)
-    policy_toml = build_policy_toml(brief)
-    probe = native_write_probe(brief, worktree, directories)
     skip = skill_session.skip_reason(brief, os.environ)
     if skip is not None:
         print(
@@ -1011,6 +1031,21 @@ def start(args: argparse.Namespace) -> int:
             file=sys.stderr,
             flush=True,
         )
+    flow_stage = brief.get("flow_stage")
+    skill_session.require_profile_settled(
+        repo,
+        worktree,
+        role_profile=skip is None and "skill_profile" in brief,
+        expected_flow_stage=flow_stage if isinstance(flow_stage, dict) else None,
+    )
+    mwg_cli = modern_web_guidance.require_worker_ready(repo, worktree, brief)
+    prompt = build_prompt(brief, brief_path, repo, worktree, sha, mwg_cli=mwg_cli)
+    if args.extra_prompt_file:
+        prompt += "\n" + Path(args.extra_prompt_file).read_text(encoding="utf-8")
+    binary = resolve_gemini(args.gemini_bin)
+    directories = check_directories(brief)
+    policy_toml = build_policy_toml(brief)
+    probe = native_write_probe(brief, worktree, directories)
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)
@@ -1047,7 +1082,7 @@ def start(args: argparse.Namespace) -> int:
         "worktree": str(worktree),
     }
     worker_write_probe.prepare_directories(directories)
-    with skill_session.exit_on_sigterm():
+    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

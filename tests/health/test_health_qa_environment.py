@@ -35,7 +35,9 @@ def _context(repo: Path) -> HealthContext:
 
 def _executable(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    if sys.platform == "win32":  # `which` finds a Windows executable by its PATHEXT suffix
+    if (
+        sys.platform == "win32"
+    ):  # `which` finds a Windows executable by its PATHEXT suffix
         path = path.with_name(path.name + ".cmd")
         path.write_text("@exit /b 0\r\n", encoding="utf-8", newline="")
         return path
@@ -44,9 +46,7 @@ def _executable(path: Path) -> Path:
     return path
 
 
-def _only_on_path(
-    monkeypatch: pytest.MonkeyPatch, bin_dir: Path, *names: str
-) -> None:
+def _only_on_path(monkeypatch: pytest.MonkeyPatch, bin_dir: Path, *names: str) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     for name in names:
         _executable(bin_dir / name)
@@ -93,7 +93,9 @@ def test_a_qa_executable_missing_from_path_warns_with_its_name_and_a_remedy(
 def test_a_repository_relative_qa_executable_is_resolved_against_the_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    executable = ".harness/.venv/bin/python" + (".cmd" if sys.platform == "win32" else "")
+    executable = ".harness/.venv/bin/python" + (
+        ".cmd" if sys.platform == "win32" else ""
+    )
     repo = _repo(tmp_path / "repo", [f"{executable} -m pytest -q"])
     _only_on_path(monkeypatch, tmp_path / "bin")
 
@@ -193,7 +195,9 @@ def test_the_runtime_socket_path_is_skipped_without_backend_orchestration(
 ) -> None:
     repo = _repo(tmp_path / "repo", ["make lint"])
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/" + "d" * 100)
-    context = HealthContext(repo=repo, lock={"capabilities": ["engineering-suite"]}, online=False)
+    context = HealthContext(
+        repo=repo, lock={"capabilities": ["engineering-suite"]}, online=False
+    )
 
     result = environment.check_runtime_socket_path(context)
 

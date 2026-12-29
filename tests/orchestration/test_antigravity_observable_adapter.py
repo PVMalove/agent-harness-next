@@ -144,16 +144,22 @@ FAKE_OBSERVABLE_AGY = textwrap.dedent(
 )
 
 
-def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, object], Path]:
+def _setup_repo_and_brief(
+    tmp_path: Path,
+) -> tuple[Path, Path, Path, dict[str, object], Path]:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "t@example.com"], cwd=repo, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
     (repo / "README.md").write_text("x\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
 
     inbox = repo / ".harness/.sandboxes/scratch/inbox"
     inbox.mkdir(parents=True)
@@ -178,7 +184,9 @@ def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, o
         script_py = tmp_path / "fake-agy.py"
         script_py.write_text(FAKE_OBSERVABLE_AGY, encoding="utf-8")
         fake_bin = tmp_path / "fake-agy.cmd"
-        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        fake_bin.write_text(
+            f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8"
+        )
     else:
         fake_bin = tmp_path / "fake-agy"
         fake_bin.write_text(FAKE_OBSERVABLE_AGY, encoding="utf-8")
@@ -186,7 +194,9 @@ def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, o
     return repo, brief_path, staging, brief, fake_bin
 
 
-def _args(repo: Path, brief_path: Path, fake_bin: Path, **overrides: object) -> argparse.Namespace:
+def _args(
+    repo: Path, brief_path: Path, fake_bin: Path, **overrides: object
+) -> argparse.Namespace:
     base: dict[str, object] = {
         "repo": str(repo),
         "brief": str(brief_path),
@@ -206,8 +216,12 @@ def test_antigravity_observable_helper_normalizers() -> None:
     assert agy_adapter._extract_tool_input({"rawInput": {"CommandLine": "ls"}}) == {
         "CommandLine": "ls"
     }
-    assert agy_adapter._extract_tool_input({"args": {"Path": "a.py"}}) == {"Path": "a.py"}
-    assert agy_adapter._extract_tool_input({"title": "Edit", "locations": [{"path": "a.py"}]}) == {
+    assert agy_adapter._extract_tool_input({"args": {"Path": "a.py"}}) == {
+        "Path": "a.py"
+    }
+    assert agy_adapter._extract_tool_input(
+        {"title": "Edit", "locations": [{"path": "a.py"}]}
+    ) == {
         "title": "Edit",
         "locations": [{"path": "a.py"}],
     }
@@ -226,34 +240,50 @@ def test_antigravity_observable_helper_normalizers() -> None:
     assert agy_adapter._select_option_id({"options": []}, allow=False) == "cancel"
 
 
-def test_dispatch_refuses_console_without_attachment_and_probe_failure(tmp_path: Path) -> None:
+def test_dispatch_refuses_console_without_attachment_and_probe_failure(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
 
     with mock.patch.dict(os.environ, {"HARNESS_CONSOLE_ATTACHED": ""}, clear=False):
-        with pytest.raises(CoordinatorError, match="visible Harness console is required"):
-            agy_adapter.dispatch(_args(repo, brief_path, fake_bin, visibility="console"), brief)
+        with pytest.raises(
+            CoordinatorError, match="visible Harness console is required"
+        ):
+            agy_adapter.dispatch(
+                _args(repo, brief_path, fake_bin, visibility="console"), brief
+            )
 
     with mock.patch.object(
         agy_adapter,
         "probe_worker_resources",
-        return_value={"ready": False, "checks": [{"resource": "inbox", "state": "refused"}]},
+        return_value={
+            "ready": False,
+            "checks": [{"resource": "inbox", "state": "refused"}],
+        },
     ):
         with pytest.raises(CoordinatorError, match="adapter access probe refused"):
             agy_adapter.dispatch(_args(repo, brief_path, fake_bin), brief)
 
 
-def test_supervised_dispatch_sets_model_and_emits_events_and_terminal(tmp_path: Path) -> None:
+def test_supervised_dispatch_sets_model_and_emits_events_and_terminal(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
     trace_path = tmp_path / "trace.json"
 
     with (
         mock.patch.object(
-            agy_adapter, "probe_worker_resources", return_value={"ready": True, "checks": []}
+            agy_adapter,
+            "probe_worker_resources",
+            return_value={"ready": True, "checks": []},
         ),
         mock.patch.object(
             agy_adapter,
             "_network",
-            return_value={"host": "daily-cloudcode-pa.googleapis.com", "http_status": 200},
+            return_value={
+                "host": "daily-cloudcode-pa.googleapis.com",
+                "http_status": 200,
+            },
         ),
         mock.patch.dict(
             os.environ,
@@ -276,43 +306,69 @@ def test_supervised_dispatch_sets_model_and_emits_events_and_terminal(tmp_path: 
 
     events = [
         json.loads(line)
-        for line in Path(str(receipt["log_path"])).read_text(encoding="utf-8").splitlines()
+        for line in Path(str(receipt["log_path"]))
+        .read_text(encoding="utf-8")
+        .splitlines()
     ]
     assert any(ev["kind"] == "system" for ev in events)
     assert any(ev["kind"] == "tool" and ev["text"] == "Bash" for ev in events)
-    assert any(ev["kind"] == "tool-result" and ev["text"] == "Bash: completed" for ev in events)
-    assert any(ev["kind"] == "output" and "Antigravity observable done." in ev["text"] for ev in events)
+    assert any(
+        ev["kind"] == "tool-result" and ev["text"] == "Bash: completed" for ev in events
+    )
+    assert any(
+        ev["kind"] == "output" and "Antigravity observable done." in ev["text"]
+        for ev in events
+    )
     assert not any("secret thought" in ev.get("text", "") for ev in events)
-    assert any(ev["kind"] == "result" and "Antigravity observable done." in ev["text"] for ev in events)
+    assert any(
+        ev["kind"] == "result" and "Antigravity observable done." in ev["text"]
+        for ev in events
+    )
     assert not any("Turn end_turn" in ev.get("text", "") for ev in events)
 
-    terminal = json.loads(Path(str(receipt["terminal_path"])).read_text(encoding="utf-8"))
+    terminal = json.loads(
+        Path(str(receipt["terminal_path"])).read_text(encoding="utf-8")
+    )
     assert terminal["exit_code"] == 0
 
 
 def test_format_tool_summary_and_extract_tool_output_cover_all_shapes() -> None:
-    assert agy_adapter._format_tool_summary(
-        {"rawInput": {"CommandLine": "ls -la"}}, "Bash"
-    ) == "ls -la"
-    assert agy_adapter._format_tool_summary(
-        {"rawInput": {"Path": "src/main.py"}}, "Read"
-    ) == "src/main.py"
-    assert agy_adapter._format_tool_summary(
-        {"rawInput": {"Pattern": "*.py"}}, "Glob"
-    ) == "*.py"
-    assert agy_adapter._format_tool_summary(
-        {"title": "Custom step"}, "Custom"
-    ) == "Custom step"
+    assert (
+        agy_adapter._format_tool_summary(
+            {"rawInput": {"CommandLine": "ls -la"}}, "Bash"
+        )
+        == "ls -la"
+    )
+    assert (
+        agy_adapter._format_tool_summary({"rawInput": {"Path": "src/main.py"}}, "Read")
+        == "src/main.py"
+    )
+    assert (
+        agy_adapter._format_tool_summary({"rawInput": {"Pattern": "*.py"}}, "Glob")
+        == "*.py"
+    )
+    assert (
+        agy_adapter._format_tool_summary({"title": "Custom step"}, "Custom")
+        == "Custom step"
+    )
     assert agy_adapter._format_tool_summary({"title": "Custom"}, "Custom") == ""
 
     assert agy_adapter._extract_tool_output({"rawOutput": "raw text"}) == "raw text"
     assert agy_adapter._extract_tool_output({"rawOutput": {"stderr": "warn"}}) == "warn"
-    assert agy_adapter._extract_tool_output({"rawOutput": {"exit_code": 2}}) == "exit_code=2"
-    assert agy_adapter._extract_tool_output({"content": [{"text": "from content"}]}) == "from content"
+    assert (
+        agy_adapter._extract_tool_output({"rawOutput": {"exit_code": 2}})
+        == "exit_code=2"
+    )
+    assert (
+        agy_adapter._extract_tool_output({"content": [{"text": "from content"}]})
+        == "from content"
+    )
     assert agy_adapter._extract_tool_output({}) == ""
 
 
-def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path: Path) -> None:
+def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
     trace_path = tmp_path / "trace-perm.json"
     launch_root = repo / ".harness/.sandboxes/logs/workers/launch-test-agy-perm"
@@ -337,18 +393,26 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path:
                 sha = str(req["request_sha256"])
                 if rid == "req-allow":
                     assert req["tool_name"] == "Bash"
-                    runtime_permissions.respond(repo, brief, status, rid, sha, allow=True)
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=True
+                    )
                 elif rid == "req-deny":
                     assert req["tool_name"] == "Write"
-                    runtime_permissions.respond(repo, brief, status, rid, sha, allow=False)
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=False
+                    )
                 elif rid == "req-disallowed":
                     assert req["tool_name"] == "web_fetch"
                     try:
-                        runtime_permissions.respond(repo, brief, status, rid, sha, allow=True)
+                        runtime_permissions.respond(
+                            repo, brief, status, rid, sha, allow=True
+                        )
                     except CoordinatorError as exc:
                         if "outside the approved tool policy" in str(exc):
                             disallowed_rejected.set()
-                    runtime_permissions.respond(repo, brief, status, rid, sha, allow=False)
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=False
+                    )
                 handled.add(rid)
             time.sleep(0.02)
 
@@ -383,7 +447,9 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path:
     assert trace["unsupported_code"] == -32601
     decisions = [
         json.loads(line)
-        for line in (launch_root / "control/decisions.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (launch_root / "control/decisions.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
     ]
     assert [(d["request_id"], d["behavior"]) for d in decisions] == [
         ("req-allow", "allow"),
@@ -392,7 +458,9 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path:
     ]
 
 
-def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(tmp_path: Path) -> None:
+def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(
+    tmp_path: Path,
+) -> None:
     repo, brief_path, _staging, brief, fake_bin = _setup_repo_and_brief(tmp_path)
 
     class DeadSupervisor:
@@ -401,12 +469,17 @@ def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(tmp_path: 
 
     with (
         mock.patch.object(
-            agy_adapter, "probe_worker_resources", return_value={"ready": True, "checks": []}
+            agy_adapter,
+            "probe_worker_resources",
+            return_value={"ready": True, "checks": []},
         ),
         mock.patch.object(
             agy_adapter,
             "_network",
-            return_value={"host": "daily-cloudcode-pa.googleapis.com", "http_status": 200},
+            return_value={
+                "host": "daily-cloudcode-pa.googleapis.com",
+                "http_status": 200,
+            },
         ),
         mock.patch.dict(os.environ, {"HARNESS_OPERATION_ID": ""}, clear=False),
         mock.patch.object(
@@ -418,5 +491,7 @@ def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(tmp_path: 
         ),
         mock.patch.object(subprocess, "Popen", return_value=DeadSupervisor()),
     ):
-        with pytest.raises(agy_adapter.WorkerOutcomeUnknown, match="exited before launch receipt"):
+        with pytest.raises(
+            agy_adapter.WorkerOutcomeUnknown, match="exited before launch receipt"
+        ):
             agy_adapter.dispatch(_args(repo, brief_path, fake_bin), brief)

@@ -47,7 +47,15 @@ class ReleaseBranchTests(CoordinatorLedgerMigrationBase):
 
     def _create_hotfix_batch(self) -> dict[str, object]:
         worktree = self.tmp / "worktree"
-        _git(self.repo, "worktree", "add", "-b", "feature/issue-7-fix", str(worktree), "master")
+        _git(
+            self.repo,
+            "worktree",
+            "add",
+            "-b",
+            "feature/issue-7-fix",
+            str(worktree),
+            "master",
+        )
         args = _ns(
             repo=str(self.repo),
             state_dir=str(self.state_dir),
@@ -82,7 +90,9 @@ class ReleaseBranchTests(CoordinatorLedgerMigrationBase):
         assert self._remote_tip("release/2.2") == self.tags["v2.2.3"]
 
     def test_release_branch_that_exists_is_never_moved(self) -> None:
-        _git(self.repo, "push", "origin", f"{self.tags['v2.2.0']}:refs/heads/release/2.2")
+        _git(
+            self.repo, "push", "origin", f"{self.tags['v2.2.0']}:refs/heads/release/2.2"
+        )
 
         result = coordinator.create_release_branch(self._release())
 
@@ -107,7 +117,9 @@ class ReleaseBranchTests(CoordinatorLedgerMigrationBase):
 
         assert self._batches() == before
 
-    def test_release_branch_confirmed_lets_the_hotfix_batch_start_from_the_tag(self) -> None:
+    def test_release_branch_confirmed_lets_the_hotfix_batch_start_from_the_tag(
+        self,
+    ) -> None:
         coordinator.create_release_branch(self._release())
 
         created = self._create_hotfix_batch()
@@ -123,7 +135,11 @@ def test_release_branch_command_requires_the_confirmation() -> None:
     parsed = parser.parse_args(
         ["batch", "release-branch", "--line", "2.2", "--confirmed-by", "maintainer"]
     )
-    assert (parsed.line, parsed.confirmed_by, parsed.remote) == ("2.2", "maintainer", "origin")
+    assert (parsed.line, parsed.confirmed_by, parsed.remote) == (
+        "2.2",
+        "maintainer",
+        "origin",
+    )
     assert parsed.handler is coordinator.create_release_branch
     try:
         parser.parse_args(["batch", "release-branch", "--line", "2.2"])

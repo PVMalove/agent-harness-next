@@ -112,7 +112,7 @@ def test_size_only_estimate_equals_the_estimate_of_non_ascii_text(chars: int) ->
         "я",
         "€",
         "🚀",
-        "def plan_route(order_id: int) -> str:\n    \"\"\"Построить маршрут доставки заказа.\"\"\"\n    return f\"маршрут-{order_id}\"\n",
+        'def plan_route(order_id: int) -> str:\n    """Построить маршрут доставки заказа."""\n    return f"маршрут-{order_id}"\n',
         "Кириллица в ADR и комментариях: " * 200,
     ],
 )
@@ -133,9 +133,9 @@ def test_cyrillic_and_mixed_python_corpus_stays_within_bounded_error() -> None:
 
     # Mixed Python module with Russian docstrings and Cyrillic ADR summaries (~40 KB like #1487).
     mixed_python = (
-        'def build_schedule(orders: list[dict[str, object]]) -> list[str]:\n'
+        "def build_schedule(orders: list[dict[str, object]]) -> list[str]:\n"
         '    """Сформировать расписание маршрутов доставки по заказам клиента.\n'
-        '    Учитывает окна приёмки, ограничения транспорта и приоритет маршрута.\n'
+        "    Учитывает окна приёмки, ограничения транспорта и приоритет маршрута.\n"
         '    """\n'
         '    return [str(item.get("id", "")) for item in orders]\n'
     ) * 120

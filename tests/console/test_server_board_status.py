@@ -47,13 +47,17 @@ def _holding() -> tuple[JobExecutor, list[list[str]], asyncio.Event]:
     return executor, started, release
 
 
-def test_the_status_change_is_not_started_without_a_confirmation(tmp_path: Path) -> None:
+def test_the_status_change_is_not_started_without_a_confirmation(
+    tmp_path: Path,
+) -> None:
     service = composition.job_service(tmp_path)
     with pytest.raises(JobRejected) as refused:
         service.start({"command_id": "board-status", "values": VALUES})
     assert refused.value.code == "confirmation_required"
     with pytest.raises(JobRejected) as refused:
-        service.start({"command_id": "board-status", "values": VALUES, "confirmed": False})
+        service.start(
+            {"command_id": "board-status", "values": VALUES, "confirmed": False}
+        )
     assert refused.value.code == "confirmation_required"
 
 
@@ -99,5 +103,6 @@ def test_the_status_change_is_listed_in_no_command_section(tmp_path: Path) -> No
     service = composition.job_service(tmp_path)
     for section in ("harness", "diagnostics", "setup", "update", "decisions"):
         assert all(
-            command["command_id"] != "board-status" for command in service.commands(section)
+            command["command_id"] != "board-status"
+            for command in service.commands(section)
         )

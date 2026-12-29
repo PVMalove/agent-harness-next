@@ -29,7 +29,13 @@ from harness.console.kernel.batch_commits import attribute_roles, commit_checks
 from harness.console.kernel.protocol import MESSAGE_LIMIT
 
 BATCH = "batch-1"
-HOOK = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks" / "qa-gate-state.py"
+HOOK = (
+    Path(__file__).resolve().parents[2]
+    / "harness"
+    / "project"
+    / "hooks"
+    / "qa-gate-state.py"
+)
 PATTERN = "^feature/issue-[0-9]+-.+"
 
 
@@ -41,7 +47,9 @@ def _git(cwd: Path, *args: str) -> str:
 
 def _commit(cwd: Path, message: str) -> str:
     _git(cwd, "add", "-A")
-    _git(cwd, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "-m", message)
+    _git(
+        cwd, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "-m", message
+    )
     return _git(cwd, "rev-parse", "HEAD")
 
 
@@ -84,12 +92,24 @@ def _project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
             "integration_base_commit": base,
             "worktree": str(worktree),
             "dispatches": [
-                {"dispatch_id": "d-arch", "role": "architect", "state": "reported",
-                 "report": "reports/d-arch.json"},
-                {"dispatch_id": "d-dev", "role": "developer", "state": "reported",
-                 "report": "reports/d-dev.json"},
-                {"dispatch_id": "d-dev2", "role": "developer", "state": "reported",
-                 "report": "reports/d-dev2.json"},
+                {
+                    "dispatch_id": "d-arch",
+                    "role": "architect",
+                    "state": "reported",
+                    "report": "reports/d-arch.json",
+                },
+                {
+                    "dispatch_id": "d-dev",
+                    "role": "developer",
+                    "state": "reported",
+                    "report": "reports/d-dev.json",
+                },
+                {
+                    "dispatch_id": "d-dev2",
+                    "role": "developer",
+                    "state": "reported",
+                    "report": "reports/d-dev2.json",
+                },
                 {"dispatch_id": "d-review", "role": "code-review", "state": "working"},
             ],
         },
@@ -103,28 +123,49 @@ def _project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         _record(
             state,
             f"dispatches/{dispatch_id}.json",
-            {"dispatch_id": dispatch_id, "role": role, "purpose": "work",
-             "snapshot_commit": snapshot, "state": "approved"},
+            {
+                "dispatch_id": dispatch_id,
+                "role": role,
+                "purpose": "work",
+                "snapshot_commit": snapshot,
+                "state": "approved",
+            },
         )
-    _record(state, "reports/d-arch.json", {"dispatch_id": "d-arch", "role": "architect"})
+    _record(
+        state, "reports/d-arch.json", {"dispatch_id": "d-arch", "role": "architect"}
+    )
     # The first developer report maps its commit; the second one only names its head.
     _record(
         state,
         "reports/d-dev.json",
-        {"dispatch_id": "d-dev", "role": "developer", "commit_sha": first,
-         "commit_map": [{"commit_sha": first, "plan_entry_id": "c1"}]},
+        {
+            "dispatch_id": "d-dev",
+            "role": "developer",
+            "commit_sha": first,
+            "commit_map": [{"commit_sha": first, "plan_entry_id": "c1"}],
+        },
     )
     _record(
         state,
         "reports/d-dev2.json",
         {"dispatch_id": "d-dev2", "role": "developer", "commit_sha": second},
     )
-    return repo, worktree, {"base": base, "first": first, "second": second, "third": third}
+    return (
+        repo,
+        worktree,
+        {"base": base, "first": first, "second": second, "third": third},
+    )
 
 
-def _checks(state: str, evidence: str | None, *, tests: str = "unknown",
-            tests_evidence: str | None = None, branch: str = "passed",
-            branch_evidence: str | None = PATTERN) -> list[dict[str, object]]:
+def _checks(
+    state: str,
+    evidence: str | None,
+    *,
+    tests: str = "unknown",
+    tests_evidence: str | None = None,
+    branch: str = "passed",
+    branch_evidence: str | None = PATTERN,
+) -> list[dict[str, object]]:
     return [
         {"id": "tests_before_commit", "state": tests, "evidence": tests_evidence},
         {"id": "no_attribution", "state": state, "evidence": evidence},
@@ -135,27 +176,44 @@ def _checks(state: str, evidence: str | None, *, tests: str = "unknown",
 def test_each_commit_carries_its_tests_attribution_and_branch_checks() -> None:
     commits = [{"sha": sha} for sha in ("c4" * 20, "c3" * 20, "c2" * 20, "c1" * 20)]
     logged = {
-        "c4" * 20: ("t4", "feat: four\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"),
+        "c4" * 20: (
+            "t4",
+            "feat: four\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n",
+        ),
         "c3" * 20: ("t1", "fix: three, the same tree as one\n"),
         "c2" * 20: ("t2", "feat: two\n\nCo-Authored-By: Ann <ann@example.com>\n"),
         "c1" * 20: ("t1", "test: one\n"),
     }
-    reported = [("c1c1c1c", "d-a", True), ("c2" * 20, "d-b", False), ("ffff", "d-c", True)]
+    reported = [
+        ("c1c1c1c", "d-a", True),
+        ("c2" * 20, "d-b", False),
+        ("ffff", "d-c", True),
+    ]
     passes = [("t2", "qa-gate record 2026-12-09T10:00:00+00:00")]
 
-    found = commit_checks(commits, logged, "feature/issue-1-x", PATTERN, reported, passes)
+    found = commit_checks(
+        commits, logged, "feature/issue-1-x", PATTERN, reported, passes
+    )
 
     assert found == {
         "c4" * 20: _checks("failed", "Co-Authored-By: Claude"),
         "c3" * 20: _checks("passed", None, tests="passed", tests_evidence="report d-a"),
         # A recorded pass of the tree outweighs a report that failed for it.
-        "c2" * 20: _checks("passed", None, tests="passed",
-                           tests_evidence="qa-gate record 2026-12-09T10:00:00+00:00"),
+        "c2" * 20: _checks(
+            "passed",
+            None,
+            tests="passed",
+            tests_evidence="qa-gate record 2026-12-09T10:00:00+00:00",
+        ),
         "c1" * 20: _checks("passed", None, tests="passed", tests_evidence="report d-a"),
     }
-    failed = commit_checks(commits[2:3], logged, "feature/issue-1-x", PATTERN, reported, [])
+    failed = commit_checks(
+        commits[2:3], logged, "feature/issue-1-x", PATTERN, reported, []
+    )
     assert failed["c2" * 20][0] == {
-        "id": "tests_before_commit", "state": "failed", "evidence": "report d-b",
+        "id": "tests_before_commit",
+        "state": "failed",
+        "evidence": "report d-b",
     }
 
 
@@ -172,9 +230,15 @@ def test_each_commit_carries_its_tests_attribution_and_branch_checks() -> None:
 def test_the_branch_check_matches_the_whole_name_against_the_project_pattern(
     branch: str | None, pattern: str | None, state: str, evidence: str | None
 ) -> None:
-    found = commit_checks([{"sha": "a" * 40}], {"a" * 40: ("t", "m\n")}, branch, pattern, [], [])
+    found = commit_checks(
+        [{"sha": "a" * 40}], {"a" * 40: ("t", "m\n")}, branch, pattern, [], []
+    )
 
-    assert found["a" * 40][2] == {"id": "branch_pattern", "state": state, "evidence": evidence}
+    assert found["a" * 40][2] == {
+        "id": "branch_pattern",
+        "state": state,
+        "evidence": evidence,
+    }
 
 
 def test_role_attribution_prefers_the_commit_map_then_the_reported_head() -> None:
@@ -193,7 +257,9 @@ def test_role_attribution_prefers_the_commit_map_then_the_reported_head() -> Non
 
 
 @pytest.mark.real_process
-def test_the_commits_of_the_worktree_carry_roles_files_and_the_head(tmp_path: Path) -> None:
+def test_the_commits_of_the_worktree_carry_roles_files_and_the_head(
+    tmp_path: Path,
+) -> None:
     repo, worktree, shas = _project(tmp_path)
     before = _git(worktree, "status", "--porcelain")
 
@@ -201,17 +267,33 @@ def test_the_commits_of_the_worktree_carry_roles_files_and_the_head(tmp_path: Pa
 
     assert payload is not None
     assert _git(worktree, "status", "--porcelain") == before
-    assert {key: payload[key] for key in ("batch_id", "ticket", "branch", "integration_ref")} == {
-        "batch_id": BATCH, "ticket": "#1", "branch": "feature/issue-1-x", "integration_ref": "main",
+    assert {
+        key: payload[key] for key in ("batch_id", "ticket", "branch", "integration_ref")
+    } == {
+        "batch_id": BATCH,
+        "ticket": "#1",
+        "branch": "feature/issue-1-x",
+        "integration_ref": "main",
     }
     assert payload["base"] == shas["base"]
     assert payload["source"] == "worktree" and payload["worktree"] == str(worktree)
     assert payload["head"] == shas["third"] and payload["error"] is None
     commits = cast(list[dict[str, object]], payload["commits"])
-    assert [commit["sha"] for commit in commits] == [shas["third"], shas["second"], shas["first"]]
-    assert [commit["subject"] for commit in commits] == ["fix: third", "feat: second", "test: first"]
+    assert [commit["sha"] for commit in commits] == [
+        shas["third"],
+        shas["second"],
+        shas["first"],
+    ]
+    assert [commit["subject"] for commit in commits] == [
+        "fix: third",
+        "feat: second",
+        "test: first",
+    ]
     assert [commit["head"] for commit in commits] == [True, False, False]
-    assert [(commit["role"], commit["dispatch_id"], commit["role_source"]) for commit in commits] == [
+    assert [
+        (commit["role"], commit["dispatch_id"], commit["role_source"])
+        for commit in commits
+    ] == [
         (None, None, None),
         ("developer", "d-dev2", "report_head"),
         ("developer", "d-dev", "commit_map"),
@@ -220,7 +302,9 @@ def test_the_commits_of_the_worktree_carry_roles_files_and_the_head(tmp_path: Pa
         {"status": "D", "path": "gone.txt", "added": 0, "deleted": 1},
         {"status": "M", "path": "keep.txt", "added": 2, "deleted": 1},
     ]
-    assert commits[2]["files"] == [{"status": "A", "path": "new.py", "added": 2, "deleted": 0}]
+    assert commits[2]["files"] == [
+        {"status": "A", "path": "new.py", "added": 2, "deleted": 0}
+    ]
     assert isinstance(commits[0]["authored_at"], str)
     assert payload["commits_truncated"] is False
     assert payload["uncommitted"] == [
@@ -228,17 +312,44 @@ def test_the_commits_of_the_worktree_carry_roles_files_and_the_head(tmp_path: Pa
         {"status": "?", "path": "scratch.md", "added": None, "deleted": None},
     ]
     assert payload["publication"] == {
-        "state": "local", "dispatch_id": None, "published_sha": None, "remote_tip": None,
+        "state": "local",
+        "dispatch_id": None,
+        "published_sha": None,
+        "remote_tip": None,
     }
     assert payload["dispatches"] == [
-        {"dispatch_id": "d-arch", "role": "architect", "purpose": "work", "state": "reported",
-         "snapshot_commit": shas["base"], "commits": 0},
-        {"dispatch_id": "d-dev", "role": "developer", "purpose": "work", "state": "reported",
-         "snapshot_commit": shas["base"], "commits": 1},
-        {"dispatch_id": "d-dev2", "role": "developer", "purpose": "work", "state": "reported",
-         "snapshot_commit": shas["second"], "commits": 1},
-        {"dispatch_id": "d-review", "role": "code-review", "purpose": "work", "state": "working",
-         "snapshot_commit": shas["second"], "commits": 0},
+        {
+            "dispatch_id": "d-arch",
+            "role": "architect",
+            "purpose": "work",
+            "state": "reported",
+            "snapshot_commit": shas["base"],
+            "commits": 0,
+        },
+        {
+            "dispatch_id": "d-dev",
+            "role": "developer",
+            "purpose": "work",
+            "state": "reported",
+            "snapshot_commit": shas["base"],
+            "commits": 1,
+        },
+        {
+            "dispatch_id": "d-dev2",
+            "role": "developer",
+            "purpose": "work",
+            "state": "reported",
+            "snapshot_commit": shas["second"],
+            "commits": 1,
+        },
+        {
+            "dispatch_id": "d-review",
+            "role": "code-review",
+            "purpose": "work",
+            "state": "working",
+            "snapshot_commit": shas["second"],
+            "commits": 0,
+        },
     ]
 
 
@@ -269,20 +380,31 @@ def test_the_checks_of_a_commit_come_from_reports_qa_gate_passes_and_its_message
     _record(
         state,
         "reports/d-dev.json",
-        {"dispatch_id": "d-dev", "role": "developer", "outcome": "completed",
-         "commit_sha": shas["first"][:12],
-         "commit_map": [{"commit_sha": shas["first"], "plan_entry_id": "c1"}],
-         "checks_run": [{**check, "result": "pass"}]},
+        {
+            "dispatch_id": "d-dev",
+            "role": "developer",
+            "outcome": "completed",
+            "commit_sha": shas["first"][:12],
+            "commit_map": [{"commit_sha": shas["first"], "plan_entry_id": "c1"}],
+            "checks_run": [{**check, "result": "pass"}],
+        },
     )
     _record(
         state,
         "reports/d-dev2.json",
-        {"dispatch_id": "d-dev2", "role": "developer", "outcome": "completed",
-         "commit_sha": shas["second"], "checks_run": [{**check, "result": "fail"}]},
+        {
+            "dispatch_id": "d-dev2",
+            "role": "developer",
+            "outcome": "completed",
+            "commit_sha": shas["second"],
+            "checks_run": [{**check, "result": "fail"}],
+        },
     )
     # The tests pass on the uncommitted work, and the commit is made from exactly that work.
     _qa_gate_record(worktree, repo)
-    fourth = _commit(worktree, "feat: fourth\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+    fourth = _commit(
+        worktree, "feat: fourth\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
+    )
 
     payload = read_batch_commits(repo, BATCH)
 
@@ -292,15 +414,22 @@ def test_the_checks_of_a_commit_come_from_reports_qa_gate_passes_and_its_message
         for commit in cast(list[dict[str, list[dict[str, object]]]], payload["commits"])
     }
     assert list(commits) == [fourth, shas["third"], shas["second"], shas["first"]]
-    tests = {sha: (item["tests_before_commit"]["state"], item["tests_before_commit"]["evidence"])
-             for sha, item in commits.items()}
+    tests = {
+        sha: (
+            item["tests_before_commit"]["state"],
+            item["tests_before_commit"]["evidence"],
+        )
+        for sha, item in commits.items()
+    }
     assert tests[shas["first"]] == ("passed", "report d-dev")
     assert tests[shas["second"]] == ("failed", "report d-dev2")
     assert tests[shas["third"]] == ("unknown", None)
     assert tests[fourth][0] == "passed"
     assert str(tests[fourth][1]).startswith("qa-gate record ")
     assert {sha: item["no_attribution"]["state"] for sha, item in commits.items()} == {
-        fourth: "failed", shas["third"]: "passed", shas["second"]: "passed",
+        fourth: "failed",
+        shas["third"]: "passed",
+        shas["second"]: "passed",
         shas["first"]: "passed",
     }
     assert commits[fourth]["no_attribution"]["evidence"] == "Co-Authored-By: Claude"
@@ -322,14 +451,24 @@ def test_the_checks_add_no_git_call_per_commit(tmp_path: Path) -> None:
     # Without a project config or a recorded pass every check that needs one is unknown.
     first = cast(list[dict[str, list[dict[str, object]]]], payload["commits"])[0]
     assert [(item["id"], item["state"]) for item in first["checks"]] == [
-        ("tests_before_commit", "unknown"), ("no_attribution", "passed"),
+        ("tests_before_commit", "unknown"),
+        ("no_attribution", "passed"),
         ("branch_pattern", "unknown"),
     ]
-    assert sorted(calls) == ["diff", "log", "rev-parse", "rev-parse", "status", "worktree"]
+    assert sorted(calls) == [
+        "diff",
+        "log",
+        "rev-parse",
+        "rev-parse",
+        "status",
+        "worktree",
+    ]
 
 
 @pytest.mark.real_process
-def test_the_roster_count_of_a_dispatch_equals_its_batch_commits_row(tmp_path: Path) -> None:
+def test_the_roster_count_of_a_dispatch_equals_its_batch_commits_row(
+    tmp_path: Path,
+) -> None:
     repo, _, _ = _project(tmp_path)
     payload = read_batch_commits(repo, BATCH)
     assert payload is not None
@@ -363,11 +502,18 @@ def test_the_roster_count_lists_a_range_once_per_head_and_reads_no_files_or_remo
 
 
 @pytest.mark.real_process
-def test_the_feed_counts_the_commits_of_a_batch_off_the_event_loop(tmp_path: Path) -> None:
+def test_the_feed_counts_the_commits_of_a_batch_off_the_event_loop(
+    tmp_path: Path,
+) -> None:
     repo, _, _ = _project(tmp_path)
     count = composition.roster_commits(repo)
 
-    assert asyncio.run(count(BATCH)) == {"d-arch": 0, "d-dev": 1, "d-dev2": 1, "d-review": 0}
+    assert asyncio.run(count(BATCH)) == {
+        "d-arch": 0,
+        "d-dev": 1,
+        "d-dev2": 1,
+        "d-review": 0,
+    }
 
 
 def test_an_unanswered_store_read_is_an_unavailable_ledger_for_the_feed(
@@ -421,21 +567,34 @@ def test_a_publish_report_marks_the_branch_pushed(tmp_path: Path) -> None:
     state = repo / ".harness/orchestration/state"
     batch = json.loads((state / f"batches/{BATCH}.json").read_text())
     batch["dispatches"].append(
-        {"dispatch_id": "d-pub", "role": "developer", "state": "dispatched",
-         "report": "reports/d-pub.json"}
+        {
+            "dispatch_id": "d-pub",
+            "role": "developer",
+            "state": "dispatched",
+            "report": "reports/d-pub.json",
+        }
     )
     _record(state, f"batches/{BATCH}.json", batch)
     _record(
         state,
         "dispatches/d-pub.json",
-        {"dispatch_id": "d-pub", "role": "developer", "purpose": "publish",
-         "snapshot_commit": shas["third"], "state": "dispatched"},
+        {
+            "dispatch_id": "d-pub",
+            "role": "developer",
+            "purpose": "publish",
+            "snapshot_commit": shas["third"],
+            "state": "dispatched",
+        },
     )
     _record(
         state,
         "reports/d-pub.json",
-        {"dispatch_id": "d-pub", "role": "developer", "outcome": "completed",
-         "commit_sha": shas["third"]},
+        {
+            "dispatch_id": "d-pub",
+            "role": "developer",
+            "outcome": "completed",
+            "commit_sha": shas["third"],
+        },
     )
     _git(repo, "update-ref", "refs/remotes/origin/feature/issue-1-x", shas["third"])
 
@@ -454,7 +613,9 @@ def test_a_publish_report_marks_the_branch_pushed(tmp_path: Path) -> None:
 
 
 @pytest.mark.real_process
-def test_a_removed_worktree_falls_back_to_the_branch_then_the_reported_head(tmp_path: Path) -> None:
+def test_a_removed_worktree_falls_back_to_the_branch_then_the_reported_head(
+    tmp_path: Path,
+) -> None:
     repo, worktree, shas = _project(tmp_path)
     _git(repo, "worktree", "remove", "--force", str(worktree))
 
@@ -462,8 +623,12 @@ def test_a_removed_worktree_falls_back_to_the_branch_then_the_reported_head(tmp_
 
     assert payload is not None
     assert payload["source"] == "branch" and payload["uncommitted"] is None
-    assert [commit["sha"] for commit in cast(list[dict[str, object]], payload["commits"])] == [
-        shas["third"], shas["second"], shas["first"],
+    assert [
+        commit["sha"] for commit in cast(list[dict[str, object]], payload["commits"])
+    ] == [
+        shas["third"],
+        shas["second"],
+        shas["first"],
     ]
     # Once the branch is deleted too, the newest head a report recorded is read.
     _git(repo, "branch", "-D", "feature/issue-1-x")
@@ -472,13 +637,18 @@ def test_a_removed_worktree_falls_back_to_the_branch_then_the_reported_head(tmp_
 
     assert merged is not None
     assert (merged["source"], merged["head"]) == ("reported_head", shas["second"])
-    assert [commit["sha"] for commit in cast(list[dict[str, object]], merged["commits"])] == [
-        shas["second"], shas["first"],
+    assert [
+        commit["sha"] for commit in cast(list[dict[str, object]], merged["commits"])
+    ] == [
+        shas["second"],
+        shas["first"],
     ]
 
 
 @pytest.mark.real_process
-def test_the_reply_pages_the_commits_and_an_unknown_batch_is_not_found(tmp_path: Path) -> None:
+def test_the_reply_pages_the_commits_and_an_unknown_batch_is_not_found(
+    tmp_path: Path,
+) -> None:
     repo, _, _ = _project(tmp_path)
     service = composition.screen_service(repo)
 

@@ -136,7 +136,11 @@ def _batch_with_status(root: Path, status: str) -> Path:
     path = root / "batches/batch-0001.json"
     _write(
         path,
-        {"batch_id": "batch-0001", "state": "active", "dispatches": [{"dispatch_id": _LIVE}]},
+        {
+            "batch_id": "batch-0001",
+            "state": "active",
+            "dispatches": [{"dispatch_id": _LIVE}],
+        },
     )
     _write(root / "plans/batch-0001.json", {"batch_id": "batch-0001"})
     for directory in ("dispatches", "dispatch-status"):
@@ -173,7 +177,11 @@ def _closed_batch_with_status(root: Path, closed: str, status: str) -> Path:
 
 @pytest.mark.parametrize(
     ("closed", "live"),
-    [("completed", "approved"), ("abandoned", "working"), ("not-required", "dispatched")],
+    [
+        ("completed", "approved"),
+        ("abandoned", "working"),
+        ("not-required", "dispatched"),
+    ],
 )
 def test_a_dispatch_of_a_closed_batch_never_takes_a_live_status_again(
     tmp_path: Path, closed: str, live: str
@@ -208,11 +216,15 @@ def test_a_live_status_record_is_never_created_for_a_dispatch_of_a_closed_batch(
 
 
 @pytest.mark.parametrize("settled", ["failed", "blocked", "abandoned"])
-def test_a_dispatch_of_a_closed_batch_still_settles(tmp_path: Path, settled: str) -> None:
+def test_a_dispatch_of_a_closed_batch_still_settles(
+    tmp_path: Path, settled: str
+) -> None:
     ledger, root = _generation(tmp_path)
     path = _closed_batch_with_status(root, "abandoned", "blocked")
 
-    ledger.replace(path, {**json.loads(path.read_text(encoding="utf-8")), "state": settled})
+    ledger.replace(
+        path, {**json.loads(path.read_text(encoding="utf-8")), "state": settled}
+    )
 
     assert json.loads(path.read_text(encoding="utf-8"))["state"] == settled
 
@@ -224,11 +236,15 @@ class _RecordOps:
         self.root = root
 
     def _load_batch(self, _root: Path, batch_id: str) -> object:
-        return json.loads((self.root / f"batches/{batch_id}.json").read_text(encoding="utf-8"))
+        return json.loads(
+            (self.root / f"batches/{batch_id}.json").read_text(encoding="utf-8")
+        )
 
     def _load_dispatch_status(self, _root: Path, dispatch_id: str) -> object:
         return json.loads(
-            (self.root / f"dispatch-status/{dispatch_id}.json").read_text(encoding="utf-8")
+            (self.root / f"dispatch-status/{dispatch_id}.json").read_text(
+                encoding="utf-8"
+            )
         )
 
 

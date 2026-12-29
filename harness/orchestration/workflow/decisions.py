@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration import (
     extensions,
     mutation_phase,
@@ -60,6 +61,7 @@ from harness.orchestration.core.git_utils import (
     _candidate_commit,
     _changed_files_between,
     _fetch_ref_tip,
+    _git_is_ancestor,
     _remote_branch_tip,
 )
 from harness.orchestration.core.scope import effective_allowed_paths
@@ -140,6 +142,26 @@ def _blank_note(args: argparse.Namespace) -> bool:
     return not _non_empty(args.note) or args.note.strip().lower() == "none"
 
 
+def _autopilot_allows_triggers(config: JsonObject, triggers: list[object]) -> bool:
+    if not triggers:
+        return True
+    from harness.orchestration.workflow import auto_policy
+
+    ap = config.get("autopilot_policy")
+    policy = ap if isinstance(ap, dict) else {}
+    profile = str(policy.get("profile", "prod"))
+    rules = auto_policy.profile_rules(profile)
+    configured = set(policy.get("auto_accept_risk_triggers") or [])
+    for item in triggers:
+        if (
+            not isinstance(item, str)
+            or item not in configured
+            or item in rules.blocked_risk_triggers
+        ):
+            return False
+    return True
+
+
 def _auto_accept_policy(
     config: JsonObject, batch: JsonObject, dispatch: JsonObject, report: JsonObject
 ) -> str | None:
@@ -151,16 +173,22 @@ def _auto_accept_policy(
         "low_risk",
         "milestone",
         "auto",
+        approvals.AUTO_PILOT_POLICY,
     }:
         return None
     # A stop holds the batch until a human recovery hands it back with --resume-auto (ADR 0047).
-    if policy == "auto" and not approvals.auto_resumed(batch):
+    if policy in approvals.AUTO_POLICIES and not approvals.auto_resumed(batch):
         return None
+    report_triggers = report.get("risk_triggers") or []
+    if policy == approvals.AUTO_PILOT_POLICY:
+        triggers_ok = _autopilot_allows_triggers(config, list(report_triggers))
+    else:
+        triggers_ok = not report_triggers
     if (
         report.get("outcome") != "completed"
         or not evidence_is_none(report.get("blockers"))
         or not evidence_is_none(report.get("risks"))
-        or report.get("risk_triggers")
+        or not triggers_ok
         or dispatch.get("purpose") == "publish"
         # A conflict resolution changes code the target never reviewed: a human decides it.
         or dispatch.get("role") == resolver_state.RESOLVER_ROLE
@@ -180,18 +208,25 @@ def _auto_accept_policy(
         return None
     if policy == "low_risk" and not low_risk_eligible(config, batch):
         return None
-    if policy in {"milestone", "auto"}:
-        # `auto` also decides a clean QA report; both keep a risk milestone for a human.
+    if policy in {"milestone", *approvals.AUTO_POLICIES}:
+        # `auto` and `auto_pilot` also decide a clean QA report; milestone keeps it for a human.
         if (policy == "milestone" and dispatch.get("role") == "qa") or batch.get(
             "risk_reassessment_required"
         ):
             return None
         candidate = dispatch.get("candidate_commit")
-        if isinstance(candidate, str) and any(
-            item.get("candidate_commit") == candidate and item.get("matched_triggers")
-            for item in batch.get("risk_assessments", [])
-        ):
-            return None
+        if isinstance(candidate, str):
+            matched_triggers: list[object] = [
+                trigger
+                for item in batch.get("risk_assessments", [])
+                if item.get("candidate_commit") == candidate
+                for trigger in (item.get("matched_triggers") or [])
+            ]
+            if matched_triggers and (
+                policy != approvals.AUTO_PILOT_POLICY
+                or not _autopilot_allows_triggers(config, matched_triggers)
+            ):
+                return None
     for check in report.get("checks_run", []):
         result = check.get("result") if isinstance(check, dict) else None
         if not check_counts_as_success(result) and not mutation_phase.checks_are_settled(
@@ -262,6 +297,11 @@ def decision_packet(args: argparse.Namespace) -> JsonObject:
             ]
             entry = pending[0] if len(pending) == 1 else None
         if entry is None:
+            from harness.orchestration.workflow import flow_execution
+
+            flow_packet = flow_execution.gate_decision_packet(batch, root=root)
+            if flow_packet is not None:
+                return _hold_options(flow_packet, batch, held)
             next_packet: JsonObject = {
                 "batch_id": batch["batch_id"],
                 "ticket": batch["ticket"],
@@ -421,6 +461,7 @@ def decision_packet(args: argparse.Namespace) -> JsonObject:
             "rebase_check": rebase.rebase_check(repo, report, dispatch)
             if report
             else None,
+            "unenforced_restrictions": list(dispatch.get("unenforced_restrictions") or []),
             "report": str(_records_root(root) / entry["report"]) if report else None,
             "diff": f"git diff {rebase.batch_base(repo, batch)}..{candidate}"
             if candidate
@@ -728,7 +769,9 @@ def _retry_evidence(
         return (
             RetryReason.CODE,
             "the review confirms a carried item is still open",
-            failure_domains.structured(FailureDomain.CODE_TEST, "carried item still open"),
+            failure_domains.structured(
+                FailureDomain.CODE_TEST, "carried item still open"
+            ),
         )
     checks = report.get("checks_run")
     runtime_ended = _runtime_domain_commands(report)
@@ -751,7 +794,9 @@ def _retry_evidence(
         return (
             RetryReason.CODE,
             "the conflict resolver found a defect in the ticket's own change",
-            failure_domains.structured(FailureDomain.CODE_TEST, "resolver.cause=task-defect"),
+            failure_domains.structured(
+                FailureDomain.CODE_TEST, "resolver.cause=task-defect"
+            ),
         )
     preparation = _qa_preparation_failure(report)
     if preparation is not None and preparation.domain == FailureDomain.CODE_TEST:
@@ -936,13 +981,12 @@ def _retry_routing(
         and explicit_category is None
         and not bypass_named
         and outcome == "blocked"
-        and _qa_preparation_failure(report) is not None
+        and (unconfirmed := _qa_preparation_failure(report)) is not None
     ):
-        raise CoordinatorError(
+        raise UnprovenFailureError(
             "QA preparation failed with a cause the coordinator could not confirm, so the report needs triage before any retry",
-            remedy="inspect the report's qa_stages diagnostics, then retry with --reason-category "
-            f"{QA_INFRASTRUCTURE_CATEGORY} once the environment is confirmed ready, with a developer "
-            f"category ({', '.join(DEVELOPER_REASON_CATEGORIES)}) for a project defect, or block the batch",
+            fmea=FmeaId.QA_PREPARATION_UNCONFIRMED,
+            failure=unconfirmed,
         )
     elif bypass_named:
         category = BLOCK_BYPASS_REASON_CATEGORY
@@ -1588,10 +1632,15 @@ def _revalidate_pending(
     report: JsonObject,
 ) -> None:
     """Validate the pending report and its brief again, as every decision on them does."""
+    from harness.orchestration.workflow import flow_execution
+
     _validate_dispatch(repo, config, root, batch, dispatch)
-    _validate_report_in_batch(
-        repo, root, batch, dispatch, report, _role(repo, dispatch["role"])
-    )
+    role_manifest = (
+        flow_execution.pinned_role_manifest(batch, dispatch["role"])
+        if flow_execution.has_flow(batch)
+        else None
+    ) or _role(repo, dispatch["role"])
+    _validate_report_in_batch(repo, root, batch, dispatch, report, role_manifest)
 
 
 def decide_batch(args: argparse.Namespace) -> JsonObject:
@@ -1647,6 +1696,17 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             if item.get("state") == "reported" and "decision" not in item
         ]
         if len(pending) != 1:
+            if (
+                auto_inputs is not None
+                and len(pending) == 0
+                and approvals.auto_active(core_config._config(repo), batch)
+            ):
+                gate_result = auto_policy.run_review_gate_if_ready(
+                    repo, root, core_config._config(repo), batch
+                )
+                if gate_result is not None:
+                    _replace_record(ledger, BatchRecord.from_dict(batch))
+                    return batch
             raise CoordinatorError(
                 "batch has no single completion report awaiting a coordinator decision",
                 remedy="wait for exactly one completion report to be awaiting a coordinator decision on this batch",
@@ -1671,7 +1731,9 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         # A report that names a scope extension (issue #1330): the approval policy appends it
         # inside the writer's ceiling; a manual accept waits for 'batch extend-scope'.
         requested = scope_extension.requested_paths(batch, report)
-        by_policy = auto_inputs is not None or getattr(args, "_policy_auto_accept", False)
+        by_policy = auto_inputs is not None or getattr(
+            args, "_policy_auto_accept", False
+        )
         if requested and by_policy and approvals.auto_active(config, batch):
             try:
                 scope_extension.check_ceiling(repo, config, batch, requested)
@@ -1814,7 +1876,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         remedy="pass --note (other than 'none') explaining why the carried items "
                         "the review did not close may be accepted",
                     )
-                if args.decision == "override-warning" and deferred_env and (_blank_note(args)):
+                if (
+                    args.decision == "override-warning"
+                    and deferred_env
+                    and (_blank_note(args))
+                ):
                     raise CoordinatorError(
                         "overriding deferred environment criteria requires a recorded note",
                         remedy="pass --note (other than 'none') naming the deferred environment evidence",
@@ -1861,8 +1927,27 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 "only a recorded review warning, a not-covered definition-of-done item, a carried item that is not closed or a change outside the approved scope can be overridden",
                 remedy="only override a recorded review warning, a not-covered definition-of-done item, a carried item that is not closed or a change outside the approved scope",
             )
+        from harness.orchestration.workflow import flow_execution, three_axis_review
+
+        is_flow = flow_execution.has_flow(batch)
+        if (
+            report.get("role") in three_axis_review.REVIEW_AXIS_ROLES
+            and isinstance(report.get("review_axis"), dict)
+            and not (is_flow and three_axis_review.axis_advances_to_review_chain(batch))
+        ):
+            axis_sev = report["review_axis"].get("severity")
+            if axis_sev == "blocker" and args.decision in {"accept", "override-warning"}:
+                raise CoordinatorError(
+                    "a review axis blocker cannot be accepted outside a sequential review-gate chain",
+                    remedy="route this axis report through a review-gate stage or retry the writer",
+                )
+            if axis_sev == "warning" and args.decision == "accept":
+                raise CoordinatorError(
+                    "a review axis warning requires override-warning or retry outside a review-gate chain",
+                    remedy="pass --decision override-warning (with --note) or retry for a review warning",
+                )
         routing: JsonObject | None = None
-        if args.decision == "retry":
+        if args.decision == "retry" and not is_flow:
             routing = getattr(args, "_auto_routing", None) or _decide_retry_route(
                 repo, root, batch, dispatch, report, args
             )
@@ -1897,7 +1982,8 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     remedy="block, fail, or abandon (with --reason) this batch, then split or re-plan the work",
                 )
         if (
-            routing is None
+            not is_flow
+            and routing is None
             and args.decision in {"accept", "override-warning"}
             and not conditional
             and not findings
@@ -1925,6 +2011,41 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             )
         policy_auto_accept = getattr(args, "_policy_auto_accept", False)
         policy_retry = getattr(args, "_policy_infrastructure_retry", False)
+        if is_flow and args.decision == "retry" and (auto_inputs is not None or policy_retry):
+            verdict = flow_execution.assess_retry_safety(
+                repo,
+                root,
+                batch,
+                dispatch,
+                status=_load_dispatch_status(root, dispatch["dispatch_id"]),
+                report=report,
+                config=config,
+            )
+            if not verdict.safe:
+                if auto_inputs is not None:
+                    return auto_policy.persist_stop(
+                        ledger,
+                        repo,
+                        root,
+                        config,
+                        batch,
+                        auto_policy.Stop(
+                            "no-automatic-route",
+                            "flow.retry-unsafe"
+                            if verdict.ambiguous_external_action
+                            or report.get("outcome") != "blocked"
+                            else "flow.blocked",
+                            {
+                                "dispatch_id": dispatch["dispatch_id"],
+                                "verdict": verdict.to_dict(),
+                            },
+                        ),
+                        detected_by="batch auto-decide",
+                    )
+                raise CoordinatorError(
+                    f"policy retry refused for flow stage ({verdict.reason}): {verdict.details}",
+                    remedy="resolve the blocker or ambiguous external outcome manually before retrying",
+                )
         # Set only by the policy auto-accept branch below, which names the accepting policy.
         accepted_policy: str | None = None
         if auto_inputs is not None:
@@ -1942,13 +2063,14 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     remedy="use an explicit coordinator decision",
                 )
             readiness = authorize(repo, root, batch, dispatch, report)
-            if routing is None:
+            if routing is None and not is_flow:
                 raise CoordinatorError(
                     "a policy infrastructure retry has no retry routing record",
                     remedy=INTERNAL_INVARIANT_REMEDY,
                 )
-            routing["infrastructure_readiness"] = readiness
-            routing["source_report_sha256"] = pending[0]["report_sha256"]
+            if routing is not None:
+                routing["infrastructure_readiness"] = readiness
+                routing["source_report_sha256"] = pending[0]["report_sha256"]
             approval = {
                 "approved_by": "policy:infrastructure-retry",
                 "approved_at": utils._now(),
@@ -1961,11 +2083,16 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     "policy auto-accept requires a clean non-milestone completed report",
                     remedy="leave this report for an explicit coordinator decision",
                 )
+            policy_name = (
+                approvals.AUTO_POLICY
+                if accepted_policy in approvals.AUTO_POLICIES
+                else accepted_policy
+            )
             approval = {
-                "approved_by": f"policy:{accepted_policy}",
+                "approved_by": f"policy:{policy_name}",
                 "approved_at": utils._now(),
             }
-            approver = {"kind": "policy", "name": accepted_policy}
+            approver = {"kind": "policy", "name": policy_name}
         else:
             approval = _approval(args)
             approver = {"kind": "human", "name": approval["approved_by"]}
@@ -1977,7 +2104,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 AUTO_ACCEPT_RATIONALE
                 if accepted_policy == "low_risk"
                 else AUTO_POLICY_ACCEPT_RATIONALE
-                if accepted_policy == "auto"
+                if accepted_policy in approvals.AUTO_POLICIES
                 else MILESTONE_AUTO_ACCEPT_RATIONALE
             )
             if accepted_policy is not None
@@ -2071,7 +2198,211 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         if routing is not None:
             decision_entry["next_role"] = routing["next_role"]
         batch.setdefault("coordinator_decisions", []).append(decision_entry)
-        if routing is not None:
+        flow_decision: JsonObject | None = None
+        if is_flow:
+            if args.decision == "abandon":
+                batch.pop("next_action", None)
+                batch.pop("required_next_role", None)
+                batch["state"] = "abandoned"
+            else:
+                effective_decision = "accept-conditional" if conditional else args.decision
+                outcome = flow_execution.resolve_role_report_outcome(
+                    batch, dispatch, report, effective_decision
+                )
+                blocker_reason = (
+                    flow_execution.extract_blocker_reason(report, note=decision["note"])
+                    if outcome in {"blocked", "stage_retry"}
+                    else None
+                )
+                gate_meta: JsonObject = {
+                    "kind": "role-report",
+                    "name": str(report.get("role") or dispatch.get("role") or stage),
+                }
+                if outcome == "stage_retry":
+                    adv = flow_execution.prepare_stage_retry(
+                        batch,
+                        moment=decision["approved_at"],
+                        approver=decision["approved_by"],
+                        note=decision["note"],
+                        reason=blocker_reason,
+                        dispatch_id=pending[0]["dispatch_id"],
+                        gate_kind=str(gate_meta["kind"]),
+                        gate_name=str(gate_meta["name"]),
+                        decision=decision["decision"],
+                        candidate_commit=cast(str | None, dispatch.get("candidate_commit")),
+                        identity_kind=approver["kind"],
+                    )
+                    flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
+                elif outcome is not None:
+                    bound_candidate = cast(str | None, dispatch.get("candidate_commit"))
+                    if outcome == "completed" and isinstance(batch.get("worktree"), str):
+                        role_name = str(report.get("role") or dispatch.get("role") or stage)
+                        if flow_execution._role_mode(batch, role_name) == "write" and isinstance(
+                            report.get("commit_sha"), str
+                        ):
+                            commit_sha = _candidate_commit(repo, report["commit_sha"])
+                            flow_execution.verify_clean_worktree(
+                                repo, batch["worktree"], expected_commit=commit_sha
+                            )
+                            flow_state_now = cast(JsonObject, batch["flow_state"])
+                            prev_candidate = flow_state_now.get("candidate_commit")
+                            if (
+                                flow_state_now.get("review_gate_findings")
+                                and isinstance(prev_candidate, str)
+                                and (
+                                    commit_sha == prev_candidate
+                                    or not _git_is_ancestor(repo, prev_candidate, commit_sha)
+                                )
+                            ):
+                                raise CoordinatorError(
+                                    f"fix stage after review-gate must produce a new commit on top of "
+                                    f"rejected candidate {prev_candidate} (got {commit_sha})",
+                                    remedy="create a new fix-forward commit addressing review_gate_findings "
+                                    "and re-submit the report",
+                                )
+                            flow_execution.bind_candidate(
+                                batch,
+                                commit_sha,
+                                superseded_at=decision["approved_at"],
+                                reason="write-candidate-updated",
+                            )
+                            bound_candidate = commit_sha
+                        elif role_name == "pr-preparation":
+                            from harness.orchestration.workflow import pr_preparation
+
+                            head = flow_execution.require_clean_delivery_state(repo, batch)
+                            if isinstance(bound_candidate, str) and bound_candidate != head:
+                                raise CoordinatorError(
+                                    f"dispatch candidate_commit {bound_candidate} does not match "
+                                    f"clean worktree HEAD {head}",
+                                    remedy="re-run pr-preparation on the current candidate commit",
+                                )
+                            pr_payload = pr_preparation.validate_report(
+                                report, dispatch, batch=batch, repo=repo
+                            )
+                            if pr_payload is None:
+                                raise CoordinatorError(
+                                    "completed pr-preparation report is missing pr_preparation payload",
+                                    remedy="re-run pr-preparation and include report.pr_preparation",
+                                )
+                            flow_state = cast(JsonObject, batch["flow_state"])
+                            cur_stage = str(flow_state.get("current_stage") or stage)
+                            ev_record = flow_execution.record_delivery_evidence(
+                                batch,
+                                stage_id=cur_stage,
+                                visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                kind="pr-preparation",
+                                role_or_gate="pr-preparation",
+                                candidate_commit=head,
+                                dispatch_id=pending[0]["dispatch_id"],
+                                report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                outcome="accepted",
+                                approved_by=decision["approved_by"],
+                                approved_at=decision["approved_at"],
+                            )
+                            ev_record["pr_payload_sha256"] = pr_preparation.pr_payload_sha256(
+                                pr_payload
+                            )
+                            ev_record["branch"] = pr_payload["branch"]
+                            ev_record["target_branch"] = pr_payload["target_branch"]
+                            ev_record["title"] = pr_payload["title"]
+                            ev_record["ticket"] = pr_payload["ticket"]
+                            bound_candidate = head
+                        elif role_name in {
+                            "code-review",
+                            *RUNNER_OWNED_ROLES,
+                            "verification",
+                            *three_axis_review.REVIEW_AXIS_ROLES,
+                        }:
+                            head = flow_execution.require_clean_delivery_state(repo, batch)
+                            if isinstance(bound_candidate, str) and bound_candidate != head:
+                                raise CoordinatorError(
+                                    f"dispatch candidate_commit {bound_candidate} does not match "
+                                    f"clean worktree HEAD {head}",
+                                    remedy="re-run the delivery gate on the current candidate commit",
+                                )
+                            flow_state = cast(JsonObject, batch["flow_state"])
+                            cur_stage = str(flow_state.get("current_stage") or stage)
+                            if role_name in three_axis_review.REVIEW_AXIS_ROLES:
+                                raw_axis = report.get("review_axis")
+                                axis_payload = raw_axis if isinstance(raw_axis, dict) else {}
+                                ev_record = flow_execution.record_delivery_evidence(
+                                    batch,
+                                    stage_id=cur_stage,
+                                    visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                    kind="review-axis",
+                                    role_or_gate=role_name,
+                                    candidate_commit=head,
+                                    dispatch_id=pending[0]["dispatch_id"],
+                                    report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                    outcome="accepted",
+                                    approved_by=decision["approved_by"],
+                                    approved_at=decision["approved_at"],
+                                )
+                                ev_record["axis"] = axis_payload.get("axis")
+                                ev_record["severity"] = axis_payload.get("severity")
+                            else:
+                                flow_execution.record_delivery_evidence(
+                                    batch,
+                                    stage_id=cur_stage,
+                                    visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                    kind="role",
+                                    role_or_gate=role_name,
+                                    candidate_commit=head,
+                                    dispatch_id=pending[0]["dispatch_id"],
+                                    report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                    outcome="accepted",
+                                    approved_by=decision["approved_by"],
+                                    approved_at=decision["approved_at"],
+                                )
+                            bound_candidate = head
+                    failure_info = report.get("failure")
+                    failure_domain = (
+                        failure_info.get("domain")
+                        if isinstance(failure_info, dict)
+                        and isinstance(failure_info.get("domain"), str)
+                        else None
+                    )
+                    adv = flow_execution.advance(
+                        batch,
+                        outcome=outcome,
+                        dispatch_id=pending[0]["dispatch_id"],
+                        moment=decision["approved_at"],
+                        approver=decision["approved_by"],
+                        reason=blocker_reason,
+                        note=decision["note"],
+                        gate=gate_meta,
+                        decision=decision["decision"],
+                        candidate_commit=bound_candidate,
+                        identity_kind=approver["kind"],
+                        report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                        failure_domain=failure_domain,
+                        repo=repo,
+                        unenforced_restrictions=cast(
+                            list[JsonObject] | None,
+                            dispatch.get("unenforced_restrictions"),
+                        ),
+                    )
+                    flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
+                if flow_decision is not None:
+                    decision_entry["gate"] = flow_decision["gate"]
+                    decision_entry["timestamp"] = flow_decision["timestamp"]
+                    decision_entry["identity"] = flow_decision["identity"]
+                    decision_entry["run_context"] = flow_decision["run_context"]
+                    decision_entry["reason"] = flow_decision["reason"]
+                if auto_inputs is not None:
+                    flow_stop = flow_execution.auto_stop_for_flow(batch)
+                    if flow_stop is not None:
+                        auto_policy.record_stop(
+                            repo,
+                            root,
+                            config,
+                            batch,
+                            auto_policy.Stop(*flow_stop),
+                            detected_by="batch auto-decide",
+                            moment=utils._now(),
+                        )
+        elif routing is not None:
             next_action = routing["next_action"]
             batch["required_next_role"] = dispatch_role_for_action(batch, next_action)
             batch["retry_candidate_required"] = (
@@ -2162,17 +2493,18 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         moment=utils._now(),
                     )
         abandoned: list[str] = []
-        if args.decision in {"block", "fail", "abandon"}:
-            # A terminal decision starts nothing: no next action is left behind to be picked up.
-            batch.pop("next_action", None)
-            batch.pop("required_next_role", None)
-            batch["state"] = {
-                "block": "blocked",
-                "fail": "failed",
-                "abandon": "abandoned",
-            }[args.decision]
-        elif batch.get("state") not in {"completed", "paused"}:
-            batch["state"] = "awaiting-approval"
+        if not is_flow:
+            if args.decision in {"block", "fail", "abandon"}:
+                # A terminal decision starts nothing: no next action is left behind to be picked up.
+                batch.pop("next_action", None)
+                batch.pop("required_next_role", None)
+                batch["state"] = {
+                    "block": "blocked",
+                    "fail": "failed",
+                    "abandon": "abandoned",
+                }[args.decision]
+            elif batch.get("state") not in {"completed", "paused"}:
+                batch["state"] = "awaiting-approval"
         if args.decision == "abandon":
             moment = utils._now()
             abandoned = _abandon_open_dispatches(ledger, root, batch, moment)
@@ -2192,11 +2524,13 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             BatchRecord.from_dict(batch),
             decision=event_audit(batch["recovery_events"][-1])
             if batch.get("state") == "paused"
-            else _decision_audit(pending[0], decision, approver),
+            else _decision_audit(pending[0], decision, approver, flow_decision=flow_decision),
         )
         _move_bugfix_stage_after(ledger, batch, dispatch, report, decision, routing)
         if args.decision == "abandon":
             _discard_batch_leftovers(repo, ledger, batch, abandoned)
+        if is_flow and batch.get("state") in {"completed", "abandoned"}:
+            flow_execution.release_flow_pins(repo, batch)
     return batch
 
 
@@ -2216,13 +2550,19 @@ def cause_confirmation(red_record: JsonObject, auto: JsonObject | None) -> JsonO
 
 
 def _later_bugfix_stage(
-    batch: JsonObject, dispatch: JsonObject, report: JsonObject, decision: JsonObject
+    batch: JsonObject,
+    dispatch: JsonObject,
+    report: JsonObject,
+    decision: JsonObject,
+    routing: JsonObject | None = None,
 ) -> str | None:
     """The stage an accept moves a bugfix batch to after ``developer`` (#1542), or ``None``.
 
     Each move needs the stage it leaves: an accepted writer work report leaves ``developer``, an
-    accepted code review ``code-review`` and an accepted QA ``qa``. ``changelog`` moves only
-    through ``batch changelog``; the accepted publish completes the batch and moves nothing.
+    accepted code review ``code-review`` and an accepted QA ``qa`` — unless the QA accept routes
+    the batch to ``rebase`` (#1661), where the batch stays at ``qa`` until QA runs on the rebased
+    candidate. ``changelog`` moves only through ``batch changelog``; the accepted publish completes
+    the batch and moves nothing.
 
     An accepted ``verification`` report also leaves ``developer`` (#1603): it accepts the writer
     candidate an infrastructure retry registered, unchanged, so the review of that candidate
@@ -2239,6 +2579,11 @@ def _later_bugfix_stage(
     if role == "code-review" and stage == "code-review":
         return "changelog"
     if role == "qa" and stage == "qa":
+        if (
+            isinstance(routing, dict)
+            and routing.get("next_action") == rebaser.REBASE_NEXT_ACTION
+        ):
+            return None
         return "publish"
     return None
 
@@ -2261,7 +2606,7 @@ def _move_bugfix_stage_after(
         return
     from harness.orchestration.workflow.bugfix import move_stage_locked
 
-    later = _later_bugfix_stage(batch, dispatch, report, decision)
+    later = _later_bugfix_stage(batch, dispatch, report, decision, routing)
     if later is not None:
         move_stage_locked(ledger, batch, later, approver=None, reason=None)
         return
@@ -2286,7 +2631,10 @@ def _move_bugfix_stage_after(
             ),
         )
         return
-    if report.get("role") != red_test.ROLE or batch.get("bugfix_stage") != "confirm-cause":
+    if (
+        report.get("role") != red_test.ROLE
+        or batch.get("bugfix_stage") != "confirm-cause"
+    ):
         return
     if "cause_confirmation" in decision:
         move_stage_locked(ledger, batch, "developer", approver=None, reason=None)
@@ -2308,7 +2656,11 @@ def _move_bugfix_stage_after(
 
 
 def _decision_audit(
-    entry: JsonObject, decision: JsonObject, approver: JsonObject
+    entry: JsonObject,
+    decision: JsonObject,
+    approver: JsonObject,
+    *,
+    flow_decision: JsonObject | None = None,
 ) -> JsonObject:
     """The ``decision`` detail stored on the batch transition audit record (no I/O).
 
@@ -2317,7 +2669,7 @@ def _decision_audit(
     is ``{"kind": "policy" | "human", "name": ...}``, set by the path that approved the decision.
     """
     routing = decision.get("routing")
-    return {
+    audit: JsonObject = {
         "dispatch_id": entry["dispatch_id"],
         "decision": decision["decision"],
         "route": _require_route(routing["route"])
@@ -2331,6 +2683,14 @@ def _decision_audit(
         "approver": approver,
         "approved_at": decision["approved_at"],
     }
+    if flow_decision is not None:
+        audit["gate"] = flow_decision["gate"]
+        audit["timestamp"] = flow_decision["timestamp"]
+        audit["identity"] = flow_decision["identity"]
+        audit["run_context"] = flow_decision["run_context"]
+        audit["reason"] = flow_decision["reason"]
+        audit["note"] = flow_decision["note"]
+    return audit
 
 
 def _approver_source(approved_by: object) -> str:

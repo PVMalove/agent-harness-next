@@ -33,7 +33,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_qa_run_works_with_the_runtime_the_autostart_hook_started(tmp_path: Path) -> None:
+def test_qa_run_works_with_the_runtime_the_autostart_hook_started(
+    tmp_path: Path,
+) -> None:
     started: list[HookStartedRuntime] = []
 
     def hook_runtime(repo: Path, environ: dict[str, str]) -> RuntimeHandle:

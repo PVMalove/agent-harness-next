@@ -66,7 +66,15 @@ class ResolverFixture(unittest.TestCase):
         (self.worktree / CONFLICT_FILE).write_text(content, encoding="utf-8")
         _git(self.worktree, "add", "-A")
         continued = subprocess.run(
-            ["git", "-C", str(self.worktree), "-c", "core.editor=true", "rebase", "--continue"],
+            [
+                "git",
+                "-C",
+                str(self.worktree),
+                "-c",
+                "core.editor=true",
+                "rebase",
+                "--continue",
+            ],
             capture_output=True,
             text=True,
             encoding="utf-8",

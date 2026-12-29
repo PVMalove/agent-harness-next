@@ -135,7 +135,12 @@ def change_status(
         return refused(None, "not_found")
     except TrackerUnavailable as failure:
         return Outcome(
-            ticket, None, to, "write_error", "tracker_unavailable", message=failure.message
+            ticket,
+            None,
+            to,
+            "write_error",
+            "tracker_unavailable",
+            message=failure.message,
         )
     found = _find(board, ticket)
     if found is None:
@@ -153,7 +158,9 @@ def change_status(
     unknown = [str(item["id"]) for item in blockers if item["state"] == "unknown"]
     if source == "backlog" and to == "ready" and not open_refs:
         # The board could not tell these states; read each once, and fail closed on silence.
-        unknown = [ref for ref in unknown if writer.blocker_closed(repo, ref) is not True]
+        unknown = [
+            ref for ref in unknown if writer.blocker_closed(repo, ref) is not True
+        ]
     if not complete:
         # The list stopped at a cap: a blocker past it is unseen, so it counts as open.
         unknown.append(UNSEEN_BLOCKERS)
@@ -171,7 +178,12 @@ def change_status(
         writer.write(repo, found, remove, add)
     except Exception as exc:  # noqa: BLE001 - every write failure is reported, never raised
         return Outcome(
-            ticket, source, to, "write_error", "write_failed", message=str(exc) or type(exc).__name__
+            ticket,
+            source,
+            to,
+            "write_error",
+            "write_failed",
+            message=str(exc) or type(exc).__name__,
         )
     changed = f"{', '.join(remove) or '-'} -> {add}"
     return Outcome(ticket, source, to, "changed", message=changed)

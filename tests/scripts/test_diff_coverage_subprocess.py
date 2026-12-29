@@ -31,8 +31,7 @@ def test_pytest_coverage_records_python_cli_subprocess(tmp_path: Path) -> None:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("COVERAGE_", "COV_CORE_"))
-        and key != "PYTEST_ADDOPTS"
+        if not key.startswith(("COVERAGE_", "COV_CORE_")) and key != "PYTEST_ADDOPTS"
     }
     env["COVERAGE_FILE"] = str(tmp_path / ".coverage")
     result = subprocess.run(
@@ -61,8 +60,6 @@ def test_pytest_coverage_records_python_cli_subprocess(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(report_path.read_text(encoding="utf-8"))
     measured = next(
-        data
-        for path, data in report["files"].items()
-        if Path(path).name == "worker.py"
+        data for path, data in report["files"].items() if Path(path).name == "worker.py"
     )
     assert 1 in measured["executed_lines"], measured

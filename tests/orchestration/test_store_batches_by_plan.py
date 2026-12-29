@@ -26,12 +26,17 @@ class _Store:
     def __init__(self) -> None:
         self.records: dict[str, JsonObject] = {}
         for batch_id in BATCH_IDS:
-            self.records[f"batches/{batch_id}.json"] = {"batch_id": batch_id, "state": "completed"}
+            self.records[f"batches/{batch_id}.json"] = {
+                "batch_id": batch_id,
+                "state": "completed",
+            }
             self.records[f"plans/{batch_id}.json"] = {"batch_id": batch_id}
         self.records["dispatch-status/dispatch-1.json"] = {"dispatch_id": "dispatch-1"}
         self.calls: list[tuple[list[str], list[str]]] = []
 
-    def read(self, collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+    def read(
+        self, collections: Sequence[str], paths: Sequence[str]
+    ) -> Mapping[str, object]:
         self.calls.append((list(collections), list(paths)))
         if "batches" in collections:
             raise state_view.AnswerTooLarge("the answer would not fit one frame")
@@ -49,7 +54,15 @@ class _Store:
         filter_: state_view.Filter | None = None,
     ) -> tuple[dict[str, JsonObject], int | None, dict[str, int]]:
         found = self.read(collections, paths)
-        return {path: dict(record) for path, record in found.items() if isinstance(record, dict)}, 1, {}
+        return (
+            {
+                path: dict(record)
+                for path, record in found.items()
+                if isinstance(record, dict)
+            },
+            1,
+            {},
+        )
 
 
 def test_every_batch_is_read_by_path_through_its_plan() -> None:
@@ -63,7 +76,10 @@ def test_every_batch_is_read_by_path_through_its_plan() -> None:
     assert "dispatch-status/dispatch-1.json" in records
     assert not any(path.startswith("plans/") for path in records)
     assert store.calls[0] == (["dispatch-status", "plans"], [])
-    assert max(len(paths) for _collections, paths in store.calls) == state_view.BATCH_PATH_CHUNK
+    assert (
+        max(len(paths) for _collections, paths in store.calls)
+        == state_view.BATCH_PATH_CHUNK
+    )
 
 
 def test_the_plans_stay_in_the_answer_when_the_reader_asks_for_them() -> None:
@@ -72,7 +88,9 @@ def test_the_plans_stay_in_the_answer_when_the_reader_asks_for_them() -> None:
     records = state_view.read_with_batches(store.read, ["plans"])
 
     assert store.calls[0] == (["plans"], [])
-    assert len([path for path in records if path.startswith("plans/")]) == len(BATCH_IDS)
+    assert len([path for path in records if path.startswith("plans/")]) == len(
+        BATCH_IDS
+    )
 
 
 def test_the_view_lists_the_batches_through_their_plans_when_the_collection_is_too_large(
@@ -88,7 +106,10 @@ def test_the_view_lists_the_batches_through_their_plans_when_the_collection_is_t
         "batch_id": BATCH_IDS[0],
         "state": "completed",
     }
-    assert max(len(paths) for _collections, paths in store.calls) == state_view.BATCH_PATH_CHUNK
+    assert (
+        max(len(paths) for _collections, paths in store.calls)
+        == state_view.BATCH_PATH_CHUNK
+    )
 
 
 @pytest.mark.parametrize("name", ["dispatches", "reports"])
@@ -96,7 +117,9 @@ def test_another_collection_too_large_for_one_frame_stays_an_error(
     tmp_path: Path, name: str
 ) -> None:
     class Refusing(_Store):
-        def read(self, collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+        def read(
+            self, collections: Sequence[str], paths: Sequence[str]
+        ) -> Mapping[str, object]:
             if name in collections:
                 raise state_view.AnswerTooLarge("the answer would not fit one frame")
             return super().read(collections, paths)

@@ -18,8 +18,12 @@ from tests.core.test_gate_runner import _committed_repo
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="a privileged process is not denied by file permissions",
 )
-@pytest.mark.skipif(os.name == "nt", reason="Windows does not deny writes by POSIX mode bits")
-def test_qa_environment_refusal_recovers_after_write_access_returns(tmp_path: Path) -> None:
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows does not deny writes by POSIX mode bits"
+)
+def test_qa_environment_refusal_recovers_after_write_access_returns(
+    tmp_path: Path,
+) -> None:
     repo, head = _committed_repo(tmp_path)
     storage = repo / ".harness"
     storage.mkdir()

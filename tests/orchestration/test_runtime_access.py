@@ -864,7 +864,9 @@ def test_a_cache_without_a_variable_keeps_the_historical_item_and_digest(
     assert plan["filesystem"] == [
         {"resource": "cache", "access": "write", "path": str(cache.resolve())}
     ]
-    assert all(set(item) == {"resource", "path", "access"} for item in plan["requirements"])
+    assert all(
+        set(item) == {"resource", "path", "access"} for item in plan["requirements"]
+    )
     assert (
         plan["plan_digest"]
         == hashlib.sha256(

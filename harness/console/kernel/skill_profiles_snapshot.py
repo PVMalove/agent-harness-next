@@ -34,14 +34,19 @@ def orchestration_installed(repo: Path) -> bool:
     except HarnessError:
         return False
     capabilities = lock.get("capabilities")
-    return isinstance(capabilities, list) and BACKEND_ORCHESTRATION_CAPABILITY in capabilities
+    return (
+        isinstance(capabilities, list)
+        and BACKEND_ORCHESTRATION_CAPABILITY in capabilities
+    )
 
 
 def _name(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _assignments(document: JsonObject | None, roles: list[str]) -> list[dict[str, object]]:
+def _assignments(
+    document: JsonObject | None, roles: list[str]
+) -> list[dict[str, object]]:
     """The profile each scope names and the one it starts with: a role without its own profile
     inherits `worker.default` (`skill_profiles.profile_for_role`)."""
     data = document or {}
@@ -51,8 +56,18 @@ def _assignments(document: JsonObject | None, roles: list[str]) -> list[dict[str
     by_role = own_roles if isinstance(own_roles, dict) else {}
     interactive, default = _name(data.get("interactive")), _name(section.get("default"))
     rows: list[dict[str, object]] = [
-        {"scope": "interactive", "role": None, "profile": interactive, "effective": interactive},
-        {"scope": "worker.default", "role": None, "profile": default, "effective": default},
+        {
+            "scope": "interactive",
+            "role": None,
+            "profile": interactive,
+            "effective": interactive,
+        },
+        {
+            "scope": "worker.default",
+            "role": None,
+            "profile": default,
+            "effective": default,
+        },
     ]
     for role in roles:
         own = _name(by_role.get(role))
@@ -67,17 +82,29 @@ def _assignments(document: JsonObject | None, roles: list[str]) -> list[dict[str
     return rows
 
 
-def _lock(repo: Path, config_exists: bool, resolution: skill_profiles.Resolution | None) -> dict[str, object]:
+def _lock(
+    repo: Path, config_exists: bool, resolution: skill_profiles.Resolution | None
+) -> dict[str, object]:
     exists = (repo / skill_profiles.LOCK_REL).is_file()
-    facts: dict[str, object] = {"path": skill_profiles.LOCK_REL.as_posix(), "exists": exists}
+    facts: dict[str, object] = {
+        "path": skill_profiles.LOCK_REL.as_posix(),
+        "exists": exists,
+    }
     if resolution is not None and resolution.errors:
         return {**facts, "state": "unchecked", "drift": [], "drift_count": 0}
-    drifted = skill_profiles.drift(repo, resolution.resolved if resolution is not None else None)
+    drifted = skill_profiles.drift(
+        repo, resolution.resolved if resolution is not None else None
+    )
     if not config_exists:
         state = "leftover" if drifted else "absent"
     else:
         state = "stale" if drifted else "synced"
-    return {**facts, "state": state, "drift": drifted[:DRIFT_LIMIT], "drift_count": len(drifted)}
+    return {
+        **facts,
+        "state": state,
+        "drift": drifted[:DRIFT_LIMIT],
+        "drift_count": len(drifted),
+    }
 
 
 def _context(measured: JsonObject) -> tuple[dict[str, object], dict[str, JsonObject]]:
@@ -90,7 +117,9 @@ def _context(measured: JsonObject) -> tuple[dict[str, object], dict[str, JsonObj
         by_kind: dict[str, int] = {}
         for source in cell["sources"]:
             by_kind[source["kind"]] = by_kind.get(source["kind"], 0) + source["tokens"]
-        skill_sources = [source for source in cell["sources"] if source["kind"] == "skill"]
+        skill_sources = [
+            source for source in cell["sources"] if source["kind"] == "skill"
+        ]
         cells.append(
             {
                 **{key: value for key, value in cell.items() if key != "sources"},
@@ -101,7 +130,9 @@ def _context(measured: JsonObject) -> tuple[dict[str, object], dict[str, JsonObj
         if cell["scope"] != context_budget.FULL:
             continue
         runtime = cell["runtime"]
-        base[runtime] = {kind: tokens for kind, tokens in by_kind.items() if kind != "skill"}
+        base[runtime] = {
+            kind: tokens for kind, tokens in by_kind.items() if kind != "skill"
+        }
         for source in skill_sources:
             entry = skills.setdefault(
                 PurePosixPath(source["path"]).parent.name, {"tokens": {}, "hidden": {}}
@@ -110,7 +141,11 @@ def _context(measured: JsonObject) -> tuple[dict[str, object], dict[str, JsonObj
             entry["hidden"][runtime] = source["hidden"]
     context = {
         key: measured[key]
-        for key in ("token_estimator_version", "context_window_tokens", "config_problems")
+        for key in (
+            "token_estimator_version",
+            "context_window_tokens",
+            "config_problems",
+        )
     }
     return {**context, "cells": cells, "base": base}, skills
 
@@ -137,7 +172,9 @@ def collect_skill_profiles(repo: Path) -> dict[str, object]:
     for name, files in tree.items():
         hard, soft = skill_profiles.scan_dependencies(name, files, installed)
         estimate = estimates.get(name, {"tokens": {}, "hidden": {}})
-        skills.append({"name": name, "hard": sorted(hard), "soft": sorted(soft), **estimate})
+        skills.append(
+            {"name": name, "hard": sorted(hard), "soft": sorted(soft), **estimate}
+        )
     return {
         "config": {
             "path": skill_profiles.CONFIG_REL.as_posix(),

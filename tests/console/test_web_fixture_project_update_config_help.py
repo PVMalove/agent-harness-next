@@ -54,9 +54,7 @@ def open_project() -> OpenProjectFacts:
     """The served project has the harness installed; one capability is blocked."""
     return OpenProjectFacts(
         repo=REPO,
-        target=ProjectTarget(
-            Path(REPO), "update", ("engineering-suite",), (), ()
-        ),
+        target=ProjectTarget(Path(REPO), "update", ("engineering-suite",), (), ()),
         error="",
         blockers={
             "engineering-suite": (),
@@ -107,7 +105,10 @@ DRIFT: dict[str, object] = {
     "missing": [],
     "retired": [],
     "local_changed": [".claude/rules/technical-english.md"],
-    "seed_differing": [".harness/project.json", ".harness/instructions/git-workflow.md"],
+    "seed_differing": [
+        ".harness/project.json",
+        ".harness/instructions/git-workflow.md",
+    ],
     "unchanged": 240,
     "seed_link_proposals": [],
 }
@@ -153,7 +154,10 @@ HOOK_POLICY_FILE = {
     "policy": {"profile": "standard", "escalations": []},
     "hook_policy_sha256": "e" * 64,
     "critical_guards": ["block-pr-merge", "check-branch-name", "protect-hook-policy"],
-    "hook_versions": {".claude/hooks/block-pr-merge.sh": "0" * 64, ".claude/hooks/check-branch-name.sh": "1" * 64},
+    "hook_versions": {
+        ".claude/hooks/block-pr-merge.sh": "0" * 64,
+        ".claude/hooks/check-branch-name.sh": "1" * 64,
+    },
 }
 
 
@@ -163,10 +167,14 @@ def configuration_extras() -> JsonObject:
     is in PATH."""
     with tempfile.TemporaryDirectory() as root:
         (Path(root) / ".harness").mkdir()
-        (Path(root) / ".harness/hook-policy.json").write_text(json.dumps(HOOK_POLICY_FILE), encoding="utf-8")
+        (Path(root) / ".harness/hook-policy.json").write_text(
+            json.dumps(HOOK_POLICY_FILE), encoding="utf-8"
+        )
         hook_policy = read_hook_policy(Path(root))
         standards = collect_standards(Path(root))
-    found = adapter_cli(ADAPTERS, lambda name: "/usr/bin/claude" if name == "claude" else None)
+    found = adapter_cli(
+        ADAPTERS, lambda name: "/usr/bin/claude" if name == "claude" else None
+    )
     return {"hook_policy": hook_policy, "standards": standards, "adapter_cli": found}
 
 
@@ -196,7 +204,11 @@ def configuration() -> ConfigurationFacts:
             RuntimeAdapterPreview(
                 [
                     {"path": ADAPTERS[0], "status": "current", "problem": None},
-                    {"path": ADAPTERS[1], "status": "outdated", "problem": "локальная правка"},
+                    {
+                        "path": ADAPTERS[1],
+                        "status": "outdated",
+                        "problem": "локальная правка",
+                    },
                     {"path": ADAPTERS[2], "status": "missing", "problem": None},
                 ],
                 ["engineering-suite"],
@@ -285,7 +297,9 @@ def _icon(status: str) -> str:
 
 def diff_facts(diff: JsonObject) -> list[str]:
     """What the TUI diff pane shows for the fixture file: why it changes and its lines."""
-    meaning = next(m for field, _t, m, _s in update_harness._DIFF_KINDS if field == "conflict")
+    meaning = next(
+        m for field, _t, m, _s in update_harness._DIFF_KINDS if field == "conflict"
+    )
     return [meaning, *[line for line in str(diff["text"]).split("\n") if line]]
 
 
@@ -297,7 +311,11 @@ def configuration_facts(payload: JsonObject) -> list[str]:
     preview = facts.adapters.preview
     assert preview is not None
     for item in preview.adapters:
-        found += [Path(item["path"]).stem, _ADAPTER_STATUS[item["status"]].render("ru"), item["path"]]
+        found += [
+            Path(item["path"]).stem,
+            _ADAPTER_STATUS[item["status"]].render("ru"),
+            item["path"],
+        ]
         if item["problem"]:
             found.append(f"⚠ {item['problem']}")
     found += _cells(preview.text)
@@ -337,7 +355,10 @@ def fixtures() -> JsonObject:
         "open-project-facts.json": open_project_facts(opened),
         "update-harness.json": updated,
         "update-harness-diff.json": diff,
-        "update-harness-facts.json": {"page": update_facts(updated), "diff": diff_facts(diff)},
+        "update-harness-facts.json": {
+            "page": update_facts(updated),
+            "diff": diff_facts(diff),
+        },
         # The server adds the wizard catalog of the shipped schemas (screen_facts).
         "configuration.json": {
             **configured,
@@ -363,8 +384,13 @@ def _committed(name: str) -> JsonObject:
 def test_every_committed_fixture_and_facts_file_equals_the_rendered_one() -> None:
     for name, value in fixtures().items():
         expected = (FIXTURES / name).read_text(encoding="utf-8")
-        if sys.platform == "win32" and name in {"open-project.json", "open-project-facts.json"}:
-            expected = expected.replace("'/work/new service'", '\\"/work/new service\\"')
+        if sys.platform == "win32" and name in {
+            "open-project.json",
+            "open-project-facts.json",
+        }:
+            expected = expected.replace(
+                "'/work/new service'", '\\"/work/new service\\"'
+            )
         assert expected == _text(posix(value)), (
             f"{name} is out of date: run "
             "`python -m tests.console.test_web_fixture_project_update_config_help`"
@@ -372,8 +398,12 @@ def test_every_committed_fixture_and_facts_file_equals_the_rendered_one() -> Non
 
 
 def test_the_fixtures_decode_with_the_tui_codecs() -> None:
-    assert OpenProjectFacts.from_payload(_committed("open-project.json")) == open_project()
-    assert UpdateHarnessFacts.from_payload(_committed("update-harness.json")) == update()
+    assert (
+        OpenProjectFacts.from_payload(_committed("open-project.json")) == open_project()
+    )
+    assert (
+        UpdateHarnessFacts.from_payload(_committed("update-harness.json")) == update()
+    )
     configured = _committed("configuration.json")
     wizard = configured.pop("wizard")
     assert {
@@ -404,7 +434,9 @@ def test_the_diff_stats_list_every_drift_file_and_count_the_fixture_diff() -> No
     "with subprocess.list2cmdline (open_project_snapshot.py) and its paths with backslashes",
 )
 def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
-    opened = json.loads((FIXTURES / "open-project-facts.json").read_text(encoding="utf-8"))
+    opened = json.loads(
+        (FIXTURES / "open-project-facts.json").read_text(encoding="utf-8")
+    )
     assert opened == open_project_facts(_committed("open-project.json"))
     assert "Git-проект найден · действие: обновление" in opened
     assert "harness console --web '/work/new service'" in opened
@@ -412,7 +444,9 @@ def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
     assert updated["page"] == update_facts(_committed("update-harness.json"))
     assert updated["diff"] == diff_facts(_committed("update-harness-diff.json"))
     assert "⚠ Обычное обновление остановится: 1 конфликт" in updated["page"]
-    configured = json.loads((FIXTURES / "configuration-facts.json").read_text(encoding="utf-8"))
+    configured = json.loads(
+        (FIXTURES / "configuration-facts.json").read_text(encoding="utf-8")
+    )
     assert configured == configuration_facts(
         {
             k: v
@@ -429,7 +463,10 @@ def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
 def test_the_catalog_fixtures_list_the_page_commands_behind_a_confirmation() -> None:
     for name, expected in (
         ("setup-catalog.json", ["setup-init", "setup-adopt", "setup-update"]),
-        ("update-catalog.json", ["update", "update-force-managed", "update-seed-selected"]),
+        (
+            "update-catalog.json",
+            ["update", "update-force-managed", "update-seed-selected"],
+        ),
     ):
         commands = _committed(name)["commands"]
         assert isinstance(commands, list)

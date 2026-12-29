@@ -86,7 +86,11 @@ def test_a_moved_branch_and_a_foreign_target_are_refused_without_the_network() -
 
 def test_unknown_git_facts_refuse_nothing() -> None:
     (entry,) = publish_entries(_view(), Git(None, None))
-    assert (entry.head_matches, entry.target_in_history, entry.refusals) == (None, None, ())
+    assert (entry.head_matches, entry.target_in_history, entry.refusals) == (
+        None,
+        None,
+        (),
+    )
     # The QA report still records a blocker.
     assert entry.verdict == "blocked"
 
@@ -100,7 +104,9 @@ def test_a_matching_head_and_target_with_clean_reports_are_ready() -> None:
 
 def test_a_refusal_a_blocker_or_an_unfinished_report_blocks() -> None:
     assert verdict(("branch_head_mismatch",), CLEAN, CLEAN, False, True) == "blocked"
-    assert verdict((), CLEAN, ReportRef("d", "completed", True), True, True) == "blocked"
+    assert (
+        verdict((), CLEAN, ReportRef("d", "completed", True), True, True) == "blocked"
+    )
     assert verdict((), ReportRef("d", "failed", False), CLEAN, True, True) == "blocked"
     # A blocking report wins over facts Git could not read.
     assert verdict((), None, ReportRef("d", "blocked", False), None, None) == "blocked"
@@ -134,7 +140,15 @@ def test_local_git_reads_remote_tracking_refs_only() -> None:
     # The checkout as the platform spells it: `\\repo` on Windows.
     repo = str(Path("/repo"))
     assert calls == [
-        ["git", "-C", repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/feature/a"],
+        [
+            "git",
+            "-C",
+            repo,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "refs/remotes/origin/feature/a",
+        ],
         ["git", "-C", repo, "merge-base", "--is-ancestor", "base000", "abc1234"],
     ]
     assert local.tip("--all") is None and local.is_ancestor("-x", "y") is None

@@ -146,7 +146,10 @@ class ServerCoordinatorApi:
         )
 
     def _job(
-        self, path: tuple[str, ...], values: dict[str, str | Sequence[str] | bool], confirmed: bool
+        self,
+        path: tuple[str, ...],
+        values: dict[str, str | Sequence[str] | bool],
+        confirmed: bool,
     ) -> ApiResult:
         key = _JOBS[path]
         if path == ("recovery", "fix") and values.pop("apply", False):
@@ -238,7 +241,9 @@ class ServerJobRunner:
                 self._values,
                 confirmed=entry.needs_confirmation,
                 confirmation=(
-                    entry.typed_confirmation if isinstance(entry, CatalogEntry) else None
+                    entry.typed_confirmation
+                    if isinstance(entry, CatalogEntry)
+                    else None
                 ),
                 plan_digest=self._plan_digest,
                 on_output=on_output,

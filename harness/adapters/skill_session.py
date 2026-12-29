@@ -104,6 +104,150 @@ def skip_reason(brief: Mapping[str, object], environ: Mapping[str, str]) -> str 
     return None
 
 
+def require_profile_settled(
+    main: Path,
+    worktree: Path,
+    *,
+    role_profile: bool,
+    expected_flow_stage: Mapping[str, object] | None = None,
+) -> None:
+    """Refuse a launch while a worktree profile switch runs or after an interrupted one (#1165).
+
+    Only reads the switch files of `worktree_profile_lock`. A role profile session switches whole
+    discovery roots, so `role_profile=True` also refuses a worktree with an applied profile.
+    For a flow stage (`expected_flow_stage`), verifies that the applied manifest matches the stage's
+    pinned profile and snapshot (or is absent when `profile` is None). Otherwise an applied profile
+    must name its resource snapshot (#1166), the snapshot must be intact, and every managed link
+    must point at its recorded target.
+    """
+    # Imported here: the coordinator loads this module by path to restore sessions, without the
+    # adapter directory on sys.path.
+    if __package__:
+        from . import worktree_profile_lock as profile_lock
+    else:
+        import worktree_profile_lock as profile_lock  # type: ignore[import-not-found,no-redef]
+
+    git_directory = profile_lock.git_dir(worktree)
+    if git_directory is None:
+        return
+    command = f"harness worktree-profile {main} {worktree}"
+    if profile_lock.busy(git_directory):
+        raise SkillSessionError(
+            f"a worktree profile switch is in progress in '{worktree}'",
+            remedy=f"wait until {command} finishes, then send the dispatch again",
+        )
+    if (git_directory / profile_lock.JOURNAL_NAME).exists():
+        raise SkillSessionError(
+            f"an interrupted worktree profile switch left "
+            f"'{git_directory / profile_lock.JOURNAL_NAME}'",
+            remedy=f"run {command} --recover, then send the dispatch again",
+        )
+    manifest_path = git_directory / profile_lock.MANIFEST_NAME
+    if expected_flow_stage is not None:
+        expected_profile = expected_flow_stage.get("profile")
+        if expected_profile is None:
+            if manifest_path.exists():
+                raise SkillSessionError(
+                    f"worktree '{worktree}' still has an applied resource profile, "
+                    "but this flow stage specifies no profile",
+                    remedy=f"reset the worktree profile ({command} --reset) before launching this stage",
+                )
+            return
+        if not manifest_path.exists():
+            raise SkillSessionError(
+                f"flow stage requires profile '{expected_profile}', but '{worktree}' has no applied profile",
+                remedy="send the dispatch through coordinator.py dispatch send so it applies the pinned profile",
+            )
+    if not manifest_path.exists():
+        return
+    if role_profile:
+        raise SkillSessionError(
+            f"worktree '{worktree}' has an applied resource profile, and the role skill "
+            "profile of the brief switches whole discovery roots",
+            remedy=f"run {command} --reset, then send the dispatch again",
+        )
+    try:
+        manifest = profile_lock.read(manifest_path)
+    except profile_lock.StateError as exc:
+        raise SkillSessionError(
+            str(exc), remedy=f"restore '{manifest_path}' or run {command} --reset"
+        ) from None
+    assert manifest is not None
+    if expected_flow_stage is not None:
+        expected_profile = expected_flow_stage.get("profile")
+        expected_snapshot = expected_flow_stage.get("snapshot")
+        if manifest.get("profile") != expected_profile or manifest.get("snapshot") != expected_snapshot:
+            raise SkillSessionError(
+                f"worktree '{worktree}' profile manifest ({manifest.get('profile')!r}, "
+                f"{manifest.get('snapshot')!r}) does not match flow stage "
+                f"({expected_profile!r}, {expected_snapshot!r})",
+                remedy="send the dispatch through coordinator.py dispatch send to apply the pinned stage profile",
+            )
+    reapply = f"{command} --profile {manifest.get('profile')}"
+    snapshot = manifest.get("snapshot")
+    if not isinstance(snapshot, str):
+        raise SkillSessionError(
+            f"the resource profile of '{worktree}' has no snapshot id",
+            remedy=f"run {reapply}, then send the dispatch again",
+        )
+    root = main.resolve() / profile_lock.SNAPSHOTS_REL / snapshot
+    problems = profile_lock.verify_snapshot(root.parent, snapshot)
+    links = manifest.get("links")
+    for relative, target in (links.items() if isinstance(links, dict) else []):
+        if not (
+            isinstance(target, str)
+            and Path(target).is_relative_to(root)
+            and _link_target(worktree / relative) == target
+        ):
+            problems.append(f"managed link '{relative}' does not point at its recorded target")
+    if problems:
+        raise SkillSessionError(
+            f"the resource snapshot {snapshot} of '{worktree}' is not intact: {problems[0]}",
+            remedy=f"run {reapply} (it restores a snapshot with the same bytes) or "
+            f"{command} --reset, then send the dispatch again",
+        )
+    if expected_flow_stage is not None:
+        raw_deps = expected_flow_stage.get("required_resources")
+        if isinstance(raw_deps, list) and raw_deps:
+            provenance = profile_lock.read(root / profile_lock.PROVENANCE_NAME)
+            entries = (
+                provenance.get("resources") if isinstance(provenance, dict) else None
+            )
+            by_id: dict[str, str] = {}
+            if isinstance(entries, list):
+                for entry in entries:
+                    if (
+                        isinstance(entry, dict)
+                        and isinstance(entry.get("id"), str)
+                        and isinstance(entry.get("kind"), str)
+                    ):
+                        by_id[entry["id"]] = entry["kind"]
+            for spec in raw_deps:
+                if not isinstance(spec, str) or not spec.strip():
+                    raise SkillSessionError(
+                        f"invalid required_resources entry {spec!r} on flow stage",
+                        remedy="fix required_resources in the role manifest and propose a new dispatch",
+                    )
+                if ":" in spec:
+                    req_kind, _, req_id = spec.partition(":")
+                else:
+                    req_kind, req_id = None, spec
+                if req_id not in by_id:
+                    profile_name = manifest.get("profile")
+                    raise SkillSessionError(
+                        f"required resource '{spec}' is missing from profile '{profile_name}' "
+                        f"(snapshot {snapshot})",
+                        remedy=(
+                            f"add '{spec}' to profile '{profile_name}' in .harness/flows.json and retry"
+                        ),
+                    )
+                if req_kind is not None and by_id[req_id] != req_kind:
+                    raise SkillSessionError(
+                        f"required resource '{spec}' expects kind '{req_kind}', got '{by_id[req_id]}'",
+                        remedy="fix the resource kind in .harness/flows.json or the role manifest",
+                    )
+
+
 def verify_brief(main: Path, brief: Mapping[str, object]) -> None:
     """Check a brief's snapshot without writing; a dry run refuses what a launch would refuse."""
     if "skill_profile" in brief:
@@ -128,7 +272,8 @@ def verify_snapshot(main: Path, snapshot: object) -> list[str]:
             or not SHA256_PATTERN.fullmatch(pinned)
         ):
             raise SkillSessionError(
-                f"the brief skill_profile has an invalid entry {entry!r}", remedy=PROPOSE_REMEDY
+                f"the brief skill_profile has an invalid entry {entry!r}",
+                remedy=PROPOSE_REMEDY,
             )
         try:
             actual = hashlib.sha256(
@@ -180,7 +325,10 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
         _require_link_or_absent(worktree, relative)
         _require_no_other_session(main, worktree / relative, dispatch_id)
         flags[relative] = _skip_worktree_flag(worktree, relative)
-        if flags[relative] is None and _git(worktree, "check-ignore", "-q", "--", relative).returncode:
+        if (
+            flags[relative] is None
+            and _git(worktree, "check-ignore", "-q", "--", relative).returncode
+        ):
             raise SkillSessionError(
                 f"git neither tracks nor ignores '{relative}' in '{worktree}'; "
                 "the link would show in git status",
@@ -206,7 +354,9 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
             )
         for relative, flag in flags.items():
             if flag is False:
-                _git_checked(worktree, "update-index", "--skip-worktree", "--", relative)
+                _git_checked(
+                    worktree, "update-index", "--skip-worktree", "--", relative
+                )
             _set_link(worktree / relative, str(session))
     except BaseException as exc:
         _roll_back(state_path, exc)
@@ -245,7 +395,9 @@ def restore(state_path: Path) -> None:
         for relative, state in links.items():
             _set_link(worktree / relative, state.target)
             if state.tracked and not state.skip_worktree:
-                _git_checked(worktree, "update-index", "--no-skip-worktree", "--", relative)
+                _git_checked(
+                    worktree, "update-index", "--no-skip-worktree", "--", relative
+                )
     state_path.unlink()
     # rmtree unlinks the skill links of the session; it never follows them into .harness/skills.
     shutil.rmtree(state_path.parent)
@@ -266,10 +418,18 @@ def release(state: Path | str | None, label: str) -> bool:
     try:
         restore(Path(state))
     except (OSError, SkillSessionError) as exc:
-        reason = exc if isinstance(exc, SkillSessionError) else SkillSessionError(
-            str(exc), remedy=MANUAL_REMEDY.format(path=Path(state).parent)
+        reason = (
+            exc
+            if isinstance(exc, SkillSessionError)
+            else SkillSessionError(
+                str(exc), remedy=MANUAL_REMEDY.format(path=Path(state).parent)
+            )
         )
-        print(f"{label}: skill session links not restored: {reason}", file=sys.stderr, flush=True)
+        print(
+            f"{label}: skill session links not restored: {reason}",
+            file=sys.stderr,
+            flush=True,
+        )
         return False
     return True
 
@@ -299,7 +459,8 @@ def _exit_on_signal(signum: int, frame: FrameType | None) -> None:
 def _dispatch_id(value: object) -> str:
     if not isinstance(value, str) or not DISPATCH_PATTERN.fullmatch(value):
         raise SkillSessionError(
-            f"invalid dispatch id {value!r}", remedy="pass the dispatch id of an approved brief"
+            f"invalid dispatch id {value!r}",
+            remedy="pass the dispatch id of an approved brief",
         )
     return value
 
@@ -431,6 +592,7 @@ def _read_state(path: Path) -> SavedState | None:
             links[relative] = state
     except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
         raise SkillSessionError(
-            f"cannot read the saved link state '{path}'", remedy=MANUAL_REMEDY.format(path=path)
+            f"cannot read the saved link state '{path}'",
+            remedy=MANUAL_REMEDY.format(path=path),
         ) from None
     return SavedState(Path(worktree), links)

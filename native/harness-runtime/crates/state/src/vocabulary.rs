@@ -49,21 +49,30 @@ pub const CLOSED_BATCH_STATES: [&str; 4] = ["completed", "not-required", "abando
 pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
 
 /// `BATCH_WRITER_ROLES`: the roles a batch names as its `writer_role`.
-pub const BATCH_WRITER_ROLES: [&str; 3] =
-    ["developer", "database-migrations", "messaging-integration"];
+pub const BATCH_WRITER_ROLES: [&str; 4] = [
+    "developer",
+    "database-migrations",
+    "messaging-integration",
+    "frontend-developer",
+];
 
 /// The values of the registry field `pipeline.role`: the names of the shipped role manifests.
-pub const PIPELINE_ROLES: [&str; 11] = [
+pub const PIPELINE_ROLES: [&str; 16] = [
     "architect",
     "code-review",
     "conflict-resolver",
     "database-migrations",
     "developer",
     "diagnostician",
+    "frontend-developer",
     "messaging-integration",
     "mutation-qa",
+    "pr-preparation",
     "qa",
     "rebaser",
+    "review-spec",
+    "review-standards",
+    "review-unslop",
     "verification",
 ];
 
@@ -96,7 +105,7 @@ pub const BUGFIX_STAGES: [&str; 8] = [
 ];
 
 /// `BUGFIX_REWIND_STAGES`: the only stages a bugfix batch moves back to.
-pub const BUGFIX_REWIND_STAGES: [&str; 2] = ["diagnose", "developer"];
+pub const BUGFIX_REWIND_STAGES: [&str; 3] = ["diagnose", "developer", "qa"];
 
 /// `BUGFIX_QA_SCOPES`: the QA scopes of a bugfix batch.
 pub const BUGFIX_QA_SCOPES: [&str; 2] = ["ticket-impact", "full"];
@@ -286,7 +295,7 @@ pub const AUTO_EVIDENCE_DECISION: [&str; 9] = [
 pub const AUTO_EVIDENCE_CARRY_OVER: [&str; 2] = ["carried_item_ids", "report_sha256"];
 
 /// `AUTO_STOP_REASONS` of the category `budget-exhausted`.
-pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 7] = [
+pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 8] = [
     "retry_policy.max_developer_retries",
     "continuation_policy.max_continuations",
     "continuation_policy.max_rate_limit_resumes",
@@ -294,6 +303,7 @@ pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 7] = [
     "tooling-retry-repeated",
     "narrowed-retry-repeated",
     "review-retry-repeated",
+    "flow.max_visits",
 ];
 
 /// `AUTO_STOP_REASONS` of the category `integrity-failure`.
@@ -309,7 +319,7 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 9] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 13] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
@@ -318,6 +328,10 @@ pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 9] = [
     "verification-plan-failure",
     "review-late-findings",
     "review-deferred-evidence",
+    "flow.human-approval",
+    "flow.halted",
+    "flow.blocked",
+    "flow.retry-unsafe",
     "cause-confirmation-required",
 ];
 
@@ -332,7 +346,7 @@ pub const AUTO_STOP_FIELDS: [&str; 6] = [
 ];
 
 /// `AUTO_REPORT_FIELDS`, sorted.
-pub const AUTO_REPORT_FIELDS: [&str; 19] = [
+pub const AUTO_REPORT_FIELDS: [&str; 20] = [
     "accepted_risks",
     "batch_id",
     "branch",
@@ -352,6 +366,7 @@ pub const AUTO_REPORT_FIELDS: [&str; 19] = [
     "schema_version",
     "stop",
     "ticket",
+    "unenforced_restrictions",
 ];
 
 /// `EVENT_FIELDS` of a recovery event, sorted.
@@ -426,3 +441,93 @@ pub const PLAN_FIELDS_BEFORE_PIN: [&str; 4] = [
     "harness_runtime_sha256",
     "communication_policy",
 ];
+
+/// `APPROVAL_POLICIES` of `harness/orchestration/contract.py`, sorted.
+pub const APPROVAL_POLICIES: [&str; 5] =
+    ["auto", "auto_pilot", "low_risk", "manual_all", "milestone"];
+
+/// `AUTOPILOT_PROFILES` of `harness/orchestration/contract.py`.
+pub const AUTOPILOT_PROFILES: [&str; 3] = ["dev", "stage", "prod"];
+
+/// `AUTOPILOT_ON_TICKET_FAILURE` of `harness/orchestration/contract.py`.
+pub const AUTOPILOT_ON_TICKET_FAILURE: [&str; 3] = ["stop", "defer", "skip"];
+
+/// `AUTOPILOT_FINAL_PR_MODES` of `harness/orchestration/contract.py`.
+pub const AUTOPILOT_FINAL_PR_MODES: [&str; 2] = ["draft", "ready"];
+
+/// `AUTOPILOT_POLICY_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const AUTOPILOT_POLICY_FIELDS: [&str; 8] = [
+    "auto_accept_risk_triggers",
+    "budget_ceiling",
+    "final_pr_mode",
+    "max_fix_chain_steps",
+    "on_ticket_failure",
+    "platform_breaker",
+    "profile",
+    "veto_breaker_threshold",
+];
+
+/// `AUTOPILOT_PLATFORM_BREAKER_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const AUTOPILOT_PLATFORM_BREAKER_FIELDS: [&str; 3] =
+    ["enabled", "failure_threshold", "window_seconds"];
+
+/// `AUTOPILOT_BUDGET_CEILING_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const AUTOPILOT_BUDGET_CEILING_FIELDS: [&str; 3] =
+    ["max_tickets", "max_total_dispatches", "max_wall_seconds"];
+
+/// `CODE_REVIEW_REQUIRED_RISK_TRIGGERS` of `harness/orchestration/contract.py`, sorted.
+pub const CODE_REVIEW_REQUIRED_RISK_TRIGGERS: [&str; 10] = [
+    "api-public-contract",
+    "authorization-security",
+    "concurrency-retry",
+    "data-migration",
+    "message-schema-routing",
+    "outbox",
+    "queues",
+    "retry-dlq",
+    "schema-change",
+    "transactions",
+];
+
+/// `LOGGING_LEVELS` of `harness/orchestration/contract.py`.
+pub const LOGGING_LEVELS: [&str; 6] = [
+    "Verbose",
+    "Debug",
+    "Information",
+    "Warning",
+    "Error",
+    "Fatal",
+];
+
+/// `LOGGING_ENRICH_FIELDS` of `harness/orchestration/contract.py`.
+pub const LOGGING_ENRICH_FIELDS: [&str; 7] = [
+    "saga_id",
+    "step_id",
+    "epic_id",
+    "batch_id",
+    "dispatch_id",
+    "ticket",
+    "correlation_id",
+];
+
+/// `LOGGING_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_FIELDS: [&str; 5] = [
+    "enrich",
+    "minimum_level",
+    "redact_secrets",
+    "redirect_in_tui",
+    "write_to",
+];
+
+/// `LOGGING_MINIMUM_LEVEL_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_MINIMUM_LEVEL_FIELDS: [&str; 2] = ["default", "override"];
+
+/// `LOGGING_WRITE_TO_SINKS` of `harness/orchestration/contract.py`.
+pub const LOGGING_WRITE_TO_SINKS: [&str; 2] = ["file", "sqlite"];
+
+/// `LOGGING_FILE_SINK_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_FILE_SINK_FIELDS: [&str; 4] =
+    ["enabled", "max_age", "max_size", "retained_files"];
+
+/// `LOGGING_SQLITE_SINK_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_SQLITE_SINK_FIELDS: [&str; 3] = ["enabled", "max_rows", "retention_days"];

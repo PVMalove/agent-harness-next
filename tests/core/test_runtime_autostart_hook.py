@@ -26,7 +26,9 @@ pytestmark = [
         shutil.which("bash") is None or shutil.which("git") is None,
         reason="the hook runs bash and git",
     ),
-    pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps the manual start"),
+    pytest.mark.skipif(
+        sys.platform == "win32", reason="Windows keeps the manual start"
+    ),
 ]
 
 # The build runs inside the workspace, so rustup reads its pinned `rust-toolchain.toml` (issue #1441).
@@ -90,8 +92,12 @@ class Setup:
             f"{binary}: {escaped}\n", encoding="utf-8"
         )
         old = binary.stat().st_mtime - 100
-        for path in (source, self.workspace / "Cargo.toml", self.workspace / "Cargo.lock",
-                     source.parents[1] / "Cargo.toml"):
+        for path in (
+            source,
+            self.workspace / "Cargo.toml",
+            self.workspace / "Cargo.lock",
+            source.parents[1] / "Cargo.toml",
+        ):
             os.utime(path, (old, old))
         if not fresh:
             os.utime(source, (old + 200, old + 200))
@@ -115,7 +121,10 @@ class Setup:
         env.update(extra or {})
         env.update(variables)
         return subprocess.run(
-            [str(BASH), str(self.project / ".claude" / "hooks" / "runtime-autostart.sh")],
+            [
+                str(BASH),
+                str(self.project / ".claude" / "hooks" / "runtime-autostart.sh"),
+            ],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
@@ -130,7 +139,10 @@ class Setup:
             "session_id": "s1",
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
-            "tool_input": {"command": command or f'python3 "{coordinator}" --repo x dispatch status'},
+            "tool_input": {
+                "command": command
+                or f'python3 "{coordinator}" --repo x dispatch status'
+            },
             "cwd": str(self.main),
             **fields,
         }
@@ -139,7 +151,7 @@ class Setup:
         if not self.record.exists():
             return []
         return [
-            line[len("ARGS "):]
+            line[len("ARGS ") :]
             for line in self.record.read_text("utf-8").splitlines()
             if line.startswith("ARGS")
         ]
@@ -160,7 +172,10 @@ def verdict(done: subprocess.CompletedProcess[str]) -> dict[str, object]:
 
 def warning(done: subprocess.CompletedProcess[str]) -> str:
     answer = verdict(done)
-    assert (answer["decision"], answer["reason_code"]) == ("warn", "runtime-autostart-failed")
+    assert (answer["decision"], answer["reason_code"]) == (
+        "warn",
+        "runtime-autostart-failed",
+    )
     output = json.loads(done.stdout)
     assert output["systemMessage"] == output["hookSpecificOutput"]["additionalContext"]
     assert output["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
@@ -182,7 +197,9 @@ def test_a_command_without_the_coordinator_is_left_alone(setup: Setup) -> None:
     assert setup.calls() == []
 
 
-def test_a_fresh_build_is_ensured_for_the_session_with_the_application_pid(setup: Setup) -> None:
+def test_a_fresh_build_is_ensured_for_the_session_with_the_application_pid(
+    setup: Setup,
+) -> None:
     binary = setup.source_build()
 
     done = setup.run(
@@ -207,19 +224,28 @@ def test_a_subagent_is_its_own_owner(setup: Setup) -> None:
     assert setup.calls() == [f"ensure --repo {setup.main} --session s1 --agent a7"]
 
 
-def test_a_relative_coordinator_path_is_read_from_the_payload_directory(setup: Setup) -> None:
+def test_a_relative_coordinator_path_is_read_from_the_payload_directory(
+    setup: Setup,
+) -> None:
     setup.source_build()
     worktree = setup.main / ".harness" / ".sandboxes" / "worktrees" / "w"
     subprocess.run(
         [GIT, "-C", str(setup.main), "commit", "-q", "--allow-empty", "-m", "c"],
         check=True,
-        env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e",
-             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"},
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@e",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@e",
+        },
     )
     subprocess.run(
         [GIT, "-C", str(setup.main), "worktree", "add", "-q", str(worktree)], check=True
     )
-    payload = setup.pre_tool("python3 .harness/orchestration/coordinator.py --repo . status")
+    payload = setup.pre_tool(
+        "python3 .harness/orchestration/coordinator.py --repo . status"
+    )
     payload["cwd"] = str(worktree)
 
     setup.run(payload, {"status": "reused"})
@@ -242,7 +268,9 @@ def test_the_coordinator_of_another_repository_runs_no_binary(
     setup.source_build()
     coordinator = foreign.main / ".harness" / "orchestration" / "coordinator.py"
 
-    remedy = warning(setup.run(setup.pre_tool(f'python3 "{coordinator}" --repo x status')))
+    remedy = warning(
+        setup.run(setup.pre_tool(f'python3 "{coordinator}" --repo x status'))
+    )
 
     assert str(foreign.main) in remedy
     assert setup.calls() == []
@@ -300,8 +328,12 @@ def test_without_the_project_directory_every_repository_is_foreign(
     # The payload cwd is the agent's: even the coordinator's own checkout there selects nothing.
     remedy = warning(setup.run(setup.pre_tool()))
     stop = setup.run(
-        {"session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False,
-         "cwd": str(setup.main)}
+        {
+            "session_id": "s1",
+            "hook_event_name": "Stop",
+            "stop_hook_active": False,
+            "cwd": str(setup.main),
+        }
     )
 
     assert str(setup.main) in remedy and "не относится" in remedy
@@ -340,15 +372,26 @@ def test_a_started_runtime_is_named_to_the_developer(setup: Setup) -> None:
     assert "913" in message and "/run/x.serve.log" in message
 
 
-def test_the_hook_scrubs_the_variables_the_application_adds_for_hooks(setup: Setup) -> None:
+def test_the_hook_scrubs_the_variables_the_application_adds_for_hooks(
+    setup: Setup,
+) -> None:
     setup.source_build()
     added = {
         name: "x"
         for name in (
-            "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
-            "CLAUDE_CODE_SESSION_ATTENDED", "AI_AGENT", "CLAUDE_EFFORT", "TRACEPARENT",
-            "CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "CLAUDE_ENV_FILE",
-            "COLUMNS", "LINES",
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_CHILD_SESSION",
+            "CLAUDE_CODE_SESSION_ATTENDED",
+            "AI_AGENT",
+            "CLAUDE_EFFORT",
+            "TRACEPARENT",
+            "CLAUDE_PROJECT_DIR",
+            "CLAUDE_PLUGIN_ROOT",
+            "CLAUDE_PLUGIN_DATA",
+            "CLAUDE_ENV_FILE",
+            "COLUMNS",
+            "LINES",
         )
     }
 
@@ -369,17 +412,28 @@ def test_the_hook_scrubs_the_variables_the_application_adds_for_hooks(setup: Set
     assert env["PATH"].startswith(str(setup.bin_dir))
 
 
-@pytest.mark.parametrize("touched", ["source", "Cargo.lock", "member Cargo.toml", "dep-info"])
-def test_a_stale_build_only_attaches_and_is_never_started(setup: Setup, touched: str) -> None:
+@pytest.mark.parametrize(
+    "touched", ["source", "Cargo.lock", "member Cargo.toml", "dep-info"]
+)
+def test_a_stale_build_only_attaches_and_is_never_started(
+    setup: Setup, touched: str
+) -> None:
     binary = setup.source_build()
     newer = binary.stat().st_mtime + 50
     if touched == "dep-info":
         (binary.parent / "harness-runtime.d").unlink()
     else:
         path = {
-            "source": setup.workspace / "crates" / "harness-runtime" / "src" / "main.rs",
+            "source": setup.workspace
+            / "crates"
+            / "harness-runtime"
+            / "src"
+            / "main.rs",
             "Cargo.lock": setup.workspace / "Cargo.lock",
-            "member Cargo.toml": setup.workspace / "crates" / "harness-runtime" / "Cargo.toml",
+            "member Cargo.toml": setup.workspace
+            / "crates"
+            / "harness-runtime"
+            / "Cargo.toml",
         }[touched]
         os.utime(path, (newer, newer))
 
@@ -450,13 +504,17 @@ def test_a_timeout_names_the_journal(setup: Setup) -> None:
     setup.source_build()
 
     remedy = warning(
-        setup.run(setup.pre_tool(), {"status": "timeout", "seconds": 40, "log": "/l"}, code=2)
+        setup.run(
+            setup.pre_tool(), {"status": "timeout", "seconds": 40, "log": "/l"}, code=2
+        )
     )
 
     assert "40" in remedy and "/l" in remedy
 
 
-def test_inside_the_agent_sandbox_the_hook_starts_nothing_and_warns(setup: Setup) -> None:
+def test_inside_the_agent_sandbox_the_hook_starts_nothing_and_warns(
+    setup: Setup,
+) -> None:
     setup.source_build()
 
     remedy = warning(setup.run(setup.pre_tool(), SANDBOX_RUNTIME="1"))
@@ -537,8 +595,12 @@ def test_an_older_envelope_without_the_hook_id_warns_instead_of_blocking(
     payload: dict[str, object] = (
         setup.pre_tool()
         if event == "PreToolUse"
-        else {"session_id": "s1", "hook_event_name": "Stop", "stop_hook_active": False,
-              "cwd": str(setup.main)}
+        else {
+            "session_id": "s1",
+            "hook_event_name": "Stop",
+            "stop_hook_active": False,
+            "cwd": str(setup.main),
+        }
     )
 
     done = setup.run(payload, {"status": "reused"})

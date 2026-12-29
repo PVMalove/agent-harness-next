@@ -90,7 +90,7 @@ def test_a_value_the_normalizer_repairs_fails_with_a_full_diagnostic(
 
     assert _check(repo) == [
         f"{relative}:/approval_policy: config-noncanonical: "
-        'allowed=["manual_all", "milestone", "low_risk", "auto"]; '
+        'allowed=["manual_all", "milestone", "low_risk", "auto", "auto_pilot"]; '
         'received="MILESTONE"; write the suggested canonical enum'
     ]
 

@@ -189,7 +189,9 @@ def _epoch_support(data: JsonObject, block: _Block) -> bool:
         )
         return False
     storage = _storage(data)
-    if not open_state_repository(storage / "orchestration" / "state").capabilities.supports_container_executor:
+    if not open_state_repository(
+        storage / "orchestration" / "state"
+    ).capabilities.supports_container_executor:
         block(
             "the docker executor runs only on the runtime store epoch, and this repository "
             "still uses the file ledger",

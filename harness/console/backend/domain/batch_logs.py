@@ -132,7 +132,11 @@ def redact_line(line: str) -> str:
             window_end = min(len(body), end + _REDACT_OVERLAP_CHARS)
             redacted = redact_visible(body[start:window_end])
             # Trim back to roughly the chunk length unless redaction replaced text inside it.
-            parts.append(redacted if len(redacted) <= _REDACT_CHUNK_CHARS else redacted[:_REDACT_CHUNK_CHARS])
+            parts.append(
+                redacted
+                if len(redacted) <= _REDACT_CHUNK_CHARS
+                else redacted[:_REDACT_CHUNK_CHARS]
+            )
             start = end
         else:
             parts.append(redact_visible(body[start:end]))
@@ -143,9 +147,9 @@ def redact_line(line: str) -> str:
 def redact_log_bytes(raw: bytes) -> bytes:
     """Decode UTF-8 bytes lossily, redact line-by-line, and re-encode as UTF-8."""
     decoded = raw.decode("utf-8", errors="replace")
-    return "".join(redact_line(line) for line in decoded.splitlines(keepends=True)).encode(
-        "utf-8"
-    )
+    return "".join(
+        redact_line(line) for line in decoded.splitlines(keepends=True)
+    ).encode("utf-8")
 
 
 def build_manifest(

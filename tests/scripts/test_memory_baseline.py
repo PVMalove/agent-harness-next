@@ -42,7 +42,9 @@ def test_the_committed_snapshot_matches_the_baseline_hashes() -> None:
     snapshot = _json(ROOT, memory_baseline.CURRENT_CORPUS)
     hashes = _json(ROOT, memory_baseline.BASELINE)["source_hashes"]
     assert isinstance(hashes, dict)
-    assert {path: memory_baseline.sha256(str(text)) for path, text in snapshot.items()} == hashes
+    assert {
+        path: memory_baseline.sha256(str(text)) for path, text in snapshot.items()
+    } == hashes
 
 
 def test_a_live_edit_leaves_the_baseline_alone_until_refresh(project: Path) -> None:
@@ -69,7 +71,9 @@ def test_a_live_edit_leaves_the_baseline_alone_until_refresh(project: Path) -> N
     ).read_bytes()
 
 
-def test_refresh_archives_the_original_bytes_the_initial_baseline_needs(project: Path) -> None:
+def test_refresh_archives_the_original_bytes_the_initial_baseline_needs(
+    project: Path,
+) -> None:
     archive = _json(project, memory_baseline.INITIAL_CORPUS)
     initial = _json(project, memory_baseline.INITIAL)["source_hashes"]
     assert isinstance(initial, dict)
@@ -90,7 +94,9 @@ def test_refresh_refuses_to_record_a_failed_gate(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = (project / memory_baseline.BASELINE).read_bytes()
-    monkeypatch.setattr(memory_baseline, "evaluate", lambda corpus: {"gate_passed": False})
+    monkeypatch.setattr(
+        memory_baseline, "evaluate", lambda corpus: {"gate_passed": False}
+    )
 
     with pytest.raises(memory_baseline.BaselineError, match="quality gate"):
         memory_baseline.refresh(project)

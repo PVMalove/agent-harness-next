@@ -69,7 +69,12 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         self.assertNotIn("run: python scripts/verify.py", workflow)
         self.assertEqual(workflow.count("uses: astral-sh/setup-uv@"), 11)
         # Each bootstrap runs in a folded group of the log.
-        self.assertEqual(workflow.count('echo "::group::make bootstrap"\n          make bootstrap\n'), 10)
+        self.assertEqual(
+            workflow.count(
+                'echo "::group::make bootstrap"\n          make bootstrap\n'
+            ),
+            10,
+        )
         self.assertEqual(workflow.count("make verify"), 2)
 
     @staticmethod
@@ -118,7 +123,9 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         web = ROOT / "tests/web"
         self.assertFalse((web / "__screenshots__").exists())
         for spec in sorted(web.glob("*.spec.ts")):
-            self.assertNotIn("toHaveScreenshot", spec.read_text(encoding="utf-8"), spec.name)
+            self.assertNotIn(
+                "toHaveScreenshot", spec.read_text(encoding="utf-8"), spec.name
+            )
         config = (web / "playwright.config.ts").read_text(encoding="utf-8")
         self.assertNotIn("toHaveScreenshot", config)
         self.assertNotIn("snapshotPathTemplate", config)
@@ -133,7 +140,9 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", smoke)
         self.assertIn("push:", smoke)
         self.assertNotIn("pull_request", smoke)
-        self.assertIn("runs-on: [self-hosted, linux, x64, fedora-selinux-podman]", smoke)
+        self.assertIn(
+            "runs-on: [self-hosted, linux, x64, fedora-selinux-podman]", smoke
+        )
         self.assertIn("permissions:\n  contents: read", smoke)
         self.assertIn("cancel-in-progress: false", smoke)
         # pyproject.toml deselects the marker everywhere else; this workflow alone selects it.
@@ -171,11 +180,15 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         # The test hooks of the runtime exist only in a debug build: `runtime-build` builds it.
         self.assertIn("needs: [lint, runtime-build]", job)
         self.assertIn("name: harness-runtime-linux-debug", job)
-        self.assertIn("run: cargo build --locked --bin harness-runtime\n", blocks["runtime-build"])
+        self.assertIn(
+            "run: cargo build --locked --bin harness-runtime\n", blocks["runtime-build"]
+        )
         self.assertNotIn("--release", blocks["runtime-build"])
         self.assertIn("native/harness-runtime/target/debug/harness-runtime", job)
         self.assertNotIn("--release", job)
-        self.assertIn("--junitxml=.harness/.sandboxes/logs/junit-fault-injection.xml", job)
+        self.assertIn(
+            "--junitxml=.harness/.sandboxes/logs/junit-fault-injection.xml", job
+        )
         self.assertIn("name: junit-fault-injection", job)
         self.assertIn("fault-injection", blocks["dashboard"].split("runs-on:", 1)[0])
         # A failing scenario fails the job: nothing reruns, reorders or tolerates it.
@@ -205,7 +218,7 @@ class ContractErrorInvariantTests(unittest.TestCase):
             and isinstance(node.exc.func, ast.Name)
             and node.exc.func.id == "ContractError"
         ]
-        self.assertEqual(len(sites), 45)
+        self.assertEqual(len(sites), 54)
         for site in sites:
             assert isinstance(site.exc, ast.Call)
             remedies = [
@@ -702,7 +715,7 @@ class RepoMapPolicyProblemTests(unittest.TestCase):
                 "(got 'reduced'; write one listed value exactly: case-sensitive, "
                 "no surrounding spaces, no synonyms)",
                 "orchestration repo_map_policy.min_tier_by_role names unknown role 'qa' "
-                "(allowed: architect, code-review, developer)",
+                "(allowed: architect, code-review, developer, review-spec, review-standards, review-unslop)",
                 "orchestration repo_map_policy.min_tier_by_role.developer must be one of: "
                 "full, minimal (got 'reduced'; write one listed value exactly: "
                 "case-sensitive, no surrounding spaces, no synonyms)",
@@ -792,7 +805,9 @@ class ContextWindowPolicyTests(unittest.TestCase):
             ),
         )
 
-    def test_partial_max_tokens_is_checked_against_default_window_headroom(self) -> None:
+    def test_partial_max_tokens_is_checked_against_default_window_headroom(
+        self,
+    ) -> None:
         message = "orchestration context_package_policy.max_tokens must fit inside context_window_tokens minus reserved_prompt_tokens"
         self.assertIn(message, self._problems({"max_tokens": 240_000}))
         self.assertNotIn(message, self._problems({"max_tokens": 230_000}))
@@ -1015,9 +1030,9 @@ class ZoneFreeConfigHealthTests(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        variable = schema["definitions"]["accessComponent"]["properties"][
-            "filesystem"
-        ]["items"]["properties"]["variable"]
+        variable = schema["definitions"]["accessComponent"]["properties"]["filesystem"][
+            "items"
+        ]["properties"]["variable"]
         self.assertIsNotNone(re.fullmatch(variable["pattern"][1:-1], "CARGO_HOME"))
         self.assertIsNone(re.fullmatch(variable["pattern"][1:-1], "A=B"))
 
@@ -1118,6 +1133,37 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
                 },
                 [],
             ),
+            (
+                {"approval_policy": "auto_pilot"},
+                [contract.AUTO_PILOT_ATTESTATION_PROBLEM],
+            ),
+            (
+                {"approval_policy": "auto_pilot", "worker_attestation_required": False},
+                [contract.AUTO_PILOT_ATTESTATION_PROBLEM],
+            ),
+            (
+                {
+                    "approval_policy": "auto_pilot",
+                    "worker_attestation_required": True,
+                    "human_approval_gate": "tty",
+                },
+                [contract.AUTO_PILOT_TTY_PROBLEM],
+            ),
+            (
+                {"approval_policy": "auto_pilot", "human_approval_gate": "tty"},
+                [
+                    contract.AUTO_PILOT_TTY_PROBLEM,
+                    contract.AUTO_PILOT_ATTESTATION_PROBLEM,
+                ],
+            ),
+            (
+                {
+                    "approval_policy": "auto_pilot",
+                    "worker_attestation_required": True,
+                    "human_approval_gate": "trusted",
+                },
+                [],
+            ),
         )
         for policy, expected in cases:
             with self.subTest(policy=policy):
@@ -1148,7 +1194,10 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
             for rule in schema["allOf"]
             if "approval_policy" in rule["if"]["properties"]
         ]
-        self.assertEqual(rule["if"]["properties"]["approval_policy"], {"const": "auto"})
+        self.assertEqual(
+            rule["if"]["properties"]["approval_policy"],
+            {"anyOf": [{"const": "auto"}, {"const": "auto_pilot"}]},
+        )
         self.assertEqual(
             rule["then"]["properties"],
             {
@@ -1158,7 +1207,13 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
         )
         self.assertEqual(rule["then"]["required"], ["worker_attestation_required"])
         description = schema["properties"]["approval_policy"]["description"]
-        for term in ("policy:auto", "auto_stop", "auto_report", "batch auto-report"):
+        for term in (
+            "policy:auto",
+            "auto_stop",
+            "auto_report",
+            "batch auto-report",
+            "auto_pilot",
+        ):
             with self.subTest(term=term):
                 self.assertIn(term, description)
 
@@ -1675,9 +1730,7 @@ def _diff_plan(python: list[str]) -> JsonObject:
         "ticket_diff": {"python_tests": python, "cargo_targets": []},
         "stages": [
             _diff_stage("lint", "lint", ["make", "lint"]),
-            _diff_stage(
-                "tests", "pytest", pytest_argv + python, "ticket-diff", python
-            ),
+            _diff_stage("tests", "pytest", pytest_argv + python, "ticket-diff", python),
             _diff_stage("cargo-fmt", "custom", ["cargo", "fmt", "--check"]),
             _diff_stage(
                 "cargo-test-state-lib",
@@ -1743,14 +1796,14 @@ class TicketDiffVerificationCommandsTests(unittest.TestCase):
     def test_a_plan_without_the_ticket_diff_section_accepts_only_the_role_lists(
         self,
     ) -> None:
-        plan = {k: v for k, v in _diff_plan(["tests/a.py"]).items() if k != "ticket_diff"}
+        plan = {
+            k: v for k, v in _diff_plan(["tests/a.py"]).items() if k != "ticket_diff"
+        }
 
         accepted = self._accepted("qa", {"verification_plan": plan})
 
         self.assertEqual(accepted, [["make verify"]])
-        self.assertEqual(
-            self._accepted("code-review", {}), [["make review"]]
-        )
+        self.assertEqual(self._accepted("code-review", {}), [["make review"]])
 
     def test_a_first_developer_brief_accepts_only_its_expected_diff_plan(
         self,
@@ -1760,7 +1813,10 @@ class TicketDiffVerificationCommandsTests(unittest.TestCase):
         plan = _diff_plan(["tests/a b.py"])
         expected = {
             **plan,
-            "diff_source": {"kind": "expected_files", "expected_files": ["tests/a b.py"]},
+            "diff_source": {
+                "kind": "expected_files",
+                "expected_files": ["tests/a b.py"],
+            },
         }
 
         accepted = self._accepted(
@@ -1774,6 +1830,254 @@ class TicketDiffVerificationCommandsTests(unittest.TestCase):
 
         self.assertIn(self.DERIVED, accepted)
         self.assertNotIn(self.DERIVED, refused)
+
+
+class ProjectRolesContractTest(unittest.TestCase):
+    def test_load_role_manifest_supports_inline_empty_list_without_adding_missing_keys(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.md"
+            path.write_text(
+                "---\nname: legacy\nmode: read-only\nrequired_capabilities:\n  - code-review\nrequired_resources: []\n---\n",
+                encoding="utf-8",
+            )
+            loaded = contract.load_role_manifest(path)
+            self.assertEqual(loaded["required_resources"], [])
+            self.assertNotIn("tools", loaded)
+
+            plain = Path(tmp) / "plain.md"
+            plain.write_text(
+                "---\nname: plain\nmode: read-only\nrequired_capabilities:\n  - code-review\n---\n",
+                encoding="utf-8",
+            )
+            plain_loaded = contract.load_role_manifest(plain)
+            self.assertNotIn("required_resources", plain_loaded)
+            self.assertEqual(contract.role_required_resources(plain_loaded), ())
+
+    def test_project_role_requires_mode_and_tools_and_forbids_write_tools_when_read_only(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            builtin = root / ".harness/orchestration/roles"
+            project = root / ".harness/roles"
+            builtin.mkdir(parents=True)
+            project.mkdir(parents=True)
+            (builtin / "developer.md").write_text(
+                "---\nname: developer\nmode: write\nrequired_capabilities:\n  - backend-development\n---\n",
+                encoding="utf-8",
+            )
+            (builtin / "code-review.md").write_text(
+                "---\nname: code-review\nmode: read-only\nrequired_capabilities:\n  - code-review\nrisk_triggers:\n"
+                + "".join(
+                    f"  - {trigger}\n"
+                    for trigger in sorted(contract.CODE_REVIEW_REQUIRED_RISK_TRIGGERS)
+                )
+                + "---\n",
+                encoding="utf-8",
+            )
+            (project / "auditor.md").write_text(
+                "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Write\n---\n",
+                encoding="utf-8",
+            )
+            config = {
+                "provider_profiles": {
+                    "p": {
+                        "capabilities": ["backend-development", "code-review"],
+                        "fallback": [],
+                        "known_limitations": [],
+                    }
+                },
+                "assignment_plans": {
+                    "code-review": {
+                        "runtimes": {"claude": {"profiles": ["p"], "model": "m", "effort": "high"}},
+                    },
+                    "auditor": {
+                        "runtimes": {"claude": {"profiles": ["p"], "model": "m", "effort": "high"}},
+                    },
+                },
+                "concurrency_budget": 1,
+                "verification_commands": ["make lint"],
+            }
+            problems = contract.configuration_problems(
+                config, builtin, project_roles_root=project
+            )
+            self.assertTrue(any("write tool" in p for p in problems), problems)
+
+            # Fix auditor to valid read-only with Read+Bash; widening tool_policy.roles must fail
+            (project / "auditor.md").write_text(
+                "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Bash\n---\n",
+                encoding="utf-8",
+            )
+            config["tool_policy"] = {"roles": {"auditor": ["Read", "Bash", "Edit"]}}
+            problems = contract.configuration_problems(
+                config, builtin, project_roles_root=project
+            )
+            self.assertTrue(any("exceeds manifest tools" in p for p in problems), problems)
+
+            # Valid narrowing succeeds
+            config["tool_policy"] = {"roles": {"auditor": ["Read"]}}
+            problems = contract.configuration_problems(
+                config, builtin, project_roles_root=project
+            )
+            self.assertEqual(problems, [])
+
+    def test_resolve_allowed_tools_respects_manifest_tools_ceiling(self) -> None:
+        manifest = {"name": "auditor", "mode": "read-only", "tools": ["Read", "Bash"]}
+        # Absent role policy uses manifest tools, never tool_policy.modes or DEFAULT_ALLOWED_TOOLS
+        self.assertEqual(
+            contract.resolve_allowed_tools(
+                {"tool_policy": {"modes": {"read-only": ["Read", "Grep", "Glob", "Bash"]}}},
+                "auditor",
+                "read-only",
+                role_manifest=manifest,
+            ),
+            ["Read", "Bash"],
+        )
+        # Narrowing succeeds
+        self.assertEqual(
+            contract.resolve_allowed_tools(
+                {"tool_policy": {"roles": {"auditor": ["Read"]}}},
+                "auditor",
+                "read-only",
+                role_manifest=manifest,
+            ),
+            ["Read"],
+        )
+        # Widening raises ContractError
+        with self.assertRaises(contract.ContractError):
+            contract.resolve_allowed_tools(
+                {"tool_policy": {"roles": {"auditor": ["Read", "Edit"]}}},
+                "auditor",
+                "read-only",
+                role_manifest=manifest,
+            )
+
+    def test_project_role_helpers_match_skill_profiles_mirror(self) -> None:
+        from harness import skill_profiles
+
+        self.assertEqual(contract.ROLE_FIELDS, skill_profiles.PROJECT_ROLE_FIELDS)
+        self.assertEqual(contract.ROLE_NAME_PATTERN.pattern, skill_profiles.NAME_PATTERN.pattern)
+        self.assertEqual(contract.RESOURCE_KINDS, skill_profiles.RESOURCE_KINDS)
+        self.assertEqual(
+            contract.PROJECT_ROLE_WRITE_TOOLS, skill_profiles.PROJECT_ROLE_WRITE_TOOLS
+        )
+        self.assertEqual(contract.ROLE_CONTRACT_STEMS, skill_profiles.ROLE_CONTRACT_STEMS)
+        self.assertEqual(contract.ROLE_MODES, skill_profiles.ROLE_MODES)
+
+        for spec in ("sec-scan", "skill:sec-scan", "rule:tech-ru", "agent:reviewer_1"):
+            self.assertEqual(
+                contract.parse_resource_dependency(spec),
+                skill_profiles.parse_resource_dependency(spec),
+                msg=spec,
+            )
+        for bad_spec in ("", " ", "unknown:foo", "skill:", ":foo", "BadName", "skill:BadName"):
+            with self.assertRaises(contract.ContractError, msg=bad_spec):
+                contract.parse_resource_dependency(bad_spec)
+            with self.assertRaises(ValueError, msg=bad_spec):
+                skill_profiles.parse_resource_dependency(bad_spec)
+
+        valid_texts = [
+            "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Bash\n---\nBody\n",
+            "---\nname: auditor\nmode: read-only\ntools:\n  - Read\nrequired_resources: []\n---\n",
+            "---\nname: auditor\nmode: write\ntools:\n  - Read\n  - Write\nrequired_resources:\n  - skill:s1\n---\n",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, text in enumerate(valid_texts):
+                path = Path(tmp) / f"valid_{index}.md"
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(
+                    contract.load_role_manifest(path),
+                    skill_profiles.parse_role_frontmatter_text(text, path.name),
+                )
+            invalid_texts = [
+                "no frontmatter\n",
+                "---\n  - orphan\n---\n",
+                "---\ninvalid line\n---\n",
+                "---\nname: a\n  - stray\n---\n",
+            ]
+            for index, text in enumerate(invalid_texts):
+                path = Path(tmp) / f"invalid_{index}.md"
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(contract.ContractError, msg=text):
+                    contract.load_role_manifest(path)
+                with self.assertRaises(ValueError, msg=text):
+                    skill_profiles.parse_role_frontmatter_text(text, path.name)
+
+        cases: list[tuple[dict[str, object], str, bool]] = [
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read"]}, "auditor", True),
+            (
+                {
+                    "name": "auditor",
+                    "mode": "write",
+                    "tools": ["Read", "Edit"],
+                    "required_capabilities": ["backend-development"],
+                    "risk_triggers": ["api-public-contract"],
+                    "required_resources": ["skill:sec-scan", "plain-res"],
+                },
+                "auditor",
+                True,
+            ),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read"], "extra": "x"}, "auditor", False),
+            ({"name": "other", "mode": "read-only", "tools": ["Read"]}, "auditor", False),
+            ({"name": "common", "mode": "read-only", "tools": ["Read"]}, "common", False),
+            ({"name": "_common", "mode": "read-only", "tools": ["Read"]}, "_common", False),
+            ({"name": "BadName", "mode": "read-only", "tools": ["Read"]}, "BadName", False),
+            ({"name": "auditor", "mode": "admin", "tools": ["Read"]}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only"}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": []}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read", "Read"]}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read", "Write"]}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read", "Edit(src/**)"]}, "auditor", False),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "required_capabilities": []},
+                "auditor",
+                False,
+            ),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "risk_triggers": []},
+                "auditor",
+                False,
+            ),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "required_resources": "s1"},
+                "auditor",
+                False,
+            ),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "required_resources": ["bad:x"]},
+                "auditor",
+                False,
+            ),
+            (
+                {
+                    "name": "auditor",
+                    "mode": "read-only",
+                    "tools": ["Read"],
+                    "required_resources": ["s1", "s1"],
+                },
+                "auditor",
+                False,
+            ),
+        ]
+        for manifest, stem, expected_ok in cases:
+            contract_problems = contract.validate_role_manifest_data(
+                manifest, stem, f"{stem}.md", source="project"
+            )
+            profile_problems = skill_profiles.validate_project_role_manifest(
+                manifest, stem, f"{stem}.md"
+            )
+            self.assertEqual(
+                not contract_problems,
+                expected_ok,
+                msg=f"contract({stem}, {manifest}) -> {contract_problems}",
+            )
+            self.assertEqual(
+                not profile_problems,
+                expected_ok,
+                msg=f"skill_profiles({stem}, {manifest}) -> {profile_problems}",
+            )
 
 
 if __name__ == "__main__":

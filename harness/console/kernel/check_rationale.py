@@ -26,6 +26,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Через discovery-ссылки runtime находит скиллы проекта; битая ссылка скрывает скиллы от агента.",
         "Runtimes find the project's skills through the discovery links; a broken link hides skills from the agent.",
     ),
+    "files.worktree_profile": (
+        "Профиль ресурсов показывает агенту в worktree только его ресурсы; повреждённый профиль или запись пользователя рядом меняют то, что агент находит.",
+        "A resource profile shows a worktree agent only its resources; a damaged profile or a user entry beside it changes what the agent finds.",
+    ),
     "files.project_json": (
         "project.json задаёт трекер, ветки и QA-команды; некорректный файл ломает рабочий процесс задач.",
         "project.json sets the tracker, branches and QA commands; an invalid file breaks the task workflow.",
@@ -53,6 +57,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
     "files.context_budget": (
         "Стартовый контекст сверх бюджета занимает окно модели до начала работы; проверка показывает итоги и крупнейшие источники.",
         "A start context over budget fills the model window before work begins; the check shows totals and the largest sources.",
+    ),
+    "files.flows": (
+        "Ошибка в графе flow проекта ломает выбор стадий задачи; без файла действует встроенный pipeline.",
+        "An error in the project flow graph breaks the choice of task stages; without the file the built-in pipeline applies.",
     ),
     "files.overlay_locks": (
         "Overlay-локи фиксируют локальные правки поверх пакета; рассогласованный лок теряет правки при update.",
@@ -361,6 +369,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "files.seed_baseline": ("Baseline seed-файлов", "Seed file baseline"),
     "files.agents_md": ("Инструкция AGENTS.md", "AGENTS.md instructions"),
     "files.discovery_links": ("Ссылки обнаружения скиллов", "Skill discovery links"),
+    "files.worktree_profile": ("Профиль ресурсов worktree", "Worktree resource profile"),
     "files.project_json": ("Настройки project.json", "project.json settings"),
     "files.sandboxes": ("Каталог песочниц", "Sandboxes directory"),
     "files.orchestration_config": ("Настройки оркестрации", "Orchestration settings"),
@@ -368,6 +377,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "files.skill_registry": ("Реестр скиллов", "Skill registry"),
     "files.skill_profiles": ("Профили скиллов", "Skill profiles"),
     "files.context_budget": ("Бюджет стартового контекста", "Start context budget"),
+    "files.flows": ("Flow проекта", "Project flows"),
     "files.overlay_locks": ("Блокировки оверлеев", "Overlay locks"),
     "files.integrations": ("Интеграции", "Integrations"),
     "files.verification_routing": ("Маршрутизация проверок", "Verification routing"),
@@ -380,7 +390,10 @@ TITLES: dict[str, tuple[str, str]] = {
     "directories.runs": ("Каталог запусков", "Runs directory"),
     "directories.reports": ("Каталог отчётов", "Reports directory"),
     "directories.worktrees": ("Каталог рабочих копий", "Worktrees directory"),
-    "directories.orchestration_state": ("Каталог состояния оркестрации", "Orchestration state directory"),
+    "directories.orchestration_state": (
+        "Каталог состояния оркестрации",
+        "Orchestration state directory",
+    ),
     "repo_map.tier": ("Уровень Repo Map", "Repo Map tier"),
     "memory.index": ("Индекс памяти", "Memory index"),
     "memory.model": ("Модель памяти", "Memory model"),
@@ -398,7 +411,10 @@ TITLES: dict[str, tuple[str, str]] = {
     "environment.uv": ("Менеджер пакетов uv", "uv package manager"),
     "environment.glab": ("Клиент glab", "glab client"),
     "environment.dev_env": ("Окружение разработки", "Development environment"),
-    "environment.qa_executables": ("Исполняемые файлы QA-команд", "QA command executables"),
+    "environment.qa_executables": (
+        "Исполняемые файлы QA-команд",
+        "QA command executables",
+    ),
     "environment.c_linker": ("C-компоновщик для Rust", "C linker for Rust"),
     "environment.runtime_socket_path": ("Путь сокета runtime", "Runtime socket path"),
     "environment.output_encoding": ("Кодировка вывода", "Output encoding"),
@@ -411,7 +427,10 @@ TITLES: dict[str, tuple[str, str]] = {
         "Antigravity CLI sandbox",
     ),
     "environment.codex_uv_cache": ("Кэш uv для Codex", "uv cache for Codex"),
-    "environment.claude_uv_cache": ("Кэш uv для Claude Code", "uv cache for Claude Code"),
+    "environment.claude_uv_cache": (
+        "Кэш uv для Claude Code",
+        "uv cache for Claude Code",
+    ),
     "environment.gemini_uv_cache": ("Кэш uv для Gemini CLI", "uv cache for Gemini CLI"),
     "environment.antigravity_uv_cache": (
         "Кэш uv для Antigravity CLI",
@@ -419,13 +438,19 @@ TITLES: dict[str, tuple[str, str]] = {
     ),
     "environment.long_paths": ("Длинные пути", "Long paths"),
     "environment.path_length": ("Длина путей", "Path length"),
-    "environment.pytest_temp": ("Временный каталог pytest", "pytest temporary directory"),
+    "environment.pytest_temp": (
+        "Временный каталог pytest",
+        "pytest temporary directory",
+    ),
     "environment.symlinks": ("Символические ссылки", "Symbolic links"),
     "environment.hook_bash": ("Bash для хуков", "Bash for hooks"),
     "hooks.policy": ("Политика хуков", "Hook policy"),
     "hooks.test_author": ("Хук автора тестов", "Test author hook"),
     "hooks.test_author_config": ("Блок test_author", "test_author block"),
-    "hooks.test_author_root": ("Корень проекта тест-автора", "Test author project root"),
+    "hooks.test_author_root": (
+        "Корень проекта тест-автора",
+        "Test author project root",
+    ),
     "hooks.test_author_trust": ("Доверие для тест-автора", "Test author trust"),
     "hooks.test_author_guard": ("Guard тест-автора", "Test author guard"),
     "hooks.test_author_runner": ("Runner тест-автора", "Test author runner"),
@@ -442,7 +467,10 @@ TITLES: dict[str, tuple[str, str]] = {
     "orchestration.unfinished_batches": ("Незавершённые batch", "Unfinished batches"),
     "orchestration.blocked_batches": ("Заблокированные batch", "Blocked batches"),
     "orchestration.stale_dispatches": ("Зависшие dispatch", "Stale dispatches"),
-    "orchestration.orphaned_worktrees": ("Брошенные рабочие копии", "Orphaned worktrees"),
+    "orchestration.orphaned_worktrees": (
+        "Брошенные рабочие копии",
+        "Orphaned worktrees",
+    ),
     "orchestration.disposable_data": ("Временные данные", "Disposable data"),
     "orchestration.adapters": ("Адаптеры worker", "Worker adapters"),
     "orchestration.worker_binaries": ("Бинарники worker", "Worker binaries"),

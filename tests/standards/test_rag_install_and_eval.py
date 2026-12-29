@@ -279,7 +279,9 @@ def test_rag_install_atomic_rollback_on_sha256_mismatch_and_interrupted_download
         install_rag_model(repo, lock_path=lock_v1, fetcher=_bad_sha_fetcher)
 
     paths = resolve_rag_paths(repo)
-    assert not paths.models_dir.exists() or not any(paths.models_dir.rglob("manifest.json"))
+    assert not paths.models_dir.exists() or not any(
+        paths.models_dir.rglob("manifest.json")
+    )
     assert not any(p.name.startswith(".staging-") for p in paths.models_dir.rglob("*"))
 
     def _good_fetcher(artifact: ModelArtifact, dest: Path) -> None:
@@ -436,7 +438,10 @@ def test_eval_gate_exit_codes_0_1_2_and_require_vector(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     rep_forbidden = evaluate_standards_rag(
-        tmp_path, dataset_path=dataset_forbidden, min_recall_at_5=0.5, max_noise_ratio=1.0
+        tmp_path,
+        dataset_path=dataset_forbidden,
+        min_recall_at_5=0.5,
+        max_noise_ratio=1.0,
     )
     assert rep_forbidden.forbidden_violations >= 1
     assert rep_forbidden.gate_passed is False
@@ -473,7 +478,9 @@ def test_eval_gate_exit_codes_0_1_2_and_require_vector(tmp_path: Path) -> None:
     assert cli_corrupt.returncode == 2
 
 
-def test_golden_standards_dataset_matches_delivered_corpus_and_all_sections_chunk() -> None:
+def test_golden_standards_dataset_matches_delivered_corpus_and_all_sections_chunk() -> (
+    None
+):
     import sqlite3
     import tempfile
 
@@ -520,4 +527,3 @@ def test_golden_standards_dataset_matches_delivered_corpus_and_all_sections_chun
             assert ap_rows == (len(docs_by_id),)
         finally:
             conn.close()
-

@@ -1,0 +1,457 @@
+"""Tests for the unified Serilog-style console logger, redaction before sinks,
+`redirect_in_tui`, file/SQLite sinks, and read-only runtime telemetry reader."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+
+from harness.console.backend.domain.logs import (
+    LogEvent,
+    LogFilter,
+    VERBOSE_LEVEL,
+    effective_minimum_level,
+    log_context,
+    redact_log_event,
+    redact_log_text,
+)
+from harness.console.backend.infrastructure.logging_setup import (
+    CONSOLE_LOGS_SUBDIR,
+    configure_logging,
+)
+from harness.console.backend.infrastructure.runtime_telemetry import (
+    RUNTIME_LOGS_SUBDIR,
+    FileAndSqliteRuntimeTelemetrySource,
+)
+from harness.console.backend.server import ConsoleServer
+
+
+class _CollectingSink:
+    def __init__(self) -> None:
+        self.events: list[LogEvent] = []
+
+    def publish(self, event: LogEvent) -> None:
+        self.events.append(event)
+
+
+def _logging_cfg(
+    *,
+    redirect_in_tui: bool = True,
+    file_enabled: bool = True,
+    sqlite_enabled: bool = True,
+    default_level: str = "Debug",
+    overrides: dict[str, str] | None = None,
+    max_size: int = 10_485_760,
+    retained_files: int = 5,
+    max_rows: int = 1000,
+    redact_secrets: bool = True,
+) -> dict[str, object]:
+    return {
+        "minimum_level": {
+            "default": default_level,
+            "override": overrides or {},
+        },
+        "enrich": [
+            "saga_id",
+            "step_id",
+            "epic_id",
+            "batch_id",
+            "dispatch_id",
+            "ticket",
+            "correlation_id",
+        ],
+        "redact_secrets": redact_secrets,
+        "redirect_in_tui": redirect_in_tui,
+        "write_to": {
+            "file": {
+                "enabled": file_enabled,
+                "max_size": max_size,
+                "max_age": 14,
+                "retained_files": retained_files,
+            },
+            "sqlite": {
+                "enabled": sqlite_enabled,
+                "retention_days": 14,
+                "max_rows": max_rows,
+            },
+        },
+    }
+
+
+def test_secret_is_redacted_before_all_sinks_and_redirect_in_tui_suppresses_stdio(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server_token = "srv_tok_9876543210abcdef"
+    sink = _CollectingSink()
+    managed = logging.getLogger("harness.console.test_redaction")
+    leaked_stdout = logging.StreamHandler(sys.stdout)
+    leaked_stderr = logging.StreamHandler(sys.stderr)
+    managed.addHandler(leaked_stdout)
+    managed.addHandler(leaked_stderr)
+    try:
+        handle = configure_logging(
+            tmp_path,
+            sink=sink,
+            secret_supplier=lambda: (server_token,),
+            config=_logging_cfg(redirect_in_tui=True),
+        )
+        try:
+            with log_context(correlation_id="ws-abc123", dispatch_id="dispatch-1"):
+                managed.info(
+                    "auth failed token=SECRET_TEST_123 bearer=Bearer supersecret server=%s",
+                    server_token,
+                )
+        finally:
+            handle.close()
+    finally:
+        managed.removeHandler(leaked_stdout)
+        managed.removeHandler(leaked_stderr)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+    assert len(sink.events) == 1
+    event = sink.events[0]
+    assert "SECRET_TEST_123" not in event.message
+    assert server_token not in event.message
+    assert "supersecret" not in event.message
+    assert "<redacted>" in event.message
+    assert event.correlation_id == "ws-abc123"
+    assert event.dispatch_id == "dispatch-1"
+    assert event.source_context == "harness.console.test_redaction"
+
+    console_dir = tmp_path / CONSOLE_LOGS_SUBDIR
+    clef_files = sorted(console_dir.glob("console-*.clef.jsonl"))
+    assert len(clef_files) == 1
+    raw_clef = clef_files[0].read_text(encoding="utf-8")
+    assert "SECRET_TEST_123" not in raw_clef
+    assert server_token not in raw_clef
+    assert "<redacted>" in raw_clef
+    clef_obj = json.loads(raw_clef.strip())
+    assert clef_obj["@l"] == "Information"
+    assert clef_obj["SourceContext"] == "harness.console.test_redaction"
+    assert clef_obj["correlation_id"] == "ws-abc123"
+    if os.name == "posix":
+        assert (clef_files[0].stat().st_mode & 0o777) == 0o600
+
+    db_path = console_dir / "telemetry.sqlite3"
+    assert db_path.is_file()
+    if os.name == "posix":
+        assert (db_path.stat().st_mode & 0o777) == 0o600
+    with sqlite3.connect(db_path) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        assert "telemetry_logs" in tables
+        assert "audit" not in tables
+        rows = conn.execute(
+            "SELECT level, source_context, message, correlation_id FROM telemetry_logs"
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == "Information"
+    assert rows[0][1] == "harness.console.test_redaction"
+    assert "SECRET_TEST_123" not in rows[0][2]
+    assert server_token not in rows[0][2]
+    assert "<redacted>" in rows[0][2]
+    assert rows[0][3] == "ws-abc123"
+
+
+def test_redirect_in_tui_restores_handlers_and_propagate_on_close(
+    tmp_path: Path,
+) -> None:
+    logger = logging.getLogger("harness")
+    original_handlers = list(logger.handlers)
+    original_propagate = logger.propagate
+    sentinel = logging.NullHandler()
+    logger.addHandler(sentinel)
+    try:
+        handle = configure_logging(
+            tmp_path,
+            config=_logging_cfg(
+                redirect_in_tui=True, file_enabled=False, sqlite_enabled=False
+            ),
+        )
+        assert logger.propagate is False
+        handle.close()
+        assert logger.propagate is original_propagate
+        assert sentinel in logger.handlers
+        assert len(logger.handlers) == len(original_handlers) + 1
+    finally:
+        logger.removeHandler(sentinel)
+
+
+def test_longest_prefix_level_override_and_verbose_level(tmp_path: Path) -> None:
+    assert (
+        effective_minimum_level(
+            "Information",
+            {
+                "harness": "Warning",
+                "harness.console": "Debug",
+                "harness.console.verbose": "Verbose",
+            },
+            "harness.console.verbose.sub",
+        )
+        == "Verbose"
+    )
+    assert (
+        effective_minimum_level(
+            "Information",
+            {"harness.con": "Error"},
+            "harness.console",
+        )
+        == "Information"
+    )
+
+    sink = _CollectingSink()
+    handle = configure_logging(
+        tmp_path,
+        sink=sink,
+        config=_logging_cfg(
+            default_level="Warning",
+            overrides={"harness.console.diag": "Verbose"},
+            file_enabled=False,
+            sqlite_enabled=False,
+        ),
+    )
+    try:
+        logging.getLogger("harness.other").info("suppressed info")
+        logging.getLogger("harness.other").warning("kept warning")
+        logging.getLogger("harness.console.diag").log(VERBOSE_LEVEL, "kept verbose")
+    finally:
+        handle.close()
+
+    assert [(e.level, e.message) for e in sink.events] == [
+        ("Warning", "kept warning"),
+        ("Verbose", "kept verbose"),
+    ]
+
+
+def test_redaction_covers_tokens_urls_json_and_sensitive_property_keys() -> None:
+    text = (
+        "Authorization: Bearer abc.def.ghi "
+        "https://x.test/ws?token=QS_SECRET_99&other=1 "
+        '{"api_key":"JSON_SECRET_42","ok":"yes"} '
+        "ghp_1234567890abcdef1234567890abcdef "
+        "sk-1234567890abcdefghij "
+        "AKIAIOSFODNN7EXAMPLE"
+    )
+    redacted = redact_log_text(text)
+    for secret in (
+        "abc.def.ghi",
+        "QS_SECRET_99",
+        "JSON_SECRET_42",
+        "ghp_1234567890abcdef1234567890abcdef",
+        "sk-1234567890abcdefghij",
+        "AKIAIOSFODNN7EXAMPLE",
+    ):
+        assert secret not in redacted
+    assert "other=1" in redacted
+    assert '"ok":"yes"' in redacted
+
+    event = LogEvent(
+        seq=1,
+        timestamp="2026-12-24T00:00:00Z",
+        level="Information",
+        source_context="harness.console",
+        message="custom SECRET_CUSTOM_XYZ",
+        properties={"password": "pw", "safe": "ok", "note": "token=NOTE_SECRET"},
+    )
+    cleaned = redact_log_event(event, extra_secrets=("SECRET_CUSTOM_XYZ",))
+    assert cleaned.message == "custom <redacted>"
+    assert cleaned.properties["password"] == "<redacted>"
+    assert cleaned.properties["safe"] == "ok"
+    assert "NOTE_SECRET" not in str(cleaned.properties["note"])
+
+
+def test_log_filter_matches_level_prefix_enrichment_and_search() -> None:
+    event = LogEvent(
+        seq=7,
+        timestamp="2026-12-24T00:00:00Z",
+        level="Warning",
+        source_context="harness.console.api.websocket",
+        message="Slow send detected",
+        source="console",
+        correlation_id="ws-1",
+        ticket="#1592",
+        properties={"elapsed_ms": 1200, "reason": "slow_send"},
+    )
+    assert LogFilter(min_level="Information").matches(event)
+    assert not LogFilter(min_level="Error").matches(event)
+    assert LogFilter(source_context="harness.console.api").matches(event)
+    assert not LogFilter(source_context="harness.console.ap").matches(event)
+    assert LogFilter(correlation_id="ws-1", ticket="#1592").matches(event)
+    assert LogFilter(search="slow_send").matches(event)
+    assert not LogFilter(source="runtime").matches(event)
+
+
+def test_file_sink_rotates_and_retains_bounded_files(tmp_path: Path) -> None:
+    handle = configure_logging(
+        tmp_path,
+        config=_logging_cfg(
+            redirect_in_tui=True,
+            file_enabled=True,
+            sqlite_enabled=False,
+            max_size=250,
+            retained_files=2,
+        ),
+    )
+    try:
+        logger = logging.getLogger("harness.console.rotate")
+        for idx in range(15):
+            logger.info("rotation payload index=%d %s", idx, "x" * 80)
+    finally:
+        handle.close()
+
+    files = sorted((tmp_path / CONSOLE_LOGS_SUBDIR).glob("console-*.clef.jsonl"))
+    assert 1 <= len(files) <= 2
+
+
+def test_invalid_orchestration_logging_config_falls_back_with_warning(
+    tmp_path: Path,
+) -> None:
+    cfg_dir = tmp_path / ".harness"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "orchestration.json").write_text("{not json", encoding="utf-8")
+    sink = _CollectingSink()
+    handle = configure_logging(tmp_path, sink=sink)
+    try:
+        assert any(
+            e.level == "Warning" and "logging" in e.message.lower() for e in sink.events
+        )
+    finally:
+        handle.close()
+
+
+def test_runtime_telemetry_returns_unavailable_when_absent(tmp_path: Path) -> None:
+    source = FileAndSqliteRuntimeTelemetrySource(tmp_path)
+    try:
+        batch = source.read_new()
+    finally:
+        source.close()
+    assert batch.status == "unavailable"
+    assert batch.reason == "not_present"
+    assert batch.events == ()
+
+
+def test_runtime_telemetry_reads_clef_and_sqlite_and_skips_symlinks(
+    tmp_path: Path,
+) -> None:
+    runtime_dir = tmp_path / RUNTIME_LOGS_SUBDIR
+    runtime_dir.mkdir(parents=True)
+    clef = runtime_dir / "runtime-20261224.clef.jsonl"
+    clef.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "@t": "2026-12-24T05:00:00Z",
+                        "@m": "runtime started token=RT_SECRET_1",
+                        "@l": "Information",
+                        "SourceContext": "harness.runtime.saga",
+                        "correlation_id": "ws-rt-1",
+                    }
+                ),
+                "{bad json line",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    db = runtime_dir / "telemetry.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            """
+            CREATE TABLE telemetry_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                level TEXT NOT NULL,
+                source_context TEXT NOT NULL,
+                message TEXT NOT NULL,
+                correlation_id TEXT,
+                properties_json TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO telemetry_logs (timestamp, level, source_context, message, correlation_id, properties_json)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "2026-12-24T05:00:01Z",
+                "Warning",
+                "harness.runtime.ipc",
+                "retry secret=SQL_RT_SECRET",
+                "ws-rt-2",
+                json.dumps({"attempt": 2}),
+            ),
+        )
+        conn.commit()
+
+    source = FileAndSqliteRuntimeTelemetrySource(tmp_path)
+    try:
+        batch = source.read_new()
+        assert batch.status == "available"
+        assert batch.reason is None
+        assert len(batch.events) == 2
+        assert all(e.source == "runtime" for e in batch.events)
+        assert all("RT_SECRET_1" not in e.message for e in batch.events)
+        assert all("SQL_RT_SECRET" not in e.message for e in batch.events)
+        assert any(e.properties.get("attempt") == 2 for e in batch.events)
+        again = source.read_new(batch.cursor)
+        assert again.status == "available"
+        assert again.events == ()
+    finally:
+        source.close()
+
+    if os.name == "posix":
+        link_dir = tmp_path / "sym"
+        link_target = tmp_path / "outside.clef.jsonl"
+        link_target.write_text("{}\n", encoding="utf-8")
+        bad_runtime = link_dir / RUNTIME_LOGS_SUBDIR
+        bad_runtime.mkdir(parents=True)
+        (bad_runtime / "evil.clef.jsonl").symlink_to(link_target)
+        sym_source = FileAndSqliteRuntimeTelemetrySource(link_dir)
+        try:
+            sym_batch = sym_source.read_new()
+        finally:
+            sym_source.close()
+        assert sym_batch.status == "available"
+        assert sym_batch.events == ()
+
+
+def test_console_server_accepts_custom_logging_configurator(tmp_path: Path) -> None:
+    calls: list[dict[str, object]] = []
+
+    class _Handle:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    handle = _Handle()
+
+    def _fake_configure(
+        repo: Path,
+        *,
+        sink: object = None,
+        secret_supplier: object = None,
+        config: object = None,
+    ) -> _Handle:
+        calls.append({"repo": repo, "sink": sink, "secret_supplier": secret_supplier})
+        return handle
+
+    server = ConsoleServer(tmp_path, configure_logging=_fake_configure)
+    assert server._logging_handle is None
+    assert calls == []

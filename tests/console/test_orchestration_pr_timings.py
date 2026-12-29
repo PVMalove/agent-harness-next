@@ -79,7 +79,9 @@ def _found(_repo: Path, view: LedgerView) -> LedgerView:
     )
 
 
-def _screens(tmp_path: Path, pr_timings: PrTimingsReader | None = None) -> ScreenService:
+def _screens(
+    tmp_path: Path, pr_timings: PrTimingsReader | None = None
+) -> ScreenService:
     view = _view()
     return ScreenService(
         tmp_path,

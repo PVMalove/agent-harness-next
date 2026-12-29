@@ -143,13 +143,17 @@ def stage_gate(
 
     The dispatch already matches the batch's ``next_action``. A code-review or QA dispatch at the
     stage ``developer`` therefore means the stage lags the general route: its refusal names that
-    failure mode instead of advising another developer dispatch, which would loop (#1603)."""
+    failure mode instead of advising another developer dispatch, which would loop (#1603). A QA
+    dispatch at the stage ``publish`` means the stage ran ahead of the route (#1661): its refusal
+    names that failure mode and points to ``batch rewind --to qa`` instead of advising publish."""
     stage = batch.get("bugfix_stage")
     if not isinstance(stage, str):
         return None
     if role_name == writer_role:
         needed = (
-            BugfixStage.PUBLISH.value if purpose == "publish" else BugfixStage.DEVELOPER.value
+            BugfixStage.PUBLISH.value
+            if purpose == "publish"
+            else BugfixStage.DEVELOPER.value
         )
     else:
         needed = _STAGE_OF_DISPATCH.get((role_name, purpose), stage)
@@ -161,8 +165,11 @@ def stage_gate(
     )
     if stage == BugfixStage.DEVELOPER.value:
         return CoordinatorError(message, fmea=FmeaId.BUGFIX_STAGE_BEHIND_ROUTE)
+    if stage == BugfixStage.PUBLISH.value and needed == BugfixStage.QA.value:
+        return CoordinatorError(message, fmea=FmeaId.BUGFIX_STAGE_AHEAD_OF_ROUTE)
     return CoordinatorError(
-        message, remedy=_NEXT_STEP.get(stage, "finish the current stage of the batch first")
+        message,
+        remedy=_NEXT_STEP.get(stage, "finish the current stage of the batch first"),
     )
 
 
@@ -181,7 +188,9 @@ def move_bugfix_stage(
     ledger = LifecycleLedger(root)
     with _ledger_lock(ledger):
         batch = _load_batch(root, batch_id)
-        return move_stage_locked(ledger, batch, to_stage, approver=approver, reason=reason)
+        return move_stage_locked(
+            ledger, batch, to_stage, approver=approver, reason=reason
+        )
 
 
 def move_stage_locked(

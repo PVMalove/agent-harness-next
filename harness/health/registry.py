@@ -49,6 +49,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("files.seed_baseline", files_checks.check_seed_baseline),
     ("files.agents_md", files_checks.check_agents_md),
     ("files.discovery_links", files_checks.check_discovery_links),
+    ("files.worktree_profile", files_checks.check_worktree_profile),
     ("files.project_json", files_checks.check_project_json),
     ("files.sandboxes", files_checks.check_sandboxes),
     ("files.orchestration_config", files_checks.check_orchestration_config),
@@ -56,6 +57,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("files.skill_registry", files_checks.check_skill_registry),
     ("files.skill_profiles", skills_checks.check_skill_profiles),
     ("files.context_budget", skills_checks.check_context_budget),
+    ("files.flows", files_checks.check_flows),
     ("files.overlay_locks", files_checks.check_overlay_locks),
     ("files.integrations", files_checks.check_integrations),
     ("files.verification_routing", files_checks.check_verification_routing),
@@ -88,11 +90,17 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("environment.codex_sandbox", runtime_sandbox_checks.check_codex_sandbox),
     ("environment.claude_sandbox", runtime_sandbox_checks.check_claude_sandbox),
     ("environment.gemini_sandbox", runtime_sandbox_checks.check_gemini_sandbox),
-    ("environment.antigravity_sandbox", runtime_sandbox_checks.check_antigravity_sandbox),
+    (
+        "environment.antigravity_sandbox",
+        runtime_sandbox_checks.check_antigravity_sandbox,
+    ),
     ("environment.codex_uv_cache", runtime_sandbox_checks.check_codex_uv_cache),
     ("environment.claude_uv_cache", runtime_sandbox_checks.check_claude_uv_cache),
     ("environment.gemini_uv_cache", runtime_sandbox_checks.check_gemini_uv_cache),
-    ("environment.antigravity_uv_cache", runtime_sandbox_checks.check_antigravity_uv_cache),
+    (
+        "environment.antigravity_uv_cache",
+        runtime_sandbox_checks.check_antigravity_uv_cache,
+    ),
     ("environment.long_paths", windows_checks.check_long_paths),
     ("environment.path_length", windows_checks.check_path_length),
     ("environment.pytest_temp", windows_checks.check_pytest_temp),
@@ -203,7 +211,9 @@ def run(
             and (online or check_id not in ONLINE_FIXERS)
         )
         if should_fix:
-            applied = _apply_isolated(FIXERS[check_id], context, result, report.fix_errors)
+            applied = _apply_isolated(
+                FIXERS[check_id], context, result, report.fix_errors
+            )
             if applied is not None:
                 report.fixes_applied.append(applied)
                 result = _run_isolated(check_id, check_fn, context)

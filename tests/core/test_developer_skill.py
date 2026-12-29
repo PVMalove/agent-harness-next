@@ -37,7 +37,9 @@ def _frontmatter(path: Path) -> dict[str, str]:
 def _section(path: Path, heading: str) -> str:
     """Нормализованный текст раздела второго уровня до следующего заголовка."""
     text = path.read_text(encoding="utf-8")
-    match = re.search(rf"^## {heading}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
+    match = re.search(
+        rf"^## {heading}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE
+    )
     assert match, f"{path.name} has no section {heading}"
     return " ".join(match.group(1).split())
 
@@ -69,7 +71,10 @@ class DeveloperSkillPackageTests(unittest.TestCase):
         """Проверить, что engineering-suite ставит SKILL.md и openai.yaml без изменений."""
         from harness.bin.harness import package_files
 
-        for names in (["engineering-suite"], ["engineering-suite", "backend-orchestration"]):
+        for names in (
+            ["engineering-suite"],
+            ["engineering-suite", "backend-orchestration"],
+        ):
             with self.subTest(names=names):
                 files = package_files(names)
                 for relative in ("SKILL.md", "agents/openai.yaml"):
@@ -84,7 +89,11 @@ class DeveloperSkillPackageTests(unittest.TestCase):
         for names in (["project-foundation"], ["mattpocock-suite"]):
             with self.subTest(names=names):
                 self.assertFalse(
-                    [path for path in package_files(names) if path.startswith(INSTALLED)]
+                    [
+                        path
+                        for path in package_files(names)
+                        if path.startswith(INSTALLED)
+                    ]
                 )
 
 
@@ -124,7 +133,9 @@ class DeveloperSkillDiscoveryTests(unittest.TestCase):
         for discovery in (".claude", ".agents"):
             with self.subTest(discovery=discovery):
                 self.assertEqual(
-                    (repo / discovery / "skills" / "developer" / "SKILL.md").read_bytes(),
+                    (
+                        repo / discovery / "skills" / "developer" / "SKILL.md"
+                    ).read_bytes(),
                     SKILL.read_bytes(),
                 )
 
@@ -241,9 +252,14 @@ class DeveloperDispatchReadsTheSkillTests(unittest.TestCase):
     def test_role_applies_the_fragment_rule_of_the_skill(self) -> None:
         """R13: роль применяет правило о фрагменте из скилла; путь вне allowed paths — scope_extension."""
         section = _section(self.ROLE, "Developer skill")
-        self.assertIn("apply its scope, test-first, changelog fragment and evidence discipline", section)
+        self.assertIn(
+            "apply its scope, test-first, changelog fragment and evidence discipline",
+            section,
+        )
         common = _normalized(self.ROLE.parent / "common.md")
-        self.assertIn("When the work needs a path outside the brief's `allowed_paths`", common)
+        self.assertIn(
+            "When the work needs a path outside the brief's `allowed_paths`", common
+        )
         self.assertIn("`scope_extension:", common)
 
     def test_implement_worker_prompt_carries_the_dispatch_instruction(self) -> None:
@@ -259,7 +275,9 @@ class DeveloperDispatchReadsTheSkillTests(unittest.TestCase):
 class FastImplementUsesDeveloperSkillTests(unittest.TestCase):
     """fast-implement отдаёт реализацию скиллу developer и сохраняет поставку."""
 
-    FAST = ROOT / "skills" / "first-party" / "engineering" / "fast-implement" / "SKILL.md"
+    FAST = (
+        ROOT / "skills" / "first-party" / "engineering" / "fast-implement" / "SKILL.md"
+    )
 
     def test_coding_phase_references_the_developer_skill_and_its_evidence(self) -> None:
         """Проверить ссылку на скилл и показ его evidence до вопроса о review."""

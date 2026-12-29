@@ -174,14 +174,22 @@ def test_unsupported_selected_runtime_starts_no_other_cli(
 
     monkeypatch.setattr(author, "execute", never_run)
     profile = select_author(
-        {"test_author": {"runtime": "unsupported", "model": "selected", "effort": "high"}}
+        {
+            "test_author": {
+                "runtime": "unsupported",
+                "model": "selected",
+                "effort": "high",
+            }
+        }
     )
 
     with pytest.raises(AuthorUnavailable, match="runtime_unsupported"):
         author.run_author(tmp_path, profile, "requirement")
 
 
-@pytest.mark.parametrize("with_brief", [False, True], ids=["fast-implement", "implement"])
+@pytest.mark.parametrize(
+    "with_brief", [False, True], ids=["fast-implement", "implement"]
+)
 def test_check_accepts_codex_test_author_in_both_routes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], with_brief: bool
 ) -> None:

@@ -115,6 +115,10 @@ def batch_progress(batch: JsonObject) -> JsonObject:
     order of first appearance, ``code-review`` and ``qa`` when gated or present, ``mutation-qa``
     when the batch froze its policy, ``publish`` last.
     """
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        return flow_execution.flow_progress(batch)
     groups = _by_role(batch)
     gates = batch.get("required_gates", [])
     writer = batch_writer_role(batch)

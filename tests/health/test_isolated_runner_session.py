@@ -80,9 +80,7 @@ def test_run_creates_database_directory_in_tmpdir(_writable_tmpdir: Path) -> Non
         "command": [sys.executable, "-c", "import time; time.sleep(5)"],
         "ready_command": [sys.executable, "-c", "pass"],
     }
-    record = (
-        "import os,sys; open(sys.argv[1],'w').write(os.environ['HARNESS_TEST_DATABASE_DIR'])"
-    )
+    record = "import os,sys; open(sys.argv[1],'w').write(os.environ['HARNESS_TEST_DATABASE_DIR'])"
     available, code = isolated_runner_session.run(
         database, [sys.executable, "-c", record, str(seen)]
     )
@@ -142,14 +140,14 @@ def test_run_fails_on_os_error() -> None:
         "command": ["/nonexistent/executable/cannot/exist"],
         "ready_command": ["pass"],
     }
-    available, code = isolated_runner_session.run(
-        database, ["pass"]
-    )
+    available, code = isolated_runner_session.run(database, ["pass"])
     assert available is False
     assert code == 3
 
 
-def test_main_success(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_success(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(
         isolated_runner_session,
         "run",
@@ -166,7 +164,9 @@ def test_main_success(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     assert json.loads(out) == {"database": "ready"}
 
 
-def test_main_negative_signal_code(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_negative_signal_code(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(
         isolated_runner_session,
         "run",
@@ -183,7 +183,9 @@ def test_main_negative_signal_code(monkeypatch: pytest.MonkeyPatch, capsys: pyte
     assert json.loads(out) == {"database": "ready"}
 
 
-def test_main_unavailable_on_exception(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_unavailable_on_exception(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(
         sys,
         "argv",

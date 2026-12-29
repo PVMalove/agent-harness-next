@@ -229,9 +229,7 @@ def test_session_start_selects_python3_when_version_is_314(tmp_path: Path) -> No
     fake_bin.mkdir()
     fake_py = fake_bin / "python3"
     fake_py.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "-c" ]; then exit 0; fi\n'
-        "exit 0\n",
+        "#!/bin/sh\n" 'if [ "$1" = "-c" ]; then exit 0; fi\n' "exit 0\n",
         encoding="utf-8",
     )
     fake_py.chmod(0o755)
@@ -265,6 +263,6 @@ def test_session_start_selects_python3_when_version_is_314(tmp_path: Path) -> No
         check=False,
     )
     assert result.returncode == 0
-    assert (marker_home / ".harness-setup-ok").is_file(), (
-        f"session-start skipped python3: stderr={result.stderr!r}"
-    )
+    assert (
+        marker_home / ".harness-setup-ok"
+    ).is_file(), f"session-start skipped python3: stderr={result.stderr!r}"

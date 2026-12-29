@@ -70,7 +70,9 @@ def plan_fields(batch_id, ticket):
     }
 
 
-def write_records(lifecycle, ledger, template, number, state, *, owes_reassessment=False):
+def write_records(
+    lifecycle, ledger, template, number, state, *, owes_reassessment=False
+):
     """One batch with one dispatch in ``state``, written record by record. ``template`` holds the
     brief and the status of an approved dispatch the coordinator created: the read commands need
     every field of a real brief."""
@@ -104,14 +106,12 @@ def write_records(lifecycle, ledger, template, number, state, *, owes_reassessme
             lifecycle._canonical(report).encode("utf-8")
         ).hexdigest()
     fields = plan_fields(batch_id, ticket)
-    reassessment = (
-        {"risk_reassessment_required": True}
-        if owes_reassessment
-        else {}
-    )
+    reassessment = {"risk_reassessment_required": True} if owes_reassessment else {}
     ledger.write_record(lifecycle.PlanRecord(batch_id, dict(fields)))
     ledger.write_record(
-        lifecycle.BatchRecord(batch_id, "active", [entry], None, {**fields, **reassessment})
+        lifecycle.BatchRecord(
+            batch_id, "active", [entry], None, {**fields, **reassessment}
+        )
     )
     ledger.write_record(brief)
     ledger.write_record(
@@ -200,7 +200,9 @@ def main(argv):
         return created["brief"]
 
     ids = {}
-    config.write_text(json.dumps({**settings, "approval_policy": "auto"}), encoding="utf-8")
+    config.write_text(
+        json.dumps({**settings, "approval_policy": "auto"}), encoding="utf-8"
+    )
     ids["auto"] = create_batch("auto")
     config.write_text(json.dumps(settings), encoding="utf-8")
     for name in ("send", "work"):
@@ -247,7 +249,9 @@ def main(argv):
     generation = ledger.records_root()
     template = {
         directory: json.loads(
-            (generation / directory / f"{ids['send_dispatch']}.json").read_text(encoding="utf-8")
+            (generation / directory / f"{ids['send_dispatch']}.json").read_text(
+                encoding="utf-8"
+            )
         )
         for directory in ("dispatches", "dispatch-status")
     }
@@ -257,7 +261,12 @@ def main(argv):
             lifecycle, ledger, template, number, state
         )
     ids["repair_781"], _ = write_records(
-        lifecycle, ledger, template, len(ADMITTED) + 1, "approved", owes_reassessment=True
+        lifecycle,
+        ledger,
+        template,
+        len(ADMITTED) + 1,
+        "approved",
+        owes_reassessment=True,
     )
     print(json.dumps(ids, sort_keys=True))
     return 0

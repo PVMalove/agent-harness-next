@@ -83,7 +83,9 @@ def _build_allowed_transitions() -> Mapping[BatchState, frozenset[BatchState]]:
         BatchState.PLANNED,
         BatchState.ABANDONED,
     }
-    allowed[BatchState.FAILED].update({BatchState.AWAITING_APPROVAL, BatchState.PLANNED})
+    allowed[BatchState.FAILED].update(
+        {BatchState.AWAITING_APPROVAL, BatchState.PLANNED}
+    )
     allowed[BatchState.ACTIVE].add(BatchState.PLANNED)
     allowed[BatchState.BLOCKED].add(BatchState.PLANNED)
     for state in (
@@ -385,8 +387,8 @@ class BatchStateMachine:
 
 
 BUGFIX_MOVE_REMEDY = (
-    "move a bugfix stage one stage forward, or rewind it to 'diagnose' or 'developer' with a "
-    "recorded human approval and reason, through the coordinator's stage decision"
+    "move a bugfix stage one stage forward, or rewind it to 'diagnose', 'developer' or 'qa' "
+    "with a recorded human approval and reason, through the coordinator's stage decision"
 )
 
 
@@ -418,7 +420,7 @@ class BugfixStageMachine:
             return "rewind"
         raise LedgerError(
             f"bugfix_stage cannot move from {from_stage!r} to {to_stage!r}: only the next stage "
-            "or a rewind to 'diagnose' or 'developer' is allowed",
+            "or a rewind to 'diagnose', 'developer' or 'qa' is allowed",
             remedy=BUGFIX_MOVE_REMEDY,
         )
 

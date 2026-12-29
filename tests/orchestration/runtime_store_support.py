@@ -141,8 +141,14 @@ def build_state(
         )
         for dispatch_id, role in ((first, "developer"), (second, "qa"))
     ]
-    report: JsonObject = {"dispatch_id": first, "outcome": "completed", "output": "done"}
-    ledger.write_immutable(generation / "reports" / f"{first}.json", report, artifact=True)
+    report: JsonObject = {
+        "dispatch_id": first,
+        "outcome": "completed",
+        "output": "done",
+    }
+    ledger.write_immutable(
+        generation / "reports" / f"{first}.json", report, artifact=True
+    )
     entries: list[JsonValue] = [
         {
             "dispatch_id": first,
@@ -245,7 +251,9 @@ class PausedMigrate:
     ``HARNESS_RUNTIME_TEST_PAUSE_AT`` makes the process print ``PAUSED:<step>`` and wait for a line
     on stdin; a test kills it there, or changes the state first and then resumes it."""
 
-    def __init__(self, repo: Path, step: str, *, env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, repo: Path, step: str, *, env: dict[str, str] | None = None
+    ) -> None:
         self.step = step
         self.process = subprocess.Popen(
             [str(runtime_binary()), "migrate", "--repo", str(repo), *MIGRATE_APPROVAL],
@@ -335,7 +343,9 @@ def coordinator_repository(tmp: Path) -> Path:
     """A git repository with an origin, a project config and the architect role manifest: what
     ``create_batch`` and ``create_dispatch`` touch for real."""
     origin = tmp / "origin.git"
-    subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(origin)], check=True, capture_output=True
+    )
     repo = tmp / "work"
     repo.mkdir()
     _git(repo, "init")
@@ -638,7 +648,9 @@ class ServingRuntime:
         Rootless Podman needs the same XDG_RUNTIME_DIR as its existing network namespace.
         """
         if host_runtime_dir is not None and xdg is not None:
-            raise ValueError("choose a host runtime directory or a fixture-owned directory")
+            raise ValueError(
+                "choose a host runtime directory or a fixture-owned directory"
+            )
         self.host_runtime_dir = host_runtime_dir
         self.xdg = (
             host_runtime_dir.resolve()
@@ -646,7 +658,10 @@ class ServingRuntime:
             else xdg or Path(tempfile.mkdtemp(prefix="hr", dir=SHORT_TMP)).resolve()
         )
         self.clock = clock
-        self.environ = {"XDG_RUNTIME_DIR": str(self.xdg), **(clock.env if clock else {})}
+        self.environ = {
+            "XDG_RUNTIME_DIR": str(self.xdg),
+            **(clock.env if clock else {}),
+        }
         traced = {"HARNESS_RUNTIME_TEST_TRACE": "1"} if clock else {}
         self.process = subprocess.Popen(
             [str(runtime_binary()), "serve", "--repo", str(repo)],
@@ -659,7 +674,9 @@ class ServingRuntime:
         stdout = self.process.stdout
         assert stdout is not None
         lines: queue.Queue[str] = queue.Queue()
-        threading.Thread(target=lambda: lines.put(stdout.readline()), daemon=True).start()
+        threading.Thread(
+            target=lambda: lines.put(stdout.readline()), daemon=True
+        ).start()
         self._paused: queue.Queue[str] = queue.Queue()
         self._injected: queue.Queue[str] = queue.Queue()
         self._traced: collections.Counter[str] = collections.Counter()
@@ -718,7 +735,9 @@ class ServingRuntime:
             reached = self._paused.get(timeout=timeout)
         except queue.Empty:
             self.stop()
-            pytest.fail(f"the runtime did not pause at {step!r} within {timeout} seconds")
+            pytest.fail(
+                f"the runtime did not pause at {step!r} within {timeout} seconds"
+            )
         assert reached == step
 
     def resume(self) -> None:
@@ -824,7 +843,9 @@ def bind_store_view_for(
     from harness.orchestration.core import state_view
     from harness.orchestration.ledger import ledger_ops
 
-    view = state_view.StateView((repo / STATE_REL).resolve(), ledger_ops._runtime_fetch(repo))
+    view = state_view.StateView(
+        (repo / STATE_REL).resolve(), ledger_ops._runtime_fetch(repo)
+    )
     bound = state_view.bind(view)
     bound.__enter__()
     cleanup(lambda: bound.__exit__(None, None, None))
@@ -855,22 +876,30 @@ class StoreRecords:
         refresh = getattr(self.view, "refresh", None)
         if refresh is not None:
             refresh()
-        fetched, _, _ = ledger_ops._runtime_fetch(self.repo)(STORE_RECORD_COLLECTIONS, [], None)
+        fetched, _, _ = ledger_ops._runtime_fetch(self.repo)(
+            STORE_RECORD_COLLECTIONS, [], None
+        )
         shutil.rmtree(self.snapshot, ignore_errors=True)
         for name in STORE_RECORD_COLLECTIONS:
             (self.snapshot / name).mkdir(parents=True)
         for relative, record in fetched.items():
             path = self.snapshot / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            path.write_text(
+                json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
         database = self.repo / STATE_REL / "runtime.db"
         with contextlib.closing(
             sqlite3.connect(f"file:{database}?mode=ro", uri=True)
         ) as connection:
-            for relative, data in connection.execute("SELECT path, bytes FROM artifact"):
+            for relative, data in connection.execute(
+                "SELECT path, bytes FROM artifact"
+            ):
                 path = self.snapshot / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data if isinstance(data, bytes) else str(data).encode("utf-8"))
+                path.write_bytes(
+                    data if isinstance(data, bytes) else str(data).encode("utf-8")
+                )
         return self.snapshot
 
     def stored(self, path: Path | str) -> Path:
@@ -905,11 +934,15 @@ def install_project_hooks(project: Path) -> Path:
     ``harness init`` installs into ``.claude/``, and ``.harness/health/runtime_build.py`` that the
     ``runtime-autostart`` hook loads; the settings document."""
     shutil.copytree(
-        HOOKS, project / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__")
+        HOOKS,
+        project / ".claude" / "hooks",
+        ignore=shutil.ignore_patterns("__pycache__"),
     )
     health = project / ".harness" / "health"
     health.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "harness" / "health" / "runtime_build.py", health / "runtime_build.py")
+    shutil.copyfile(
+        ROOT / "harness" / "health" / "runtime_build.py", health / "runtime_build.py"
+    )
     settings = project / ".claude" / "settings.local.json"
     shutil.copyfile(ROOT / "harness" / "project" / "settings.local.json.tmpl", settings)
     return settings
@@ -979,7 +1012,12 @@ class HookStartedRuntime:
         )
         # The session project is ``repo``: the hook runs only its main checkout's binary. The
         # handlers name the hooks installed in ``project`` by their path.
-        self.hook_env = {**env, "PATH": path, "CLAUDE_PROJECT_DIR": str(repo), **self.environ}
+        self.hook_env = {
+            **env,
+            "PATH": path,
+            "CLAUDE_PROJECT_DIR": str(repo),
+            **self.environ,
+        }
         [command] = self.handlers("PreToolUse", "Bash")
         self.command = command
         done = self.pre_tool(f"--repo {repo} dispatch status")
@@ -1064,12 +1102,16 @@ def store_call(
     return {**reply.result, "_revision": reply.revision}
 
 
-def store_records(repo: Path, runtime: RuntimeHandle, *paths: str) -> dict[str, JsonObject]:
+def store_records(
+    repo: Path, runtime: RuntimeHandle, *paths: str
+) -> dict[str, JsonObject]:
     """The records of the runtime store at ``paths``."""
     answer = store_call(repo, runtime, "state.read", {"paths": list(paths)})
     records = answer["records"]
     assert isinstance(records, dict)
-    return {path: record for path, record in records.items() if isinstance(record, dict)}
+    return {
+        path: record for path, record in records.items() if isinstance(record, dict)
+    }
 
 
 def store_revisions(repo: Path, runtime: ServingRuntime, *paths: str) -> dict[str, int]:
@@ -1164,7 +1206,9 @@ class Store:
         ``env``: the hooks fire once for each process, so a setup that wrote already is past them."""
         xdg = self.runtime.xdg
         self.runtime.kill()
-        self.runtime = ServingRuntime(self.repo, env=env, xdg=xdg, clock=self.runtime.clock)
+        self.runtime = ServingRuntime(
+            self.repo, env=env, xdg=xdg, clock=self.runtime.clock
+        )
 
     def start(self, *command: str) -> subprocess.Popen[str]:
         """A coordinator command that runs while the test goes on."""
@@ -1504,8 +1548,14 @@ class Supervised:
     def propose(self) -> subprocess.CompletedProcess[str]:
         """``dispatch propose`` of the architect dispatch."""
         return self.run(
-            "dispatch", "propose", "--batch", self.batch, "--role", "architect",
-            "--purpose", "work",
+            "dispatch",
+            "propose",
+            "--batch",
+            self.batch,
+            "--role",
+            "architect",
+            "--purpose",
+            "work",
         )
 
     def create(self) -> str:
@@ -1855,7 +1905,9 @@ class Recovery:
         report: bool = False,
         build: Callable[[Path], tuple[Path, dict[str, str]]] | None = None,
     ) -> None:
-        self.repo, ids = build(tmp) if build else write_coordinator_state(tmp, report=report)
+        self.repo, ids = (
+            build(tmp) if build else write_coordinator_state(tmp, report=report)
+        )
         self.batch = ids["batch_id"]
         self.dispatch = ids.get("dispatch_id", "")
         result = migrate(self.repo)
@@ -1874,14 +1926,18 @@ class Recovery:
     def intent_path(self) -> str:
         return f"recovery/intent/{self.batch}.json"
 
-    def cli(self, *args: str, python: str | None = None) -> subprocess.CompletedProcess[str]:
+    def cli(
+        self, *args: str, python: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return headless(self.repo, self.runtime, *args, python=python)
 
     def recovery(
         self, action: str, *extra: str, python: str | None = None
     ) -> tuple[subprocess.CompletedProcess[str], Document | None]:
         """``recovery <action> --batch <batch>``: the process and the document it printed."""
-        result = self.cli("recovery", action, "--batch", self.batch, *extra, python=python)
+        result = self.cli(
+            "recovery", action, "--batch", self.batch, *extra, python=python
+        )
         document = json.loads(result.stdout) if result.stdout.strip() else None
         return result, document
 
@@ -1917,9 +1973,16 @@ class Recovery:
             }
         )
 
-    def hold(self, reason: str = "unknown-value", message: str = "a fixture hold") -> None:
+    def hold(
+        self, reason: str = "unknown-value", message: str = "a fixture hold"
+    ) -> None:
         """A hold record of the batch as the coordinator writes it."""
-        write_hold(self.repo, self.runtime, self.batch, hold_record(self.batch, reason, message))
+        write_hold(
+            self.repo,
+            self.runtime,
+            self.batch,
+            hold_record(self.batch, reason, message),
+        )
 
     def stop(self) -> None:
         self.runtime.stop()

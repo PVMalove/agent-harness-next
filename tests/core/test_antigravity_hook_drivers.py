@@ -177,14 +177,16 @@ def test_antigravity_runtime_events_and_sensitive_path(tmp_path: Path) -> None:
     if hooks_dir not in sys.path:
         sys.path.insert(0, hooks_dir)
     protect = _load_module("test_antigravity_protect_mod", PROTECT_PATH)
-    assert getattr(protect, "classify")(str(tmp_path / ".agents" / "hooks.json")) == getattr(
-        protect, "CONFIG"
-    )
+    assert getattr(protect, "classify")(
+        str(tmp_path / ".agents" / "hooks.json")
+    ) == getattr(protect, "CONFIG")
 
     # Seed guards block in .agents/hooks.json, then sync and release runtime events.
     hooks_file = tmp_path / ".agents" / "hooks.json"
     hooks_file.parent.mkdir(parents=True, exist_ok=True)
-    hooks_file.write_text(ANTIGRAVITY_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
+    hooks_file.write_text(
+        ANTIGRAVITY_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+    )
 
     manifest = tmp_path / ".harness" / "runtime-events.json"
     manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -257,9 +259,7 @@ def test_antigravity_scratch_hook_allows_pr_body_without_claude_project_dir(
             "workspacePaths": [str(tmp_path)],
             "toolCall": {
                 "name": "write_file",
-                "args": {
-                    "Path": str(tmp_path / "docs/tasks/pr-body-1519-demo.md")
-                },
+                "args": {"Path": str(tmp_path / "docs/tasks/pr-body-1519-demo.md")},
             },
         }
     )
@@ -275,4 +275,3 @@ def test_antigravity_scratch_hook_allows_pr_body_without_claude_project_dir(
     assert deny_proc.returncode == 0
     verdict = json.loads(deny_proc.stdout)
     assert verdict["decision"] == "deny"
-

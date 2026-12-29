@@ -465,7 +465,9 @@ def test_the_claude_snippet_is_valid_json_for_a_path_with_backslashes(
 
 
 def _git_config_check(repo: Path) -> CheckResult:
-    return environment.check_git_config(HealthContext(repo=repo, lock=None, online=False))
+    return environment.check_git_config(
+        HealthContext(repo=repo, lock=None, online=False)
+    )
 
 
 def test_a_writable_git_config_is_ok(tmp_path: Path) -> None:
@@ -474,7 +476,11 @@ def test_a_writable_git_config_is_ok(tmp_path: Path) -> None:
 
     result = _git_config_check(repo)
 
-    assert (result.id, result.status, result.fix) == ("environment.git_config", "ok", None)
+    assert (result.id, result.status, result.fix) == (
+        "environment.git_config",
+        "ok",
+        None,
+    )
 
 
 def test_a_masked_config_lock_names_the_delivery_path(tmp_path: Path) -> None:

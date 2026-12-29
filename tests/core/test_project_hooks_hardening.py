@@ -328,7 +328,9 @@ def _scratch_guard(project: Path, file_path: Path) -> subprocess.CompletedProces
         pytest.skip("Bash hook")
     return subprocess.run(
         [bash, str(HOOKS / "block-scratch-outside-docs-tasks.sh")],
-        input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(file_path)}}),
+        input=json.dumps(
+            {"tool_name": "Write", "tool_input": {"file_path": str(file_path)}}
+        ),
         env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
         capture_output=True,
         text=True,
@@ -356,7 +358,12 @@ def test_a_worktree_worker_may_write_its_report_to_the_main_checkout_inbox(
         lambda repo, other: repo / "docs" / "x.json",
         lambda repo, other: other / INBOX / "dispatch-1.json",
     ],
-    ids=["markdown-in-inbox", "nested-in-inbox", "elsewhere-in-main", "other-repo-inbox"],
+    ids=[
+        "markdown-in-inbox",
+        "nested-in-inbox",
+        "elsewhere-in-main",
+        "other-repo-inbox",
+    ],
 )
 def test_a_worktree_worker_is_still_blocked_outside_the_main_checkout_inbox(
     tmp_path: Path, target: object
@@ -370,7 +377,9 @@ def test_a_worktree_worker_is_still_blocked_outside_the_main_checkout_inbox(
     assert "вне проекта" in process.stderr
 
 
-def test_the_main_checkout_still_blocks_another_repository_inbox(tmp_path: Path) -> None:
+def test_the_main_checkout_still_blocks_another_repository_inbox(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path, "master")
     other = tmp_path / "other"
     other.mkdir()
@@ -413,7 +422,11 @@ def _runtime_scratchpad_guard(
     return subprocess.run(
         [bash, str(HOOKS / "block-scratch-outside-docs-tasks.sh")],
         input=json.dumps(
-            {"session_id": session, "tool_name": "Write", "tool_input": {"file_path": str(file_path)}}
+            {
+                "session_id": session,
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(file_path)},
+            }
         ),
         env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
         capture_output=True,
@@ -542,7 +555,8 @@ def _run_branch_hook(
     env = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR", "HARNESS_HOOK_ENVELOPE"}
+        if key
+        not in {"CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR", "HARNESS_HOOK_ENVELOPE"}
     }
     env["HARNESS_HOOK_ENVELOPE"] = "1"
     if env_extra:
@@ -560,18 +574,24 @@ def _run_branch_hook(
 
 @pytest.mark.skipif(_BASH is None, reason="check-branch-name.sh requires bash")
 def test_check_branch_name_fails_closed_on_invalid_json(tmp_path: Path) -> None:
-    result = _run_branch_hook("{not valid json", env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
+    result = _run_branch_hook(
+        "{not valid json", env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)}
+    )
     assert result.returncode == 2
     assert "[branch-name]" in result.stderr
 
 
 @pytest.mark.skipif(_BASH is None, reason="check-branch-name.sh requires bash")
-def test_check_branch_name_fails_closed_on_malformed_project_json(tmp_path: Path) -> None:
+def test_check_branch_name_fails_closed_on_malformed_project_json(
+    tmp_path: Path,
+) -> None:
     harness_dir = tmp_path / ".harness"
     harness_dir.mkdir()
     (harness_dir / "project.json").write_text("{broken json", encoding="utf-8")
 
-    payload = json.dumps({"tool_input": {"command": "git checkout -b feature/issue-1-ok"}})
+    payload = json.dumps(
+        {"tool_input": {"command": "git checkout -b feature/issue-1-ok"}}
+    )
     result = _run_branch_hook(payload, env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
     assert result.returncode == 2
     assert "[branch-name]" in result.stderr
@@ -682,7 +702,9 @@ def test_a_release_branch_checkout_blocks_commit_and_push(
     assert "запрещён" in reason and RELEASE_BRANCH in reason
 
 
-def test_block_direct_master_blocks_a_commit_on_a_release_branch(tmp_path: Path) -> None:
+def test_block_direct_master_blocks_a_commit_on_a_release_branch(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path, RELEASE_BRANCH)
     payload: dict[str, object] = {
         "tool_input": {"command": "git commit -m change"},

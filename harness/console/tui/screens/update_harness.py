@@ -122,6 +122,8 @@ def update_job(
     if not job_start_fits(UPDATE_SEED_SELECTED.key, values):
         raise ValueError(TOO_MANY_SEEDS)
     return UPDATE_SEED_SELECTED, values
+
+
 _BUSY_REASON = "обновление выполняется"
 _RESULT_STATUS = {
     "empty": Status("not_started", "пока пусто", "empty so far"),
@@ -537,7 +539,9 @@ class UpdateHarnessScreen(ConsoleShell):
 
         def work() -> None:
             try:
-                facts: UpdateHarnessFacts | str = self._client.update_harness(force=force)
+                facts: UpdateHarnessFacts | str = self._client.update_harness(
+                    force=force
+                )
             except ConsoleClientError as exc:
                 facts = str(exc)
             call_from_worker(self, lambda: self._snapshot_loaded(facts))

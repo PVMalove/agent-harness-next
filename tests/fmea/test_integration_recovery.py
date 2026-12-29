@@ -30,14 +30,22 @@ def test_integration_record_missing_recovers_after_integration_prepare(
     published: tuple[PublishedBranch, str],
 ) -> None:
     branch, _ = published
-    status = {"record": None, "ticket": branch.ticket, "branch": branch.branch, "batch": None}
+    status = {
+        "record": None,
+        "ticket": branch.ticket,
+        "branch": branch.branch,
+        "batch": None,
+    }
 
     with pytest.raises(CoordinatorError) as caught:
         coordinator.integration_status(branch.args(**status))
     _assert_fmea(caught.value, FmeaId.INTEGRATION_RECORD_MISSING)
 
     record = branch.prepare()["integration_record_id"]
-    assert coordinator.integration_status(branch.args(**status))["integration_record_id"] == record
+    assert (
+        coordinator.integration_status(branch.args(**status))["integration_record_id"]
+        == record
+    )
 
 
 @pytest.mark.fmea

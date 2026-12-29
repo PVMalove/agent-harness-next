@@ -41,7 +41,9 @@ def _make_fake_gemini_cli(tmp_path: Path, response_json: dict[str, object]) -> P
         script_py = tmp_path / "gemini.py"
         script_py.write_text(body, encoding="utf-8")
         wrapper = tmp_path / "gemini.cmd"
-        wrapper.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        wrapper.write_text(
+            f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8"
+        )
         return wrapper
     script = tmp_path / "gemini"
     script.write_text(body, encoding="utf-8")
@@ -137,7 +139,9 @@ def test_advise_gemini_returns_validated_advice_without_mutating_draft(
     # WS protocol and schema include gemini.
     assert "gemini" in advisor_protocol.PROVIDERS
     ws_schema = json.loads(
-        (ROOT / "harness/console/backend/api/ws-schema.json").read_text(encoding="utf-8")
+        (ROOT / "harness/console/backend/api/ws-schema.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert '"gemini"' in json.dumps(ws_schema)
 

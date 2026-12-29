@@ -130,8 +130,12 @@ class RiskAssessmentSummary:
             base_commit=str(raw.get("base_commit", "")),
             candidate_commit=str(raw.get("candidate_commit", "")),
             risk_level=str(raw.get("risk_level", "")),
-            review_scope=tuple(str(item) for item in scope) if isinstance(scope, list) else (),
-            triggers=tuple(str(item) for item in triggers) if isinstance(triggers, list) else (),
+            review_scope=tuple(str(item) for item in scope)
+            if isinstance(scope, list)
+            else (),
+            triggers=tuple(str(item) for item in triggers)
+            if isinstance(triggers, list)
+            else (),
         )
 
 
@@ -156,11 +160,19 @@ class DispatchHistoryEntry:
             role=str(raw.get("role", "")),
             purpose=str(raw.get("purpose", "")),
             state=str(raw.get("state", "")),
-            brief_sha256=str(raw["brief_sha256"]) if isinstance(raw.get("brief_sha256"), str) else None,
+            brief_sha256=str(raw["brief_sha256"])
+            if isinstance(raw.get("brief_sha256"), str)
+            else None,
             report=str(raw["report"]) if isinstance(raw.get("report"), str) else None,
-            report_sha256=str(raw["report_sha256"]) if isinstance(raw.get("report_sha256"), str) else None,
-            outcome=str(raw["outcome"]) if isinstance(raw.get("outcome"), str) else None,
-            decision=str(raw["decision"]) if isinstance(raw.get("decision"), str) else None,
+            report_sha256=str(raw["report_sha256"])
+            if isinstance(raw.get("report_sha256"), str)
+            else None,
+            outcome=str(raw["outcome"])
+            if isinstance(raw.get("outcome"), str)
+            else None,
+            decision=str(raw["decision"])
+            if isinstance(raw.get("decision"), str)
+            else None,
         )
 
 

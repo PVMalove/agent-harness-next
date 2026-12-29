@@ -100,6 +100,39 @@ class ReviewRecommendation(StrEnum):
     RETRY = "retry"
 
 
+# Sequential three-axis frontend review vocabulary (#1173).
+REVIEW_AXES = ("standards", "spec", "unslop")
+REVIEW_AXIS_ROLES = ("review-standards", "review-spec", "review-unslop")
+REVIEW_ROLES = ("code-review", *REVIEW_AXIS_ROLES)
+PR_PREPARATION_ROLE = "pr-preparation"
+AXIS_BY_ROLE = {
+    "review-standards": "standards",
+    "review-spec": "spec",
+    "review-unslop": "unslop",
+}
+VISUAL_EVIDENCE_SOURCES = (
+    "playwright",
+    "browser-mcp",
+    "screenshot-artifact",
+    "devtools",
+)
+FORBIDDEN_AGGREGATE_SCORE_KEYS = frozenset(
+    {
+        "score",
+        "aggregate_score",
+        "overall_score",
+        "total_score",
+        "combined_severity",
+    }
+)
+REVIEW_GATE_OUTCOMES = (
+    "approved",
+    "changes_requested",
+    "changes_requested_unslop",
+    "blocked",
+)
+
+
 # Owner of a QA lane queue entry or lease; a legacy entry without owner_kind is a dispatch's.
 class QaOwnerKind(StrEnum):
     DISPATCH = "dispatch"
@@ -190,7 +223,11 @@ class BugfixStage(StrEnum):
 
 
 # The only stages a bugfix batch moves back to, each with an audited human approval.
-BUGFIX_REWIND_STAGES = (BugfixStage.DIAGNOSE.value, BugfixStage.DEVELOPER.value)
+BUGFIX_REWIND_STAGES = (
+    BugfixStage.DIAGNOSE.value,
+    BugfixStage.DEVELOPER.value,
+    BugfixStage.QA.value,
+)
 # ``qa_scope`` of a bugfix batch; ``ticket-impact`` is the default (ADR 0052, section 5).
 BUGFIX_QA_SCOPES = ("ticket-impact", "full")
 # The branch prefixes of a bugfix target. A ``release/`` target is a hotfix whose stages end at
@@ -265,6 +302,7 @@ COORDINATOR_DECISIONS = (
     "pause",
     "startup-evidence",
     "report-relay",
+    "flow-gate",
     "bugfix-stage",
     "red-test",
 )
@@ -317,7 +355,13 @@ TOOLING_BLOCKER_UNCOMMITTED_FIELD = "uncommitted_files"
 # explicit approval, since there is nothing for a developer to fix. A writing role that worked around
 # a block is still retried with a developer category or blocked.
 BLOCK_BYPASS_REASON_CATEGORY = RetryReason.BLOCK_BYPASS
-BLOCK_BYPASS_STAGES = ("code-review", "qa", "verification")
+BLOCK_BYPASS_STAGES = (
+    "code-review",
+    *REVIEW_AXIS_ROLES,
+    PR_PREPARATION_ROLE,
+    "qa",
+    "verification",
+)
 RETRY_REASON_CATEGORIES = tuple(RetryReason)
 # The recovery route a ``retry`` or ``abandon`` decision records in its routing record. Each value
 # names a route the coordinator already computes; a new route adds its value here and its row to
@@ -365,7 +409,11 @@ MUTATION_QA_ROLE = "mutation-qa"
 # Roles the coordinator's own lane executes with ``qa run``: no worker session receives one, and
 # no report of one is submitted by hand.
 RUNNER_OWNED_ROLES = ("qa", MUTATION_QA_ROLE)
-SPECIALIST_WRITER_ROLES = ("database-migrations", "messaging-integration")
+SPECIALIST_WRITER_ROLES = (
+    "database-migrations",
+    "messaging-integration",
+    "frontend-developer",
+)
 BATCH_WRITER_ROLES = ("developer", *SPECIALIST_WRITER_ROLES)
 # Role classes, all derived from the writer roles above so that a new writer joins every class
 # at once (#1251; test_role_contracts checks the classes against each other).
@@ -374,7 +422,9 @@ ISSUE_WORKTREE_WRITER_ROLES = frozenset(
     {"architect", "diagnostician", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
 )
 # Roles whose worker must start in the issue worktree (runtime attestation).
-WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | {"code-review"}
+WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = (
+    ISSUE_WORKTREE_WRITER_ROLES | set(REVIEW_ROLES) | {PR_PREPARATION_ROLE}
+)
 # An accepted report of these roles moves its batch to `risk-assessment` of the reported candidate.
 RISK_ASSESSED_ROLES = frozenset(
     {*BATCH_WRITER_ROLES, "verification", "conflict-resolver", "rebaser"}
@@ -613,10 +663,18 @@ CARRIED_ITEM_SOURCES = (
 # The roles whose work brief may carry each kind. An incomplete item (issue #501) reaches the role
 # a read-only report handed it to, or the same read-only stage again in a narrowed retry.
 CARRIED_ITEM_BRIEF_ROLES = {
-    "coordinator-finding": ("developer", "code-review"),
-    "review-finding": ("developer", "code-review"),
-    "incomplete-item": ("architect", "developer", "verification", "code-review", "qa"),
-    "mutation-finding": ("developer", "code-review"),
+    "coordinator-finding": (*BATCH_WRITER_ROLES, "code-review"),
+    "review-finding": (*BATCH_WRITER_ROLES, "code-review"),
+    "incomplete-item": (
+        "architect",
+        *BATCH_WRITER_ROLES,
+        "verification",
+        "code-review",
+        *REVIEW_AXIS_ROLES,
+        PR_PREPARATION_ROLE,
+        "qa",
+    ),
+    "mutation-finding": (*BATCH_WRITER_ROLES, "code-review"),
 }
 # One carried item as a brief hands it to a role.
 CARRIED_ITEM_FIELDS = frozenset(
@@ -667,6 +725,7 @@ REPORT_FIELDS = {
 REPORT_OPTIONAL_FIELDS = {
     "risk_triggers",
     "review",
+    "review_axis",
     "report_language",
     "commit_map",
     "dod_coverage",
@@ -688,6 +747,7 @@ REPORT_OPTIONAL_FIELDS = {
     "checked_items",
     "qa_artifact",
     "mutation",
+    "pr_preparation",
 }
 # The facts of a mutation-qa report (ADR 0054): only ``qa run`` writes them.
 MUTATION_REPORT_FIELDS = frozenset(
@@ -758,6 +818,10 @@ INCOMPLETE_ITEM_TARGET_ROLES = {
     "architect": ("architect", "developer", "code-review"),
     "verification": ("verification", "code-review"),
     "code-review": ("code-review",),
+    "review-standards": ("review-standards",),
+    "review-spec": ("review-spec",),
+    "review-unslop": ("review-unslop",),
+    "pr-preparation": ("pr-preparation",),
 }
 RISK_ASSESSMENT_FIELDS = {
     "risk_assessment_id",
@@ -972,6 +1036,7 @@ AUTO_STOP_REASONS = {
         "tooling-retry-repeated",
         "narrowed-retry-repeated",
         "review-retry-repeated",
+        "flow.max_visits",
     ),
     "integrity-failure": (
         "runtime-unavailable",
@@ -992,6 +1057,10 @@ AUTO_STOP_REASONS = {
         "verification-plan-failure",
         "review-late-findings",
         "review-deferred-evidence",
+        "flow.human-approval",
+        "flow.halted",
+        "flow.blocked",
+        "flow.retry-unsafe",
         "cause-confirmation-required",
     ),
 }
@@ -1016,11 +1085,14 @@ AUTO_REPORT_FIELDS = frozenset(
         "dod_coverage",
         "review",
         "qa",
+        "unenforced_restrictions",
         "next_human_action",
         "recorded_at",
         "record_sha256",
     }
 )
+# Legacy 19-field auto_report written before project-role unenforced restrictions (#1170).
+LEGACY_AUTO_REPORT_FIELDS = AUTO_REPORT_FIELDS - {"unenforced_restrictions"}
 # Only a value the provider or runtime observed is context telemetry; a model's own claim never is.
 CONTEXT_TELEMETRY_SOURCES = ("probe", "provider-usage", "runtime-adapter")
 CONTEXT_PRESSURE_FIELDS = {

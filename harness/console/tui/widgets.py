@@ -210,7 +210,9 @@ class StatusLine(Static):
 
     def relabel(self) -> None:
         language = getattr(self.app, "language", "ru")
-        self.update(Text(icons.render_status(self.status, language), style=self.status.color))
+        self.update(
+            Text(icons.render_status(self.status, language), style=self.status.color)
+        )
 
 
 class KpiGrid(Grid):
@@ -237,7 +239,9 @@ class KpiGrid(Grid):
         self._columns = columns
 
     def on_resize(self) -> None:
-        self.styles.grid_size_columns = max(1, min(self._columns, self.size.width // 19))
+        self.styles.grid_size_columns = max(
+            1, min(self._columns, self.size.width // 19)
+        )
 
     async def set_tiles(self, tiles: Iterable[tuple[str, str, str, str]]) -> None:
         """Replace the tiles, for a refreshed snapshot."""
@@ -248,7 +252,10 @@ class KpiGrid(Grid):
         for label, figure, hint, colour in self._tiles:
             text = Text()
             text.append(label + "\n", style=brand.PALETTE["muted"])
-            text.append(figure + "\n", style=f"bold {brand.PALETTE.get(colour, brand.PALETTE['foreground'])}")
+            text.append(
+                figure + "\n",
+                style=f"bold {brand.PALETTE.get(colour, brand.PALETTE['foreground'])}",
+            )
             # A tile without a hint keeps its line, so the tiles of a row stay one height.
             text.append(hint or " ", style=brand.PALETTE["muted"])
             yield Static(text, classes="kpi-tile no-i18n", markup=False)

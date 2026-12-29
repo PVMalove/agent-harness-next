@@ -15,7 +15,9 @@ from tests._support.git import init_configured_repo, run_git as _run
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    path = init_configured_repo(tmp_path / "repo", name="Test", email="test@example.invalid")
+    path = init_configured_repo(
+        tmp_path / "repo", name="Test", email="test@example.invalid"
+    )
     _run(path, "commit", "-q", "--allow-empty", "-m", "base")
     return path
 
@@ -112,7 +114,9 @@ def test_changed_files_keep_a_non_ascii_path_unquoted(repo: Path) -> None:
     assert git_utils._commit_changed_files(repo, "HEAD") == [name]
 
 
-def test_changed_lines_name_the_new_lines_a_diff_adds_or_deletes_next_to(repo: Path) -> None:
+def test_changed_lines_name_the_new_lines_a_diff_adds_or_deletes_next_to(
+    repo: Path,
+) -> None:
     """Issue #1438: the lines of the candidate a fix-forward changed, per file."""
     (repo / "src").mkdir()
     (repo / "src" / "seed.rs").write_text("".join(f"line {n}\n" for n in range(1, 11)))

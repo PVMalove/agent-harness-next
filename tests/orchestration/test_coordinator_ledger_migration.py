@@ -1019,7 +1019,9 @@ class CoordinatorLedgerMigrationTests(CoordinatorLedgerMigrationBase):
         batch = self._create_batch()
         self._approve_batch(batch["batch_id"])
 
-        with self.assertLogs("harness.orchestration.core.config", level="WARNING") as logs:
+        with self.assertLogs(
+            "harness.orchestration.core.config", level="WARNING"
+        ) as logs:
             dispatch = self._create_architect_dispatch(batch["batch_id"])
 
         warning_output = "\n".join(logs.output)
@@ -1758,7 +1760,9 @@ class PinnedRuntimeSnapshotTests(unittest.TestCase):
             # An installed runtime has no top-level __init__.py (#626).
             if item.is_file() and item.suffix == ".py" and item.name != "__init__.py":
                 shutil.copy2(item, installed / item.name)
-            elif item.is_dir() and (item / "__init__.py").is_file():
+            elif item.is_dir() and (
+                item.name == "adapters" or (item / "__init__.py").is_file()
+            ):
                 shutil.copytree(
                     item, installed / item.name, ignore=ignore, dirs_exist_ok=True
                 )
@@ -2010,4 +2014,3 @@ class PinnedRuntimeSnapshotTests(unittest.TestCase):
         approved = self._approve(batch_id)
         self.assertEqual(approved.returncode, 0, approved.stderr or approved.stdout)
         self.assertEqual(json.loads(approved.stdout)["batch_id"], batch_id)
-

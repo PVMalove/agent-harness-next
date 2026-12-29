@@ -5,7 +5,9 @@ from __future__ import annotations
 from harness.release import ChangedFile, check_pull_request
 
 VERSION_FILES = ("harness/VERSION", "pyproject.toml")
-FRAGMENT = "---\nbump: patch\ncategory: Fixed\n---\n\n- **[Исправление]:** Текст. (#1537)\n"
+FRAGMENT = (
+    "---\nbump: patch\ncategory: Fixed\n---\n\n- **[Исправление]:** Текст. (#1537)\n"
+)
 CODE = ChangedFile("harness/release/fragments.py", "M")
 FRAGMENT_FILE = ChangedFile("changelog.d/1537.md", "A", after=FRAGMENT)
 
@@ -15,7 +17,10 @@ def _pyproject(version: str, dependencies: str = "") -> str:
 
 
 def test_changelog_fragment_ticket_pr_with_fragment_is_accepted() -> None:
-    assert check_pull_request([CODE, FRAGMENT_FILE], False, version_files=VERSION_FILES) == ()
+    assert (
+        check_pull_request([CODE, FRAGMENT_FILE], False, version_files=VERSION_FILES)
+        == ()
+    )
 
 
 def test_changelog_fragment_missing_is_rejected() -> None:
@@ -26,16 +31,22 @@ def test_changelog_fragment_missing_is_rejected() -> None:
 
 
 def test_changelog_fragment_invalid_is_rejected_with_file_name() -> None:
-    bad = ChangedFile("changelog.d/1537.md", "A", after=FRAGMENT.replace("patch", "huge"))
+    bad = ChangedFile(
+        "changelog.d/1537.md", "A", after=FRAGMENT.replace("patch", "huge")
+    )
 
     reasons = check_pull_request([CODE, bad], False, version_files=VERSION_FILES)
 
-    assert any("changelog.d/1537.md" in reason and "huge" in reason for reason in reasons)
+    assert any(
+        "changelog.d/1537.md" in reason and "huge" in reason for reason in reasons
+    )
 
 
 def test_changelog_fragment_ticket_pr_editing_changelog_is_rejected() -> None:
     reasons = check_pull_request(
-        [CODE, FRAGMENT_FILE, ChangedFile("CHANGELOG.md", "M")], False, version_files=VERSION_FILES
+        [CODE, FRAGMENT_FILE, ChangedFile("CHANGELOG.md", "M")],
+        False,
+        version_files=VERSION_FILES,
     )
 
     assert len(reasons) == 1
@@ -47,20 +58,35 @@ def test_changelog_fragment_ticket_pr_raising_version_is_rejected() -> None:
         CODE,
         FRAGMENT_FILE,
         ChangedFile("harness/VERSION", "M", before="2.2.3\n", after="2.2.4\n"),
-        ChangedFile("pyproject.toml", "M", before=_pyproject("2.2.3"), after=_pyproject("2.3.0")),
+        ChangedFile(
+            "pyproject.toml", "M", before=_pyproject("2.2.3"), after=_pyproject("2.3.0")
+        ),
     ]
 
     reasons = check_pull_request(diff, False, version_files=VERSION_FILES)
 
-    assert [reason.split(":", 1)[0] for reason in reasons] == ["harness/VERSION", "pyproject.toml"]
+    assert [reason.split(":", 1)[0] for reason in reasons] == [
+        "harness/VERSION",
+        "pyproject.toml",
+    ]
 
 
-def test_changelog_fragment_pyproject_dependency_with_same_version_is_accepted() -> None:
+def test_changelog_fragment_pyproject_dependency_with_same_version_is_accepted() -> (
+    None
+):
     edit = ChangedFile(
-        "pyproject.toml", "M", before=_pyproject("2.2.3"), after=_pyproject("2.2.3", '"requests"')
+        "pyproject.toml",
+        "M",
+        before=_pyproject("2.2.3"),
+        after=_pyproject("2.2.3", '"requests"'),
     )
 
-    assert check_pull_request([CODE, FRAGMENT_FILE, edit], False, version_files=VERSION_FILES) == ()
+    assert (
+        check_pull_request(
+            [CODE, FRAGMENT_FILE, edit], False, version_files=VERSION_FILES
+        )
+        == ()
+    )
 
 
 def test_changelog_fragment_version_file_without_text_fails_closed() -> None:

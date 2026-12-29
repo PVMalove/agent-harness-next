@@ -64,7 +64,10 @@ def normalize_policy(value: object) -> dict[str, object]:
         for item in value.get("escalations", [])
     ]
     escalations.sort(key=lambda item: json.dumps(item, sort_keys=True))
-    policy: dict[str, object] = {"profile": value["profile"], "escalations": escalations}
+    policy: dict[str, object] = {
+        "profile": value["profile"],
+        "escalations": escalations,
+    }
     try:
         _canonical_bytes(policy)
     except UnicodeEncodeError as exc:

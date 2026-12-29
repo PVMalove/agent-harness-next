@@ -32,7 +32,9 @@ INFRASTRUCTURE_PATTERNS = (
     (
         "network",
         r"connection (?:reset|refused|aborted|closed)|\beconn\w*|network (?:error|unreachable)"
-        r"|temporary failure in name resolution|tls handshake|broken pipe",
+        r"|temporary failure in name resolution|tls handshake|broken pipe"
+        r"|dns error|failed to lookup address information|tunnel error"
+        r"|could not resolve host|name or service not known",
     ),
     (
         "runtime-crash",
@@ -198,3 +200,16 @@ def classify_runtime_failure(failure: Mapping[str, object] | None) -> JsonObject
     return classify(
         failure.get("error"), failure.get("message"), failure.get("details")
     )
+
+
+def is_platform_infrastructure_failure(*texts: object) -> bool:
+    """Return True only when ``texts`` indicate an infrastructure failure, never a code defect."""
+    return classify(*texts) is not None
+
+
+def classify_for_platform_breaker(*texts: object) -> JsonObject | None:
+    """Return structured infrastructure classification for ``platform_breaker``, or ``None``."""
+    classified = classify(*texts)
+    if classified is None:
+        return None
+    return {**classified, "is_infrastructure": True}

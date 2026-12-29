@@ -163,10 +163,15 @@
         "database-migrations": "Writer specialised in database migrations.",
         "developer": "Writer that implements the plan, retries a candidate or publishes it.",
         "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
+        "frontend-developer": "Writer specialised in frontend work using the Modern Web Guidance skill and pinned CLI.",
         "messaging-integration": "Writer specialised in messaging integrations.",
         "mutation-qa": "Read-only runner-owned mutation phase after an accepted qa (ADR 0054); qa run executes it, and only a batch that froze a mutation policy dispatches it.",
+        "pr-preparation": "Read-only role that prepares verifiable PR metadata and enforces revision-bound confirmation before opening a PR.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
+        "review-spec": "Read-only single-axis Spec review of the pinned candidate commit.",
+        "review-standards": "Read-only single-axis Standards review of the pinned candidate commit.",
+        "review-unslop": "Read-only single-axis Unslop visual-craft review requiring skill:unslop and verified visual evidence.",
         "verification": "Read-only verification of a registered blocked developer candidate."
       }
     },
@@ -183,6 +188,26 @@
         "publish": "Return to the publish boundary.",
         "verification": "Return to the verification stage.",
         "resolve-conflict": "Return to the conflict-resolver stage."
+      }
+    },
+    "flow.gate_outcome": {
+      "description": "Human outcome recorded for a flow-graph human-approval gate via batch gate --outcome.",
+      "automatic_decisions": false,
+      "unrecognized": "reject",
+      "values": {
+        "approved": "The human approved the gate transition.",
+        "rejected": "The human rejected the gate transition."
+      }
+    },
+    "flow.review_gate_outcome": {
+      "description": "Deterministic outcome computed by the shared review-gate stage over sequential single-axis review reports.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "approved": "All applicable review axes passed cleanly on one revision with valid visual evidence.",
+        "changes_requested": "One or more review axes reported actionable findings or retry recommendation without routing to the Unslop fix profile.",
+        "changes_requested_unslop": "Actionable findings include the unslop axis and the flow defines a dedicated changes_requested_unslop transition.",
+        "blocked": "A required axis, revision match, applicability confirmation, skip justification, or trustworthy visual evidence is missing or invalid."
       }
     },
     "batch.decision": {
@@ -234,6 +259,7 @@
         "pause": "Audit record only: the automatic policy paused the batch with a recovery event; a human resumes or rewinds it.",
         "startup-evidence": "Audit record only: binds the startup evidence point of a restart or of the first rate-limit resume of a dispatch to the batch transition.",
         "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry.",
+        "flow-gate": "batch gate: a human approved or rejected a human-approval gate stage of a flow-graph batch.",
         "bugfix-stage": "Audit record only: the stage of a bugfix batch moved; decision.bugfix_stage names the move, and a rewind its human approval and reason (ADR 0052).",
         "red-test": "Audit record only: batch red-test ran the red_test of a pending diagnostician report in a clean-room checkout of its commit and recorded the result; only red lets the confirm-cause accept pass (ADR 0052)."
       },
@@ -397,6 +423,11 @@
         "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it.",
         "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect.",
         "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry.",
+        "flow.max_visits": "A flow-graph transition would exceed a stage's max_visits limit or the total flow transition budget.",
+        "flow.human-approval": "The flow graph reached a human-approval gate stage; a human must resolve it with batch gate.",
+        "flow.halted": "The flow graph reached a terminal halt transition or an unmapped outcome.",
+        "flow.blocked": "A flow stage ended blocked without an explicit transition; the reason is preserved and waits for human resolution via batch resume-stop.",
+        "flow.retry-unsafe": "Automatic retry of a flow stage is refused because retry safety is unproven or an external action has an ambiguous outcome; a human must decide.",
         "cause-confirmation-required": "The confirm-cause decision of a bugfix batch needs a human: a hotfix, no ticket RCA labeled rca::done, a reported root cause that differs from the ticket RCA, or no red red_test record."
       },
       "groups": {
@@ -407,7 +438,8 @@
           "attention_policy.max_infrastructure_retries",
           "tooling-retry-repeated",
           "narrowed-retry-repeated",
-          "review-retry-repeated"
+          "review-retry-repeated",
+          "flow.max_visits"
         ],
         "integrity-failure": [
           "runtime-unavailable",
@@ -428,6 +460,10 @@
           "verification-plan-failure",
           "review-late-findings",
           "review-deferred-evidence",
+          "flow.human-approval",
+          "flow.halted",
+          "flow.blocked",
+          "flow.retry-unsafe",
           "cause-confirmation-required"
         ]
       }
@@ -524,6 +560,27 @@
         "clean": "The axis was reviewed and is clean.",
         "warning": "The axis has a warning finding.",
         "blocker": "The axis has a blocking finding."
+      }
+    },
+    "review.axis": {
+      "description": "Independent axis name of a single-axis review report.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "standards": "Repository standards and smell-baseline review axis.",
+        "spec": "Task definition_of_done, prohibited_changes, and scope review axis.",
+        "unslop": "Read-only visual-craft review axis backed by pinned skill:unslop."
+      }
+    },
+    "review.visual_evidence_source": {
+      "description": "Allowed source for trustworthy browser or screenshot evidence attached to an Unslop review report.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "playwright": "Automated Playwright browser inspection or screenshot run.",
+        "browser-mcp": "Browser MCP live inspection session.",
+        "screenshot-artifact": "Verified screenshot file stored in the repository/worktree with matching SHA-256.",
+        "devtools": "Browser DevTools inspection evidence."
       }
     },
     "review.spec.criteria.status": {
@@ -885,7 +942,54 @@
         "manual_all": "A human accepts every report.",
         "milestone": "The policy accepts a clean report, except QA, publish and batches with matched risk triggers.",
         "low_risk": "As milestone, only for a batch whose allowed paths lie inside low_risk_paths.",
-        "auto": "The policy takes every path decision and records each as a hashed auto decision; a closed list of stops halts it."
+        "auto": "The policy takes every path decision and records each as a hashed auto decision; a closed list of stops halts it.",
+        "auto_pilot": "Autopilot mode sharing the safety constraints of auto (human_approval_gate trusted and worker_attestation_required true) and governed by autopilot_policy."
+      }
+    },
+    "config.autopilot_profile": {
+      "description": "Environment profile of autopilot_policy.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "prod",
+      "values": {
+        "dev": "Development autopilot profile.",
+        "stage": "Staging autopilot profile.",
+        "prod": "Production autopilot profile (strict default)."
+      }
+    },
+    "config.autopilot_on_ticket_failure": {
+      "description": "Policy action when a ticket fails during an autopilot run.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "stop",
+      "values": {
+        "stop": "Stop the autopilot run on ticket failure.",
+        "defer": "Defer the failing ticket and continue when safe.",
+        "skip": "Skip the failing ticket and record it."
+      }
+    },
+    "config.autopilot_final_pr_mode": {
+      "description": "State of the final integration PR created under autopilot_policy; auto-merge is prohibited.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "draft",
+      "values": {
+        "draft": "Open the final PR as a draft.",
+        "ready": "Open the final PR marked ready for human review."
+      }
+    },
+    "config.logging_enrich_field": {
+      "description": "Allowed structured enrichment field names in logging.enrich.",
+      "automatic_decisions": false,
+      "unrecognized": "reject",
+      "values": {
+        "saga_id": "Saga identifier enrichment field.",
+        "step_id": "Step identifier enrichment field.",
+        "epic_id": "Epic identifier enrichment field.",
+        "batch_id": "Batch identifier enrichment field.",
+        "dispatch_id": "Dispatch identifier enrichment field.",
+        "ticket": "Ticket identifier enrichment field.",
+        "correlation_id": "Correlation identifier enrichment field."
       }
     },
     "config.human_approval_gate": {

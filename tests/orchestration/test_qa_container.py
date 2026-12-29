@@ -27,7 +27,13 @@ from harness.orchestration import qa_lane
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.ledger import ledger_ops
 from harness.orchestration.ledger.ledger_ops import LedgerBusyError
-from harness.orchestration.qa_execution import executable_check, gate_executables, with_executable_checks
+from harness.orchestration.qa_execution import (
+    egress_reachability_probe,
+    executable_check,
+    gate_executables,
+    offline_lockfile_checks,
+    with_executable_checks,
+)
 from harness.orchestration.workflow import qa_integration
 from tests.orchestration import test_coordinator as coordinator_tests
 from tests.orchestration.fake_clock import FakeClock
@@ -590,7 +596,9 @@ def test_an_selinux_permission_denied_command_blocks_the_report_as_tooling_witho
     assert (lane["lease"], lane["queue"]) == (None, [])
 
 
-def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparation() -> None:
+def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparation() -> (
+    None
+):
     commands: list[str | list[str]] = [
         "make lint",
         "RUSTFLAGS=-Dwarnings env CARGO_TERM_COLOR=never cargo test --locked",
@@ -602,7 +610,10 @@ def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparat
 
     assert gate_executables(commands) == [
         ("make", "make lint"),
-        ("cargo", "RUSTFLAGS=-Dwarnings env CARGO_TERM_COLOR=never cargo test --locked"),
+        (
+            "cargo",
+            "RUSTFLAGS=-Dwarnings env CARGO_TERM_COLOR=never cargo test --locked",
+        ),
     ]
     policy: JsonObject = {
         "enabled": False,
@@ -620,6 +631,73 @@ def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparat
     assert with_executable_checks({**policy, "qa_preparation": []}, commands)[
         "qa_environment_probes"
     ] == ["probe registry"]
+
+
+def test_with_executable_checks_adds_default_probe_and_lockfile_check_when_both_empty() -> (
+    None
+):
+    policy: JsonObject = {
+        "enabled": False,
+        "max_infrastructure_retries": 1,
+        "qa_preparation": ["make bootstrap"],
+        "qa_environment_probes": [],
+        "qa_project_file_checks": [],
+    }
+    checked = with_executable_checks(policy, ["make lint"])
+    assert checked["qa_environment_probes"] == [
+        egress_reachability_probe(),
+        executable_check("make"),
+    ]
+    assert checked["qa_project_file_checks"] == [offline_lockfile_checks()]
+    # If the project configured probes without file checks, keep file checks empty (fail-closed).
+    probes_only: JsonObject = {
+        **policy,
+        "qa_environment_probes": ["probe registry"],
+        "qa_project_file_checks": [],
+    }
+    assert with_executable_checks(probes_only, ["make lint"])[
+        "qa_project_file_checks"
+    ] == []
+    # orchestration.example.json ships the same portable defaults.
+    example = json.loads(
+        (Path(__file__).resolve().parents[2] / "harness/orchestration.example.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert example["qa_preparation"] == []
+    assert example["qa_environment_probes"] == [egress_reachability_probe()]
+    assert example["qa_project_file_checks"] == [offline_lockfile_checks()]
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [
+        "error: Failed to fetch https://pypi.org/simple/pytest/\nCaused by: dns error: failed to lookup address information",
+        "tunnel error: failed to create underlying connection to https://pypi.org/simple/",
+        "could not resolve host: pypi.org",
+        "name or service not known: pypi.org",
+    ],
+)
+def test_unreachable_host_recognises_uv_rust_dns_and_tunnel_errors(
+    diagnostics: str,
+) -> None:
+    stages: JsonObject = {
+        "stages": [
+            {
+                "stage": "preparation",
+                "command": "make bootstrap",
+                "result": "fail",
+                "exit_code": 2,
+                "diagnostics": diagnostics,
+            }
+        ],
+        "failed_stage": "preparation",
+        "code_checks_started": "not_started",
+    }
+    assert (
+        qa_lane._unreachable_host(stages, ["files.pythonhosted.org", "pypi.org"])
+        == "pypi.org"
+    )
 
 
 def test_a_gate_executable_missing_from_the_image_stops_before_any_gate_command(
@@ -662,7 +740,9 @@ def test_a_missing_gate_executable_without_project_file_checks_blocks_the_report
     # Without project-file checks a failed probe proves no environment cause: the pinned
     # `command -v cargo` check still stops QA before any gate command, but as a blocked report.
     repo = qa(
-        preparation=PREPARATION, file_checks=False, gate=["make lint", "cargo test --locked"]
+        preparation=PREPARATION,
+        file_checks=False,
+        gate=["make lint", "cargo test --locked"],
     )
     repo.engine.script("preparation-3", stderr="no cargo\n", exit_code=1)
     repo.engine.script("environment-probe-3", stderr="no cargo\n", exit_code=1)
@@ -690,7 +770,10 @@ def test_a_missing_gate_executable_without_project_file_checks_blocks_the_report
     assert failed == [("preparation", check, 1), ("environment-probe", check, 1)]
     assert f"environment-probe-failed:{check}" in qa_stages["diagnosis"]["signals"]
     # No environment cause is confirmed: triage, no new attempt and no image remedy.
-    assert report["blockers"]["details"] == "coordinator triage required; no automatic retry"
+    assert (
+        report["blockers"]["details"]
+        == "coordinator triage required; no automatic retry"
+    )
     assert repo.attempts() == []
 
 

@@ -527,7 +527,9 @@ def _stage_tail(path: Path, start: int) -> tuple[list[str], int]:
         return [], start
     chunk = data[: end + 1]
     if begin > start:
-        chunk = chunk[chunk.find(b"\n") + 1 :]  # the first line was cut by the read window
+        chunk = chunk[
+            chunk.find(b"\n") + 1 :
+        ]  # the first line was cut by the read window
     lines = [
         redact_visible(_ANSI.sub("", line))[:QA_OUTPUT_LINE_BYTES]
         for line in chunk.decode("utf-8", "replace").splitlines()

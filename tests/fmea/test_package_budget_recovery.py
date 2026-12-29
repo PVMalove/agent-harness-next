@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from harness.context_builder.context_builder import ContextPackageError, build_context_package
+from harness.context_builder.context_builder import (
+    ContextPackageError,
+    build_context_package,
+)
 from harness.errors import HarnessError
 from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
@@ -46,7 +49,13 @@ def test_context_package_budget_exceeded_recovers_with_a_fitting_limit(
         build_context_package(repo, base, candidate, min_starting_files=1, **small)  # type: ignore[arg-type]
     _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED)
 
-    package = build_context_package(repo, base, candidate, min_starting_files=1, **fitting)  # type: ignore[arg-type]
+    package = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        **fitting,  # type: ignore[arg-type]
+    )
     assert package.starting_files
 
 
@@ -86,7 +95,9 @@ def test_context_package_precedent_cards_unbounded_recovers_with_bounded_cards(
     summary = "Решение по base: " + ("подробное описание контракта модуля " * 10)
     base_files = dict(BASE)
     for idx in range(1, 7):
-        base_files[f"docs/adr/000{idx}-base-{idx}.md"] = f"# Решение {idx}\n\n{summary}\n"
+        base_files[f"docs/adr/000{idx}-base-{idx}.md"] = (
+            f"# Решение {idx}\n\n{summary}\n"
+        )
     repo, base, candidate = _two_commit_repo(tmp_path, base_files, CANDIDATE)
 
     without_cards = build_context_package(
@@ -111,7 +122,13 @@ def test_context_package_precedent_cards_unbounded_recovers_with_bounded_cards(
             max_package_tokens=budget,
         )
     _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED)
-    for marker in ("diff=", "starting_files=", "precedent_cards=", "6 cards", "memory="):
+    for marker in (
+        "diff=",
+        "starting_files=",
+        "precedent_cards=",
+        "6 cards",
+        "memory=",
+    ):
         assert marker in caught.value.message
 
     recovered_via_memory = build_context_package(
@@ -141,9 +158,16 @@ def test_context_package_budget_exceeded_keeps_fmea_and_breakdown_when_code_domi
     repo, base, candidate = _two_commit_repo(tmp_path, BASE, CANDIDATE)
 
     with pytest.raises(ContextPackageError) as caught:
-        build_context_package(repo, base, candidate, min_starting_files=1, max_package_tokens=1)
+        build_context_package(
+            repo, base, candidate, min_starting_files=1, max_package_tokens=1
+        )
     _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED)
-    for marker in ("diff=", "starting_files=", "precedent_cards=0 (0 cards)", "memory="):
+    for marker in (
+        "diff=",
+        "starting_files=",
+        "precedent_cards=0 (0 cards)",
+        "memory=",
+    ):
         assert marker in caught.value.message
 
 
@@ -198,7 +222,9 @@ def test_context_package_starting_files_short_recovers_with_a_lower_minimum(
     repo, base, candidate = _two_commit_repo(tmp_path, BASE, CANDIDATE)
 
     with pytest.raises(ContextPackageError) as caught:
-        build_context_package(repo, base, candidate, min_starting_files=20, max_starting_files=30)
+        build_context_package(
+            repo, base, candidate, min_starting_files=20, max_starting_files=30
+        )
     _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT)
     assert "min_starting_files=20" in caught.value.message
 
@@ -206,7 +232,9 @@ def test_context_package_starting_files_short_recovers_with_a_lower_minimum(
     assert package.starting_files
 
 
-REPO_MAP_LIMITS: dict[str, tuple[tuple[int, RepoMapPolicy], tuple[int, RepoMapPolicy]]] = {
+REPO_MAP_LIMITS: dict[
+    str, tuple[tuple[int, RepoMapPolicy], tuple[int, RepoMapPolicy]]
+] = {
     "max_files": (
         (20_000, RepoMapPolicy(tier="minimal", max_files=1)),
         (20_000, RepoMapPolicy(tier="minimal", max_files=10)),
@@ -223,7 +251,9 @@ REPO_MAP_LIMITS: dict[str, tuple[tuple[int, RepoMapPolicy], tuple[int, RepoMapPo
 
 
 @pytest.mark.fmea
-@pytest.mark.parametrize(("small", "fitting"), REPO_MAP_LIMITS.values(), ids=REPO_MAP_LIMITS.keys())
+@pytest.mark.parametrize(
+    ("small", "fitting"), REPO_MAP_LIMITS.values(), ids=REPO_MAP_LIMITS.keys()
+)
 def test_repo_map_budget_exceeded_recovers_with_a_fitting_limit(
     tmp_path: Path,
     small: tuple[int, RepoMapPolicy],
@@ -305,7 +335,9 @@ def test_context_package_exceeds_role_budget_recovers_with_fitting_policy(
             adaptive_continuation_policy={"context_limit": 1},
         )
         caplog.clear()
-        with caplog.at_level(logging.WARNING, logger="harness.orchestration.core.config"):
+        with caplog.at_level(
+            logging.WARNING, logger="harness.orchestration.core.config"
+        ):
             assert coordinator.main() == 0
         recovered = capsys.readouterr()
         assert any("WARN:" in record.getMessage() for record in caplog.records)

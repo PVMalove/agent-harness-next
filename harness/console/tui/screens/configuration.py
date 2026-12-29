@@ -51,7 +51,13 @@ from ..widgets import (
     RoundRadioButton,
     StatusLine,
 )
-from ...kernel.configuration_advisor import PROVIDERS, Advice, AdvisorUnavailable, advise, availability
+from ...kernel.configuration_advisor import (
+    PROVIDERS,
+    Advice,
+    AdvisorUnavailable,
+    advise,
+    availability,
+)
 from ...kernel.configuration import ConfigurationDraft, RuntimeAdapterPreview
 from ...kernel.configuration_snapshot import ConfigurationFacts
 from ..client import ScreenClient
@@ -1083,9 +1089,9 @@ class ConfigurationScreen(ConsoleShell):
         if field.kind == "boolean":
             return False
         # A snapshot already carries the mask in place of a secret.
-        return mask_secrets(value, field.path[-1]) != value or SECRET_MASK in json.dumps(
-            value, ensure_ascii=False
-        )
+        return mask_secrets(
+            value, field.path[-1]
+        ) != value or SECRET_MASK in json.dumps(value, ensure_ascii=False)
 
     def _save_field(self) -> bool:
         if self.phase is not Phase.EDITING or self.draft is None:
@@ -1265,9 +1271,7 @@ class ConfigurationScreen(ConsoleShell):
         from .configuration_standards import ConfigurationStandardsScreen
 
         self.app.push_screen(
-            ConfigurationStandardsScreen(
-                self.repo, self._gateway, client=self._client
-            )
+            ConfigurationStandardsScreen(self.repo, self._gateway, client=self._client)
         )
 
     def _confirm_apply(self) -> None:

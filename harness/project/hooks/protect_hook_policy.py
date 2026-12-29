@@ -65,6 +65,7 @@ else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+
     if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
         raise ImportError("pr_commands.py is truncated")
 
@@ -522,10 +523,15 @@ def _allowed_coordinators(root: str) -> Tuple[str, ...]:
             raw_gitdir = first_line[len("gitdir:") :].strip()
             if raw_gitdir:
                 gitdir = Path(_real(raw_gitdir, real_root))
-                if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+                if (
+                    gitdir.parent.name == "worktrees"
+                    and gitdir.parent.parent.name == ".git"
+                ):
                     main_root = os.path.realpath(str(gitdir.parent.parent.parent))
                     allowed.append(
-                        os.path.join(main_root, ".harness", "orchestration", "coordinator.py")
+                        os.path.join(
+                            main_root, ".harness", "orchestration", "coordinator.py"
+                        )
                     )
     return tuple(dict.fromkeys(allowed))
 
@@ -602,7 +608,9 @@ def _is_safe_coordinator_subcommand(args: Sequence[str]) -> bool:
         if action is None:
             return True
         allowed_actions = (
-            COORDINATOR_SAFE_DISPATCH if group == "dispatch" else COORDINATOR_SAFE_WORKTREE
+            COORDINATOR_SAFE_DISPATCH
+            if group == "dispatch"
+            else COORDINATOR_SAFE_WORKTREE
         )
         return action in allowed_actions
     return False
@@ -752,7 +760,11 @@ def _shell_writes(command: str, cwd: str, root: str) -> Set[str]:
         if current_cwd is not None and unwrapped:
             prog = pr_commands.program(unwrapped[0])
             if prog in ("cd", "pushd"):
-                if len(unwrapped) == 2 and unwrapped[1] != "-" and not unwrapped[1].startswith("-"):
+                if (
+                    len(unwrapped) == 2
+                    and unwrapped[1] != "-"
+                    and not unwrapped[1].startswith("-")
+                ):
                     current_cwd = os.path.join(current_cwd, unwrapped[1])
                 else:
                     current_cwd = None

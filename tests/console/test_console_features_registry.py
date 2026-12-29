@@ -135,12 +135,16 @@ def test_an_unwired_non_critical_hook_makes_the_feature_partial(tmp_path: Path) 
     repo = _project(tmp_path)
     for script in ("protect-hook-policy.sh", "sensitive-path-recheck.sh"):
         _write(repo / ".claude/hooks" / script, "")
-    _write(repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh"))
+    _write(
+        repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh")
+    )
 
     feature = _by_id(repo)["hook-policy"]
 
     assert feature["state"] == "partial"
-    assert [item["state"] for item in cast(list[dict[str, str]], feature["requirements"])] == [
+    assert [
+        item["state"] for item in cast(list[dict[str, str]], feature["requirements"])
+    ] == [
         "ok",
         "warn",
     ]
@@ -156,7 +160,8 @@ def test_wired_hooks_make_the_feature_working(tmp_path: Path) -> None:
     repo = _project(tmp_path)
     _write(repo / ".claude/hooks/block-public-attribution.sh", "")
     _write(
-        repo / ".claude/settings.local.json", _settings_with("block-public-attribution.sh")
+        repo / ".claude/settings.local.json",
+        _settings_with("block-public-attribution.sh"),
     )
 
     assert _by_id(repo)["attribution"]["state"] == "working"
@@ -187,7 +192,9 @@ def test_enabling_memory_without_sources_is_forecast_partial(tmp_path: Path) -> 
     ]
 
 
-def test_the_forecast_follows_the_other_keys_and_the_switch_direction(tmp_path: Path) -> None:
+def test_the_forecast_follows_the_other_keys_and_the_switch_direction(
+    tmp_path: Path,
+) -> None:
     repo = _project(
         tmp_path,
         {"memory_policy": {"source_types": ["adr"], "allow_paths": ["docs/adr/"]}},
@@ -199,10 +206,18 @@ def test_the_forecast_follows_the_other_keys_and_the_switch_direction(tmp_path: 
 
     features = _by_id(repo)
 
-    assert cast(dict[str, object], features["memory"]["toggle"])["state_after"] == "working"
+    assert (
+        cast(dict[str, object], features["memory"]["toggle"])["state_after"]
+        == "working"
+    )
     assert features["attestation"]["state"] == "working"
-    assert cast(dict[str, object], features["attestation"]["toggle"])["state_after"] == "disabled"
-    assert cast(dict[str, object], features["retry"]["toggle"])["state_after"] == "working"
+    assert (
+        cast(dict[str, object], features["attestation"]["toggle"])["state_after"]
+        == "disabled"
+    )
+    assert (
+        cast(dict[str, object], features["retry"]["toggle"])["state_after"] == "working"
+    )
 
 
 def test_settings_values_are_masked_and_clipped(tmp_path: Path) -> None:
@@ -226,7 +241,9 @@ def test_settings_values_are_masked_and_clipped(tmp_path: Path) -> None:
     ]
 
 
-def test_an_unreadable_file_hides_its_rows_and_breaks_its_features(tmp_path: Path) -> None:
+def test_an_unreadable_file_hides_its_rows_and_breaks_its_features(
+    tmp_path: Path,
+) -> None:
     repo = _project(tmp_path)
     _write(repo / ".harness/project.json", "{not json")
 
@@ -241,11 +258,15 @@ def test_an_unreadable_file_hides_its_rows_and_breaks_its_features(tmp_path: Pat
     } in cast(list[dict[str, object]], features["worktrees"]["requirements"])
 
 
-def test_capabilities_follow_the_lock_and_digests_match_the_files(tmp_path: Path) -> None:
+def test_capabilities_follow_the_lock_and_digests_match_the_files(
+    tmp_path: Path,
+) -> None:
     repo = _project(tmp_path, {"base_branch": "main"})
     _write(
         repo / ".harness/harness.lock",
-        json.dumps({"package_version": "1", "capabilities": ["mattpocock-suite"], "files": {}}),
+        json.dumps(
+            {"package_version": "1", "capabilities": ["mattpocock-suite"], "files": {}}
+        ),
     )
 
     payload = collect_features(repo, which=lambda name: None)
@@ -273,7 +294,11 @@ def test_a_container_engine_missing_from_path_breaks_the_container_feature(
     _write(
         repo / ".harness/orchestration.json",
         json.dumps(
-            {"access_policy": {"defaults": {"container": {"engine": engine, "worker_image": "w"}}}}
+            {
+                "access_policy": {
+                    "defaults": {"container": {"engine": engine, "worker_image": "w"}}
+                }
+            }
         ),
     )
 
@@ -294,7 +319,9 @@ def test_the_state_reason_is_the_title_of_the_first_requirement_that_decides_it(
     _write(repo / ".claude/hooks/block-public-attribution.sh", "")
     for script in ("protect-hook-policy.sh", "sensitive-path-recheck.sh"):
         _write(repo / ".claude/hooks" / script, "")
-    _write(repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh"))
+    _write(
+        repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh")
+    )
 
     features = _by_id(repo)
 

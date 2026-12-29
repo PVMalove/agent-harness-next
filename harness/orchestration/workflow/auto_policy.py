@@ -162,7 +162,9 @@ REVIEW_FINDING_OBSTACLES = (
     "the review recommendation is not accept",
 )
 # A `path:line` or `path:first-last` reference in a finding's text, such as `seed.rs:468-477`.
-LOCATION = re.compile(r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?")
+LOCATION = re.compile(
+    r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?"
+)
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
     "uncovered, unclosed, open or outside the approved scope"
@@ -272,6 +274,7 @@ def accept_obstacles(
     scope_warnings: list[str],
     block_bypass: bool,
     auto_retry_min_severity: str = "info",
+    in_review_gate_chain: bool = False,
 ) -> list[str]:
     """Why the policy cannot accept this report; none means it accepts (no I/O).
 
@@ -339,6 +342,15 @@ def accept_obstacles(
     ):
         # A clean severity does not hide blockers an axis names (as for the policy auto-accept).
         obstacles.append("a review axis names blockers")
+    review_axis = report.get("review_axis")
+    if isinstance(review_axis, dict):
+        if not evidence_is_none(review_axis.get("blockers")):
+            obstacles.append("a review axis names blockers")
+        if not in_review_gate_chain:
+            if review_axis.get("severity") in {"warning", "blocker"}:
+                obstacles.append("a review axis has warning/blocker severity")
+            if review_axis.get("recommendation") == ReviewRecommendation.RETRY:
+                obstacles.append("the review recommendation is not accept")
     if _own_incomplete(stage, report):
         obstacles.append(f"incomplete items target the {stage} role itself")
     if block_bypass:
@@ -356,6 +368,7 @@ def category(
     candidate_moved: bool,
     pressure_recorded: bool,
     auto_retry_min_severity: str = "info",
+    in_review_gate_chain: bool = False,
 ) -> Choice:
     """The first half of the auto decision table (no I/O)."""
     obstacles = accept_obstacles(
@@ -365,6 +378,7 @@ def category(
         scope_warnings=scope_warnings,
         block_bypass=block_bypass,
         auto_retry_min_severity=auto_retry_min_severity,
+        in_review_gate_chain=in_review_gate_chain,
     )
     if not obstacles:
         # Incomplete items left here all target later roles: their briefs carry them.
@@ -541,9 +555,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
     """The stop for a pytest plan stage that ended with exit code 4, a usage error before any
     test ran (no I/O, issue #1272): the stage's frozen configuration failed, not the code."""
     failed = [
-        row
-        for row in _plan_checks(report, dispatch)
-        if is_pytest_usage_error_row(row)
+        row for row in _plan_checks(report, dispatch) if is_pytest_usage_error_row(row)
     ]
     if not failed:
         return None
@@ -583,7 +595,9 @@ def _narrowed_source(dispatch: JsonObject) -> str | None:
     """The dispatch whose report a narrowed retry brief re-runs; ``None`` for any other brief."""
     section = dispatch.get("carried_items")
     items = (
-        section.get(carried_items.INCOMPLETE_ITEM) if isinstance(section, dict) else None
+        section.get(carried_items.INCOMPLETE_ITEM)
+        if isinstance(section, dict)
+        else None
     )
     for item in items if isinstance(items, list) else []:
         source = item.get("source") if isinstance(item, dict) else None
@@ -939,7 +953,10 @@ def deferred_evidence_stop(
         spec.get("blockers")
     ):
         return None
-    if standards.get("severity") in {"warning", "blocker"} or spec.get("severity") == "blocker":
+    if (
+        standards.get("severity") in {"warning", "blocker"}
+        or spec.get("severity") == "blocker"
+    ):
         return None
     rows = spec.get("criteria")
     if isinstance(rows, list) and any(
@@ -1020,7 +1037,9 @@ def report_stop(
             auto_retry_min_severity=auto_retry_min_severity,
             repeated=[
                 str(row["stage_id"])
-                for row in _repeated_failures(report, dispatch, earlier, identical=False)
+                for row in _repeated_failures(
+                    report, dispatch, earlier, identical=False
+                )
             ],
         )
         or repeated_stop(report, dispatch, earlier)
@@ -1046,7 +1065,9 @@ def earlier_reports(
         entries = entries[: ids.index(dispatch.get("dispatch_id"))]
     found = []
     for entry in reversed(entries):
-        if entry.get("state") != "reported" or not isinstance(entry.get("decision"), dict):
+        if entry.get("state") != "reported" or not isinstance(
+            entry.get("decision"), dict
+        ):
             continue
         try:
             found.append(
@@ -1061,19 +1082,31 @@ def earlier_reports(
     return found
 
 
-def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
-    """The stop for a QA gate that failed on its environment, not on the code (no I/O, #769).
+ENVIRONMENT_PREPARATION_REMEDY = (
+    "QA environment preparation failed on a confirmed infrastructure cause (for example DNS or "
+    "egress-proxy failure), so a developer retry cannot fix it: restore the QA preparation "
+    "environment, DNS resolution, or egress proxy, then a human re-runs QA on the same candidate "
+    "with batch rewind --to qa"
+)
 
-    A failure domain the runtime recorded on the failed gate stage (a tooling or timeout ending,
-    #1096) decides by itself. Otherwise only the stage's recorded diagnostics are read;
-    ``failure_classifier`` keeps every code-defect sign and every other failed test on the
-    developer-retry path.
+
+def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
+    """The stop for a QA stage that failed on its environment, not on the code (no I/O, #769).
+
+    A failure domain the runtime recorded on a failed ``gate`` or ``preparation`` stage (a tooling
+    or timeout ending, #1096) decides by itself. For ``gate`` without a runtime domain, only the
+    stage's recorded diagnostics are read; ``failure_classifier`` keeps every code-defect sign and
+    every other failed test on the developer-retry path. For ``preparation`` without a runtime
+    domain, only independent probe + project-file check confirmation
+    (``FailureDomain.ENVIRONMENT_PREPARATION``) qualifies; unconfirmed preparation failures and
+    project defects return ``None``.
     """
     stages = report.get("qa_stages")
+    failed_stage = stages.get("failed_stage") if isinstance(stages, dict) else None
     if (
         stage != "qa"
         or not isinstance(stages, dict)
-        or stages.get("failed_stage") != "gate"
+        or failed_stage not in {"gate", "preparation"}
     ):
         return None
     failed = next(
@@ -1081,7 +1114,7 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
             entry
             for entry in stages.get("stages", [])
             if isinstance(entry, dict)
-            and entry.get("stage") == "gate"
+            and entry.get("stage") == failed_stage
             and entry.get("result") == "fail"
         ),
         None,
@@ -1089,26 +1122,45 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
     if failed is None:
         return None
     domain = failed.get("domain")
-    # A domain the runtime recorded on the stage is structured; otherwise only the diagnostics speak.
-    found = (
-        {"method": "structured", "category": str(domain)}
-        if domain is not None
-        else failure_classifier.classify_environment(failed.get("diagnostics"), repo)
-    )
-    if found is None:
-        return None
     failure = failure_domains.of_qa_stages(stages, repo=repo)
+    if failed_stage == "preparation":
+        if domain is not None:
+            category = str(domain)
+        elif (
+            failure is not None
+            and failure.domain == FailureDomain.ENVIRONMENT_PREPARATION
+        ):
+            category = str(FailureDomain.ENVIRONMENT_PREPARATION)
+        else:
+            return None
+        found: JsonObject = {"method": "structured", "category": category}
+        remedy = (
+            ENVIRONMENT_PREPARATION_REMEDY
+            if category == str(FailureDomain.ENVIRONMENT_PREPARATION)
+            else qa_environment_remedy(category)
+        )
+    else:
+        # A domain the runtime recorded on the stage is structured; otherwise only the diagnostics speak.
+        detected = (
+            {"method": "structured", "category": str(domain)}
+            if domain is not None
+            else failure_classifier.classify_environment(failed.get("diagnostics"), repo)
+        )
+        if detected is None:
+            return None
+        found = detected
+        remedy = qa_environment_remedy(str(found["category"]))
     return Stop(
         "no-automatic-route",
         "qa-environment-failure",
         {
             "command": failed.get("command"),
             "classification": found,
-            "remedy": qa_environment_remedy(str(found["category"])),
+            "remedy": remedy,
             "failure": failure.to_json()
             if failure is not None
             else failure_domains.unrecognised(
-                "the failed gate stage is not in qa_stages", "qa_stages"
+                f"the failed {failed_stage} stage is not in qa_stages", "qa_stages"
             ).to_json(),
         },
     )
@@ -1133,14 +1185,17 @@ def finish(
     command again.
     """
     if isinstance(refusal, decisions.UnprovenFailureError):
+        evidence: JsonObject = {
+            "refused": refusal.message,
+            "remedy": refusal.remedy,
+            "failure": refusal.failure.to_json(),
+        }
+        if refusal.fmea is not None:
+            evidence["fmea"] = refusal.fmea.value
         return Stop(
             "no-automatic-route",
             "unknown-reason",
-            {
-                "refused": refusal.message,
-                "remedy": refusal.remedy,
-                "failure": refusal.failure.to_json(),
-            },
+            evidence,
         )
     if refusal is not None or routing is None:
         return Stop(
@@ -1465,11 +1520,74 @@ def pending_stop(
         return None
 
 
+def run_review_gate_if_ready(
+    repo: Path,
+    root: Path,
+    config: JsonObject,
+    batch: JsonObject,
+    *,
+    moment: str | None = None,
+) -> JsonObject | None:
+    """Deterministically evaluate and advance a flow batch positioned at `review-gate`.
+
+    Never passes `override_warning`. If the gate outcome is `blocked`, records the `flow.blocked`
+    auto-stop so the automatic path pauses for human resolution.
+    """
+    from harness.orchestration.workflow import flow_execution, three_axis_review
+
+    if not flow_execution.has_flow(batch):
+        return None
+    state = batch.get("flow_state")
+    stage = flow_execution.current_stage(batch)
+    if (
+        not isinstance(state, dict)
+        or state.get("status") != "running"
+        or not isinstance(stage, dict)
+        or stage.get("kind") != "gate"
+        or stage.get("gate") != "review-gate"
+    ):
+        return None
+    timestamp = moment or utils._now()
+    result = three_axis_review.apply_review_gate_decision(
+        repo,
+        root,
+        batch,
+        approved_by=approvals.AUTO_APPROVER,
+        approved_at=timestamp,
+        override_warning=False,
+        note="automatic deterministic review-gate evaluation",
+        identity_kind="policy",
+    )
+    if result["outcome"] == "blocked":
+        record_stop(
+            repo,
+            root,
+            config,
+            batch,
+            Stop(
+                "no-automatic-route",
+                "flow.blocked",
+                {
+                    "halt_reason": result.get("halt_reason") or "blocked_awaiting_resolution",
+                    "blocking_reasons": list(result.get("blocking_reasons") or []),
+                },
+            ),
+            detected_by="batch auto-decide",
+            moment=timestamp,
+        )
+    return result
+
+
 def derive_stop(
     repo: Path, root: Path, config: JsonObject, batch: JsonObject
 ) -> Stop | None:
     """The first stop of the closed list a validated batch shows now: its ledger facts, then
     the decision table on its pending report."""
+    from harness.orchestration.workflow import flow_execution
+
+    flow_stop = flow_execution.auto_stop_for_flow(batch)
+    if flow_stop is not None:
+        return Stop(*flow_stop)
     stops = fact_stops(repo, root, config, batch, utils._now())
     return stops[0] if stops else pending_stop(repo, root, config, batch)
 
@@ -1547,6 +1665,12 @@ def resolve(
         current: str | None = _latest_developer_candidate(repo, root, batch)
     except CoordinatorError:
         current = None
+    from harness.orchestration.workflow import flow_execution, three_axis_review
+
+    in_review_gate_chain = (
+        flow_execution.has_flow(batch)
+        and three_axis_review.axis_advances_to_review_chain(batch)
+    )
     choice = category(
         stage,
         report,
@@ -1561,6 +1685,7 @@ def resolve(
             for item in batch.get("context_pressure", [])
         ),
         auto_retry_min_severity=auto_retry_min_severity,
+        in_review_gate_chain=in_review_gate_chain,
     )
     confirmation: JsonObject | None = None
     if stage == red_test.ROLE and choice.decision == "accept":
@@ -1615,6 +1740,35 @@ def resolve(
                     )
                 )
         return Resolution(fields=fields, choice=choice)
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        retry_verdict = flow_execution.assess_retry_safety(
+            repo,
+            root,
+            batch,
+            dispatch,
+            status=_load_dispatch_status(root, dispatch["dispatch_id"]),
+            report=report,
+            config=config,
+        )
+        if not retry_verdict.safe:
+            stop_reason = (
+                "flow.retry-unsafe"
+                if retry_verdict.ambiguous_external_action or report.get("outcome") != "blocked"
+                else "flow.blocked"
+            )
+            return Resolution(
+                stop=Stop(
+                    "no-automatic-route",
+                    stop_reason,
+                    {
+                        "dispatch_id": dispatch["dispatch_id"],
+                        "verdict": retry_verdict.to_dict(),
+                    },
+                )
+            )
+        return Resolution(fields=fields, choice=choice)
     refusal: CoordinatorError | None = None
     routing: JsonObject | None = None
     try:
@@ -1667,7 +1821,7 @@ def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CoordinatorError(
             f"--ticket-rca-file {path} is not a readable JSON file: {exc}",
-            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from the bug ticket and run "
+            remedy='write {"ticket", "labels", "root_cause"} from the bug ticket and run '
             "batch auto-decide again",
         ) from exc
     if (
@@ -1679,8 +1833,8 @@ def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
         or not isinstance(document["root_cause"], str)
     ):
         raise CoordinatorError(
-            f"--ticket-rca-file {path} must be {{\"ticket\": str, \"labels\": [str], "
-            "\"root_cause\": str}",
+            f'--ticket-rca-file {path} must be {{"ticket": str, "labels": [str], '
+            '"root_cause": str}',
             remedy="write the ticket, its labels and its verbatim Root cause section",
         )
     return document, hashlib.sha256(raw).hexdigest()
@@ -1733,7 +1887,7 @@ def confirm_cause(
         raise CoordinatorError(
             "confirming the cause of a diagnostician report under approval_policy auto needs "
             "the ticket RCA",
-            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from `gh issue view` of the "
+            remedy='write {"ticket", "labels", "root_cause"} from `gh issue view` of the '
             "bug ticket to a file and run batch auto-decide again with --ticket-rca-file",
         )
     rca, digest = found
@@ -1748,7 +1902,9 @@ def confirm_cause(
     if cause.get("source") != "ticket-rca" or normalize_cause(
         str(cause.get("statement", ""))
     ) != normalize_cause(rca["root_cause"]):
-        return stop("rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest)
+        return stop(
+            "rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest
+        )
     return {"rca_match": True, "ticket_rca_sha256": digest}
 
 
@@ -1872,3 +2028,203 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         if stop is not None
         else batch.get("next_action"),
     }
+
+
+@dataclass(frozen=True)
+class AutopilotProfileRules:
+    """Risk-acceptance and ticket-failure rules for an ``auto_pilot`` deployment profile."""
+
+    profile: str
+    allowed_failure_actions: frozenset[str]
+    blocked_risk_triggers: frozenset[str]
+
+
+_AUTOPILOT_PROFILES: dict[str, AutopilotProfileRules] = {
+    "dev": AutopilotProfileRules(
+        profile="dev",
+        allowed_failure_actions=frozenset({"stop", "defer", "skip"}),
+        blocked_risk_triggers=frozenset(),
+    ),
+    "stage": AutopilotProfileRules(
+        profile="stage",
+        allowed_failure_actions=frozenset({"stop", "defer"}),
+        blocked_risk_triggers=frozenset({"authorization-security"}),
+    ),
+    "prod": AutopilotProfileRules(
+        profile="prod",
+        allowed_failure_actions=frozenset({"stop", "defer"}),
+        blocked_risk_triggers=frozenset(
+            {
+                "authorization-security",
+                "data-migration",
+                "schema-change",
+                "transactions",
+            }
+        ),
+    ),
+}
+
+
+def profile_rules(profile: str) -> AutopilotProfileRules:
+    """Return the validated rule set for ``dev``, ``stage``, or ``prod``."""
+    rules = _AUTOPILOT_PROFILES.get(profile)
+    if rules is None:
+        raise CoordinatorError(
+            f"unknown auto_pilot profile {profile!r}",
+            remedy="configure autopilot_policy.profile as dev, stage, or prod",
+        )
+    return rules
+
+
+@dataclass(frozen=True)
+class EpicReconcileResult:
+    """Outcome of reconciling an epic's PR snapshot against ``veto_breaker_threshold``."""
+
+    outcome: str
+    veto_count: int
+    in_flight_prs: tuple[int, ...]
+    reason: str | None = None
+    breaker: str | None = None
+
+
+def reconcile_epic(
+    prs: list[JsonObject],
+    *,
+    veto_count: int,
+    threshold: int,
+) -> EpicReconcileResult:
+    """Evaluate PR states for ``epic_reconcile``.
+
+    In-flight PRs return ``soft_defer`` and never consume ``veto_breaker``. Hard vetoes
+    increment ``veto_count``; reaching ``threshold`` trips ``veto_breaker``.
+    """
+    in_flight: list[int] = []
+    hard_veto_reason: str | None = None
+    for pr in prs:
+        status = pr.get("status")
+        if status == "in_flight":
+            in_flight.append(int(pr["pr_number"]))
+        elif status == "hard_veto" and hard_veto_reason is None:
+            hard_veto_reason = str(pr.get("reason") or "hard veto")
+    if hard_veto_reason is not None:
+        next_count = veto_count + 1
+        if next_count >= threshold:
+            return EpicReconcileResult(
+                outcome="breaker_tripped",
+                veto_count=next_count,
+                in_flight_prs=tuple(in_flight),
+                reason=hard_veto_reason,
+                breaker="veto_breaker",
+            )
+        return EpicReconcileResult(
+            outcome="hard_veto",
+            veto_count=next_count,
+            in_flight_prs=tuple(in_flight),
+            reason=hard_veto_reason,
+        )
+    if in_flight:
+        return EpicReconcileResult(
+            outcome="soft_defer",
+            veto_count=veto_count,
+            in_flight_prs=tuple(in_flight),
+        )
+    return EpicReconcileResult(
+        outcome="clear",
+        veto_count=veto_count,
+        in_flight_prs=(),
+    )
+
+
+@dataclass(frozen=True)
+class PlatformFailureObservation:
+    """Single failure observation fed into the cross-batch ``platform_breaker``."""
+
+    batch_id: str
+    ticket_id: str
+    reason: str
+    is_infrastructure: bool
+    timestamp_secs: float
+
+
+@dataclass(frozen=True)
+class PlatformBreakerResult:
+    """Evaluation result of the sliding-window cross-batch ``platform_breaker``."""
+
+    tripped: bool
+    count: int
+    threshold: int
+    window_seconds: int
+    batches: tuple[str, ...]
+    reason: str | None = None
+    breaker: str | None = None
+
+
+def evaluate_platform_breaker(
+    observations: list[PlatformFailureObservation],
+    *,
+    enabled: bool,
+    failure_threshold: int,
+    window_seconds: int,
+    now_secs: float | None = None,
+) -> PlatformBreakerResult:
+    """Correlate infrastructure failures across distinct batches inside ``window_seconds``."""
+    if not enabled:
+        return PlatformBreakerResult(
+            tripped=False,
+            count=0,
+            threshold=failure_threshold,
+            window_seconds=window_seconds,
+            batches=(),
+        )
+    infra = [obs for obs in observations if obs.is_infrastructure]
+    if not infra:
+        return PlatformBreakerResult(
+            tripped=False,
+            count=0,
+            threshold=failure_threshold,
+            window_seconds=window_seconds,
+            batches=(),
+        )
+    anchor = max(obs.timestamp_secs for obs in infra) if now_secs is None else now_secs
+    window_start = anchor - window_seconds
+    in_window = [obs for obs in infra if window_start <= obs.timestamp_secs <= anchor]
+    batches = tuple(sorted({obs.batch_id for obs in in_window}))
+    tripped = len(batches) >= failure_threshold
+    return PlatformBreakerResult(
+        tripped=tripped,
+        count=len(batches),
+        threshold=failure_threshold,
+        window_seconds=window_seconds,
+        batches=batches,
+        reason=in_window[-1].reason if tripped and in_window else None,
+        breaker="platform_breaker" if tripped else None,
+    )
+
+
+def evaluate_fix_forward_gate(
+    *,
+    author: str,
+    author_association: str,
+    trusted_actors: list[str],
+    steps_taken: int,
+    max_fix_chain_steps: int,
+) -> JsonObject:
+    """Validate both trusted fix-forward provenance and ``max_fix_chain_steps``."""
+    from harness.orchestration.workflow import fix_forward
+
+    trusted = fix_forward.verify_trusted_fix_source(
+        author=author,
+        author_association=author_association,
+        trusted_actors=trusted_actors,
+    )
+    if not trusted:
+        return {
+            "allowed": False,
+            "reason": "untrusted_fix_source",
+            "steps_taken": steps_taken,
+            "max_fix_chain_steps": max_fix_chain_steps,
+        }
+    return fix_forward.check_fix_chain_limit(
+        steps_taken=steps_taken,
+        max_fix_chain_steps=max_fix_chain_steps,
+    )

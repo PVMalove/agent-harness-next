@@ -113,7 +113,9 @@ def _runtime_commit(repo: Path) -> state_view.Commit:
         revisions = reply.result.get("revisions")
         return {
             path: revision
-            for path, revision in (revisions if isinstance(revisions, dict) else {}).items()
+            for path, revision in (
+                revisions if isinstance(revisions, dict) else {}
+            ).items()
             if isinstance(revision, int)
         }
 

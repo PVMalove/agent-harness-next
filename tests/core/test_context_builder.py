@@ -127,8 +127,11 @@ class ContextBuilderFixture(unittest.TestCase):
 class ContextBuilderTests(ContextBuilderFixture):
     def test_explicit_read_input_survives_a_changed_file_limit(self) -> None:
         package = build_context_package(
-            self.repo, self.base_commit, self.candidate_commit,
-            min_starting_files=1, max_starting_files=1,
+            self.repo,
+            self.base_commit,
+            self.candidate_commit,
+            min_starting_files=1,
+            max_starting_files=1,
             required_paths=["docs/adr/0001-base-module.md"],
         )
         self.assertEqual(
@@ -139,8 +142,11 @@ class ContextBuilderTests(ContextBuilderFixture):
     def test_explicit_read_inputs_cannot_exceed_the_starting_file_limit(self) -> None:
         with self.assertRaisesRegex(ContextPackageError, "starting files exceed"):
             build_context_package(
-                self.repo, self.base_commit, self.candidate_commit,
-                min_starting_files=1, max_starting_files=1,
+                self.repo,
+                self.base_commit,
+                self.candidate_commit,
+                min_starting_files=1,
+                max_starting_files=1,
                 required_paths=["pkg/base.py", "docs/adr/0001-base-module.md"],
             )
 
@@ -1033,7 +1039,9 @@ class RepoMapContractTests(ContextBuilderFixture):
                             self.candidate_commit,
                             min_starting_files=1,
                         )
-                self.assertEqual("Repo Map failed: git timed out", raised.exception.message)
+                self.assertEqual(
+                    "Repo Map failed: git timed out", raised.exception.message
+                )
                 self.assertEqual("do the specific fix", raised.exception.remedy)
 
     def test_a_nonzero_exit_with_unrecognised_stderr_still_raises_with_a_remedy(
@@ -1140,7 +1148,12 @@ def _repo_map_stdout(
             },
             "files": [{"path": path, "signatures": []} for path in files],
             "edges": [
-                {"source": source, "target": target, "kind": kind, "confidence": confidence}
+                {
+                    "source": source,
+                    "target": target,
+                    "kind": kind,
+                    "confidence": confidence,
+                }
                 for source, target, kind, confidence in edges
             ],
             "diagnostics": [],
@@ -1170,10 +1183,15 @@ class MapSelectionTests(ContextBuilderFixture):
             omitted=omitted,
             estimated_tokens=estimated_tokens,
         )
-        fake = subprocess.CompletedProcess(args=["repo_map"], returncode=0, stdout=stdout, stderr="")
+        fake = subprocess.CompletedProcess(
+            args=["repo_map"], returncode=0, stdout=stdout, stderr=""
+        )
         with _patch_repo_map_call(fake):
             return build_context_package(
-                self.repo, self.base_commit, self.candidate_commit, min_starting_files=1,
+                self.repo,
+                self.base_commit,
+                self.candidate_commit,
+                min_starting_files=1,
                 **kwargs,  # type: ignore[arg-type]
             )
 
@@ -1181,19 +1199,30 @@ class MapSelectionTests(ContextBuilderFixture):
         package = self._build()
 
         self.assertEqual(package.schema_version, 5)
-        self.assertEqual(package.symbol_graph["pkg/base.py"]["references"],
-                         ["pkg/consumer.py", "pkg/indirect.py"])
-        self.assertEqual(package.symbol_graph["pkg/base.py"]["ambiguous_references"],
-                         ["pkg/indirect.py"])
-        self.assertEqual(package.symbol_graph["pkg/indirect.py"]["ambiguous_referenced_by"],
-                         ["pkg/base.py"])
-        self.assertNotIn("ambiguous_referenced_by", package.symbol_graph["pkg/consumer.py"])
-        self.assertNotIn("ambiguous_references", package.symbol_graph["pkg/consumer.py"])
+        self.assertEqual(
+            package.symbol_graph["pkg/base.py"]["references"],
+            ["pkg/consumer.py", "pkg/indirect.py"],
+        )
+        self.assertEqual(
+            package.symbol_graph["pkg/base.py"]["ambiguous_references"],
+            ["pkg/indirect.py"],
+        )
+        self.assertEqual(
+            package.symbol_graph["pkg/indirect.py"]["ambiguous_referenced_by"],
+            ["pkg/base.py"],
+        )
+        self.assertNotIn(
+            "ambiguous_referenced_by", package.symbol_graph["pkg/consumer.py"]
+        )
+        self.assertNotIn(
+            "ambiguous_references", package.symbol_graph["pkg/consumer.py"]
+        )
 
     def test_the_package_records_the_files_left_out_with_their_reason(self) -> None:
         (self.repo / ".harness").mkdir()
         (self.repo / ".harness" / "orchestration.json").write_text(
-            json.dumps({"repo_map_policy": {"deny_paths": ["docs/**"]}}), encoding="utf-8"
+            json.dumps({"repo_map_policy": {"deny_paths": ["docs/**"]}}),
+            encoding="utf-8",
         )
 
         # A path the policy denies is never named, even when the Repo Map lists it.
@@ -1236,7 +1265,9 @@ class MapSelectionTests(ContextBuilderFixture):
         # A file the policy excludes is counted, never named.
         self.assertNotIn("docs/adr", json.dumps(package.map_selection))
 
-    def test_seed_manifests_without_edges_leave_files_unreachable_not_over_budget(self) -> None:
+    def test_seed_manifests_without_edges_leave_files_unreachable_not_over_budget(
+        self,
+    ) -> None:
         # #1358: the seeds have no edge to the rest, so nothing was dropped for the token budget.
         package = self._build(
             {
@@ -1274,13 +1305,17 @@ class MapSelectionTests(ContextBuilderFixture):
             [("pkg/base.py", "pkg/second_hop.py", "manifest", "high")],
             omitted={"budget": [], "unreachable": []},
         )
-        fake = subprocess.CompletedProcess(args=["repo_map"], returncode=0, stdout=stdout, stderr="")
+        fake = subprocess.CompletedProcess(
+            args=["repo_map"], returncode=0, stdout=stdout, stderr=""
+        )
         with _patch_repo_map_call(fake):
             package = build_context_package(
                 self.repo, self.base_commit, self.candidate_commit, min_starting_files=1
             )
 
-        self.assertEqual(package.symbol_graph["pkg/base.py"]["imports"], ["pkg/second_hop.py"])
+        self.assertEqual(
+            package.symbol_graph["pkg/base.py"]["imports"], ["pkg/second_hop.py"]
+        )
         excluded = cast(list[dict[str, str]], package.map_selection["excluded"])
         self.assertNotIn("pkg/second_hop.py", {item["path"] for item in excluded})
 
@@ -1510,7 +1545,10 @@ class GuardHotPathTests(unittest.TestCase):
 
         # No repo_map.py CLI subprocess and no N+1 `git show` calls.
         self.assertFalse(
-            any(any(token.endswith("repo_map.py") for token in cmd) for cmd in subprocess_calls)
+            any(
+                any(token.endswith("repo_map.py") for token in cmd)
+                for cmd in subprocess_calls
+            )
         )
         self.assertFalse(
             any("show" in cmd and cmd[0] == "git" for cmd in subprocess_calls)
@@ -2091,12 +2129,18 @@ def _seed_package(tmp_path: Path, seeds: list[str]) -> ContextPackage:
         tmp_path, {path: f"// {path}\n" for path in seeds}, {"README.md": "# Project\n"}
     )
     return build_context_package(
-        repo, snapshot, snapshot, min_starting_files=1, seed_paths=seeds,
+        repo,
+        snapshot,
+        snapshot,
+        min_starting_files=1,
+        seed_paths=seeds,
         max_package_tokens=None,
     )
 
 
-def test_the_default_ceiling_keeps_every_seed_of_a_thirteen_file_task(tmp_path: Path) -> None:
+def test_the_default_ceiling_keeps_every_seed_of_a_thirteen_file_task(
+    tmp_path: Path,
+) -> None:
     package = _seed_package(tmp_path, _RUST_TASK_SEEDS)
 
     assert [item.path for item in package.starting_files] == _RUST_TASK_SEEDS
@@ -2135,9 +2179,14 @@ def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> Non
     assert "docs/adr/archive/0001-base-module.md" not in package.file_hashes
 
 
-def test_a_matched_adr_precedent_is_a_card_without_its_full_text(tmp_path: Path) -> None:
+def test_a_matched_adr_precedent_is_a_card_without_its_full_text(
+    tmp_path: Path,
+) -> None:
     """A long matched ADR stays a precedent card; its full text is reached through memory."""
-    adr_body = "# Base module\n\nКонтракт базового модуля.\n\n" + "Подробности решения. " * 5000
+    adr_body = (
+        "# Base module\n\nКонтракт базового модуля.\n\n"
+        + "Подробности решения. " * 5000
+    )
     repo, base, candidate = _two_commit_repo(
         tmp_path,
         {"pkg/base.py": "value = 1\n", "docs/adr/0001-base-module.md": adr_body},
@@ -2205,7 +2254,9 @@ def test_r3_keywords_for_ignores_docs_adr_paths_adr_token_and_digits(
     tmp_path: Path,
 ) -> None:
     assert _keywords_for(["docs/adr/ADR-0081-foo.md"]) == set()
-    assert _keywords_for(["./docs/adr/ADR-0081-foo.md", "docs\\adr\\0002-bar.md"]) == set()
+    assert (
+        _keywords_for(["./docs/adr/ADR-0081-foo.md", "docs\\adr\\0002-bar.md"]) == set()
+    )
     assert _keywords_for(["harness/ADR_0081_parser.py"]) == {"parser"}
 
     repo, base, candidate = _two_commit_repo(
@@ -2228,8 +2279,12 @@ def test_r4_precedent_card_limits_default_zero_and_tight_token_budget(
 ) -> None:
     base_files: dict[str, str] = {"pkg/base_router.py": "value = 1\n"}
     # Two high-score ADRs (match both `base` and `router`), five lower-score ADRs (`base` only).
-    base_files["docs/adr/0006-top-b.md"] = _cyrillic_adr("Топ B", "base router", paragraphs=5)
-    base_files["docs/adr/0005-top-a.md"] = _cyrillic_adr("Топ A", "base router", paragraphs=5)
+    base_files["docs/adr/0006-top-b.md"] = _cyrillic_adr(
+        "Топ B", "base router", paragraphs=5
+    )
+    base_files["docs/adr/0005-top-a.md"] = _cyrillic_adr(
+        "Топ A", "base router", paragraphs=5
+    )
     for idx in range(1, 6):
         base_files[f"docs/adr/000{idx}-low-{idx}.md"] = _cyrillic_adr(
             f"Низкий {idx}", "base", paragraphs=5
@@ -2273,11 +2328,17 @@ def test_r4_precedent_card_limits_default_zero_and_tight_token_budget(
     assert tight_tokens.precedent_cards == []
 
 
-def test_r5_tail_trims_precedent_cards_to_fit_max_package_tokens(tmp_path: Path) -> None:
+def test_r5_tail_trims_precedent_cards_to_fit_max_package_tokens(
+    tmp_path: Path,
+) -> None:
     large_module = ContextBuilderTests._large_module(functions=40, body_lines=30)
     base_files: dict[str, str] = {"pkg/base_router.py": large_module}
-    base_files["docs/adr/0001-top-a.md"] = _cyrillic_adr("Топ A", "base router", paragraphs=5)
-    base_files["docs/adr/0002-top-b.md"] = _cyrillic_adr("Топ B", "base router", paragraphs=5)
+    base_files["docs/adr/0001-top-a.md"] = _cyrillic_adr(
+        "Топ A", "base router", paragraphs=5
+    )
+    base_files["docs/adr/0002-top-b.md"] = _cyrillic_adr(
+        "Топ B", "base router", paragraphs=5
+    )
     for idx in range(3, 6):
         base_files[f"docs/adr/000{idx}-low-{idx}.md"] = _cyrillic_adr(
             f"Низкий {idx}", "base", paragraphs=5
@@ -2318,7 +2379,11 @@ def test_r5_tail_trims_precedent_cards_to_fit_max_package_tokens(tmp_path: Path)
         max_package_tokens=None,
     )
     assert len(with_all_cards.precedent_cards) == 5
-    assert without_cards.estimated_tokens < with_two_cards.estimated_tokens < with_all_cards.estimated_tokens
+    assert (
+        without_cards.estimated_tokens
+        < with_two_cards.estimated_tokens
+        < with_all_cards.estimated_tokens
+    )
 
     budget = with_two_cards.estimated_tokens
     trimmed = build_context_package(
@@ -2382,7 +2447,13 @@ def test_r6_budget_error_reports_section_breakdown_and_selects_fmea(
             max_package_tokens=without_cards.estimated_tokens + 50,
         )
     assert card_err.value.fmea is FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED
-    for marker in ("diff=", "starting_files=", "precedent_cards=", "6 cards", "memory="):
+    for marker in (
+        "diff=",
+        "starting_files=",
+        "precedent_cards=",
+        "6 cards",
+        "memory=",
+    ):
         assert marker in card_err.value.message
 
     with pytest.raises(ContextPackageError) as budget_err:
@@ -2394,7 +2465,12 @@ def test_r6_budget_error_reports_section_breakdown_and_selects_fmea(
             max_package_tokens=1,
         )
     assert budget_err.value.fmea is FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED
-    for marker in ("diff=", "starting_files=", "precedent_cards=0 (0 cards)", "memory="):
+    for marker in (
+        "diff=",
+        "starting_files=",
+        "precedent_cards=0 (0 cards)",
+        "memory=",
+    ):
         assert marker in budget_err.value.message
 
 
@@ -2406,7 +2482,11 @@ def test_r6_budget_error_reports_section_breakdown_and_selects_fmea(
             "did not finish within",
             "held Git lock",
         ),
-        (FileNotFoundError("git"), "could not run git", "put the directory with the git executable on PATH"),
+        (
+            FileNotFoundError("git"),
+            "could not run git",
+            "put the directory with the git executable on PATH",
+        ),
     ],
 )
 def test_a_hung_or_unlaunchable_git_is_a_context_package_error(
@@ -2438,7 +2518,9 @@ def test_an_unlaunchable_repo_map_is_a_context_package_error(tmp_path: Path) -> 
     assert raised.value.remedy
 
 
-def test_read_files_error_translation_and_policy_redaction_edges(tmp_path: Path) -> None:
+def test_read_files_error_translation_and_policy_redaction_edges(
+    tmp_path: Path,
+) -> None:
     from harness.context_builder import context_builder as cb
     from harness.repo_map.git_source import RepoMapGitError
 
@@ -2481,6 +2563,7 @@ def test_read_files_error_translation_and_policy_redaction_edges(tmp_path: Path)
         required=[],
     )
     assert [item.path for item in selected] == ["a.py", "b.py", "c.py"]
+
 
 def test_score_starting_file_ranks_source_above_init_and_lock() -> None:
     from harness.context_builder.context_builder import score_starting_file

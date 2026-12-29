@@ -11,7 +11,10 @@ AGENT = ROOT / "harness/project/agents/code-review-standards.md"
 ROLE = ROOT / "harness/orchestration/roles/code-review.md"
 
 
-@pytest.mark.parametrize("path", [SKILLS / "architect/SKILL.md", SKILLS / "developer/SKILL.md", REVIEW, AGENT, ROLE])
+@pytest.mark.parametrize(
+    "path",
+    [SKILLS / "architect/SKILL.md", SKILLS / "developer/SKILL.md", REVIEW, AGENT, ROLE],
+)
 def test_standards_route(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert "**Engineering standards**" in text
@@ -52,5 +55,7 @@ def test_standards_route(path: Path) -> None:
 
 def test_review_handoff() -> None:
     text = REVIEW.read_text(encoding="utf-8")
-    prompt = text.split("**`code-review-standards` prompt**")[1].split("**`code-review-spec` prompt**")[0]
+    prompt = text.split("**`code-review-standards` prompt**")[1].split(
+        "**`code-review-spec` prompt**"
+    )[0]
     assert "C06" in prompt and "C09" in prompt and "sources" in prompt

@@ -421,12 +421,22 @@ def test_repo_map_task_map_names_why_each_file_was_left_out(tmp_path: Path) -> N
     repo = tmp_path / "project"
     commit = _commit_files(
         repo,
-        {f"src/module_{index:03}.py": "def run() -> None: pass\n" for index in range(80)},
+        {
+            f"src/module_{index:03}.py": "def run() -> None: pass\n"
+            for index in range(80)
+        },
     )
     policy = repo_map.RepoMapPolicy(tier="minimal")
 
     task = json.loads(
-        repo_map.build_map(repo, commit, 600, ["src/module_079.py"], policy, cache_dir=tmp_path / "cache")
+        repo_map.build_map(
+            repo,
+            commit,
+            600,
+            ["src/module_079.py"],
+            policy,
+            cache_dir=tmp_path / "cache",
+        )
     )
     general = json.loads(
         repo_map.build_map(repo, commit, 600, [], policy, cache_dir=tmp_path / "cache")
@@ -596,7 +606,9 @@ def test_repo_map_cargo_workspace_reaches_member_manifests_and_crate_roots(
     )
 
 
-def test_cargo_manifest_edges_honour_exclude_explicit_lib_path_and_broken_toml() -> None:
+def test_cargo_manifest_edges_honour_exclude_explicit_lib_path_and_broken_toml() -> (
+    None
+):
     from harness.repo_map.manifests import cargo_manifest_edges
 
     manifests = {
@@ -1541,14 +1553,26 @@ def test_build_map_bypass_cache_rebuilds_and_overwrites_cached_entry(
 
     first = json.loads(
         repo_map.build_map(
-            repo, commit, 4000, [], policy, cache_dir=cache_dir, backend=_CountingBackend()
+            repo,
+            commit,
+            4000,
+            [],
+            policy,
+            cache_dir=cache_dir,
+            backend=_CountingBackend(),
         )
     )
     assert calls == 1 and first["files"][0]["signatures"] == ["def v1()"]
 
     cached = json.loads(
         repo_map.build_map(
-            repo, commit, 4000, [], policy, cache_dir=cache_dir, backend=_CountingBackend()
+            repo,
+            commit,
+            4000,
+            [],
+            policy,
+            cache_dir=cache_dir,
+            backend=_CountingBackend(),
         )
     )
     assert calls == 1 and cached["files"][0]["signatures"] == ["def v1()"]
@@ -1569,7 +1593,13 @@ def test_build_map_bypass_cache_rebuilds_and_overwrites_cached_entry(
 
     reloaded = json.loads(
         repo_map.build_map(
-            repo, commit, 4000, [], policy, cache_dir=cache_dir, backend=_CountingBackend()
+            repo,
+            commit,
+            4000,
+            [],
+            policy,
+            cache_dir=cache_dir,
+            backend=_CountingBackend(),
         )
     )
     assert calls == 2 and reloaded["files"][0]["signatures"] == ["def v2()"]
@@ -1619,9 +1649,11 @@ def test_repo_map_cli_no_cache_flag_bypasses_and_rewrites_cache(tmp_path: Path) 
     envelope["sha256"] = hashlib.sha256(new_payload.encode("utf-8")).hexdigest()
     files[0].write_text(json.dumps(envelope), encoding="utf-8")
 
-    assert json.loads(subprocess.check_output(command))["degradation_reason"] == "cached-sentinel"
+    assert (
+        json.loads(subprocess.check_output(command))["degradation_reason"]
+        == "cached-sentinel"
+    )
     rebuilt = json.loads(subprocess.check_output(command + ["--no-cache"]))
     assert rebuilt["degradation_reason"] == repo_map.MINIMAL_POLICY_REASON
     saved = json.loads(json.loads(files[0].read_text(encoding="utf-8"))["payload"])
     assert saved["degradation_reason"] == repo_map.MINIMAL_POLICY_REASON
-

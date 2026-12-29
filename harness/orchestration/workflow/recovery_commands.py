@@ -46,7 +46,9 @@ def _guarded(action: str, run: Callable[[], JsonObject]) -> JsonObject:
     except HarnessError:
         raise
     except Exception as exc:  # noqa: BLE001 -- shown as an internal invariant, never a typo
-        raise recovery_api.RecoveryInternalError(action, exc, str(uuid.uuid4())) from exc
+        raise recovery_api.RecoveryInternalError(
+            action, exc, str(uuid.uuid4())
+        ) from exc
 
 
 def recovery_status(args: argparse.Namespace) -> JsonObject:

@@ -67,10 +67,7 @@ def recorded_managed_entries(repo: Path, identifier: str) -> list[str] | None:
         return None
     entries = data.get("integrations") if isinstance(data, dict) else None
     for entry in entries if isinstance(entries, list) else []:
-        if (
-            isinstance(entry, dict)
-            and entry.get("id") == identifier
-        ):
+        if isinstance(entry, dict) and entry.get("id") == identifier:
             recorded = entry.get("managed_entries")
             if isinstance(recorded, list) and all(
                 isinstance(item, str) for item in recorded
@@ -267,7 +264,9 @@ def _runtime_parts(
         fails.append(f"{adapter.config} не читается как JSON-объект")
         return
 
-    wired, total, missing = critical_wiring(document, adapter.support, runtime=adapter.runtime)
+    wired, total, missing = critical_wiring(
+        document, adapter.support, runtime=adapter.runtime
+    )
     notes.append(f"{adapter.runtime}: критических hooks подключено {wired}/{total}")
     for spec in HOOK_CATALOG:
         if spec.wiring == "agent":
@@ -493,8 +492,12 @@ def last_hook_observation(repo: Path, hook_id: str) -> JsonObject | None:
         "decision": decision,
         "reason_code": reason,
         "body_executed": executed,
-        "event": event if isinstance(event, str) and re.fullmatch(r"[A-Za-z]+", event) else None,
-        "tool": tool if isinstance(tool, str) and re.fullmatch(r"[A-Za-z_]+", tool) else None,
+        "event": event
+        if isinstance(event, str) and re.fullmatch(r"[A-Za-z]+", event)
+        else None,
+        "tool": tool
+        if isinstance(tool, str) and re.fullmatch(r"[A-Za-z_]+", tool)
+        else None,
         # A record written before the field existed names no runtime.
         "runtime": runtime if runtime in OBSERVED_RUNTIMES else None,
     }
@@ -510,13 +513,18 @@ def observation_stale(
     if not installed:
         return True
     runtime = observation.get("runtime")
-    names = [runtime] if isinstance(runtime, str) and runtime in runtimes else list(runtimes)
+    names = (
+        [runtime]
+        if isinstance(runtime, str) and runtime in runtimes
+        else list(runtimes)
+    )
     event = observation.get("event")
     for name in names:
         part = runtimes[name]
         bindings = part.get("bindings") if isinstance(part, dict) else None
         if isinstance(bindings, list) and any(
-            isinstance(binding, dict) and (event is None or binding.get("event") == event)
+            isinstance(binding, dict)
+            and (event is None or binding.get("event") == event)
             for binding in bindings
         ):
             return False
@@ -543,7 +551,9 @@ def describe_hook(repo: Path, hook_id: str) -> JsonObject:
             if adapter.runtime == "claude":
                 config = repo / TEST_AUTHOR_AGENT
                 config_state = "available" if config.is_file() else "missing"
-                if config_state == "available" and not _agent_wiring_problem(repo, spec):
+                if config_state == "available" and not _agent_wiring_problem(
+                    repo, spec
+                ):
                     bindings = [
                         {"event": event, "matcher": tool, "tools": [tool]}
                         for event, tools in declared.items()
@@ -588,7 +598,12 @@ def describe_hook(repo: Path, hook_id: str) -> JsonObject:
                 ):
                     tools.append("apply_patch")
                 bindings.append(
-                    {"event": event, "matcher": matcher, "tools": tools, "managed": digest in managed}
+                    {
+                        "event": event,
+                        "matcher": matcher,
+                        "tools": tools,
+                        "managed": digest in managed,
+                    }
                 )
         runtimes[adapter.runtime] = {
             "config": config.relative_to(repo).as_posix(),

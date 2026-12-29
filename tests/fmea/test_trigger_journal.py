@@ -49,41 +49,80 @@ def test_the_attempt_budget_of_adr_0046_is_two() -> None:
     assert triggers.JOURNAL_REL == JOURNAL
 
 
-def test_an_fmea_error_appends_one_trigger_of_ids_and_codes_only(tmp_path: Path) -> None:
+def test_an_fmea_error_appends_one_trigger_of_ids_and_codes_only(
+    tmp_path: Path,
+) -> None:
     root = _project(tmp_path)
 
     triggers.record_error(
-        root, _error(), source="coordinator", command="batch approve", batch="b-1", dispatch=None
+        root,
+        _error(),
+        source="coordinator",
+        command="batch approve",
+        batch="b-1",
+        dispatch=None,
     )
 
     [record] = _records(root)
     assert set(record) == {
-        "kind", "source", "command", "fmea", "title", "code", "batch", "dispatch", "at",
+        "kind",
+        "source",
+        "command",
+        "fmea",
+        "title",
+        "code",
+        "batch",
+        "dispatch",
+        "at",
     }
     assert record["kind"] == "trigger"
     assert (record["source"], record["command"]) == ("coordinator", "batch approve")
     assert record["fmea"] == FmeaId.COORDINATOR_REPO_IS_LINKED_WORKTREE.value
     assert record["title"] == "coordinator-repo-is-linked-worktree"
-    assert (record["code"], record["batch"], record["dispatch"]) == ("HarnessError", "b-1", None)
+    assert (record["code"], record["batch"], record["dispatch"]) == (
+        "HarnessError",
+        "b-1",
+        None,
+    )
     text = (root / JOURNAL).read_text(encoding="utf-8")
     assert SECRET not in text
     assert _error().remedy not in text
 
 
-def test_an_error_without_fmea_appends_one_stop_of_ids_and_codes_only(tmp_path: Path) -> None:
+def test_an_error_without_fmea_appends_one_stop_of_ids_and_codes_only(
+    tmp_path: Path,
+) -> None:
     root = _project(tmp_path)
 
     triggers.record_error(
-        root, HarnessError(SECRET, remedy="private remedy"), source="coordinator",
-        command="batch approve", batch="b-1", dispatch="d-1",
+        root,
+        HarnessError(SECRET, remedy="private remedy"),
+        source="coordinator",
+        command="batch approve",
+        batch="b-1",
+        dispatch="d-1",
     )
 
     [record] = _records(root)
-    assert set(record) == {"kind", "source", "command", "code", "batch", "dispatch", "at"}
+    assert set(record) == {
+        "kind",
+        "source",
+        "command",
+        "code",
+        "batch",
+        "dispatch",
+        "at",
+    }
     assert (record["kind"], record["source"], record["command"]) == (
-        "stop", "coordinator", "batch approve",
+        "stop",
+        "coordinator",
+        "batch approve",
     )
-    assert (record["code"], record["batch"], record["dispatch"]) == ("HarnessError", "b-1", "d-1")
+    assert (record["code"], record["batch"], record["dispatch"]) == (
+        "HarnessError",
+        "b-1",
+        "d-1",
+    )
     text = (root / JOURNAL).read_text(encoding="utf-8")
     assert SECRET not in text
     assert "private remedy" not in text
@@ -96,9 +135,13 @@ def test_a_stop_has_no_recovery_and_a_project_without_sandboxes_writes_nothing(
     bare = tmp_path / "bare"
     bare.mkdir()
 
-    triggers.record_error(root, HarnessError("x", remedy="y"), source="harness", command="doctor")
+    triggers.record_error(
+        root, HarnessError("x", remedy="y"), source="harness", command="doctor"
+    )
     triggers.record_success(root, source="harness", command="doctor")
-    triggers.record_error(bare, HarnessError("x", remedy="y"), source="harness", command="doctor")
+    triggers.record_error(
+        bare, HarnessError("x", remedy="y"), source="harness", command="doctor"
+    )
     triggers.record_error(bare, _error(), source="harness", command="doctor")
     triggers.record_success(bare, source="harness", command="doctor")
 
@@ -107,7 +150,9 @@ def test_a_stop_has_no_recovery_and_a_project_without_sandboxes_writes_nothing(
     assert list(bare.iterdir()) == []
 
 
-def test_the_next_success_of_the_same_command_appends_the_recovery_once(tmp_path: Path) -> None:
+def test_the_next_success_of_the_same_command_appends_the_recovery_once(
+    tmp_path: Path,
+) -> None:
     root = _project(tmp_path)
     triggers.record_error(root, _error(), source="coordinator", command="batch list")
 
@@ -122,7 +167,9 @@ def test_the_next_success_of_the_same_command_appends_the_recovery_once(tmp_path
     assert recovery["fmea"] == FmeaId.COORDINATOR_REPO_IS_LINKED_WORKTREE.value
 
 
-def test_the_journal_rotates_at_its_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_journal_rotates_at_its_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = _project(tmp_path)
     monkeypatch.setattr(triggers, "JOURNAL_BYTES", 10)
 
@@ -152,19 +199,41 @@ def test_the_coordinator_journals_its_fmea_refusal_in_the_main_checkout(
     main = tmp_path / "main"
     main.mkdir()
     _git(main, "init", "-q", "-b", "master")
-    _git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-         "commit", "-q", "--allow-empty", "-m", "base")
+    _git(
+        main,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+    )
     worktree = main / ".harness" / ".sandboxes" / "worktrees" / "issue-1-x"
     _git(main, "worktree", "add", "-q", "-b", "feature/issue-1-x", str(worktree))
     monkeypatch.setattr(
-        sys, "argv", ["coordinator.py", "--repo", str(worktree), "batch", "approve", "--batch", "b-7"]
+        sys,
+        "argv",
+        [
+            "coordinator.py",
+            "--repo",
+            str(worktree),
+            "batch",
+            "approve",
+            "--batch",
+            "b-7",
+        ],
     )
 
     assert coordinator.main() == 2
 
     [record] = _records(main)
     assert (record["source"], record["command"], record["batch"]) == (
-        "coordinator", "batch approve", "b-7",
+        "coordinator",
+        "batch approve",
+        "b-7",
     )
     assert record["code"] == "CoordinatorError"
     assert not (worktree / ".harness" / ".sandboxes" / "logs").exists()
@@ -214,11 +283,15 @@ def test_repo_map_and_delivery_stats_journal_their_fmea_errors(
 ) -> None:
     root = _project(tmp_path)
     monkeypatch.setattr(repo_map, "load_policy", _raising)
-    monkeypatch.setattr(sys, "argv", ["repo_map.py", "--repo", str(root), "--commit", "HEAD"])
+    monkeypatch.setattr(
+        sys, "argv", ["repo_map.py", "--repo", str(root), "--commit", "HEAD"]
+    )
     assert repo_map.main() == 2
     monkeypatch.setattr(delivery_stats, "build_report", _raising)
     monkeypatch.setattr(
-        sys, "argv", ["delivery_stats.py", "--repo", str(root), "--epic", "1", "--tickets", "2"]
+        sys,
+        "argv",
+        ["delivery_stats.py", "--repo", str(root), "--epic", "1", "--tickets", "2"],
     )
     assert delivery_stats.main() == 2
 

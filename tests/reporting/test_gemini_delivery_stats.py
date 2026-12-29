@@ -53,21 +53,39 @@ def test_gemini_usage_aggregates_deduplicated_turns_and_filters_repo_and_window(
                 "type": "gemini",
                 "timestamp": "2026-12-13T10:05:00Z",
                 "model": "gemini-3-pro-preview",
-                "tokens": {"input": 400, "cached": 100, "output": 50, "thoughts": 20, "tool": 10},
+                "tokens": {
+                    "input": 400,
+                    "cached": 100,
+                    "output": 50,
+                    "thoughts": 20,
+                    "tool": 10,
+                },
             },
             {
                 "id": "m1",
                 "type": "gemini",
                 "timestamp": "2026-12-13T10:05:02Z",
                 "model": "gemini-3-pro-preview",
-                "tokens": {"input": 550, "cached": 200, "output": 80, "thoughts": 30, "tool": 15},
+                "tokens": {
+                    "input": 550,
+                    "cached": 200,
+                    "output": 80,
+                    "thoughts": 30,
+                    "tool": 15,
+                },
             },
             {
                 "id": "m2",
                 "type": "gemini",
                 "timestamp": "2026-12-13T10:10:00Z",
                 "model": "gemini-3-flash-preview",
-                "tokens": {"input": 300, "cached": 50, "output": 40, "thoughts": 5, "tool": 0},
+                "tokens": {
+                    "input": 300,
+                    "cached": 50,
+                    "output": 40,
+                    "thoughts": 5,
+                    "tool": 0,
+                },
             },
             # Outside time window -> excluded.
             {
@@ -250,7 +268,9 @@ def test_delivery_stats_derives_activity_window_without_claude_sessions(
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"], cwd=repo, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
     (repo / "a.txt").write_text("base\n", encoding="utf-8")
     subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)
@@ -266,7 +286,9 @@ def test_delivery_stats_derives_activity_window_without_claude_sessions(
         check=True,
     )
     subprocess.run(
-        ["git", "switch", "-q", "-c", "feature/issue-42-gemini-only"], cwd=repo, check=True
+        ["git", "switch", "-q", "-c", "feature/issue-42-gemini-only"],
+        cwd=repo,
+        check=True,
     )
     (repo / "a.txt").write_text("step1\n", encoding="utf-8")
     subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)

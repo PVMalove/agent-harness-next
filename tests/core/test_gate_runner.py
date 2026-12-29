@@ -300,7 +300,10 @@ class GateRunnerTests(unittest.TestCase):
                             CleanRoomPolicy(repo, candidate_commit),
                             stop_on_failure=True,
                         )
-                    self.assertIn("clean QA checkout contains mutable files", raised.exception.message)
+                    self.assertIn(
+                        "clean QA checkout contains mutable files",
+                        raised.exception.message,
+                    )
                     self.assertIn(expected_remedy, raised.exception.remedy)
                     self.assertNotIn("worktree", raised.exception.remedy)
 
@@ -845,6 +848,33 @@ def test_diagnose_treats_contradicting_signals_as_unknown() -> None:
     assert diagnose("npm ci", 1, implicated, LOCK_FILES).category == "unknown"
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        "error: Failed to fetch\n  Caused by: dns error: failed to lookup address information: Try again",
+        "Caused by: tunnel error: failed to create underlying connection",
+        "Caused by: tunnel error",
+    ],
+)
+def test_diagnose_recognises_uv_rust_dns_and_tunnel_signatures_fail_closed(
+    output: str,
+) -> None:
+    unconfirmed = diagnose("make bootstrap", 2, output, ("pyproject.toml", "uv.lock"))
+    assert unconfirmed.category == "unknown"
+    assert "log:network" in unconfirmed.signals
+
+    confirmed = diagnose(
+        "make bootstrap",
+        2,
+        output,
+        ("pyproject.toml", "uv.lock"),
+        [_fact("probe egress", 6)],
+        [_fact("uv lock --offline --check", 0)],
+    )
+    assert confirmed.category == "infrastructure"
+    assert "log:network" in confirmed.signals
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell operator syntax")
 @pytest.mark.parametrize("operator", ["&&", ";"])
 def test_a_python_string_command_keeps_its_shell_operators(
@@ -882,9 +912,7 @@ def test_a_hung_git_is_a_gate_error_and_leaves_no_checkout_directory(
     repo, head = _committed_repo(tmp_path)
     with mock.patch(
         "harness.gate_runner.gate_runner.subprocess.run",
-        side_effect=_git_failing_run(
-            "fetch", subprocess.TimeoutExpired(["git"], 300)
-        ),
+        side_effect=_git_failing_run("fetch", subprocess.TimeoutExpired(["git"], 300)),
     ):
         with pytest.raises(GateRunnerError) as raised:
             run_gate(["true"], CleanRoomPolicy(repo, head), stop_on_failure=True)
@@ -916,13 +944,18 @@ def test_a_clean_run_registers_no_git_worktree_and_leaves_no_checkout_directory(
     assert list(storage_path(repo, "runs", "qa").iterdir()) == []
 
 
-def test_alternates_uses_lf_even_when_text_writes_translate_newlines(tmp_path: Path) -> None:
+def test_alternates_uses_lf_even_when_text_writes_translate_newlines(
+    tmp_path: Path,
+) -> None:
     repo, head = _committed_repo(tmp_path)
     original = Path.write_text
 
     def windows_text_write(
-        path: Path, data: str, encoding: str | None = None,
-        errors: str | None = None, newline: str | None = None,
+        path: Path,
+        data: str,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
     ) -> int:
         if path.name == "alternates":
             data = data.replace("\n", "\r\n")
@@ -975,12 +1008,18 @@ def test_the_clean_checkout_is_a_detached_candidate_with_the_source_refs(
     tmp_path: Path,
 ) -> None:
     repo, head = _committed_repo(tmp_path)
-    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", head], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/main", head], cwd=repo, check=True
+    )
     (repo / "candidate.txt").write_text("unreferenced\n", encoding="utf-8")
     subprocess.run(["git", "add", "candidate.txt"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "test: unreferenced"], cwd=repo, check=True)
     candidate = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     subprocess.run(["git", "reset", "-q", "--hard", head], cwd=repo, check=True)
     seen = tmp_path / "seen"
@@ -1012,10 +1051,15 @@ def test_the_clean_checkout_of_a_shallow_clone_keeps_its_history_walkable(
     subprocess.run(["git", "commit", "-qam", "test: second"], cwd=source, check=True)
     shallow = tmp_path / "shallow"
     subprocess.run(
-        ["git", "clone", "-q", "--depth", "1", source.as_uri(), str(shallow)], check=True
+        ["git", "clone", "-q", "--depth", "1", source.as_uri(), str(shallow)],
+        check=True,
     )
     head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=shallow, check=True, capture_output=True, text=True
+        ["git", "rev-parse", "HEAD"],
+        cwd=shallow,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     assert (shallow / ".git" / "shallow").is_file()
     result = run_gate(
@@ -1348,7 +1392,13 @@ class _GroupPolicy:
             codes = self.results.get(group.group)
             if codes is None:
                 runs.append(
-                    GroupRun(group, [], [approved_command_text(c) for c in group.commands], [], True)
+                    GroupRun(
+                        group,
+                        [],
+                        [approved_command_text(c) for c in group.commands],
+                        [],
+                        True,
+                    )
                 )
                 continue
             ran = [
@@ -1362,14 +1412,20 @@ class _GroupPolicy:
             ]
             unreached = [approved_command_text(c) for c in group.commands[len(ran) :]]
             checks = [
-                {"command": item.command, "result": "pass" if item.exit_code == 0 else "fail", "evidence": ""}
+                {
+                    "command": item.command,
+                    "result": "pass" if item.exit_code == 0 else "fail",
+                    "evidence": "",
+                }
                 for item in ran
             ]
             runs.append(GroupRun(group, ran, unreached, checks, False))
         return runs
 
 
-def test_run_qa_stages_hands_its_command_groups_to_the_policy_executor(tmp_path: Path) -> None:
+def test_run_qa_stages_hands_its_command_groups_to_the_policy_executor(
+    tmp_path: Path,
+) -> None:
     policy = _GroupPolicy(tmp_path, {"preparation": [0], "gate": [0, 1]})
 
     result = run_qa_stages(
@@ -1395,8 +1451,7 @@ def test_run_qa_stages_hands_its_command_groups_to_the_policy_executor(tmp_path:
     assert [check["result"] for check in result.gate_checks] == ["pass", "fail"]
     assert result.evidence is not None
     results = [
-        (stage.stage_id, stage.result)
-        for stage in result.evidence.document.stages
+        (stage.stage_id, stage.result) for stage in result.evidence.document.stages
     ]
     assert results == [
         ("preparation-1", "pass"),

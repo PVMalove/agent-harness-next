@@ -40,14 +40,25 @@ SKILLS_LINK_TARGET = "../.harness/skills"
 PROFILE_LINK_PREFIX = "../.harness/skill-profiles/"
 SKILLS_REL = Path(".harness/skills")
 ROLES_REL = Path(".harness/orchestration/roles")
+PROJECT_ROLES_REL = Path(".harness/roles")
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 # Copy of harness.orchestration.contract.ROLE_CONTRACT_STEMS: the shared contract is not a role.
 ROLE_CONTRACT_STEMS = frozenset({"common", "_common"})
+ROLE_MODES = frozenset({"read-only", "write"})
+RESOURCE_KINDS = frozenset({"skill", "rule", "agent"})
+PROJECT_ROLE_WRITE_TOOLS = frozenset(
+    {"Edit", "Write", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "replace"}
+)
+PROJECT_ROLE_FIELDS = frozenset(
+    {"name", "mode", "required_capabilities", "risk_triggers", "tools", "required_resources"}
+)
 TOP_LEVEL_KEYS = frozenset(
     {"$schema", "profiles", "interactive", "worker", "budget", "context_window_tokens"}
 )
 RESOLVED_SCHEMA = 1
-SCHEMA_REMEDY = "fix the listed problems in .harness/skill-profiles.json and repeat the command"
+SCHEMA_REMEDY = (
+    "fix the listed problems in .harness/skill-profiles.json and repeat the command"
+)
 
 _ROOT = "skill-profiles.json"
 _PROFILE_KEYS = frozenset({"skills", "ignore_mentions"})
@@ -88,7 +99,9 @@ def load_config(repo: Path) -> tuple[JsonObject | None, list[str]]:
     return data, []
 
 
-def _unexpected(where: str, value: Mapping[str, object], allowed: AbstractSet[str]) -> list[str]:
+def _unexpected(
+    where: str, value: Mapping[str, object], allowed: AbstractSet[str]
+) -> list[str]:
     return [f"{where}: unexpected key '{key}'" for key in sorted(set(value) - allowed)]
 
 
@@ -139,11 +152,15 @@ def _validate_profiles(value: object) -> tuple[list[str], set[str]]:
         if "skills" not in profile:
             problems.append(f"{where}: missing required key 'skills'")
         else:
-            problems.extend(_name_list(f"{where}.skills", profile["skills"], non_empty=True))
+            problems.extend(
+                _name_list(f"{where}.skills", profile["skills"], non_empty=True)
+            )
         if "ignore_mentions" in profile:
             problems.extend(
                 _name_list(
-                    f"{where}.ignore_mentions", profile["ignore_mentions"], non_empty=False
+                    f"{where}.ignore_mentions",
+                    profile["ignore_mentions"],
+                    non_empty=False,
                 )
             )
     return problems, names
@@ -202,7 +219,9 @@ def validate_config(data: object) -> list[str]:
         problems.extend(_validate_worker(data["worker"], profiles))
     if "budget" in data:
         problems.extend(_validate_budget(data["budget"], profiles))
-    if "context_window_tokens" in data and not _is_positive_int(data["context_window_tokens"]):
+    if "context_window_tokens" in data and not _is_positive_int(
+        data["context_window_tokens"]
+    ):
         problems.append("context_window_tokens: must be an integer >= 1")
     return problems
 
@@ -428,7 +447,9 @@ def snapshot_problems(snapshot: object, pinned: object) -> list[str]:
             problems.append(f"{where}.name: duplicate '{skill}'")
         else:
             seen.add(skill)
-        if not isinstance(entry["sha256"], str) or not _SHA256.fullmatch(entry["sha256"]):
+        if not isinstance(entry["sha256"], str) or not _SHA256.fullmatch(
+            entry["sha256"]
+        ):
             problems.append(f"{where}.sha256 must be a sha256 hex digest")
     if not problems and skill_profile_sha256(str(name), skills) != pinned:
         problems.append("skill_profile does not match skill_profile_sha256")
@@ -439,7 +460,11 @@ def _skill_files(root: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
-        if "__pycache__" in relative.parts or path.suffix == ".pyc" or not path.is_file():
+        if (
+            "__pycache__" in relative.parts
+            or path.suffix == ".pyc"
+            or not path.is_file()
+        ):
             continue
         files[relative.as_posix()] = path.read_bytes()
     return files
@@ -457,8 +482,138 @@ def disk_skills(repo: Path) -> dict[str, dict[str, bytes]]:
     }
 
 
-def disk_roles(repo: Path) -> frozenset[str]:
-    """Роли, установленные в проекте: stem файлов `.harness/orchestration/roles/*.md`."""
+def parse_role_frontmatter_text(text: str, where: str) -> dict[str, str | list[str]]:
+    """Разобрать YAML-like frontmatter манифеста роли (stdlib-only, поддерживает `key: []`)."""
+    match = re.match(r"\A---\r?\n(?P<body>.*?)\r?\n---(?:\r?\n|$)", text, re.DOTALL)
+    if not match:
+        raise ValueError(f"role manifest {where!r} has no valid frontmatter")
+    metadata: dict[str, str | list[str]] = {}
+    current: str | None = None
+    for line in match.group("body").splitlines():
+        if not line.strip():
+            continue
+        item = re.fullmatch(r"\s+-\s+(.+?)\s*", line)
+        if item:
+            if current is None:
+                raise ValueError(f"role manifest {where!r} has an orphan list item")
+            existing = metadata.setdefault(current, [])
+            if not isinstance(existing, list):
+                raise ValueError(f"role manifest {where!r} has invalid frontmatter")
+            existing.append(item.group(1))
+            continue
+        field_match = re.fullmatch(r"([a-z_]+):\s*(.*?)\s*", line)
+        if not field_match:
+            raise ValueError(f"role manifest {where!r} has invalid frontmatter")
+        key, value = field_match.groups()
+        if value == "[]":
+            current = None
+            metadata[key] = []
+        elif not value:
+            current = key
+            metadata[key] = []
+        else:
+            current = None
+            metadata[key] = value
+    return metadata
+
+
+def parse_resource_dependency(spec: object) -> tuple[str | None, str]:
+    """Разобрать спецификацию `<id>` или `<kind>:<id>` в `(kind | None, resource_id)`."""
+    if not isinstance(spec, str) or not spec.strip():
+        raise ValueError(f"invalid resource dependency {spec!r}")
+    if ":" in spec:
+        kind, sep, resource_id = spec.partition(":")
+        if not sep or kind not in RESOURCE_KINDS or not NAME_PATTERN.fullmatch(resource_id):
+            raise ValueError(f"invalid resource dependency {spec!r}")
+        return kind, resource_id
+    if not NAME_PATTERN.fullmatch(spec):
+        raise ValueError(f"invalid resource dependency {spec!r}")
+    return None, spec
+
+
+def _non_empty_string_list(value: object) -> bool:
+    return isinstance(value, list) and bool(value) and all(
+        isinstance(item, str) and bool(item.strip()) for item in value
+    )
+
+
+def _valid_project_tools(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and _non_empty_string_list(value)
+        and len(set(value)) == len(value)
+    )
+
+
+def validate_project_role_manifest(
+    role: Mapping[str, object], stem: str, where: str
+) -> list[str]:
+    """Проверить frontmatter проектной роли (`.harness/roles/*.md`) без зависимости от orchestration."""
+    problems: list[str] = []
+    unknown = sorted(set(role) - PROJECT_ROLE_FIELDS)
+    if unknown:
+        problems.append(f"project role manifest {where} has unknown field(s): {', '.join(unknown)}")
+    if role.get("name") != stem:
+        problems.append(f"project role manifest {where} name must be {stem!r}")
+    if stem in ROLE_CONTRACT_STEMS or not NAME_PATTERN.fullmatch(stem):
+        problems.append(
+            f"project role manifest {where} has invalid or reserved role name {stem!r}"
+        )
+    mode = role.get("mode")
+    if not isinstance(mode, str) or mode not in ROLE_MODES:
+        problems.append(
+            f"project role manifest {where} mode must be one of {', '.join(sorted(ROLE_MODES))}"
+        )
+    tools = role.get("tools")
+    if not _valid_project_tools(tools):
+        problems.append(
+            f"project role manifest {where} tools must be a non-empty list of unique tool names"
+        )
+    elif mode == "read-only":
+        assert isinstance(tools, list)
+        write_tools = sorted(
+            str(tool)
+            for tool in tools
+            if str(tool).split("(", 1)[0].strip() in PROJECT_ROLE_WRITE_TOOLS
+        )
+        if write_tools:
+            problems.append(
+                f"project role manifest {where} read-only role cannot declare write tool(s): "
+                + ", ".join(write_tools)
+            )
+    if "required_capabilities" in role and not _non_empty_string_list(role["required_capabilities"]):
+        problems.append(
+            f"project role manifest {where} required_capabilities must be a non-empty list"
+        )
+    if "risk_triggers" in role and not _non_empty_string_list(role["risk_triggers"]):
+        problems.append(
+            f"project role manifest {where} risk_triggers must be a non-empty list"
+        )
+    if "required_resources" in role:
+        raw_deps = role["required_resources"]
+        if not isinstance(raw_deps, list):
+            problems.append(
+                f"project role manifest {where} required_resources must be a list"
+            )
+        else:
+            seen: set[str] = set()
+            for item in raw_deps:
+                try:
+                    kind, resource_id = parse_resource_dependency(item)
+                except ValueError as exc:
+                    problems.append(f"project role manifest {where} {exc}")
+                    continue
+                if item in seen:
+                    problems.append(
+                        f"project role manifest {where} required_resources has duplicate '{item}'"
+                    )
+                seen.add(str(item))
+                _ = (kind, resource_id)
+    return problems
+
+
+def builtin_disk_roles(repo: Path) -> frozenset[str]:
+    """Штатные роли, установленные в проекте: stem файлов `.harness/orchestration/roles/*.md`."""
     root = repo / ROLES_REL
     if not root.is_dir():
         return frozenset()
@@ -467,6 +622,111 @@ def disk_roles(repo: Path) -> frozenset[str]:
         for path in root.glob("*.md")
         if path.is_file() and path.stem not in ROLE_CONTRACT_STEMS
     )
+
+
+def role_inventory(repo: Path) -> tuple[frozenset[str], dict[str, tuple[str, ...]], list[str]]:
+    """Инвентарь штатных и проектных ролей: `(valid_roles, required_resources_by_role, problems)`."""
+    repo_resolved = repo.resolve()
+    builtin = set(builtin_disk_roles(repo))
+    roles: set[str] = set(builtin)
+    dependencies: dict[str, tuple[str, ...]] = {}
+    problems: list[str] = []
+
+    builtin_root = repo / ROLES_REL
+    if builtin_root.is_dir():
+        for path in sorted(builtin_root.glob("*.md")):
+            if path.stem in ROLE_CONTRACT_STEMS or not path.is_file():
+                continue
+            try:
+                manifest = parse_role_frontmatter_text(path.read_text(encoding="utf-8"), path.name)
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue
+            raw_deps = manifest.get("required_resources")
+            if isinstance(raw_deps, list):
+                dependencies[path.stem] = tuple(str(item) for item in raw_deps)
+            else:
+                dependencies[path.stem] = ()
+
+    project_root = repo / PROJECT_ROLES_REL
+    if project_root.exists() or project_root.is_symlink():
+        try:
+            resolved_dir = project_root.resolve(strict=True)
+        except (OSError, RuntimeError):
+            problems.append(
+                f"project roles directory '{PROJECT_ROLES_REL.as_posix()}' cannot be resolved"
+            )
+            return frozenset(roles), dependencies, problems
+        if not resolved_dir.is_relative_to(repo_resolved):
+            problems.append(
+                f"project roles directory '{PROJECT_ROLES_REL.as_posix()}' resolves outside the project"
+            )
+            return frozenset(roles), dependencies, problems
+        if not resolved_dir.is_dir():
+            problems.append(
+                f"project roles path '{PROJECT_ROLES_REL.as_posix()}' is not a directory"
+            )
+            return frozenset(roles), dependencies, problems
+        for path in sorted(project_root.glob("*.md")):
+            stem = path.stem
+            where = f"{PROJECT_ROLES_REL.as_posix()}/{path.name}"
+            if stem in ROLE_CONTRACT_STEMS:
+                problems.append(
+                    f"project role manifest {where} uses reserved contract stem {stem!r}"
+                )
+                continue
+            if not NAME_PATTERN.fullmatch(stem):
+                problems.append(
+                    f"project role manifest {where} has invalid role name {stem!r}"
+                )
+                continue
+            if stem in builtin:
+                problems.append(
+                    f"project role manifest {where} collides with built-in role {stem!r}"
+                )
+                continue
+            try:
+                resolved_file = path.resolve(strict=True)
+            except (OSError, RuntimeError):
+                problems.append(
+                    f"project role manifest {where} cannot be resolved"
+                )
+                continue
+            if not resolved_file.is_relative_to(repo_resolved):
+                problems.append(
+                    f"project role manifest {where} resolves outside the project"
+                )
+                continue
+            if not resolved_file.is_file():
+                problems.append(
+                    f"project role manifest {where} is not a file"
+                )
+                continue
+            try:
+                text = resolved_file.read_text(encoding="utf-8")
+                manifest = parse_role_frontmatter_text(text, path.name)
+            except UnicodeDecodeError:
+                problems.append(f"project role manifest {where} is not UTF-8 text")
+                continue
+            except OSError as exc:
+                problems.append(f"project role manifest {where} cannot be read: {exc}")
+                continue
+            except ValueError as exc:
+                problems.append(f"project role manifest {where}: {exc}")
+                continue
+            role_problems = validate_project_role_manifest(manifest, stem, path.name)
+            if role_problems:
+                problems.extend(role_problems)
+                continue
+            roles.add(stem)
+            raw_deps = manifest.get("required_resources")
+            dependencies[stem] = tuple(str(item) for item in raw_deps) if isinstance(raw_deps, list) else ()
+    return frozenset(roles), dependencies, problems
+
+
+def disk_roles(repo: Path) -> frozenset[str]:
+    """Роли проекта на диске: штатные (`.harness/orchestration/roles/*.md`) и валидные проектные (`.harness/roles/*.md`)."""
+    roles, _, _ = role_inventory(repo)
+    return roles
 
 
 def planned_skills(
@@ -496,7 +756,11 @@ def planned_roles(package: Mapping[str, bytes]) -> frozenset[str] | None:
     found = False
     for relative in package:
         path = Path(relative)
-        if len(path.parts) == len(prefix) + 1 and path.parts[:-1] == prefix and path.suffix == ".md":
+        if (
+            len(path.parts) == len(prefix) + 1
+            and path.parts[:-1] == prefix
+            and path.suffix == ".md"
+        ):
             found = True
             if path.stem not in ROLE_CONTRACT_STEMS:
                 roles.add(path.stem)
@@ -531,7 +795,8 @@ def preflight(
 def _raise_errors(resolution: Resolution) -> None:
     if resolution.errors:
         raise SkillProfileError(
-            "invalid .harness/skill-profiles.json:\n  - " + "\n  - ".join(resolution.errors),
+            "invalid .harness/skill-profiles.json:\n  - "
+            + "\n  - ".join(resolution.errors),
             remedy=SCHEMA_REMEDY,
         )
 
@@ -606,7 +871,9 @@ def _matches(path: Path, entry: Entry) -> bool:
     if entry.target is not None:
         return path.is_symlink() and os.readlink(path) == entry.target
     try:
-        return not path.is_symlink() and path.is_file() and path.read_bytes() == entry.data
+        return (
+            not path.is_symlink() and path.is_file() and path.read_bytes() == entry.data
+        )
     except OSError:
         return False
 
@@ -616,7 +883,11 @@ def _extra_paths(repo: Path, state: Mapping[str, Entry]) -> list[str]:
     root = repo / PROFILES_REL
     if root.is_symlink() or not root.is_dir():
         return []
-    profiles = {Path(relative).parts[2] for relative in state if Path(relative).parts[:2] == PROFILES_REL.parts}
+    profiles = {
+        Path(relative).parts[2]
+        for relative in state
+        if Path(relative).parts[:2] == PROFILES_REL.parts
+    }
     extra: list[str] = []
     for child in sorted(root.iterdir()):
         relative = (PROFILES_REL / child.name).as_posix()
@@ -647,7 +918,9 @@ def drift(repo: Path, resolved: JsonObject | None) -> list[str]:
         ]
     state = expected_state(repo, resolved)
     divergent = [
-        relative for relative, entry in state.items() if not _matches(repo / relative, entry)
+        relative
+        for relative, entry in state.items()
+        if not _matches(repo / relative, entry)
     ]
     return sorted({*divergent, *_extra_paths(repo, state)})
 
@@ -735,7 +1008,9 @@ def build(repo: Path, *, orchestration_enabled: bool) -> BuildResult:
 
 def discovery_target(interactive: str | None) -> str:
     """Цель discovery-ссылок main checkout: профиль `interactive` или весь набор скиллов."""
-    return SKILLS_LINK_TARGET if interactive is None else PROFILE_LINK_PREFIX + interactive
+    return (
+        SKILLS_LINK_TARGET if interactive is None else PROFILE_LINK_PREFIX + interactive
+    )
 
 
 def is_managed_discovery_target(raw: str) -> bool:

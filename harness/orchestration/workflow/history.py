@@ -48,6 +48,7 @@ from harness.orchestration.core.constants import (
     AUTO_DECISION_KINDS,
     AUTO_EVIDENCE_FIELDS,
     AUTO_REPORT_FIELDS,
+    LEGACY_AUTO_REPORT_FIELDS,
     AUTO_STOP_FIELDS,
     AUTO_STOP_REASONS,
     CARRIED_ITEM_BRIEF_ROLES,
@@ -114,7 +115,9 @@ def batch_dispatch_entries(batch: JsonObject) -> list[DispatchHistoryEntry]:
     raw = batch.get("dispatches")
     if not isinstance(raw, list):
         return []
-    return [DispatchHistoryEntry.from_dict(item) for item in raw if isinstance(item, dict)]
+    return [
+        DispatchHistoryEntry.from_dict(item) for item in raw if isinstance(item, dict)
+    ]
 
 
 def _validate_risk(root: Path, batch: JsonObject, risk: JsonObject) -> None:
@@ -648,6 +651,37 @@ def _latest_developer_candidate(repo: Path, root: Path, batch: JsonObject) -> st
     return candidates[-1]
 
 
+def _is_developer_retry(batch: JsonObject) -> bool:
+    """Return True for a legacy `developer-retry` or a flow retry visit to the writer stage."""
+    if batch.get("next_action") == "developer-retry":
+        return True
+    from harness.orchestration.workflow import flow_execution
+
+    if not flow_execution.has_flow(batch):
+        return False
+    state = batch.get("flow_state")
+    if not isinstance(state, dict) or state.get("status") != "running":
+        return False
+    stage = flow_execution.current_stage(batch)
+    stage_id = flow_execution.current_stage_id(batch)
+    if (
+        stage is None
+        or stage_id is None
+        or stage.get("kind") != "role"
+        or stage.get("role") != batch_writer_role(batch)
+        or flow_execution.stage_purpose(stage) != "work"
+    ):
+        return False
+    visits = state.get("visits")
+    if not isinstance(visits, dict) or int(visits.get(stage_id, 0)) < 2:
+        return False
+    history = state.get("history")
+    if not isinstance(history, list) or not history:
+        return False
+    last = history[-1]
+    return isinstance(last, dict) and last.get("outcome") == "changes_requested"
+
+
 def _retry_pinned_candidate(repo: Path, root: Path, batch: JsonObject) -> str | None:
     """The candidate of the unaccepted writer report a pending developer retry continues.
 
@@ -656,7 +690,7 @@ def _retry_pinned_candidate(repo: Path, root: Path, batch: JsonObject) -> str | 
     rebaser rebases in the issue branch itself, so a retried rebaser report pins its own HEAD the
     same way (issue #1306). Any other retried stage (code-review, QA, publish, verification) has no
     such candidate: ``None``."""
-    if batch.get("next_action") != "developer-retry":
+    if not _is_developer_retry(batch):
         return None
     previous = _last_decided_entry(batch)
     if (
@@ -679,7 +713,7 @@ def _retry_handoff(
     Shaped like a checkpoint, not a session: the last developer work report (accepted or returned),
     the retry decision with its review findings, the commit plan that developer worked against and
     the Context Package ID. No chat history and no logs of failed attempts reach the retry."""
-    if batch.get("next_action") != "developer-retry":
+    if not _is_developer_retry(batch):
         return None
     entries = active_dispatches(batch)
     retried = _last_decided_entry(batch)
@@ -745,9 +779,7 @@ def _retry_handoff(
     }
 
 
-def _retry_artifact_reference(
-    entry: JsonObject, report: JsonObject
-) -> str | None:
+def _retry_artifact_reference(entry: JsonObject, report: JsonObject) -> str | None:
     """Return the qa-artifacts/<sha>.log reference of a retried non-review stage, if any."""
     direct = entry.get("artifact")
     if isinstance(direct, str) and direct.strip():
@@ -906,7 +938,26 @@ def _accepted_qa_for_candidate(
     root: Path, batch: JsonObject, candidate: str
 ) -> JsonObject:
     """Return the accepted green QA report pinned to exactly ``candidate``."""
+    from harness.orchestration.workflow import flow_execution
+
+    superseded_ids: set[str] = set()
+    if flow_execution.has_flow(batch):
+        flow_state = batch.get("flow_state")
+        if isinstance(flow_state, dict):
+            pinned_cand = flow_state.get("candidate_commit")
+            if isinstance(pinned_cand, str) and pinned_cand != candidate:
+                raise CoordinatorError(
+                    "publish requires accepted green QA evidence for the pinned flow candidate commit",
+                    fmea=FmeaId.QA_EVIDENCE_MISSING,
+                )
+            superseded_ids = {
+                item["dispatch_id"]
+                for item in flow_state.get("superseded_delivery_evidence", [])
+                if isinstance(item, dict) and isinstance(item.get("dispatch_id"), str)
+            }
     for entry in reversed(active_dispatches(batch)):
+        if entry.get("dispatch_id") in superseded_ids:
+            continue
         if entry.get("role") != "qa" or entry.get("state") != "reported":
             continue
         if entry.get("decision", {}).get("decision") != "accept":
@@ -1223,7 +1274,14 @@ def _validate_auto_records(batch: JsonObject) -> None:
         ):
             raise _auto_record_error("auto_stop", "names no listed stop")
     if "auto_report" in batch:
-        report = _check_sealed("auto_report", batch["auto_report"], AUTO_REPORT_FIELDS)
+        raw_auto_report = batch["auto_report"]
+        expected_fields = (
+            LEGACY_AUTO_REPORT_FIELDS
+            if isinstance(raw_auto_report, dict)
+            and set(raw_auto_report) == LEGACY_AUTO_REPORT_FIELDS
+            else AUTO_REPORT_FIELDS
+        )
+        report = _check_sealed("auto_report", raw_auto_report, expected_fields)
         if report["batch_id"] != batch.get("batch_id") or report["stop"] != batch.get(
             "auto_stop"
         ):
@@ -1274,6 +1332,9 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
                 "batch record is incomplete",
                 remedy="restore the batch record so it has every required field, or run 'ledger clean'",
             )
+    from harness.orchestration.workflow import flow_execution
+
+    flow_execution.validate_flow_batch(batch, plan)
     # A batch planned before explicit scopes existed has no allowed_paths on either record and was
     # bounded by its zone; both stay valid. A scope present on both records must be identical.
     if (
@@ -1662,9 +1723,13 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         "skill_profile_sha256",
         # The frozen mutation policy and its digest (ADR 0054), only for a mutation-qa brief.
         *mutation_phase.POLICY_FIELDS,
+        # The pinned flow stage and profile snapshot (issue #1168), only for flow-graph batches.
+        "flow_stage",
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",
+        # Unenforced restrictions recorded for project roles (#1170).
+        "unenforced_restrictions",
     }
 )
 

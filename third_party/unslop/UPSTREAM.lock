@@ -1,0 +1,13 @@
+repository: https://github.com/heydamir/unslop
+revision: 7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd
+source_ref: refs/heads/main
+snapshot_date: 2026-12-26
+license: CC-BY-4.0
+attribution_file: CITATION.cff
+author: Damir Sokolovsky (@heydamir)
+url: https://heydamir.design/unslop
+content_mode: pinned-git-resource
+skill_path: skills/unslop
+skill_sha256: fba6d17aefcc4035d883821f02766e01063b46d40ac7e5a492c1d5e97c4e3daf
+license_sha256: 9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411
+citation_sha256: 05a1d33a8c94660a6240afa2adf2e0331abeccf178bf00827b8ebd7a4796fb11

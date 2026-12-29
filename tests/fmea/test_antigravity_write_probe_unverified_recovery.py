@@ -111,7 +111,9 @@ def test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers(
         str(FmeaId.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED),
         entry.title,
     )
-    assert antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY == entry.recovery
+    assert (
+        antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY == entry.recovery
+    )
 
     brief = _brief(tmp_path)
 
@@ -147,7 +149,9 @@ def test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers(
         "brief": brief,
         "worktree": str(tmp_path),
     }
-    ok_code = antigravity_worker.serve_turn(ok_job, emit=events.append, receipt=ok_receipt)
+    ok_code = antigravity_worker.serve_turn(
+        ok_job, emit=events.append, receipt=ok_receipt
+    )
     assert ok_code == 0, capsys.readouterr().err
     saved_ok = json.loads(ok_receipt.read_text(encoding="utf-8"))
     assert saved_ok["ready"] is True

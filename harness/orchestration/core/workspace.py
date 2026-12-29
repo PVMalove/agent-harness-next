@@ -191,7 +191,8 @@ def _runtime_files(package: Path) -> list[Path]:
         if item.is_file() and item.suffix == ".py":
             files.append(item)
         elif item.is_dir() and (
-            item.name == "orchestration" or (item / "__init__.py").is_file()
+            item.name in {"orchestration", "adapters"}
+            or (item / "__init__.py").is_file()
         ):
             files.extend(_tree_files(item))
     ignored = _git_ignored(package)

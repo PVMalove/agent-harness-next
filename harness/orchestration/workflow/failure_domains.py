@@ -19,11 +19,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, overload
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 from harness.orchestration.core.constants import QA_PRIMARY_STAGE_NAMES, FailureDomain
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import failure_classifier
+
+if TYPE_CHECKING:
+    from harness.fmea.ids import FmeaId
 
 # The evidence methods. A method is a plain string, not a ``StrEnum``: the registry binds every
 # orchestration ``StrEnum`` to a field, and these four words are no protocol vocabulary.
@@ -73,13 +77,20 @@ class Failure:
     def __post_init__(self) -> None:
         """Refuse an unproven ``code_test``, a ``fallback`` that is not ``unknown`` and empty evidence."""
         if self.method not in METHODS:
-            raise FailureEvidenceError(f"unknown failure evidence method {self.method!r}")
+            raise FailureEvidenceError(
+                f"unknown failure evidence method {self.method!r}"
+            )
         if (self.method == FALLBACK) != (self.domain == FailureDomain.UNKNOWN):
             raise FailureEvidenceError(
                 "the fallback method and the unknown domain go together"
             )
-        if self.domain == FailureDomain.CODE_TEST and self.method not in _PROVING_METHODS:
-            raise FailureEvidenceError("code_test needs structured or approver evidence")
+        if (
+            self.domain == FailureDomain.CODE_TEST
+            and self.method not in _PROVING_METHODS
+        ):
+            raise FailureEvidenceError(
+                "code_test needs structured or approver evidence"
+            )
         if not self.matched.strip() or not self.source.strip():
             raise FailureEvidenceError(
                 "failure evidence names what matched and where it was read"
@@ -101,8 +112,26 @@ class FailureRefusal(CoordinatorError):
     The shared base of the refusals that carry a ``Failure``, so a caller tests the type instead
     of probing for the attribute."""
 
-    def __init__(self, message: str, *, remedy: str, failure: Failure) -> None:
-        super().__init__(message, remedy=remedy)
+    @overload
+    def __init__(self, message: str, *, remedy: str, failure: Failure) -> None: ...
+
+    @overload
+    def __init__(self, message: str, *, fmea: FmeaId, failure: Failure) -> None: ...
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        remedy: str | None = None,
+        fmea: FmeaId | None = None,
+        failure: Failure,
+    ) -> None:
+        if remedy is not None and fmea is None:
+            super().__init__(message, remedy=remedy)
+        elif fmea is not None and remedy is None:
+            super().__init__(message, fmea=fmea)
+        else:
+            raise TypeError("FailureRefusal needs exactly one of remedy and fmea")
         self.failure = failure
 
 
@@ -180,7 +209,10 @@ def of_startup(classification: str | None, runtime_failure: object) -> Failure:
     matched = f"classification={classification}"
     if classification in _STARTUP_ENVIRONMENT:
         return structured(FailureDomain.ENVIRONMENT_PREPARATION, matched, source)
-    if isinstance(runtime_failure, Mapping) and runtime_failure.get("category") == classification:
+    if (
+        isinstance(runtime_failure, Mapping)
+        and runtime_failure.get("category") == classification
+    ):
         failure = of_classification(runtime_failure, source)
         if failure.domain != FailureDomain.UNKNOWN:
             return failure
@@ -194,7 +226,9 @@ def independent_infrastructure_facts(stages: Mapping[str, object]) -> bool:
     """Whether ``qa_stages`` itself records a failed environment probe and only passing project-file
     checks: an environment diagnosis is never taken on trust from a category alone."""
     raw = stages.get("stages")
-    entries = [e for e in raw if isinstance(e, Mapping)] if isinstance(raw, list) else []
+    entries = (
+        [e for e in raw if isinstance(e, Mapping)] if isinstance(raw, list) else []
+    )
     probes = [e for e in entries if e.get("stage") == "environment-probe"]
     checks = [e for e in entries if e.get("stage") == "project-file-check"]
     return (
@@ -210,7 +244,9 @@ def _preparation(stages: Mapping[str, object]) -> Failure:
     diagnosis = stages.get("diagnosis")
     category = diagnosis.get("category") if isinstance(diagnosis, Mapping) else None
     if stages.get("code_checks_started") != "not_started":
-        return unrecognised("preparation failed and code_checks_started is not not_started", source)
+        return unrecognised(
+            "preparation failed and code_checks_started is not not_started", source
+        )
     # The stages decide, not the runner's category: a failed environment probe with every
     # project-file check passing proves the environment even when the log (an offline ``uv sync``,
     # for one) names no category the runner knows.
@@ -226,7 +262,9 @@ def _preparation(stages: Mapping[str, object]) -> Failure:
             "diagnosis.category=project-defect; code_checks_started=not_started",
             source,
         )
-    return unrecognised(f"diagnosis.category={category!r} without independent proof", source)
+    return unrecognised(
+        f"diagnosis.category={category!r} without independent proof", source
+    )
 
 
 def _gate(stages: Mapping[str, object], repo: Path | None) -> Failure:
@@ -299,7 +337,9 @@ def of_qa_stages(stages: object, *, repo: Path | None = None) -> Failure | None:
         domain = entry.get("domain") if isinstance(entry, Mapping) else None
         if failed is not None and domain in {str(item) for item in FailureDomain}:
             return structured(
-                FailureDomain(domain), f"stage {entry.get('stage')} domain={domain}", "qa_stages"
+                FailureDomain(domain),
+                f"stage {entry.get('stage')} domain={domain}",
+                "qa_stages",
             )
     if failed == "preparation":
         return _preparation(stages)

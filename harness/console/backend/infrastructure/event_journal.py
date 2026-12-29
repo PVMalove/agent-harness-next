@@ -38,6 +38,7 @@ _KEPT_EVENTS = 4096
 _MAPS = ("batches", "dispatch_states", "qa_outcomes", "qa_attempts")
 _JOURNAL_ID_HEX = 16
 
+
 def _changes(value: object) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
@@ -311,7 +312,9 @@ def opener(repo: Path, path: Path | None = None) -> Callable[[], EventJournal]:
     """Open the journal of `repo`'s orchestration events, by default beside its discovery record."""
 
     def open_journal() -> EventJournal:
-        where = path if path is not None else discovery_path(repo).with_name(JOURNAL_NAME)
+        where = (
+            path if path is not None else discovery_path(repo).with_name(JOURNAL_NAME)
+        )
         return EventJournal(where, str((repo / STATE_REL).resolve()))
 
     return open_journal

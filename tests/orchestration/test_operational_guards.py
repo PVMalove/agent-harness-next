@@ -136,6 +136,8 @@ class TransitionDigestTests(unittest.TestCase):
                 "allowed_tools_sha256",
                 "skill_profile_sha256",
                 "mutation_policy_sha256",
+                "flow_stage_sha256",
+                "unenforced_restrictions_sha256",
             ),
         )
         self.assertNotEqual(
@@ -456,7 +458,9 @@ def test_the_transition_field_remedy_names_every_optional_field() -> None:
 
 
 def test_an_approval_digest_binds_the_planned_writer_and_scope() -> None:
-    planned = _transition(writer_role="database-migrations", allowed_paths=["migrations/**"])
+    planned = _transition(
+        writer_role="database-migrations", allowed_paths=["migrations/**"]
+    )
     digest = guards.transition_digest(planned)
 
     assert guards.transition_digest({**planned, "writer_role": "developer"}) != digest

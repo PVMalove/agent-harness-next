@@ -641,10 +641,14 @@ class CoordinatorRetryRoutingSuiteTests(CoordinatorRetryRoutingBase):
             ),
         )
         self.assertEqual(submitted["state"], "reported")
-        stored = json.loads(self._stored(submitted["report"]).read_text(encoding="utf-8"))
+        stored = json.loads(
+            self._stored(submitted["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(stored["tooling_blocker"], interrupted)
         markdown = (
-            self._stored(submitted["report"]).with_suffix(".md").read_text(encoding="utf-8")
+            self._stored(submitted["report"])
+            .with_suffix(".md")
+            .read_text(encoding="utf-8")
         )
         self.assertIn("Tooling blocker: safety-classifier", markdown)
 
@@ -663,7 +667,9 @@ class CoordinatorRetryRoutingSuiteTests(CoordinatorRetryRoutingBase):
             brief["dispatch_id"],
         )
 
-    def test_a_forced_developer_retry_keeps_the_tooling_retry_and_its_failure(self) -> None:
+    def test_a_forced_developer_retry_keeps_the_tooling_retry_and_its_failure(
+        self,
+    ) -> None:
         batch = self._create_batch()
         self._accepted_architect(batch["batch_id"])
         developer = self._dispatch(batch["batch_id"], "developer")["brief"]
@@ -1596,7 +1602,10 @@ class CoordinatorRetryRoutingSuiteTests(CoordinatorRetryRoutingBase):
         self._submit(
             developer["dispatch_id"],
             self._developer_report(
-                developer, candidate, changed, checks_run=self._checks(developer, "fail")
+                developer,
+                candidate,
+                changed,
+                checks_run=self._checks(developer, "fail"),
             ),
         )
         self.assertEqual(self._auto_decide()["route"], "developer-retry")
@@ -1622,7 +1631,9 @@ class CoordinatorRetryRoutingSuiteTests(CoordinatorRetryRoutingBase):
         decided = self._auto_decide()
 
         self.assertEqual(submitted["state"], "reported")
-        self.assertNotIn(self._batch_record(self.batch_id)["state"], {"blocked", "failed"})
+        self.assertNotIn(
+            self._batch_record(self.batch_id)["state"], {"blocked", "failed"}
+        )
         self.assertNotEqual(
             (observed.get("observed_stop") or {}).get("reason"), "abandon-dead-end"
         )
@@ -1702,7 +1713,9 @@ class CoordinatorRetryRoutingTableTests(unittest.TestCase):
     def _routing_cases(
         self,
     ) -> list[
-        tuple[str, JsonObject, str | None, bool, tuple[str, str | None, str | None, str]]
+        tuple[
+            str, JsonObject, str | None, bool, tuple[str, str | None, str | None, str]
+        ]
     ]:
         """Every routing-table row: stage, report, explicit category, candidate moved -> expectation.
 
@@ -2397,4 +2410,3 @@ class CoordinatorRetryRoutingTableTests(unittest.TestCase):
                     self._narrowed(stage, report, category, moved=moved)
                 self.assertIn(fragment, raised.exception.message)
                 self.assertIn("drop", raised.exception.remedy)
-

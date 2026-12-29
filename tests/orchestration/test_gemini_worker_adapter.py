@@ -297,12 +297,16 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
 def _init_git_repo(path: Path) -> str:
     path.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=path, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"], cwd=path, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Test"], cwd=path, check=True)
     (path / "README.md").write_text("seed\n", encoding="utf-8")
     subprocess.run(["git", "add", "README.md"], cwd=path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=path, check=True)
-    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=path, text=True
+    ).strip()
 
 
 def write_fake_gemini_bin(tmp_path: Path, name: str, script: str) -> Path:
@@ -311,7 +315,9 @@ def write_fake_gemini_bin(tmp_path: Path, name: str, script: str) -> Path:
         script_py = tmp_path / f"{name}.py"
         script_py.write_text(script, encoding="utf-8")
         fake_bin = tmp_path / f"{name}.cmd"
-        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        fake_bin.write_text(
+            f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8"
+        )
         return fake_bin
     fake_bin = tmp_path / name
     fake_bin.write_text(script, encoding="utf-8")
@@ -359,7 +365,9 @@ def _make_fixture(
     return repo, worktree, brief_path, staging, fake_bin
 
 
-def _run_adapter(worktree: Path, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+def _run_adapter(
+    worktree: Path, argv: list[str], env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     stdout = io.StringIO()
     stderr = io.StringIO()
     old_cwd = Path.cwd()
@@ -407,14 +415,24 @@ def test_dry_run_emits_policy_and_command_without_yolo(tmp_path: Path) -> None:
     assert "--approval-mode" not in command
     assert "yolo" not in " ".join(command).lower()
     assert "-m" in command and "gemini-3-pro-preview" in command
-    assert 'toolName = "web_fetch"\ndecision = "deny"\npriority = 900' in payload["policy_toml"]
-    assert 'toolName = "run_shell_command"\ndecision = "ask_user"\npriority = 800' in payload["policy_toml"]
+    assert (
+        'toolName = "web_fetch"\ndecision = "deny"\npriority = 900'
+        in payload["policy_toml"]
+    )
+    assert (
+        'toolName = "run_shell_command"\ndecision = "ask_user"\npriority = 800'
+        in payload["policy_toml"]
+    )
     assert "Retry handoff line" in payload["prompt"]
     assert "worker_write_probe.py" in payload["probe"]
 
 
-def test_supervised_run_verifies_model_cwd_probe_and_allowlisted_events(tmp_path: Path) -> None:
-    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(tmp_path, supervised=True)
+def test_supervised_run_verifies_model_cwd_probe_and_allowlisted_events(
+    tmp_path: Path,
+) -> None:
+    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(
+        tmp_path, supervised=True
+    )
     trace_path = tmp_path / "trace.json"
 
     code, out, err = _run_adapter(
@@ -457,8 +475,12 @@ def test_supervised_run_verifies_model_cwd_probe_and_allowlisted_events(tmp_path
         assert worker_observation.visible_events(ev), f"unrecognized event: {ev}"
 
 
-def test_detached_run_creates_receipt_and_restores_skill_session(tmp_path: Path) -> None:
-    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(tmp_path, supervised=False)
+def test_detached_run_creates_receipt_and_restores_skill_session(
+    tmp_path: Path,
+) -> None:
+    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(
+        tmp_path, supervised=False
+    )
     trace_path = tmp_path / "trace-detached.json"
 
     code, _out, err = _run_adapter(
@@ -485,7 +507,9 @@ def test_detached_run_creates_receipt_and_restores_skill_session(tmp_path: Path)
     assert data["evidence"]["model"] == "gemini-3-pro-preview"
 
 
-def test_permission_filter_denies_disallowed_tool_and_readonly_escapes(tmp_path: Path) -> None:
+def test_permission_filter_denies_disallowed_tool_and_readonly_escapes(
+    tmp_path: Path,
+) -> None:
     repo, worktree, brief_path, staging, fake_bin = _make_fixture(
         tmp_path,
         role="code-review",
@@ -562,7 +586,9 @@ def test_permission_filter_denies_disallowed_tool_and_readonly_escapes(tmp_path:
 def test_startup_failures_reject_before_task_and_release_skill_session(
     tmp_path: Path, scenario: str, expected_error: str
 ) -> None:
-    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(tmp_path, supervised=False)
+    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(
+        tmp_path, supervised=False
+    )
     trace_path = tmp_path / f"trace-{scenario}.json"
     released: list[object] = []
 
@@ -571,8 +597,12 @@ def test_startup_failures_reject_before_task_and_release_skill_session(
         return True
 
     with (
-        mock.patch.object(gemini_worker.skill_session, "skip_reason", return_value=None),
-        mock.patch.object(gemini_worker.skill_session, "apply", return_value=tmp_path / "state.json"),
+        mock.patch.object(
+            gemini_worker.skill_session, "skip_reason", return_value=None
+        ),
+        mock.patch.object(
+            gemini_worker.skill_session, "apply", return_value=tmp_path / "state.json"
+        ),
         mock.patch.object(
             gemini_worker.skill_session,
             "release",
@@ -600,7 +630,9 @@ def test_startup_failures_reject_before_task_and_release_skill_session(
     assert released, "skill_session.release must be called on startup refusal"
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
     # Task prompt (2nd session/prompt) must never be sent.
-    prompt_calls = [req for req in trace["requests"] if req["method"] == "session/prompt"]
+    prompt_calls = [
+        req for req in trace["requests"] if req["method"] == "session/prompt"
+    ]
     if scenario == "probe_fail":
         assert len(prompt_calls) == 1
     else:
@@ -608,7 +640,9 @@ def test_startup_failures_reject_before_task_and_release_skill_session(
 
 
 def test_sigterm_releases_skill_session_in_supervised_mode(tmp_path: Path) -> None:
-    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(tmp_path, supervised=True)
+    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(
+        tmp_path, supervised=True
+    )
     trace_path = tmp_path / "trace-sigterm.json"
     ready_path = tmp_path / "ready-sigterm.flag"
     env = {
@@ -650,8 +684,12 @@ def test_sigterm_releases_skill_session_in_supervised_mode(tmp_path: Path) -> No
     assert proc.returncode != 0
 
 
-def test_docker_mode_omits_coordinator_cli_and_emits_attestation_init(tmp_path: Path) -> None:
-    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(tmp_path, supervised=True)
+def test_docker_mode_omits_coordinator_cli_and_emits_attestation_init(
+    tmp_path: Path,
+) -> None:
+    repo, worktree, brief_path, _staging, fake_bin = _make_fixture(
+        tmp_path, supervised=True
+    )
     trace_path = tmp_path / "trace-docker.json"
 
     code, out, err = _run_adapter(
@@ -673,7 +711,9 @@ def test_docker_mode_omits_coordinator_cli_and_emits_attestation_init(tmp_path: 
     )
     assert code == 0, err
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
-    prompt_calls = [req for req in trace["requests"] if req["method"] == "session/prompt"]
+    prompt_calls = [
+        req for req in trace["requests"] if req["method"] == "session/prompt"
+    ]
     assert len(prompt_calls) == 2
     task_prompt = prompt_calls[1]["params"]["prompt"][0]["text"]
     assert "coordinator.py" not in task_prompt
@@ -683,7 +723,9 @@ def test_docker_mode_omits_coordinator_cli_and_emits_attestation_init(tmp_path: 
     stdout_file.write_text(out, encoding="utf-8")
     assert container_attestation.init_model(stdout_file) == "gemini-3-pro-preview"
 
-    doc = (ROOT / "harness/project/instructions/container-executor.md").read_text(encoding="utf-8")
+    doc = (ROOT / "harness/project/instructions/container-executor.md").read_text(
+        encoding="utf-8"
+    )
     assert "gemini_worker.py" in doc
     assert "GEMINI_API_KEY" in doc
     assert "generativelanguage.googleapis.com" in doc
@@ -696,7 +738,9 @@ def test_prompt_parity_orchestration_example_and_health_checks(tmp_path: Path) -
     assert gemini_worker.CONTRACT_ROLES_RELATIVE == CONTRACT_ROLES_RELATIVE
     assert gemini_worker.CONTRACT_RULES_RELATIVE == CONTRACT_RULES_RELATIVE
 
-    example = json.loads((ROOT / "harness/orchestration.example.json").read_text(encoding="utf-8"))
+    example = json.loads(
+        (ROOT / "harness/orchestration.example.json").read_text(encoding="utf-8")
+    )
     assert schema_problems(ROOT, "orchestration.json", example) == []
     assert "gemini-profile" in example["provider_profiles"]
     assert "gemini" in example["assignment_plans"]["developer"]["runtimes"]

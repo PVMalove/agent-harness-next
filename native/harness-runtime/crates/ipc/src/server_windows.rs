@@ -86,10 +86,11 @@ impl Server {
             repo_id: paths.repo_id.clone(),
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
             supervisor: Arc::new(crate::server::supervisor_of(&paths, state_dir.as_deref())),
-            state_dir,
+            state_dir: state_dir.clone(),
             snapshots: Arc::default(),
             // A Windows runtime is started by hand (ADR 0031): it never stops by itself.
             lifetime: Arc::new(Lifetime::manual()),
+            autopilot: Arc::new(crate::autopilot::AutopilotController::new(state_dir, None)),
         });
         Ok(Self {
             listener: Mutex::new(listener),
@@ -143,6 +144,11 @@ impl Server {
     /// The process supervisor of this server's executions (ADR 0022).
     pub fn supervisor(&self) -> &Arc<supervisor::Supervisor> {
         &self.shared.supervisor
+    }
+
+    /// Live `auto_pilot` controller and Saga inspection seam (ADR 0054).
+    pub fn autopilot(&self) -> &Arc<crate::autopilot::AutopilotController> {
+        &self.shared.autopilot
     }
 
     /// Serve connections until `stop` is set or a client sends `shutdown`. A connection runs on

@@ -4,19 +4,23 @@ an audited rewind to ``diagnose`` or ``developer``, and a batch lifecycle that s
 from __future__ import annotations
 
 import itertools
+from pathlib import Path
 
 import pytest
 
 from harness.orchestration.core.constants import (
     BUGFIX_REWIND_STAGES,
+    PLAN_FIELDS,
     BugfixStage,
 )
 from harness.fmea.ids import FmeaId
 from harness.orchestration.core.utils import JsonObject
+from harness.orchestration.ledger.lifecycle import BatchRecord, PlanRecord
 from harness.orchestration.ledger.records import LedgerError, _validate_record_state
 from harness.orchestration.ledger.state_machine import BugfixStageMachine
 from harness.orchestration.workflow import bugfix, decisions
 from tests.fmea._helpers import assert_fmea
+from tests.orchestration.legacy_state import seed_file_ledger
 
 BUG = "integration/epic-x"
 HOTFIX = "release/1.2"
@@ -58,7 +62,9 @@ def test_a_bug_ends_at_publish_and_a_hotfix_passes_the_release_gate() -> None:
 
 
 @pytest.mark.parametrize("target", [BUG, HOTFIX])
-def test_every_pair_of_stages_allows_only_the_next_stage_or_a_rewind(target: str) -> None:
+def test_every_pair_of_stages_allows_only_the_next_stage_or_a_rewind(
+    target: str,
+) -> None:
     order = BugfixStageMachine.stages(target)
     for (before, source), (after, destination) in itertools.product(
         enumerate(order), repeat=2
@@ -77,7 +83,7 @@ def test_every_pair_of_stages_allows_only_the_next_stage_or_a_rewind(target: str
 
 
 def test_a_rewind_to_another_stage_is_refused() -> None:
-    for destination in ("confirm-cause", "code-review", "changelog", "qa"):
+    for destination in ("confirm-cause", "code-review", "changelog"):
         with pytest.raises(LedgerError):
             BugfixStageMachine.validate_transition(
                 _batch("publish"),
@@ -125,7 +131,9 @@ def test_a_move_without_its_decision_or_with_another_one_is_refused() -> None:
         )
 
 
-@pytest.mark.parametrize("state", ["completed", "not-required", "abandoned", "deleting"])
+@pytest.mark.parametrize(
+    "state", ["completed", "not-required", "abandoned", "deleting"]
+)
 def test_a_closed_batch_never_moves_its_stage(state: str) -> None:
     with pytest.raises(LedgerError):
         BugfixStageMachine.validate_transition(
@@ -171,17 +179,39 @@ def test_an_ordinary_batch_passes_and_refuses_a_stage_decision() -> None:
     "broken",
     [
         {"kind": "bugfix"},
-        {"kind": "other", "bugfix": {"qa_scope": "full", "target": BUG}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "some", "target": BUG}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "full", "target": "main"}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "full", "target": "release/"}, "bugfix_stage": "qa"},
+        {
+            "kind": "other",
+            "bugfix": {"qa_scope": "full", "target": BUG},
+            "bugfix_stage": "qa",
+        },
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "some", "target": BUG},
+            "bugfix_stage": "qa",
+        },
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": "main"},
+            "bugfix_stage": "qa",
+        },
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": "release/"},
+            "bugfix_stage": "qa",
+        },
         {"kind": "bugfix", "bugfix": {"qa_scope": "full"}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "full", "target": BUG}, "bugfix_stage": "nope"},
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": BUG},
+            "bugfix_stage": "nope",
+        },
     ],
 )
 def test_a_malformed_bugfix_record_is_refused(broken: JsonObject) -> None:
     with pytest.raises(LedgerError):
-        _validate_record_state("batches", {"batch_id": "b", "state": "active", **broken})
+        _validate_record_state(
+            "batches", {"batch_id": "b", "state": "active", **broken}
+        )
 
 
 def test_a_new_bugfix_batch_starts_at_diagnose() -> None:
@@ -192,7 +222,9 @@ def test_a_new_bugfix_batch_starts_at_diagnose() -> None:
 
 
 @pytest.mark.fmea
-def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification() -> None:
+def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification() -> (
+    None
+):
     """#1603: the route asks for the code review while the stage lags at ``developer``; the
     refusal names the failure mode, and the accepted verification moves the stage on."""
     batch = _batch(BugfixStage.DEVELOPER.value)
@@ -211,7 +243,9 @@ def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verific
 
 
 @pytest.mark.parametrize("decision", ["retry", "block"])
-def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(decision: str) -> None:
+def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(
+    decision: str,
+) -> None:
     batch = _batch(BugfixStage.DEVELOPER.value)
     verification: JsonObject = {"role": "verification", "purpose": "work"}
 
@@ -224,8 +258,106 @@ def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(decision:
 
 
 def test_a_refusal_after_the_developer_stage_names_the_next_step() -> None:
-    refusal = bugfix.stage_gate(_batch(BugfixStage.CHANGELOG.value), "qa", "work", "developer")
+    refusal = bugfix.stage_gate(
+        _batch(BugfixStage.CHANGELOG.value), "qa", "work", "developer"
+    )
 
     assert refusal is not None
     assert refusal.fmea is None
     assert refusal.remedy == "run `batch changelog` to commit the changelog fragment"
+
+
+def test_a_qa_accept_routed_to_rebase_keeps_the_qa_stage(tmp_path: Path) -> None:
+    """#1661: when an accepted QA report routes to ``rebase`` because the integration base moved,
+    ``bugfix_stage`` must stay at ``qa`` so the post-rebase QA dispatch passes ``stage_gate``."""
+    ledger = seed_file_ledger(tmp_path)
+    batch = _batch(BugfixStage.DIAGNOSE.value, state="awaiting-approval")
+    record = BatchRecord.from_dict(batch)
+    plan_fields = {
+        key: value
+        for key, value in record.to_dict().items()
+        if key in (*PLAN_FIELDS, "kind", "bugfix")
+    }
+    ledger.write_record(PlanRecord.from_dict(plan_fields))
+    ledger.write_record(record)
+    for next_stage in (
+        BugfixStage.CONFIRM_CAUSE.value,
+        BugfixStage.DEVELOPER.value,
+        BugfixStage.CODE_REVIEW.value,
+        BugfixStage.CHANGELOG.value,
+        BugfixStage.QA.value,
+    ):
+        bugfix.move_stage_locked(ledger, batch, next_stage, approver=None, reason=None)
+
+    decisions._move_bugfix_stage_after(
+        ledger,
+        batch,
+        {"role": "qa", "purpose": "work"},
+        {"role": "qa"},
+        {"decision": "accept"},
+        {
+            "route": "rebase",
+            "next_action": "rebase",
+            "next_role": "rebaser",
+        },
+    )
+
+    assert batch["bugfix_stage"] == BugfixStage.QA.value
+    assert bugfix.stage_gate(batch, "qa", "work", "developer") is None
+
+
+@pytest.mark.fmea
+def test_a_qa_dispatch_at_the_publish_stage_refuses_with_fmea() -> None:
+    """#1661: when a batch is stranded at ``publish`` while the route asks for ``qa``,
+    ``stage_gate`` refuses with ``BUGFIX_STAGE_AHEAD_OF_ROUTE`` and advises rewinding to ``qa``
+    instead of dispatching publish."""
+    refusal = bugfix.stage_gate(_batch(BugfixStage.PUBLISH.value), "qa", "work", "developer")
+
+    assert refusal is not None
+    assert_fmea(refusal, FmeaId.BUGFIX_STAGE_AHEAD_OF_ROUTE)
+    assert "batch rewind --batch <id> --to qa" in refusal.remedy
+    assert "dispatch the publish" not in refusal.remedy
+
+
+def test_a_qa_override_warning_routed_to_rebase_keeps_the_qa_stage() -> None:
+    """#1661: ``override-warning`` routed to ``rebase`` keeps ``bugfix_stage`` at ``qa`` too."""
+    batch = _batch(BugfixStage.QA.value)
+
+    later = decisions._later_bugfix_stage(
+        batch,
+        {"role": "qa", "purpose": "work"},
+        {"role": "qa"},
+        {"decision": "override-warning"},
+        {"route": "rebase", "next_action": "rebase", "next_role": "rebaser"},
+    )
+
+    assert later is None
+
+
+def test_a_code_review_accept_routed_to_rebase_moves_to_changelog() -> None:
+    """#1661: ``code-review`` routed to ``rebase`` still advances to ``changelog``, where
+    ``stage_gate`` allows ``rebaser/work``."""
+    batch = _batch(BugfixStage.CODE_REVIEW.value)
+
+    later = decisions._later_bugfix_stage(
+        batch,
+        {"role": "code-review", "purpose": "work"},
+        {"role": "code-review"},
+        {"decision": "accept"},
+        {"route": "rebase", "next_action": "rebase", "next_role": "rebaser"},
+    )
+
+    assert later == BugfixStage.CHANGELOG.value
+    batch["bugfix_stage"] = later
+    assert bugfix.stage_gate(batch, "rebaser", "work", "developer") is None
+
+
+@pytest.mark.parametrize("target", [BUG, HOTFIX])
+def test_a_rewind_from_publish_to_qa_is_allowed_with_approval(target: str) -> None:
+    """#1661: ``qa`` is a valid rewind target from ``publish`` with recorded approval."""
+    assert BugfixStageMachine.move("publish", "qa", target) == "rewind"
+    BugfixStageMachine.validate_transition(
+        _batch("publish", target),
+        _batch("qa", target),
+        _decision("publish", "qa", "rewind"),
+    )

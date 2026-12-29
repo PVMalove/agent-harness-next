@@ -298,7 +298,9 @@ def test_online_fixer_is_skipped_when_online_is_false(
         ran.append("online")
         return "fixed:online"
 
-    monkeypatch.setattr(registry, "REGISTRY", [("tracker.labels", _ok("tracker.labels"))])
+    monkeypatch.setattr(
+        registry, "REGISTRY", [("tracker.labels", _ok("tracker.labels"))]
+    )
     monkeypatch.setattr(registry, "FIXERS", {"tracker.labels": _fix})
     monkeypatch.setattr(registry, "ONLINE_FIXERS", frozenset({"tracker.labels"}))
 
@@ -309,4 +311,3 @@ def test_online_fixer_is_skipped_when_online_is_false(
     online_report = registry.run(tmp_path, online=True, fix=True)
     assert ran == ["online"]
     assert online_report.fixes_applied == ["fixed:online"]
-

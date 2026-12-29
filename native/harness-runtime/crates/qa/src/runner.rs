@@ -229,7 +229,17 @@ pub fn recover(plan: &RunPlan, directory: &Path) -> Result<Vec<Value>, RecoverEr
             match recovered(&path, index, command) {
                 Ok(Some(record)) => Ok(record),
                 Ok(None) => Ok(Record::not_run(index, group, command).to_json()),
-                Err(detail) => Err(RecoverError { path, detail }),
+                Err(detail) => {
+                    tracing::error!(
+                        target: "harness.runtime.qa.runner",
+                        event = "qa.recover_corrupt_record",
+                        stage_id = %command.stage_id,
+                        index = index,
+                        detail = %detail,
+                        "corrupt QA command record encountered during recover"
+                    );
+                    Err(RecoverError { path, detail })
+                }
             }
         })
         .collect()
@@ -322,7 +332,14 @@ impl Runner<'_> {
                 Ok(Some(exit)) => return Some(exit),
                 Err(_) => return None,
                 Ok(None) if started.elapsed() >= self.limits.end_wait => return None,
-                Ok(None) => thread::sleep(self.limits.poll),
+                Ok(None) => {
+                    tracing::debug!(
+                        target: "harness.runtime.poll.qa",
+                        event = "qa.wait_end_poll",
+                        "waiting for QA engine CLI to exit"
+                    );
+                    thread::sleep(self.limits.poll);
+                }
             }
         }
     }
@@ -381,6 +398,14 @@ impl Runner<'_> {
             settings: &settings,
             ..*self.run
         };
+        tracing::debug!(
+            target: "harness.runtime.qa.runner",
+            event = "qa.command_started",
+            stage_id = %command.stage_id,
+            group = %group.group,
+            index = index,
+            "starting QA command"
+        );
         let started = Instant::now();
         let files = fs::create_dir_all(self.directory)
             .and_then(|()| File::create(&out))
@@ -399,7 +424,18 @@ impl Runner<'_> {
             stopped_by: None,
         };
         match spawned {
-            Err(detail) => record.detail = Some(detail),
+            Err(detail) => {
+                tracing::error!(
+                    target: "harness.runtime.qa.runner",
+                    event = "qa.command_spawn_failed",
+                    stage_id = %command.stage_id,
+                    group = %group.group,
+                    index = index,
+                    detail = %detail,
+                    "failed to spawn QA command"
+                );
+                record.detail = Some(detail);
+            }
             Ok(mut attached) => loop {
                 match attached.try_wait() {
                     Ok(Some(exit)) => {
@@ -408,6 +444,15 @@ impl Runner<'_> {
                     }
                     Ok(None) => {}
                     Err(err) => {
+                        tracing::error!(
+                            target: "harness.runtime.qa.runner",
+                            event = "qa.command_wait_failed",
+                            stage_id = %command.stage_id,
+                            group = %group.group,
+                            index = index,
+                            error = %err,
+                            "cannot wait for QA engine CLI"
+                        );
                         record.detail = Some(format!("the engine CLI cannot be waited for: {err}"));
                         attached.kill();
                         break;
@@ -420,6 +465,15 @@ impl Runner<'_> {
                         .then_some(StoppedBy::Deadline)
                 };
                 if let Some(by) = by {
+                    tracing::warn!(
+                        target: "harness.runtime.qa.runner",
+                        event = "qa.command_stopped",
+                        stage_id = %command.stage_id,
+                        group = %group.group,
+                        index = index,
+                        stopped_by = by.as_str(),
+                        "stopping QA command"
+                    );
                     let (evidence, exit) = self.stop_container(&name, attached.as_mut());
                     record.stop = Some(evidence);
                     record.stopped_by = Some(by);
@@ -427,6 +481,13 @@ impl Runner<'_> {
                     ending.stopped_by = Some(by);
                     break;
                 }
+                tracing::debug!(
+                    target: "harness.runtime.poll.qa",
+                    event = "qa.command_poll",
+                    stage_id = %command.stage_id,
+                    index = index,
+                    "polling QA command status"
+                );
                 thread::sleep(self.limits.poll);
             },
         }
@@ -439,6 +500,15 @@ impl Runner<'_> {
                 Ok(stream) => *slot = Some(stream),
                 Err(error) => {
                     evidence_lost = true;
+                    tracing::error!(
+                        target: "harness.runtime.qa.runner",
+                        event = "qa.stream_lost",
+                        stage_id = %command.stage_id,
+                        group = %group.group,
+                        index = index,
+                        error = %error,
+                        "QA command stream file is missing or unreadable"
+                    );
                     if record.detail.is_none() {
                         record.detail = Some(format!("{}: {error}", path.display()));
                     }
@@ -450,6 +520,15 @@ impl Runner<'_> {
             record.domain.get_or_insert(FailureDomain::Infrastructure);
         }
         if let Err(error) = write_record(&record_path(self.directory, index), &record.to_json()) {
+            tracing::error!(
+                target: "harness.runtime.qa.runner",
+                event = "qa.record_write_failed",
+                stage_id = %command.stage_id,
+                group = %group.group,
+                index = index,
+                error = %error,
+                "failed to write QA command record"
+            );
             let detail = format!("the record of the command was not written: {error}");
             record.detail = Some(
                 record
@@ -457,6 +536,29 @@ impl Runner<'_> {
                     .map_or(detail.clone(), |old| format!("{old}; {detail}")),
             );
             record.domain.get_or_insert(FailureDomain::Infrastructure);
+        }
+        if record.passed() {
+            tracing::debug!(
+                target: "harness.runtime.qa.runner",
+                event = "qa.command_passed",
+                stage_id = %command.stage_id,
+                group = %group.group,
+                index = index,
+                duration_ms = record.duration_ms,
+                "QA command passed"
+            );
+        } else {
+            tracing::warn!(
+                target: "harness.runtime.qa.runner",
+                event = "qa.command_failed",
+                stage_id = %command.stage_id,
+                group = %group.group,
+                index = index,
+                exit_code = ?record.exit_code,
+                stopped_by = ?record.stopped_by.map(StoppedBy::as_str),
+                duration_ms = record.duration_ms,
+                "QA command failed"
+            );
         }
         record
     }

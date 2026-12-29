@@ -15,6 +15,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -36,7 +37,14 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.storage import storage_path
 from harness.orchestration.core import config as core_config
+from harness.orchestration.core import role_compatibility
+from harness.adapters import modern_web_guidance
 from harness.orchestration.core.developer_skill import developer_skill
+from harness.orchestration.core.logging_context import (
+    extract_enrich_fields,
+    log_context,
+    log_guard_event,
+)
 from harness.orchestration.core import state_view
 from harness.orchestration.core import utils
 from harness.orchestration.core.config import (
@@ -47,6 +55,7 @@ from harness.orchestration.core.config import (
 from harness.orchestration.core.constants import (
     LIVE_DISPATCH_STATES,
     REVIEW_CONTEXT_PREFIX,
+    REVIEW_ROLES,
     ROLE_TRANSPORTS,
     RUNNER_OWNED_ROLES,
     RUNTIME_PATH_PREFIXES,
@@ -93,7 +102,7 @@ from harness.orchestration.ledger.lifecycle import (
 )
 from harness.orchestration.runtime_attestation import ISSUE_WORKTREE_WRITER_ROLES
 from harness.orchestration.worker_observation import PROTOCOL
-from harness.orchestration.workflow import execution_reaction, preserved_progress
+from harness.orchestration.workflow import execution_reaction, flow_execution, preserved_progress
 from harness.orchestration.workflow import startup as worker_startup
 from harness.orchestration.workflow.attention import _flag_stale_dispatch
 from harness.orchestration.workflow.history import (
@@ -121,6 +130,10 @@ from harness.orchestration.workflow.publication import (
 from harness.orchestration.workflow.recovery import verified_checkout
 from harness.orchestration.worktree_session import require_in_process_artifacts
 from harness.orchestration.worktree_lifecycle import require_committable_worktree
+
+_logger = logging.getLogger(__name__)
+_poll_logger = logging.getLogger("harness.orchestration.poll.dispatch_wait")
+_SOURCE_CONTEXT = "harness.orchestration.workflow.delivery"
 
 
 def _worker_brief_path(repo: Path, root: Path, dispatch: JsonObject) -> Path:
@@ -162,7 +175,9 @@ def _export_review_context(repo: Path, root: Path, dispatch: JsonObject) -> None
         if path.exists():
             if path.is_file() and path.read_bytes() == content:
                 return
-            raise ValueError("the exported review context differs from its pinned package")
+            raise ValueError(
+                "the exported review context differs from its pinned package"
+            )
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(
             dir=path.parent, prefix=".review-context-"
@@ -182,6 +197,15 @@ def _validate_checkout(
     checkout: Path, candidate: str, base: str | None, scope: list[str]
 ) -> None:
     if not checkout.is_dir():
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout does not exist: %s",
+            checkout,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="missing",
+        )
         raise CoordinatorError(
             f"review checkout does not exist: {checkout}",
             remedy=f"pass --checkout pointing at an existing worktree, not {checkout}",
@@ -189,11 +213,28 @@ def _validate_checkout(
     try:
         actual = _git(checkout, "rev-parse", "--verify", "HEAD^{commit}")
     except CoordinatorError as exc:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout is not a git worktree: %s",
+            checkout,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="not_git_worktree",
+        )
         raise CoordinatorError(
             "review checkout is not a git worktree",
             remedy="pass --checkout pointing at a real git worktree",
         ) from exc
     if actual != candidate:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout HEAD does not match pinned candidate commit",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="head_mismatch",
+        )
         raise CoordinatorError(
             "review checkout HEAD does not match the pinned candidate commit",
             remedy="checkout the pinned candidate commit in the review worktree before sending this dispatch",
@@ -207,6 +248,16 @@ def _validate_checkout(
         if not path.startswith(RUNTIME_PATH_PREFIXES):
             mutable_paths.append(path)
     if mutable_paths:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout is dirty (%s mutable file(s))",
+            len(mutable_paths),
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="dirty",
+            mutable_count=len(mutable_paths),
+        )
         raise CoordinatorError(
             "review checkout must be clean; mutable files are outside the pinned scope: "
             + ", ".join(mutable_paths),
@@ -218,6 +269,14 @@ def _validate_checkout(
         else _commit_changed_files(checkout, candidate)
     )
     if actual_files != scope:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout changed files do not match immutable review scope",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="scope_mismatch",
+        )
         raise CoordinatorError(
             "review checkout changed files do not match the immutable review scope",
             remedy="the review checkout's changed files must exactly match the immutable review scope; re-checkout the pinned candidate",
@@ -374,22 +433,33 @@ class _Handoff:
     access_evidence: JsonObject
     # The installed developer skill a developer worker is told to read (#1161); None otherwise.
     developer_skill: JsonObject | None = None
+    modern_web_guidance_cli: JsonObject | None = None
+    unenforced_restrictions: tuple[JsonObject, ...] = ()
 
 
 def send_dispatch(args: argparse.Namespace) -> JsonObject:
     repo = _repo(args)
     root = _state_root(args, repo)
-    transport = _validate_sendable(_load_dispatch(root, args.dispatch))
-    adapter = _resolve_adapter(args, transport)
-    ledger = LifecycleLedger(root)
-    with _ledger_lock(ledger):
-        handoff = _reserve_handoff(args, repo, root, ledger, transport, adapter)
-    # Reserve this handoff before launching. A concurrent send is now refused, and a worker
-    # may acquire the ledger lock for its self-report while the adapter is still returning.
-    access_evidence, adapter_receipt, execution_receipt = _launch(
-        repo, root, ledger, handoff
-    )
-    dispatch = handoff.dispatch
+    dispatch_record = _load_dispatch(root, args.dispatch)
+    with log_context(**extract_enrich_fields(dispatch_record)):
+        transport = _validate_sendable(dispatch_record)
+        adapter = _resolve_adapter(args, transport)
+        ledger = LifecycleLedger(root)
+        with _ledger_lock(ledger):
+            handoff = _reserve_handoff(args, repo, root, ledger, transport, adapter)
+        # Reserve this handoff before launching. A concurrent send is now refused, and a worker
+        # may acquire the ledger lock for its self-report while the adapter is still returning.
+        for item in handoff.unenforced_restrictions:
+            print(
+                f"warning: unenforced role restriction [{item['code']}] "
+                f"{item['restriction']} ({item['runtime']}/{item['transport']}): {item['reason']}",
+                file=sys.stderr,
+                flush=True,
+            )
+        access_evidence, adapter_receipt, execution_receipt = _launch(
+            repo, root, ledger, handoff
+        )
+        dispatch = handoff.dispatch
     return {
         "dispatch_id": dispatch["dispatch_id"],
         "state": "dispatched",
@@ -397,6 +467,11 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         "transport": handoff.transport,
         **({"adapter_receipt": adapter_receipt} if adapter_receipt else {}),
         **({"execution": execution_receipt} if execution_receipt else {}),
+        **(
+            {"unenforced_restrictions": list(handoff.unenforced_restrictions)}
+            if handoff.unenforced_restrictions
+            else {}
+        ),
         "brief": str(handoff.brief_path),
         "expected_model": dispatch["resolved_model"],
         "worker_worktree": handoff.launch["worktree"],
@@ -407,6 +482,11 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         **(
             {"developer_skill": handoff.developer_skill}
             if handoff.developer_skill is not None
+            else {}
+        ),
+        **(
+            {"modern_web_guidance_cli": handoff.modern_web_guidance_cli}
+            if handoff.modern_web_guidance_cli is not None
             else {}
         ),
         **(
@@ -508,6 +588,51 @@ def _reserve_handoff(
         require_committable_worktree(repo, dispatch["worktree"])
     # A developer is told to read the installed skill: refuse before anything is recorded.
     skill = developer_skill(repo) if dispatch.get("role") == "developer" else None
+    mwg_cli: JsonObject | None = None
+    if modern_web_guidance.requires_mwg(dispatch):
+        try:
+            mwg_cli = modern_web_guidance.handoff_metadata(
+                modern_web_guidance.verify_cli(repo)
+            )
+        except modern_web_guidance.ModernWebGuidanceError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    is_flow = flow_execution.has_flow(batch)
+    if is_flow:
+        role_manifest = flow_execution.pinned_role_manifest(batch, dispatch["role"])
+        role_source = flow_execution.pinned_role_source(batch, dispatch["role"]) or "builtin"
+    else:
+        role_manifest, role_source = core_config._role_with_source(repo, dispatch["role"])
+    if role_manifest is None:
+        role_manifest, role_source = core_config._role_with_source(repo, dispatch["role"])
+    compat = role_compatibility.evaluate(
+        role_name=dispatch["role"],
+        role_manifest=role_manifest,
+        role_source=role_source,
+        runtime=str(dispatch.get("resolved_runtime") or ""),
+        transport=transport,
+        allowed_tools=cast(list[str], dispatch.get("allowed_tools") or []),
+        write_paths=cast(list[str], dispatch.get("write_paths") or []),
+        access_mode=str((plan or {}).get("mode", "inherit")) if isinstance(plan, dict) else "inherit",
+        profile_resources=role_compatibility.profile_resource_pairs(
+            batch, cast(dict[str, object] | None, dispatch.get("flow_stage"))
+        ),
+    )
+    if compat.hard_errors:
+        raise CoordinatorError(
+            "; ".join(compat.hard_errors),
+            remedy="fix the role manifest, stage profile resources, or runtime selection before sending",
+        )
+    restrictions = tuple(
+        cast(
+            list[JsonObject],
+            dispatch.get("unenforced_restrictions") or list(compat.unenforced_restrictions),
+        )
+    )
+    if is_flow:
+        flow_execution.require_single_worktree_dispatch(
+            root, Path(launch["worktree"]), dispatch, batch
+        )
+        flow_execution.apply_stage_profile(repo, Path(launch["worktree"]), dispatch, batch)
     if transport == "in-process":
         require_in_process_artifacts(repo, root, role=dispatch["role"], prepare=True)
     brief_path = _worker_brief_path(repo, root, dispatch)
@@ -527,7 +652,9 @@ def _reserve_handoff(
             remedy="create the dispatch without a runtime_access provider, or on the file "
             "ledger; nothing was handed off and the brief is unchanged",
         )
-    if container and (dispatch.get("context_package_summary") or {}).get("review_focus"):
+    if container and (dispatch.get("context_package_summary") or {}).get(
+        "review_focus"
+    ):
         _export_review_context(repo, root, dispatch)
     handoff = _Handoff(
         dispatch=dispatch,
@@ -540,6 +667,8 @@ def _reserve_handoff(
         adapter_preflight=adapter_preflight,
         access_evidence=access_evidence,
         developer_skill=skill,
+        modern_web_guidance_cli=mwg_cli,
+        unenforced_restrictions=restrictions,
     )
     if not relaunch and entry is not None:
         # The guard above proved this is the batch's own entry for the dispatch.
@@ -572,6 +701,22 @@ def _mark_dispatched(
     command = handoff.command
     entry["state"] = "dispatched"
     sent_at = utils._now()
+    if handoff.unenforced_restrictions:
+        entry["unenforced_restrictions"] = list(handoff.unenforced_restrictions)
+        if flow_execution.has_flow(batch):
+            flow_state = cast(JsonObject, batch["flow_state"])
+            stage = dispatch.get("flow_stage")
+            flow_state.setdefault("history", []).append(
+                {
+                    "event": "launch_warnings",
+                    "dispatch_id": dispatch["dispatch_id"],
+                    "stage_id": stage.get("stage_id") if isinstance(stage, dict) else None,
+                    "runtime": dispatch.get("resolved_runtime"),
+                    "transport": handoff.transport,
+                    "unenforced_restrictions": list(handoff.unenforced_restrictions),
+                    "at": sent_at,
+                }
+            )
     _safe_id(dispatch["dispatch_id"], "dispatch")
     _replace_record(
         ledger,
@@ -603,6 +748,42 @@ def _select_checkout(
     args: argparse.Namespace, repo: Path, dispatch: JsonObject
 ) -> JsonObject:
     """The verified worker checkout; a code-review checkout is pinned at its candidate."""
+    if "flow_stage" in dispatch:
+        expected_wt = Path(dispatch["worktree"]).resolve()
+        arg_wt = getattr(args, "worktree", None)
+        arg_co = getattr(args, "checkout", None)
+        if arg_wt and Path(arg_wt).resolve() != expected_wt:
+            raise CoordinatorError(
+                f"flow stage dispatch must run in the batch worktree '{expected_wt}', "
+                f"not '{Path(arg_wt).resolve()}'",
+                remedy=f"omit --worktree or pass --worktree {expected_wt}",
+            )
+        if arg_co and Path(arg_co).resolve() != expected_wt:
+            raise CoordinatorError(
+                f"flow stage dispatch must use the batch worktree '{expected_wt}' as --checkout, "
+                f"not '{Path(arg_co).resolve()}'",
+                remedy=f"omit --checkout or pass --checkout {expected_wt}",
+            )
+        worker_path = str(expected_wt)
+        launch = verified_checkout(
+            repo,
+            {**dispatch, "worker_worktree": str(expected_wt)},
+            worker_path,
+        )
+        if isinstance(dispatch.get("candidate_commit"), str):
+            from harness.orchestration.workflow import flow_execution
+
+            flow_execution.verify_clean_worktree(
+                repo, expected_wt, expected_commit=dispatch["candidate_commit"]
+            )
+        if dispatch["role"] in REVIEW_ROLES:
+            _validate_checkout(
+                expected_wt,
+                dispatch["candidate_commit"],
+                dispatch["review_base"],
+                dispatch["review_scope"],
+            )
+        return launch
     worker_path = getattr(args, "worktree", None) or (
         args.checkout if dispatch["role"] == "code-review" else dispatch["worktree"]
     )
@@ -789,6 +970,15 @@ def _block_failed_launch(
     exc: CoordinatorError | runtime_access.AccessError,
 ) -> None:
     """Block a dispatch whose launch failed, and its batch, unless its state already moved."""
+    with log_context(**extract_enrich_fields(dispatch)):
+        log_guard_event(
+            _logger,
+            "delivery.launch_failed",
+            "dispatch launch failed: %s",
+            exc.message,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
     with _ledger_lock(ledger):
         current = _load_dispatch_status(root, dispatch["dispatch_id"])
         current_batch = _load_batch(root, dispatch["batch_id"])
@@ -847,25 +1037,43 @@ def wait_dispatch(args: argparse.Namespace) -> JsonObject:
         )
     deadline = time.monotonic() + timeout
     ledger = LifecycleLedger(root)
-    while True:
-        # The ended execution of a supervised dispatch decides its transition first (ADR 0021,
-        # section 6); a busy ledger defers that to the next poll.
-        observed: JsonObject | None = None
-        with contextlib.suppress(LedgerBusyError):
-            observed = execution_reaction.observe(repo, root, args.dispatch)
-        # A ledger busy with another coordinator operation is a missed poll, not a failure: the
-        # next poll retries it until this wait's own timeout.  Only the lock acquisition is
-        # tolerated -- nothing below takes the lock again.
-        with contextlib.suppress(LedgerBusyError), _ledger_lock(ledger):
-            event = _significant_event(
-                repo, root, ledger, args.dispatch, threshold, observed
+    with log_context(dispatch_id=args.dispatch):
+        while True:
+            # The ended execution of a supervised dispatch decides its transition first (ADR 0021,
+            # section 6); a busy ledger defers that to the next poll.
+            observed: JsonObject | None = None
+            with contextlib.suppress(LedgerBusyError):
+                observed = execution_reaction.observe(repo, root, args.dispatch)
+            # A ledger busy with another coordinator operation is a missed poll, not a failure: the
+            # next poll retries it until this wait's own timeout.  Only the lock acquisition is
+            # tolerated -- nothing below takes the lock again.
+            with contextlib.suppress(LedgerBusyError), _ledger_lock(ledger):
+                event = _significant_event(
+                    repo, root, ledger, args.dispatch, threshold, observed
+                )
+                if event is not None:
+                    return event
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                log_guard_event(
+                    _logger,
+                    "delivery.wait_timeout",
+                    "wait_dispatch timed out after %ss",
+                    timeout,
+                    level=logging.WARNING,
+                    source_context=_SOURCE_CONTEXT,
+                    timeout_seconds=timeout,
+                )
+                return {"dispatch_id": args.dispatch, "event": "timeout"}
+            _poll_logger.debug(
+                "wait_dispatch poll tick remaining=%.1fs",
+                remaining,
+                extra={
+                    "source_context": "harness.orchestration.poll.dispatch_wait",
+                    "dispatch_id": args.dispatch,
+                },
             )
-            if event is not None:
-                return event
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return {"dispatch_id": args.dispatch, "event": "timeout"}
-        time.sleep(min(interval, max(1, int(remaining))))
+            time.sleep(min(interval, max(1, int(remaining))))
 
 
 def _significant_event(
@@ -930,6 +1138,14 @@ def _block_crashed_startup(
     startup: JsonObject,
 ) -> None:
     """Block a live dispatch whose worker exited before its self-report, and its batch."""
+    with log_context(**extract_enrich_fields(dispatch)):
+        log_guard_event(
+            _logger,
+            "delivery.startup_crashed",
+            "worker exited before self-report",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
     batch = _load_batch(root, dispatch["batch_id"])
     if status.get("state") in LIVE_DISPATCH_STATES:
         status.update(
@@ -1042,7 +1258,10 @@ def _status_collections(
                 statuses.update(view.collection("dispatch-status", batch_id=identifier))
         prefix = f"{DispatchStatusRecord.directory}/"
         dispatches = view.records(
-            [f"{DispatchRecord.directory}/{path.removeprefix(prefix)}" for path in sorted(statuses)]
+            [
+                f"{DispatchRecord.directory}/{path.removeprefix(prefix)}"
+                for path in sorted(statuses)
+            ]
         )
     except state_view.AnswerTooLarge as exc:
         raise CoordinatorError(
@@ -1152,7 +1371,9 @@ def dispatch_status(args: argparse.Namespace) -> JsonObject:
     entries: list[JsonObject] | None = None
     lane: JsonObject | None = None
     # The runtime store is read, never written, by this view (ADR 0020, section 2).
-    from_store = open_state_repository(root, ledger=ledger).capabilities.supports_runtime_supervision
+    from_store = open_state_repository(
+        root, ledger=ledger
+    ).capabilities.supports_runtime_supervision
     # The execution of the named supervised dispatch is observed, and an ended one decides its
     # transition, before the view is read (ADR 0021, section 6).
     executions: dict[str, JsonObject | None] = {}

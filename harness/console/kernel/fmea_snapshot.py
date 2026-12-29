@@ -33,10 +33,22 @@ from contextlib import closing
 from pathlib import Path
 
 from harness.errors import HarnessError
-from harness.fmea.catalog import CATALOG_PATH, FIELDS, TABLE, FmeaEntry, load_catalog, member_name
+from harness.fmea.catalog import (
+    CATALOG_PATH,
+    FIELDS,
+    TABLE,
+    FmeaEntry,
+    load_catalog,
+    member_name,
+)
 from harness.fmea.db import BUILD_COMMAND, DB_PATH
 from harness.fmea.hooks import HOOK_FAILURE_MODES, NO_RECOVERY
-from harness.fmea.triggers import JOURNAL_REL, RECOVERY_ATTEMPTS, ROTATED_SUFFIX, main_checkout
+from harness.fmea.triggers import (
+    JOURNAL_REL,
+    RECOVERY_ATTEMPTS,
+    ROTATED_SUFFIX,
+    main_checkout,
+)
 
 DOMAINS = ("orchestration", "tooling", "hooks", "context", "qa", "fmea")
 DOMAIN_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -92,8 +104,12 @@ def _db(entries: Sequence[FmeaEntry], db: Path, root: Path) -> dict[str, object]
     if not db.is_file():
         return {**facts, "state": "missing"}
     try:
-        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-            rows = connection.execute(f"SELECT {', '.join(FIELDS)} FROM {TABLE}").fetchall()
+        with closing(
+            sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+        ) as connection:
+            rows = connection.execute(
+                f"SELECT {', '.join(FIELDS)} FROM {TABLE}"
+            ).fetchall()
     except sqlite3.Error:
         return {**facts, "state": "unreadable"}
     expected = {tuple(getattr(entry, name) for name in FIELDS) for entry in entries}
@@ -109,7 +125,11 @@ def _test_found(root: Path, node: str) -> bool:
         text = (root / path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return False
-    return bool(function) and re.search(rf"^\s*def {re.escape(function)}\(", text, re.MULTILINE) is not None
+    return (
+        bool(function)
+        and re.search(rf"^\s*def {re.escape(function)}\(", text, re.MULTILINE)
+        is not None
+    )
 
 
 def _text(value: object) -> str | None:
@@ -224,7 +244,11 @@ def fmea_payload(
     """The `fmea.snapshot` facts of `entries`; `error` is why the catalog could not be read and
     `repo` the served project whose FMEA journal gives the triggers."""
     checked = (source_root / TESTS_REL).is_dir()
-    found = {entry.id: _test_found(source_root, entry.test) for entry in entries} if checked else {}
+    found = (
+        {entry.id: _test_found(source_root, entry.test) for entry in entries}
+        if checked
+        else {}
+    )
     rows = [
         {
             "id": entry.id,
@@ -303,5 +327,10 @@ def collect_fmea(repo: Path) -> dict[str, object]:
     except (OSError, UnicodeDecodeError):
         ids_text = None
     return fmea_payload(
-        entries, ids_text=ids_text, db=DB_PATH, source_root=source_root, error=error, repo=repo
+        entries,
+        ids_text=ids_text,
+        db=DB_PATH,
+        source_root=source_root,
+        error=error,
+        repo=repo,
     )

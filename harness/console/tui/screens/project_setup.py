@@ -186,15 +186,21 @@ class _Stepper(Static):
                 full.append(f"{icons.STATUS_ICONS['ok']} ", style=palette["success"])
                 full.append(name, style=palette["foreground"])
             elif index == self.stage:
-                full.append(f"{icons.STATUS_KIND_ICONS['running']} ", style=palette["primary"])
+                full.append(
+                    f"{icons.STATUS_KIND_ICONS['running']} ", style=palette["primary"]
+                )
                 full.append(name, style="bold " + palette["foreground"])
             else:
-                full.append(f"{icons.STATUS_ICONS['skipped']} " + name, style=palette["muted"])
+                full.append(
+                    f"{icons.STATUS_ICONS['skipped']} " + name, style=palette["muted"]
+                )
         width = self.content_size.width
         shown = full
         if width and cell_len(full.plain) + 2 + cell_len(counter) > width:
             shown = Text()
-            shown.append(f"{icons.STATUS_KIND_ICONS['running']} ", style=palette["primary"])
+            shown.append(
+                f"{icons.STATUS_KIND_ICONS['running']} ", style=palette["primary"]
+            )
             shown.append(names[self.stage], style="bold " + palette["foreground"])
         room = max(2, width - cell_len(shown.plain) - cell_len(counter))
         shown.append(" " * room + counter, style=palette["muted"])
@@ -398,7 +404,9 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
         language = self._language()
         if kind == "running":
             status = Status("running", text, i18n.tr_text("en", text))
-            output.update(Text(icons.render_status(status, language), style=status.color))
+            output.update(
+                Text(icons.render_status(status, language), style=status.color)
+            )
             fold.set_summary("")
         elif kind == "log":
             output.update(styled_log(text))
@@ -630,9 +638,7 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
                     yield Button("Копировать команду", id="hub-copy", compact=True)
             with Grid(classes="pair", id="setup-row-a"):
                 with SectionCard(title="Путь к другому проекту", id="project-frame"):
-                    yield Static(
-                        "Путь к локальному Git-проекту", classes="field-label"
-                    )
+                    yield Static("Путь к локальному Git-проекту", classes="field-label")
                     yield Input(
                         value=str(self.repo),
                         placeholder="Путь к локальному Git-проекту",
@@ -652,9 +658,7 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
                 ):
                     with RadioSet(id="capability"):
                         for name, _ in self.options:
-                            yield _OptionButton(
-                                name, value=name == DEFAULT_CAPABILITY
-                            )
+                            yield _OptionButton(name, value=name == DEFAULT_CAPABILITY)
                     yield Static(
                         "", id="capability-detail", classes="no-i18n", markup=False
                     )
@@ -683,16 +687,10 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
                         id="plan-command-label",
                         classes="field-label no-i18n",
                     )
-                    yield Static(
-                        "", id="plan-command", classes="no-i18n", markup=False
-                    )
-                    yield Static(
-                        "", id="plan-hint", classes="no-i18n", markup=False
-                    )
+                    yield Static("", id="plan-command", classes="no-i18n", markup=False)
+                    yield Static("", id="plan-hint", classes="no-i18n", markup=False)
                     with Horizontal(classes="actions"):
-                        yield Button(
-                            "Установить", id="install-project", disabled=True
-                        )
+                        yield Button("Установить", id="install-project", disabled=True)
                         yield Static("Потребуется подтверждение", id="install-note")
             with Fold(title="Результат", id="output-frame", collapsed=narrow):
                 with VerticalScroll(id="setup-output-scroll"):
@@ -756,11 +754,18 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
         listing = self.query_one("#hub-list", ListView)
         listing.clear()
         listing.extend(
-            ListItem(Static(self._candidate_row(item, language), classes="no-i18n"), name=str(index))
+            ListItem(
+                Static(self._candidate_row(item, language), classes="no-i18n"),
+                name=str(index),
+            )
             for index, item in enumerate(facts.candidates)
         )
-        self.query_one("#hub-projects", SectionCard).set_note(str(len(facts.candidates)))
-        current = next((i for i, item in enumerate(facts.candidates) if item.current), 0)
+        self.query_one("#hub-projects", SectionCard).set_note(
+            str(len(facts.candidates))
+        )
+        current = next(
+            (i for i, item in enumerate(facts.candidates) if item.current), 0
+        )
         self.query_one("#hub-details").display = bool(facts.candidates)
         if facts.candidates:
             listing.index = current
@@ -768,7 +773,10 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
         else:
             listing.append(
                 ListItem(
-                    Static(i18n.tr(language, "Проектов для открытия не найдено"), classes="no-i18n"),
+                    Static(
+                        i18n.tr(language, "Проектов для открытия не найдено"),
+                        classes="no-i18n",
+                    ),
                     disabled=True,
                 )
             )
@@ -778,13 +786,26 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
         """`name  path` and the open / installed marks, as the Web list shows them."""
         status_icons = icons.STATUS_ICONS
         text = Text(no_wrap=True, overflow="ellipsis")
-        text.append(Path(item.path).name or item.path, style=f"bold {brand.PALETTE['foreground']}")
-        mark = i18n.tr(language, "Открыт") if item.current else i18n.tr(language, "Не открыт")
-        text.append(f"  {mark}", style=brand.PALETTE["success"] if item.current else brand.PALETTE["muted"])
+        text.append(
+            Path(item.path).name or item.path,
+            style=f"bold {brand.PALETTE['foreground']}",
+        )
+        mark = (
+            i18n.tr(language, "Открыт")
+            if item.current
+            else i18n.tr(language, "Не открыт")
+        )
+        text.append(
+            f"  {mark}",
+            style=brand.PALETTE["success"] if item.current else brand.PALETTE["muted"],
+        )
         text.append("\n" + item.path, style=brand.PALETTE["muted"])
         text.append(
             f"\n{status_icons['ok'] if item.installed else status_icons['skipped']} "
-            + i18n.tr(language, "Harness установлен" if item.installed else "Harness не установлен"),
+            + i18n.tr(
+                language,
+                "Harness установлен" if item.installed else "Harness не установлен",
+            ),
             style=brand.PALETTE["muted"],
         )
         return text
@@ -792,12 +813,18 @@ class ProjectSetupScreen(ConsoleShell[Path | None]):
     def _show_candidate(self, item: Candidate) -> None:
         language = getattr(self.app, "language", "ru")
         detail = Text()
-        detail.append((Path(item.path).name or item.path) + "\n", style=f"bold {brand.PALETTE['foreground']}")
+        detail.append(
+            (Path(item.path).name or item.path) + "\n",
+            style=f"bold {brand.PALETTE['foreground']}",
+        )
         detail.append(item.path + "\n", style=brand.PALETTE["muted"])
         status_icons = icons.STATUS_ICONS
         detail.append(
             f"{status_icons['ok'] if item.installed else status_icons['skipped']} "
-            + i18n.tr(language, "Harness установлен" if item.installed else "Harness не установлен")
+            + i18n.tr(
+                language,
+                "Harness установлен" if item.installed else "Harness не установлен",
+            )
         )
         self.query_one("#hub-detail", Static).update(detail)
         self.query_one("#hub-command", Static).update(item.command)
