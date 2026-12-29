@@ -4,6 +4,9 @@
 
 The runtime writes every event to each enabled sink (ADR 0055), so with both sinks on the same
 event arrives twice; ``_SinkPairing`` lets only the first copy through.
+
+The log view is live, so a read returns the newest events of each sink. Older ones that did not fit
+are skipped instead of delaying the newest: the history stays in the files.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sqlite3
 import stat
 import sys
@@ -33,9 +37,15 @@ _SQLITE_NAME = "telemetry.sqlite3"
 _ENRICH_SET = frozenset(ENRICH_FIELDS)
 _CLEF_META = frozenset({"@t", "@m", "@mt", "@l", "SourceContext", "Source"})
 
-# Copies that wait for their pair. The sinks advance together, so the queue is long only when one
-# sink keeps much older events than the other; past the cap the oldest wait is given up.
+# Copies that wait for their pair. With one enabled sink no pair ever comes, so the queue is capped
+# and the oldest wait is given up.
 _MAX_UNPAIRED = 10_000
+
+# `runtime-YYYYMMDD.clef.jsonl` is written now, `runtime-YYYYMMDD.<n>.clef.jsonl` was rotated away:
+# a rotation renames `<n>` to `<n + 1>`, so a higher number is older.
+_CLEF_NAME = re.compile(r"(?P<stem>.+?)(?:\.(?P<rotated>[0-9]+))?\.clef\.jsonl")
+_TAIL_BLOCK_BYTES = 65_536
+_READ_BYTES = 1_048_576
 
 _Sink = Literal["file", "sqlite"]
 _EventKey = tuple[str, str, str, str | None, str | None]
@@ -109,6 +119,31 @@ def _format_cursor(files: dict[str, int], sqlite_id: int) -> str:
         sort_keys=True,
         separators=(",", ":"),
     )
+
+
+def _file_age(path: Path) -> tuple[str, int]:
+    """Sort key of a CLEF file: the oldest first."""
+    match = _CLEF_NAME.fullmatch(path.name)
+    if match is None:
+        return path.name, 0
+    return match["stem"], -int(match["rotated"] or 0)
+
+
+def _tail_start(fd: int, start: int, end: int, lines: int) -> int:
+    """Offset of the last ``lines`` complete lines between ``start`` and ``end``."""
+    found = 0
+    position = end
+    while position > start:
+        block_start = max(start, position - _TAIL_BLOCK_BYTES)
+        os.lseek(fd, block_start, os.SEEK_SET)
+        block = os.read(fd, position - block_start)
+        index = len(block)
+        while (index := block.rfind(b"\n", 0, index)) >= 0:
+            if found == lines:
+                return block_start + index + 1
+            found += 1
+        position = block_start
+    return start
 
 
 def _is_safe_file(path: Path) -> bool:
@@ -192,8 +227,9 @@ class FileAndSqliteRuntimeTelemetrySource:
         self._pairing = _SinkPairing()
 
     def read_new(
-        self, cursor: str | None = None, *, limit: int = 200
+        self, cursor: str | None = None, *, limit: int = 512
     ) -> RuntimeTelemetryBatch:
+        """Return the newest ``limit`` events of each sink that were written after ``cursor``."""
         if not self._dir.exists():
             return RuntimeTelemetryBatch(
                 status="unavailable",
@@ -242,9 +278,8 @@ class FileAndSqliteRuntimeTelemetrySource:
         collected: list[LogEvent] = []
 
         jsonl_files = sorted(
-            p
-            for p in self._dir.iterdir()
-            if p.name.endswith(".jsonl") or p.name.endswith(".clef.jsonl")
+            (p for p in self._dir.iterdir() if p.name.endswith(".jsonl")),
+            key=_file_age,
         )
         db_path = self._dir / _SQLITE_NAME
         has_any_source = bool(jsonl_files) or db_path.exists()
@@ -256,18 +291,17 @@ class FileAndSqliteRuntimeTelemetrySource:
                 cursor=cursor,
             )
 
+        # From the newest file back: an older one gets what is left of the limit, and with nothing
+        # left its offset still moves to the end.
         remaining = max(1, limit)
-        for path in jsonl_files:
-            if remaining <= 0:
-                break
+        file_events: list[LogEvent] = []
+        for path in reversed(jsonl_files):
             if not _is_safe_file(path):
                 continue
-            read_events, new_offset = self._read_jsonl(
-                path, file_offsets.get(path.name, 0), remaining
-            )
-            next_offsets[path.name] = new_offset
-            collected.extend(self._pairing.admit("file", read_events))
+            read_events = self._read_jsonl(path, next_offsets, remaining)
+            file_events[:0] = read_events
             remaining -= len(read_events)
+        collected.extend(self._pairing.admit("file", file_events))
 
         # Each sink has its own limit: both advance together and pair up within one read.
         next_sqlite_id = sqlite_id
@@ -285,30 +319,37 @@ class FileAndSqliteRuntimeTelemetrySource:
         )
 
     def _read_jsonl(
-        self, path: Path, offset: int, limit: int
-    ) -> tuple[list[LogEvent], int]:
+        self, path: Path, offsets: dict[str, int], limit: int
+    ) -> list[LogEvent]:
+        """Read the newest ``limit`` lines of one file and move its offset in ``offsets``."""
         events: list[LogEvent] = []
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        # O_BINARY: offsets are bytes, and Windows would translate line ends in text mode.
+        flags = (
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        )
         try:
             fd = os.open(path, flags)
         except OSError:
-            return events, offset
+            return events
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
-                return events, offset
-            start = 0 if info.st_size < offset else offset
+                return events
+            # The file keeps its identity when a rotation renames it, so it is not read again.
+            key = f"{_file_age(path)[0]}:{info.st_ino}"
+            offset = offsets.get(key, 0)
+            start = _tail_start(
+                fd, 0 if info.st_size < offset else offset, info.st_size, limit
+            )
             os.lseek(fd, start, os.SEEK_SET)
-            raw = os.read(fd, max(0, min(info.st_size - start, 1_048_576)))
+            raw = os.read(fd, min(info.st_size - start, _READ_BYTES))
         except OSError:
-            return events, offset
+            return events
         finally:
             os.close(fd)
 
         pos = start
         for line in raw.splitlines(keepends=True):
-            if len(events) >= limit:
-                break
             if not line.endswith(b"\n"):
                 break
             pos += len(line)
@@ -328,7 +369,8 @@ class FileAndSqliteRuntimeTelemetrySource:
                 continue
             if isinstance(parsed, dict):
                 events.append(_clef_to_event(parsed))
-        return events, pos
+        offsets[key] = pos
+        return events
 
     def _read_sqlite(
         self, path: Path, after_id: int, limit: int
@@ -379,9 +421,9 @@ class FileAndSqliteRuntimeTelemetrySource:
             ]
             sql = (
                 f"SELECT {', '.join(select_cols)} FROM telemetry_logs "
-                "WHERE id > ? ORDER BY id ASC LIMIT ?"
+                "WHERE id > ? ORDER BY id DESC LIMIT ?"
             )
-            rows = conn.execute(sql, (after_id, limit)).fetchall()
+            rows = conn.execute(sql, (after_id, limit)).fetchall()[::-1]
         except sqlite3.Error as exc:
             _logger.warning(
                 "Could not query runtime telemetry sqlite (%s)",
