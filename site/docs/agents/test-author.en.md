@@ -112,7 +112,7 @@ The frontmatter of the installed `.claude/agents/test-author.md` attaches
 - An edit of an existing Python test file must not remove a test function, an assertion, or a
   parameter case. The guard compares the result with the file on disk, so the author cannot delete a
   test it has just written either; the developer does that. The Codex, Gemini and Antigravity
-  launchers refuse such a proposal with `test_weakened`. Set
+  launchers refuse such a proposal with `test_weakened`, also without `--mutant-ref`. Set
   `quality_metrics.mutation.hardening.diff_guard` to `false` to turn the comparison off.
 - `Bash` allows only one call of `.claude/hooks/run-test.sh <test-id>`, optionally with
   `--mutant-ref <finding_ref>` (an equivalent call through the trusted system `bash` is allowed).

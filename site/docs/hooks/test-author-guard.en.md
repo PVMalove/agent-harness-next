@@ -45,8 +45,10 @@ on disk by the syntax tree and refuses it when it weakens the tests:
 The guard allows a new test, a new case and a more precise assertion. When a name is defined twice, the
 last definition counts, as in Python, so a test cannot be shadowed by a weaker one either. The guard
 does not see a weaker assertion that keeps the number of checks, `skip`, `xfail` or an early `return`:
-the review checks them. A non-literal list of cases counts as one case. Files of other languages are
-not compared. `quality_metrics.mutation.hardening.diff_guard: false` turns the comparison off; by
+the review checks them. The guard also finds a list of cases by a name set in the module or in the class
+body, and it resolves a shared decorator `both = pytest.mark.parametrize(…)`. A non-literal list counts
+as one case, and the guard does not see later code that changes the list, such as `del CASES[1:]`. Files
+of other languages are not compared. `quality_metrics.mutation.hardening.diff_guard: false` turns the comparison off; by
 default it is on, also with `mode: off`. The guard loads the comparison from
 `.harness/health/isolated_runner_test_diff.py` and refuses with `diff_guard_unavailable` without it.
 

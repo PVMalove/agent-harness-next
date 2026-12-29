@@ -112,7 +112,8 @@ Frontmatter установленного `.claude/agents/test-author.md` под�
 - Правка существующего Python-теста не может удалить тестовую функцию, ассерт или случай
   параметризации. Guard сравнивает результат с файлом на диске, поэтому автор не удалит и тест,
   который сам только что написал: это делает developer. Launcher-ы Codex, Gemini и Antigravity
-  отклоняют такое предложение с причиной `test_weakened`. Сравнение отключает
+  отклоняют такое предложение с причиной `test_weakened`, в том числе без `--mutant-ref`. Сравнение
+  отключает
   `quality_metrics.mutation.hardening.diff_guard: false`.
 - `Bash` разрешает только один вызов `.claude/hooks/run-test.sh <test-id>`, при необходимости с
   `--mutant-ref <finding_ref>` (допускается эквивалентный вызов через доверенный системный `bash`).
