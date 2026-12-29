@@ -835,6 +835,33 @@ def test_a_mutation_plan_takes_the_related_and_the_changed_tests(repo: Path) -> 
     }
 
 
+@pytest.mark.parametrize(
+    ("testpaths", "nodeids"),
+    [("tests", ["tests/test_app.py"]), ("unit", [])],
+    ids=["keeps-the-project-tests", "takes-the-whole-suite-when-none-is-left"],
+)
+def test_a_mutation_plan_leaves_out_the_related_tests_outside_testpaths(
+    repo: Path, testpaths: str, nodeids: list[str]
+) -> None:
+    """The project's pytest ends in code 4 on a module of another runner (#1330)."""
+    _write(
+        repo,
+        {
+            "pyproject.toml": f'[tool.pytest.ini_options]\ntestpaths = ["{testpaths}"]\n',
+            "e2e/test_flow.py": "from pkg import core\n",
+        },
+    )
+    base = _commit(repo, "add an e2e suite")
+    _write(repo, {"pkg/core.py": "VALUE = 2\n"})
+    _commit(repo, "change core")
+
+    plan = _mutation_plan(repo, base)
+
+    assert plan["impact"]["unknown"] == []
+    assert plan["impact"]["related_tests"] == ["e2e/test_flow.py", "tests/test_app.py"]
+    assert plan["stages"][0]["nodeids"] == nodeids
+
+
 def test_a_mutation_plan_takes_every_test_when_the_graph_may_hide_one(repo: Path) -> None:
     base = _base(repo)
     _write(repo, {"pkg/core.py": "import importlib\nVALUE = importlib\n"})

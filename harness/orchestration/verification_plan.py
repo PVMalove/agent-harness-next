@@ -31,8 +31,10 @@ from harness.repo_map.change_impact import (
     TicketDiffSelection,
     TicketImpactSelection,
     compute_change_impact,
+    pytest_testpaths,
     ticket_diff_selection,
     ticket_impact_selection,
+    under_testpaths,
 )
 from harness.repo_map.git_source import blob_contents
 from harness.repo_map.policy import RepoMapPolicy
@@ -430,15 +432,23 @@ def build_mutation_plan(
     the changed files (ADR 0054, section 1).
 
     ``argv`` names the operation of the runner, never a shell command. ``nodeids`` are the related
-    and the changed test modules; an empty list means the whole suite, which the plan selects when
-    no test is known or when the import graph may hide one.
+    and the changed test modules inside the project's pytest ``testpaths``: a module of another
+    runner ends the project's pytest in code 4 (issue #1330). An empty list means the whole suite,
+    which the plan selects when no test is known or when the import graph may hide one.
     """
     impact = compute_change_impact(
         repo, base, candidate, backend=backend, policy=repo_map_policy
     )
     diff = ticket_diff_selection(repo, base, candidate, policy=repo_map_policy)
     hidden = any(reason.code in _TESTS_HIDDEN for reason in impact.unknown)
-    tests = [] if hidden else sorted({*impact.related_tests, *diff.python_tests})
+    pyproject = blob_contents(repo, candidate, ["pyproject.toml"], _GIT_TIMEOUT_SECONDS)
+    roots = pytest_testpaths(pyproject["pyproject.toml"])
+    related = [
+        path
+        for path in impact.related_tests
+        if roots is None or under_testpaths(path, roots)
+    ]
+    tests = [] if hidden else sorted({*related, *diff.python_tests})
     return {
         "base_sha": base,
         "candidate_sha": candidate,
