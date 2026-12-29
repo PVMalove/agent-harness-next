@@ -841,6 +841,8 @@ RED_QA_REPORT: JsonObject = {
         ({"changes_requested": "implement"}, "qa", "failed", None, "changes_requested"),
         ({"changes_requested": "implement"}, "qa", "failed", "code", "changes_requested"),
         ({"changes_requested": "implement"}, "qa", "failed", "block-bypass", "stage_retry"),
+        ({"changes_requested": "implement"}, "qa", "completed", "block-bypass", "stage_retry"),
+        ({"changes_requested": "implement"}, "qa", "completed", None, "changes_requested"),
         ({"changes_requested": "implement"}, "qa", "blocked", None, "stage_retry"),
         ({"changes_requested": "implement"}, "developer", "failed", None, "stage_retry"),
         ({}, "qa", "failed", None, "stage_retry"),
@@ -896,7 +898,7 @@ def test_assess_retry_safety_allows_a_red_qa_with_a_changes_requested_edge(
             {"changes_requested": "implement"},
             "block-bypass",
             RED_QA_REPORT,
-            "unproven-retry-safety",
+            "qa-block-bypass",
             id="report-is-no-evidence",
         ),
         pytest.param(

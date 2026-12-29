@@ -135,6 +135,15 @@ def _blank_note(args: argparse.Namespace) -> bool:
     return not _non_empty(args.note) or args.note.strip().lower() == "none"
 
 
+def _require_bypass_note(args: argparse.Namespace) -> None:
+    """Refuse a ``block-bypass`` retry whose note does not name the violation."""
+    if getattr(args, "reason_category", None) == BLOCK_BYPASS_REASON_CATEGORY and _blank_note(args):
+        raise CoordinatorError(
+            "a block-bypass retry requires a recorded note naming the violation",
+            remedy="pass --note (other than 'none') naming the hook or tool block the role worked around and how",
+        )
+
+
 def _autopilot_allows_triggers(config: JsonObject, triggers: list[object]) -> bool:
     if not triggers:
         return True
@@ -1874,14 +1883,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             routing = getattr(args, "_auto_routing", None) or _decide_retry_route(
                 repo, root, batch, dispatch, report, args
             )
-            bypass_named = (
-                getattr(args, "reason_category", None) == BLOCK_BYPASS_REASON_CATEGORY
-            )
-            if bypass_named and (_blank_note(args)):
-                raise CoordinatorError(
-                    "a block-bypass retry requires a recorded note naming the violation",
-                    remedy="pass --note (other than 'none') naming the hook or tool block the role worked around and how",
-                )
+            _require_bypass_note(args)
             routing["decided_at"] = utils._now()
             if routing["next_action"] == resolver_state.RESOLVER_NEXT_ACTION:
                 resolver_state.require_fix_budget(root, config, batch)
@@ -1904,6 +1906,8 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     "developer retry budget is exhausted for this batch; block, fail, or abandon it instead of starting another worker",
                     remedy="block, fail, or abandon (with --reason) this batch, then split or re-plan the work",
                 )
+        elif args.decision == "retry":
+            _require_bypass_note(args)
         if (
             not is_flow
             and routing is None
@@ -1953,17 +1957,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         root,
                         config,
                         batch,
-                        auto_policy.Stop(
-                            "no-automatic-route",
-                            "flow.retry-unsafe"
-                            if verdict.ambiguous_external_action
-                            or report.get("outcome") != "blocked"
-                            else "flow.blocked",
-                            {
-                                "dispatch_id": dispatch["dispatch_id"],
-                                "verdict": verdict.to_dict(),
-                            },
-                        ),
+                        auto_policy.flow_retry_stop(verdict, dispatch, report, auto_inputs),
                         detected_by="batch auto-decide",
                     )
                 raise CoordinatorError(
@@ -2142,6 +2136,12 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     if outcome in {"blocked", "stage_retry"}
                     else None
                 )
+                if (
+                    outcome == "stage_retry"
+                    and getattr(args, "reason_category", None) == BLOCK_BYPASS_REASON_CATEGORY
+                ):
+                    # The report is no evidence, so the approver's note is the reason of the rerun.
+                    blocker_reason = f"{BLOCK_BYPASS_REASON_CATEGORY}: {decision['note']}"
                 gate_meta: JsonObject = {
                     "kind": "role-report",
                     "name": str(report.get("role") or dispatch.get("role") or stage),

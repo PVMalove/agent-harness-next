@@ -1129,22 +1129,20 @@ def decision_to_outcome(decision: str) -> str | None:
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
-def _returns_red_qa(
-    stage: object,
-    role: object,
-    report: Mapping[str, object] | None,
-    reason_category: str | None,
-) -> bool:
-    """Whether a `retry` sends a `failed` QA report along the stage's `changes_requested` edge.
+def _is_bypassed_qa(role: object, reason_category: str | None) -> bool:
+    """Whether the approver marked a QA report `block-bypass`: whatever its outcome, it is no evidence."""
+    return role == "qa" and reason_category == BLOCK_BYPASS_REASON_CATEGORY
 
-    A report the approver marked `block-bypass` is no evidence, so its stage runs again.
-    """
+
+def _returns_red_qa(
+    stage: object, role: object, report: Mapping[str, object] | None
+) -> bool:
+    """Whether a `retry` sends a `failed` QA report along the stage's `changes_requested` edge."""
     transitions = stage.get("on") if isinstance(stage, Mapping) else None
     return (
         role == "qa"
         and isinstance(report, Mapping)
         and report.get("outcome") == "failed"
-        and reason_category != BLOCK_BYPASS_REASON_CATEGORY
         and isinstance(transitions, Mapping)
         and "changes_requested" in transitions
     )
@@ -1161,7 +1159,7 @@ def resolve_role_report_outcome(
     """Resolve the flow transition outcome from a structured role report and coordinator decision.
 
     A `retry` of a `blocked` or `failed` report repeats the stage, except for a red QA
-    (`_returns_red_qa`).
+    (`_returns_red_qa`). A `retry` of a `block-bypass` QA report always repeats the stage.
     """
     if decision in {"accept", "override-warning", "accept-conditional"}:
         return "completed"
@@ -1172,7 +1170,9 @@ def resolve_role_report_outcome(
     if decision == "retry":
         report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
         role = dispatch.get("role") if dispatch is not None else None
-        if _returns_red_qa(current_stage(batch), role, report, reason_category):
+        if _is_bypassed_qa(role, reason_category):
+            return "stage_retry"
+        if _returns_red_qa(current_stage(batch), role, report):
             return "changes_requested"
         if report_outcome in {"blocked", "failed"}:
             return "stage_retry"
@@ -2163,12 +2163,22 @@ def assess_retry_safety(
         else 2
     )
     stage = stages.get(stage_id) if isinstance(stage_id, str) else None
-    returns_red_qa = _returns_red_qa(stage, role_name, rep, reason_category)
+    # A QA report that does not prove a code defect waits for a human whatever the budget is.
+    if _is_bypassed_qa(role_name, reason_category):
+        return deny(
+            "qa-block-bypass",
+            "QA worked around a block, so its report is no evidence; a human decides the rerun",
+            ambiguous=False,
+            reason_category=reason_category,
+        )
+    returns_red_qa = _returns_red_qa(stage, role_name, rep)
     if returns_red_qa and not _has_failed_check(rep):
         return deny(
             "qa-without-failed-check",
-            "QA failed before a code check did, so a human decides who fixes the cause",
-            role=role_name,
+            "QA failed, but no code check did; a human decides who fixes the cause",
+            ambiguous=False,
+            failed_stage=qa_stages.get("failed_stage"),
+            diagnosis_category=diag_category,
         )
     follows_edge = report_outcome == "completed" or returns_red_qa
     if _stage_retry_count(state, stage_id) >= max_infra and not (
@@ -2212,8 +2222,7 @@ def assess_retry_safety(
 
     # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report or a red QA.
     if follows_edge and isinstance(stage_id, str) and stage_id in stages:
-        stage_def = stages[stage_id]
-        raw_on = stage_def.get("on") if isinstance(stage_def, Mapping) else None
+        raw_on = stage.get("on") if isinstance(stage, Mapping) else None
         on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}
         next_target = on_map.get("changes_requested")
         if isinstance(next_target, str) and next_target in stages:
