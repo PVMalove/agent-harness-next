@@ -13,7 +13,11 @@ import shutil
 import subprocess
 import tempfile
 
-from harness.health import isolated_runner
+from harness.health import (
+    isolated_runner,
+    isolated_runner_mutant,
+    isolated_runner_test_diff,
+)
 
 LIMIT = 128 * 1024
 TEST_FILE = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+")
@@ -171,6 +175,8 @@ def _patch(
     )
     if (exists and actual != before.encode("utf-8")) or (not exists and before):
         raise GeminiRefused("test_proposal_stale")
+    if isolated_runner_test_diff.proposal_weakens(repo, name, before, after):
+        raise GeminiRefused("test_weakened")
     patch = "".join(
         unified_diff(
             before.splitlines(keepends=True),
@@ -190,7 +196,13 @@ def run(
     prompt: str,
     *,
     brief: Mapping[str, object] | None,
+    mutant_ref: str | None = None,
 ) -> int:
+    if mutant_ref is not None:
+        refusal = isolated_runner_mutant.mutant_refusal(repo, mutant_ref)
+        if refusal is not None:
+            print(isolated_runner.render(refusal))
+            return refusal.status
     # Keep the scratch outside a project-local TMPDIR; Windows has no /tmp.
     scratch_root = None if os.name == "nt" else "/tmp"
     with tempfile.TemporaryDirectory(
@@ -202,7 +214,7 @@ def run(
         result = subprocess.run(
             _command(binary, selection, policy),
             input=(
-                "Write one behavioral test using only the context below. "
+                isolated_runner_mutant.author_task(mutant_ref) +
                 "Return ONLY a single JSON object with keys path, before, after, test_id: "
                 "the repository-relative test path, its complete original text "
                 "(empty for a new file), the complete updated text, and one pytest node ID. "
@@ -229,7 +241,7 @@ def run(
     )
     if applied.returncode:
         raise GeminiRefused("test_proposal_stale")
-    outcome = isolated_runner.run_test(repo, test_id, readonly_tests=True)
+    outcome = isolated_runner_mutant.run_proposed_test(repo, test_id, mutant_ref)
     print(isolated_runner.render(outcome))
     return 3 if outcome.result == "refused" else 0
 
@@ -242,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--prompt-file", type=Path)
+    parser.add_argument("--mutant-ref")
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     brief: Mapping[str, object] | None = None
@@ -267,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
             {"runtime": "gemini", "model": args.model, "effort": args.effort},
             prompt,
             brief=brief,
+            mutant_ref=args.mutant_ref,
         )
     except GeminiRefused as exc:
         print(json.dumps({"status": "disabled", "reason": str(exc)}, separators=(",", ":")))

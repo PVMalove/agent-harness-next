@@ -167,6 +167,7 @@ def run(ctx: SimpleNamespace) -> None:
     Читает из контекста: `test_root`.
     """
     project = _install(ctx.test_root / "runner_project")
+    _verify_mutant_refusals(project)
     probe = _hook(project, "--probe")
     if probe.get("status") == "ok":
         _verify_isolation(project, ctx.test_root)
@@ -450,6 +451,23 @@ def _verify_injected_ids_refused(project: Path) -> None:
         sys.exit("isolated-test-runner: a refused id left a side effect")
 
 
+def _verify_mutant_refusals(project: Path) -> None:
+    """Mutant references are refused before the host check: this project has no mutation core."""
+    for path, reason in (
+        ("src/Calc.cs", "language_not_supported"),
+        ("src/calc.py", "mutation_unavailable"),
+        ("tests/test_runner_cases.py", "mutant_ref_invalid"),
+    ):
+        _expect(
+            _hook(project, BENIGN, "--mutant-ref", f"{path}:{'0' * 64}"),
+            f"mutant reference {path}",
+            result="refused",
+            reason=reason,
+            run_id=None,
+            exit_status=3,
+        )
+
+
 def _run_hook(
     label: str,
     command: list[str],
@@ -588,6 +606,14 @@ def _verify_guard_decisions(project: Path) -> None:
     benign = f".claude/hooks/run-test.sh {BENIGN}"
     if _guard(project, _test_author_payload("Bash", {"command": benign})) is not None:
         sys.exit("test-author guard denied the protected runner call")
+    mutant = f"{benign} --mutant-ref src/calc.py:{'0' * 64}"
+    if _guard(project, _test_author_payload("Bash", {"command": mutant})) is not None:
+        sys.exit("test-author guard denied a runner call with a mutant reference")
+    weakened: dict[str, object] = {
+        "file_path": "tests/test_runner_cases.py",
+        "content": "x = 1\n",
+    }
+    _assert_denied(_guard(project, _test_author_payload("Write", weakened)))
     unsafe: dict[str, object] = {"command": f"python3 -m unittest {BENIGN}"}
     _assert_denied(_guard(project, _test_author_payload("Bash", unsafe)))
     developer = _test_author_payload(
