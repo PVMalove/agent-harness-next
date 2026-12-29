@@ -1573,6 +1573,11 @@ it does not alter worker JSON. Missing file, model/worktree attestation or inval
 a blocker. The coordinator never creates those facts on the worker's behalf. QA still uses its
 clean-room report boundary. No new developer run or developer retry is spent solely to deliver a file.
 
+The relay works only while the dispatch is live. If the runtime has already recorded the worker's
+exit without a report, the dispatch is `blocked`, and `report submit --relayed-by` answers
+`completion report requires a dispatched role`. Do not repeat the relay. Show the human
+`batch rewind --to <writer role> --preserved-commit <sha>`, which keeps the finished commits.
+
 Read the submit result before advancing: `completion` means the report is already recorded and
 needs `report complete`; a pending `auto` policy decision needs `batch auto-decide`. Submit can
 already continue its own policy chain, so do not call auto-decide unconditionally. Repeating an

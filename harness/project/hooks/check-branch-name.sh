@@ -14,7 +14,7 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
-BRANCH_AND_CWD="$(printf '%s' "$INPUT" | "$PY" -c '
+BRANCH_AND_CWD="$(printf '%s' "$INPUT" | "$PY" -I -c '
 import json, re, shlex, sys
 try:
     data = json.load(open(0, encoding="utf-8"))
@@ -63,7 +63,7 @@ if [ -n "$BRANCH" ]; then
   PROJECT_JSON="$REPO_DIR/.harness/project.json"
   PATTERN=""
   if [ -f "$PROJECT_JSON" ]; then
-    PATTERN="$("$PY" -c '
+    PATTERN="$("$PY" -I -c '
 import json, sys
 try:
     with open(sys.argv[1], encoding="utf-8") as f:

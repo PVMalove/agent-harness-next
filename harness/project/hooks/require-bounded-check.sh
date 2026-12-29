@@ -25,7 +25,7 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
-printf '%s' "$INPUT" | PROJECT_JSON="$PROJECT_JSON" HOOK_DIR="$SCRIPT_DIR" "$PY" -c '
+printf '%s' "$INPUT" | PROJECT_JSON="$PROJECT_JSON" HOOK_DIR="$SCRIPT_DIR" "$PY" -I -c '
 import json
 import os
 import re

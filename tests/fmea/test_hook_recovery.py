@@ -279,3 +279,37 @@ def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(
         "direct-commit",
     )
     assert verdict["fmea"] is None
+
+
+@pytest.mark.parametrize(
+    "hook_id",
+    [
+        "require-bounded-check",
+        "block-dangerous-git",
+        "block-public-attribution",
+        "check-branch-name",
+    ],
+)
+def test_a_module_of_the_working_directory_does_not_shadow_the_standard_library(
+    project: Path, tmp_path: Path, hook_id: str
+) -> None:
+    """Issue #1710: a package such as cosmic_ray holds its own ``ast``, and every command failed."""
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    for name in ("ast", "json", "re"):
+        (shadow / f"{name}.py").write_text("import parso\n", encoding="utf-8")
+
+    done = subprocess.run(
+        [str(BASH), str(project / ".claude" / "hooks" / f"{hook_id}.sh")],
+        input=json.dumps(_command("git status", project)),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=_env(project),
+        cwd=shadow,
+        check=False,
+        timeout=60,
+    )
+
+    assert "parso" not in done.stderr
+    _assert_allowed((done.returncode, parse_hook_response(done.stderr)))
