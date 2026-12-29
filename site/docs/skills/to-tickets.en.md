@@ -29,6 +29,12 @@ creates branches, and never starts `/implement`.
 - A blocking edge requires a result dependency or a requirement incompatibility. Tickets without
   blockers form Wave 1.
 - `afk` tickets get a story-point score and a `pipeline::fast` or `pipeline::full` label.
+- If the project has `.harness/flows.json`, every `afk` ticket gets exactly one flow: `builtin-backend`
+  or a flow from that file. The skill proposes it from the ticket's paths, states the reason, and
+  records it in the `## Flow` section after your approval. If the paths belong to more than one flow,
+  the skill proposes to split the ticket or asks you. Only `/implement` runs a flow, so for a ticket
+  with a flow from the file the skill proposes `pipeline::full` instead of `pipeline::fast`. [Custom
+  skills and pipelines](../guides/custom-flows.md#two-flows) describes a setup with two flows.
 
 ## Approval and publication
 

@@ -50,7 +50,8 @@ tracker issues, and the epic appends in `references/publish.md`. Never edit prod
 - When `## Goal & Scope` names a **First demonstrable scenario**, put its tickets in the earliest
   feasible wave, mark them in the wave plan, and show the check that proves its result on its own.
 - Read references/ticket-template.md when formatting the decomposition plan and ticket cards.
-  Estimate, assign Discovery Context, and run the advisory sub-agent passes as described there.
+  Estimate, assign each ticket's flow and Discovery Context, and run the advisory sub-agent passes as
+  described there.
   If the runtime cannot dispatch a sub-agent, stop and report it.
 - Draft the epic's `## Architecture invariants` and `## Implementation discipline` sections when the
   epic lacks them, using `.harness/instructions/agent-prompt.md`. Write only rules that hold for every ticket.
@@ -64,6 +65,7 @@ Before showing the plan, check that:
 - the ticket criteria preserve the epic's obligations as checked in `references/acceptance-review.md`
 - the blocking graph has no cycles
 - no ticket names an unapproved path or implements a non-goal
+- every `afk` ticket names exactly one flow when the project has `.harness/flows.json`
 
 Save the complete plan as a new `docs/tasks/<task-folder>/artifacts/ticket-plan-v<N>.md` (the epic
 folder, or a descriptive slug for a standalone plan); keep prior revisions. It holds the cards,
@@ -71,8 +73,8 @@ waves, traceability matrix, paths awaiting approval, and drafted epic sections. 
 and link it by absolute path. Show the full plan first. On revision, update the requested cards and
 affected dependencies or coverage, repeat the checks, rerun the acceptance review, and show only the
 changed cards, dependencies, criteria, and decisions, linking the new revision. Ask to approve that
-revision, including its paths, granularity, blocking edges, scores, labels, and epic sections; the
-user may override a pipeline label without changing the score. Wait for explicit approval.
+revision, including its paths, granularity, blocking edges, scores, flows, labels, and epic sections;
+the user may override a pipeline label without changing the score. Wait for explicit approval.
 
 ## Publish and finish
 

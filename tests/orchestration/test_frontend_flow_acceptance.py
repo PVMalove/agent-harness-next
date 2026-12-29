@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from harness import flows
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger import ledger_ops
-from harness.orchestration.workflow import flow_execution
+from harness.orchestration.workflow import decisions, flow_execution, integration
 from tests.orchestration import _frontend_flow_fixture as fx
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks without Developer Mode")
@@ -30,6 +31,43 @@ def _has_skill_link(worktree: Path, skill_name: str) -> bool:
     ).exists()
 
 
+def _current_stage(env: fx.ControlledEnv, batch_id: str) -> object:
+    return ledger_ops._load_batch(env.root, batch_id)["flow_state"]["current_stage"]
+
+
+def _pass_clean_reviews(env: fx.ControlledEnv, batch_id: str, candidate: str) -> None:
+    for axis in ("standards", "spec", "unslop"):
+        brief = fx.dispatch_stage(env, batch_id, f"review-{axis}", candidate_commit=candidate)
+        evidence = [fx.make_screenshot_evidence(env, candidate)] if axis == "unslop" else None
+        fx.submit_report(
+            env,
+            batch_id,
+            str(brief["dispatch_id"]),
+            fx.make_axis_report(
+                brief, axis=axis, candidate_commit=candidate, visual_evidence=evidence
+            ),
+        )
+        fx.settle_pending_auto(env, batch_id)
+    fx.auto_decide(env, batch_id)
+
+
+def _publish(env: fx.ControlledEnv, batch_id: str, candidate: str) -> None:
+    brief = fx.dispatch_stage(
+        env, batch_id, "frontend-developer", purpose="publish", candidate_commit=candidate
+    )
+    flow_execution.apply_stage_profile(
+        env.repo, env.worktree, brief, ledger_ops._load_batch(env.root, batch_id)
+    )
+    fx.git_cmd(env.worktree, "push", "origin", env.branch)
+    fx.submit_report(
+        env,
+        batch_id,
+        str(brief["dispatch_id"]),
+        fx.base_report(brief, commit_sha=candidate, changed_files=["src/Button.tsx"]),
+    )
+    fx.settle_pending_auto(env, batch_id)
+
+
 def test_frontend_flow_full_lifecycle_review_findings_fix_unslop_rereview_and_pr_confirmation(
     tmp_path: Path,
 ) -> None:
@@ -39,7 +77,7 @@ def test_frontend_flow_full_lifecycle_review_findings_fix_unslop_rereview_and_pr
     assert config_data is not None
     assert flows.validate_config(config_data, set(fx.ROLE_FILES)) == []
 
-    batch = fx.create_batch(env)
+    batch = fx.create_batch(env, required_gate=["review", "qa"])
     batch_id = str(batch["batch_id"])
     contract = cast(JsonObject, batch["flow_contract"])
     original_flows_sha = str(contract["flows_sha256"])
@@ -266,11 +304,14 @@ def test_frontend_flow_full_lifecycle_review_findings_fix_unslop_rereview_and_pr
     )
     fx.settle_pending_auto(env, batch_id)
 
-    # Gate approves C2 and advances to pr_prep.
+    # Gate approves C2 and advances to clean-room QA of the same candidate.
     gate2 = fx.auto_decide(env, batch_id)
     assert gate2["outcome"] == "decided"
-    batch_pr = ledger_ops._load_batch(env.root, batch_id)
-    assert batch_pr["flow_state"]["current_stage"] == "pr_prep"
+    assert _current_stage(env, batch_id) == "qa"
+    qa_brief = fx.dispatch_stage(env, batch_id, "qa", candidate_commit=c2)
+    fx.record_qa_report(env, batch_id, qa_brief)
+    fx.settle_pending_auto(env, batch_id)
+    assert _current_stage(env, batch_id) == "pr_prep"
 
     # 6. PR preparation (Related to #1177 for integration/frontend, zero auto-merge).
     pr_brief = fx.dispatch_stage(env, batch_id, "pr-preparation", candidate_commit=c2)
@@ -319,6 +360,85 @@ def test_frontend_flow_full_lifecycle_review_findings_fix_unslop_rereview_and_pr
     assert handoff["target_branch"] == "integration/frontend"
     assert handoff["body_file_staged"] is True
     assert "gh pr create" in str(handoff["pr_create_command"])
+
+    # 7. Publish follows the human confirmation; its accepted report completes the batch.
+    assert _current_stage(env, batch_id) == "publish"
+    _publish(env, batch_id, c2)
+    assert ledger_ops._load_batch(env.root, batch_id)["state"] == "completed"
+
+    # The confirmed PR stays openable, and integration accounting finds the published candidate.
+    after_publish = fx.run_pr_handoff(env, batch_id, candidate_commit=c2)
+    assert after_publish["ready_to_open_pr"] is True
+    prepared = integration.integration_prepare(
+        argparse.Namespace(
+            repo=str(env.repo),
+            state_dir=None,
+            ticket=env.ticket,
+            branch=env.branch,
+            remote="origin",
+            candidate_commit=None,
+            batch=batch_id,
+            target=None,
+        )
+    )
+    assert prepared["integration_record_id"]
+
+
+def test_frontend_flow_red_qa_returns_to_fix_and_repeats_every_review_axis(
+    tmp_path: Path,
+) -> None:
+    env = fx.setup_controlled_repo(tmp_path)
+    batch_id = str(fx.create_batch(env, required_gate=["review", "qa"])["batch_id"])
+
+    dev_brief = fx.dispatch_stage(env, batch_id, "frontend-developer")
+    c1 = fx.commit_ui_change(
+        env,
+        "export const Button = () => <button aria-label='Save'>Save</button>;\n",
+        "feat: add button that breaks the project checks",
+    )
+    fx.submit_report(
+        env,
+        batch_id,
+        str(dev_brief["dispatch_id"]),
+        fx.base_report(dev_brief, commit_sha=c1, changed_files=["src/Button.tsx"]),
+    )
+    fx.settle_pending_auto(env, batch_id)
+    _pass_clean_reviews(env, batch_id, c1)
+
+    qa_brief = fx.dispatch_stage(env, batch_id, "qa", candidate_commit=c1)
+    fx.record_qa_report(env, batch_id, qa_brief, outcome="failed")
+    decisions.decide_batch(
+        argparse.Namespace(
+            repo=str(env.repo),
+            state_dir=None,
+            batch=batch_id,
+            decision="fail",
+            approved_by="human-reviewer",
+            approved_at=fx.now_iso(),
+            note="the change breaks the project checks",
+            reason=None,
+            reason_category=None,
+            retry_role=None,
+        )
+    )
+    assert _current_stage(env, batch_id) == "fix"
+
+    fix_brief = fx.dispatch_stage(env, batch_id, "frontend-developer", candidate_commit=c1)
+    c2 = fx.commit_ui_change(
+        env,
+        "export const Button = () => <button aria-label='Save'>Save all</button>;\n",
+        "fix: repair the project checks",
+    )
+    fx.submit_report(
+        env,
+        batch_id,
+        str(fix_brief["dispatch_id"]),
+        fx.base_report(fix_brief, commit_sha=c2, changed_files=["src/Button.tsx"]),
+    )
+    fx.settle_pending_auto(env, batch_id)
+    assert _current_stage(env, batch_id) == "rev_standards"
+    _pass_clean_reviews(env, batch_id, c2)
+    assert _current_stage(env, batch_id) == "qa"
 
 
 def test_frontend_flow_non_unslop_findings_route_to_fix_without_unslop_profile(

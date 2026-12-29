@@ -824,6 +824,22 @@ def test_check_flows_ok_on_a_valid_file(tmp_path: Path) -> None:
     assert "standard" in result.message
 
 
+def test_check_flows_validates_the_builtin_default_against_the_roles(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, {**_FLOW_CONFIG, "default_flow": "builtin-backend"})
+    roles_dir = repo / ".harness/orchestration/roles"
+    for role in ("architect", "code-review"):
+        (roles_dir / f"{role}.md").write_text(f"# {role}\n", encoding="utf-8")
+
+    missing = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+    assert missing.status == "fail"
+    assert "unknown role 'qa'" in missing.message
+
+    (roles_dir / "qa.md").write_text("# qa\n", encoding="utf-8")
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+    assert result.status == "ok"
+    assert "builtin-backend" in result.message
+
+
 def test_check_flows_fails_on_an_invalid_file(tmp_path: Path) -> None:
     repo = _flow_repo(tmp_path, {**_FLOW_CONFIG, "default_flow": "nightly"})
 

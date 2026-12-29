@@ -29,8 +29,9 @@ its former order.
 ### Implementation
 
 **Objective:** take exactly one ticket through `architect → developer → code-review → qa → publish`,
-then offer `/to-pull-requests`. This session **is** the coordinator: it creates and observes the
-dispatches, but does not implement the ticket itself.
+or through the stages of the ticket's project flow ("Batch preparation" → Flow selection), then offer
+`/to-pull-requests`. This session **is** the coordinator: it creates and observes the dispatches, but
+does not implement the ticket itself.
 
 Language contract: agents communicate with each other and write free-text protocol/state evidence in
 English. Every completion report addressed to this coordinator is in Russian and includes
@@ -100,6 +101,45 @@ Start these steps only after the ticket pre-flight in "The coordinator contract"
 `approval_policy: auto`, read `references/auto-path.md` before step 5: it decides who runs
 `batch approve` and every later approval.
 
+**Flow selection.** Choose the ticket's flow before step 1. Never guess it, and never edit the ticket
+to record it. The flows file is `<repo>/.harness/flows.json`.
+
+- **No flows file:** omit `--flow`. If the ticket names a flow other than `builtin-backend`, stop and
+  report it.
+- **The flows file exists:** read the ticket's `## Flow` section (the `**Flow:**` line on the local
+  tracker). Then compare the ticket's paths with the writer roles in the stages of each flow: UI files
+  fit a flow with `frontend-developer` when the project has one; other files fit a flow with a backend
+  writer such as `developer`. Apply the first rule that matches:
+  1. The ticket names more than one flow, no single flow fits all its paths, or the flow that rule 2
+     or 3 gives does not fit them: stop and ask the developer. State the flow that the ticket names,
+     if any. Offer `/to-tickets` to split a ticket with mixed paths.
+  2. The ticket names one flow: use that flow.
+  3. No name, and `default_flow` names a flow from `flows`: use `default_flow`.
+  4. No name, and `default_flow` is `builtin-backend`: stop and ask the developer which flow applies.
+- **Show the choice.** Run `harness flows . --flow <name>`; a failure is a blocker. Before
+  `batch create`, show the developer the flow name, the reason for the choice (the ticket's field,
+  `default_flow`, or the developer's answer) and the printed stages, under every `approval_policy`. If
+  a flow from the flows file has no `qa` stage or no `purpose: publish` stage, say that
+  `integration prepare` and `/to-pull-requests` refuse its result, and ask whether to continue.
+- **Pass it.** Give `batch create` the chosen name in `--flow`; `batch preflight` takes no `--flow`. If
+  `batch create --supersedes` refuses `--flow` because the source batch has no flow, show the refusal
+  and omit `--flow`, as the remedy says.
+- **Writer.** If a printed stage has the role `frontend-developer`, pass
+  `--writer-role frontend-developer` to `batch preflight` and `batch create`. For `builtin-backend`,
+  choose the owner as "The coordinator contract" describes.
+- **Project flow.** For a flow from the flows file, the pinned graph replaces the fixed role order of
+  this skill: follow the batch's `next_action`. Pass `--required-gate review` only when the graph has a
+  review stage, and `--required-gate qa` only when it has a `qa` stage. At `next_action: flow-gate`,
+  a `human-approval` stage always needs the developer's decision through `batch gate`. A `review-gate`
+  stage is evaluated by `batch auto-decide` under `approval_policy: auto`; under any other policy,
+  propose `batch review-gate` and run it only with the developer's `--approved-by` and
+  `--approved-at`.
+- **Red QA in a flow.** This rule also covers `builtin-backend`. After a red `qa` report, `retry`
+  repeats the `qa` stage and does not return the code to the writer. When the change causes the
+  failure, propose `batch decide --decision fail` if the `qa` stage has a `failed` transition.
+  Otherwise, or if the batch is paused, propose `batch rewind --to <writer stage>`. Each command needs
+  the developer's approval.
+
 1. **Integration ref.** Use the ticket's `## Integration Branch` value (the `**Integration branch:**`
    line on the local tracker). If the ticket has no such
    section, use its `## Git base` value. If it has neither, use the same section of the parent epic.
@@ -114,7 +154,7 @@ Start these steps only after the ticket pre-flight in "The coordinator contract"
 3. **Batch scope.** Run `batch preflight` with the same `--ticket`, `--definition-of-done`,
    `--allowed-path`, `--expected-*`, `--dependency` and `--writer-role` values as `batch create`;
    preflight takes no `--goal`, `--prohibited-change`, `--branch`, `--worktree`,
-   `--integration-ref` or `--required-gate`. Translate the
+   `--integration-ref`, `--required-gate` or `--flow`. Translate the
    ticket into English first: `batch create` rejects Cyrillic in `--goal`, `--definition-of-done`,
    and `--prohibited-change`. Keep commands, paths, and IDs verbatim. Map the ticket sections:
    each `## Acceptance criteria` item → `--definition-of-done`, each `## Out of scope` item →
@@ -139,8 +179,11 @@ Start these steps only after the ticket pre-flight in "The coordinator contract"
      --integration-ref "<integration-branch>" --goal "<English goal>" \
      --definition-of-done "<English item>" --prohibited-change "<English item>" \
      --allowed-path "<path or glob>" --expected-file "<path>" --expected-service "<service>" \
-     --expected-changed-lines <N> --required-gate review --required-gate qa
+     --expected-changed-lines <N> --required-gate review --required-gate qa \
+     --flow "<flow>"
    ```
+
+   Pass `--flow` only when Flow selection chose one.
 
    `--ticket`, `--branch`, `--worktree`, `--definition-of-done`, `--prohibited-change`, and at least
    one `--allowed-path` are mandatory. `--branch` must match `branch_pattern`. `--expected-file`,
@@ -190,13 +233,17 @@ Otherwise replace the `status::*` label with `status::in-progress` exactly as pr
 blocker, not a warning.
 
 Before `batch create`, run the batch-level preflight with bounded expected files, services, and diff
-size. Pin the writer's explicit scope with `--allowed-path` (repeat it; a path or glob inside the
-developer's write ceiling): batches with overlapping files run in parallel in their own worktrees,
+size. Confirm the implementation owner from the ticket and the role manifests. For specialist work, pass
+the same `--writer-role database-migrations` or `--writer-role messaging-integration` to
+`batch preflight` and `batch create`. The default owner is `developer`. If compatible slices need
+different owners, use dependent tickets. Pin the writer's explicit scope with `--allowed-path` (repeat
+it; a path or glob inside the developer's write ceiling): batches with overlapping files run in parallel in their own worktrees,
 and a change outside the scope is rejected. If the preflight rejects the ticket, stop and offer the
 developer `/to-tickets` to split it. Never ask an architect to discover whether an oversized ticket should have been split.
 When you call `batch create`, pass `--required-gate review --required-gate qa`: the full implement
 pipeline explicitly sets both independent gates, the Standards/Spec review and the serialized
-clean-room QA. Before the write-role (`developer`) dispatch, verify that these mandatory gates are
+clean-room QA. For a project flow, pass only the gates that "Batch preparation" → Flow selection
+names. Before the write-role (`developer`) dispatch, verify that these mandatory gates are
 recorded in the batch's `required_gates`. If they are missing, stop early rather than send a worker
 past a risk gate.
 
@@ -600,6 +647,10 @@ After an accepted publish, record the integration link before the merge or the d
 (add `--batch <batch-id>` when several batches published the branch). The command writes only the
 immutable integration record and is safe to repeat; on refusal, give its remedy to the developer and do not bypass it. Do not
 edit a completed batch and its reports by hand.
+
+If the batch's flow has a `pr-preparation` stage, run `batch pr-handoff --batch <id>` next. It verifies
+that the developer's PR confirmation still covers the published candidate. Show the confirmed title,
+description and target branch with the `/to-pull-requests` offer; on refusal, report its remedy.
 
 Under `approval_policy: auto`, first show the final report of `batch auto-report --batch <id>`
 (decisions, accepted risks, findings, retries, budget, DoD coverage, review and QA results).
