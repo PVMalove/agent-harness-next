@@ -322,6 +322,10 @@ A repeat on the same code would give the same result, so `retry` follows the `ch
 transition if the stage has one. The number of `mutation-qa` repeats on the same code is limited by
 [`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
 
+Under `approval_policy: auto` the coordinator follows this transition for a red `mutation-qa` report by
+itself. It stops and waits for a human if `max_visits` of the target stage is exhausted or the report is
+`blocked`, that is, the phase gave no verdict.
+
 At a `human-approval` stage the flow waits for a human under every `approval_policy`:
 
 ```bash

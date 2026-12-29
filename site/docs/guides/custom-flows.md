@@ -321,6 +321,10 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 Повторов `mutation-qa` на одном коде не больше, чем задаёт
 [`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
 
+При `approval_policy: auto` coordinator сам возвращает красный отчёт `mutation-qa` по этому переходу. Он
+останавливается и ждёт человека, если исчерпан `max_visits` целевой стадии или отчёт `blocked`, то есть
+фаза не дала оценки.
+
 На стадии `human-approval` flow ждёт человека при любой `approval_policy`:
 
 ```bash
