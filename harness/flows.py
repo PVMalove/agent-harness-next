@@ -356,6 +356,37 @@ def _reachable(start: str, edges: Mapping[str, list[str]]) -> set[str]:
     return seen
 
 
+def unguarded_publish_stages(
+    start: str,
+    stages: Mapping[str, Mapping[str, object]],
+    guard_role: str,
+    write_roles: AbstractSet[str],
+) -> list[str]:
+    """Стадии `purpose: publish`, до которых кандидат доходит в обход роли `guard_role`.
+
+    Новый кандидат появляется в начале flow и на каждой стадии роли с записью, поэтому обход идёт
+    от них и останавливается на стадиях `guard_role`: проверка прежнего кандидата новый не покрывает.
+    """
+    published = {
+        stage_id for stage_id, stage in stages.items() if stage.get("purpose") == "publish"
+    }
+    guards = {
+        stage_id for stage_id, stage in stages.items() if stage.get("role") == guard_role
+    }
+    edges: dict[str, list[str]] = {}
+    for stage_id, stage in stages.items():
+        transitions = stage.get("on")
+        if stage_id not in guards and isinstance(transitions, Mapping):
+            edges[stage_id] = [str(target) for target in transitions.values()]
+    sources = {start} | {
+        stage_id
+        for stage_id, stage in stages.items()
+        if stage.get("role") in write_roles and stage_id not in published
+    }
+    reached = sources.union(*(_reachable(source, edges) for source in sources))
+    return sorted(published & reached)
+
+
 def _profile_has_skill(
     profile_name: object,
     skill_name: str,
@@ -785,9 +816,9 @@ def check(repo: Path) -> list[str] | None:
     return [*role_problems, *validate_config(config, roles, role_dependencies=role_dependencies)]
 
 
-def _select_builtin_flow(repo: Path, name: str) -> Selection:
+def _select_builtin_flow(repo: Path, name: str, *, mutation_qa: bool) -> Selection:
     """Валидировать и вернуть встроенный flow по явному имени."""
-    flow = builtin_flows.get_builtin_flow(name)
+    flow = builtin_flows.get_builtin_flow(name, mutation_qa=mutation_qa)
     roles, role_dependencies, role_problems = role_inventory(repo)
     problems = list(role_problems)
     if not roles and _has_role_stage({name: flow}):
@@ -809,16 +840,19 @@ def _select_builtin_flow(repo: Path, name: str) -> Selection:
     return Selection(name=name, selected_by="explicit", flow=flow, source="builtin")
 
 
-def select_flow(repo: Path, requested: str | None) -> Selection | None:
+def select_flow(
+    repo: Path, requested: str | None, *, mutation_qa: bool = False
+) -> Selection | None:
     """Выбрать flow до запуска: явный `requested` важнее `default_flow`.
 
     Встроенный flow (`builtin-backend`) выбирается только явно и доступен как без
     `.harness/flows.json`, так и при его наличии. Без файла и без `requested` возвращает None —
     действует встроенный pipeline. Иначе сначала валидирует весь файл, поэтому явный выбор не
-    обходит проверку `default_flow`.
+    обходит проверку `default_flow`. `mutation_qa` сообщает, что в проекте включена политика мутаций:
+    от неё зависит граф встроенного flow.
     """
     if requested is not None and builtin_flows.is_builtin_flow_name(requested):
-        return _select_builtin_flow(repo, requested)
+        return _select_builtin_flow(repo, requested, mutation_qa=mutation_qa)
     config, problems = load_config(repo)
     if config is None and not problems:
         if requested is None:

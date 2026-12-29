@@ -1261,3 +1261,98 @@ def test_a_refused_mutation_policy_releases_the_flow_pins(
 
     refs = repo / ".harness/.sandboxes/resource-snapshots/refs"
     assert not refs.is_dir() or not list(refs.iterdir())
+
+
+def _role_stage(role: str, purpose: str | None = None, **on: str) -> JsonObject:
+    stage: JsonObject = {"kind": "role", "role": role, "max_visits": 2, "on": on}
+    return stage if purpose is None else {**stage, "purpose": purpose}
+
+
+_PUBLISH = _role_stage("developer", "publish", completed="end")
+_GUARDED: JsonObject = {
+    "implement": _role_stage("developer", completed="check"),
+    "check": _role_stage("qa", completed="mutate"),
+    "mutate": _role_stage("mutation-qa", completed="ship", changes_requested="implement"),
+    "ship": _PUBLISH,
+}
+
+
+def _publishing_flow(repo: Path, mode: str | None, stages: JsonObject) -> None:
+    """Make ``stages`` the default flow of a project whose mutation mode is ``mode``."""
+    _mutation_flow(repo, mode)
+    _copy_role(repo, "qa")
+    flows = json.loads((repo / ".harness/flows.json").read_text(encoding="utf-8"))
+    flows["flows"]["dev_review"] = {"start": "implement", "stages": stages}
+    _write_json(repo / ".harness/flows.json", flows)
+
+
+@pytest.mark.parametrize("mode", ["advisory", "blocking"])
+@pytest.mark.parametrize(
+    "stages",
+    [
+        pytest.param(
+            {
+                "implement": _role_stage("developer", completed="check"),
+                "check": _role_stage("qa", completed="ship"),
+                "ship": _PUBLISH,
+            },
+            id="no-mutation-stage",
+        ),
+        pytest.param(
+            {
+                **_GUARDED,
+                "mutate": _role_stage("mutation-qa", completed="confirm"),
+                "confirm": {
+                    "kind": "gate",
+                    "gate": "human-approval",
+                    "max_visits": 2,
+                    "on": {"approved": "ship", "rejected": "fix"},
+                },
+                "fix": _role_stage("developer", completed="ship"),
+            },
+            id="fix-after-the-mutation-stage",
+        ),
+    ],
+)
+def test_a_flow_that_publishes_past_the_mutation_phase_is_refused_at_create(
+    flow_repo: tuple[Path, Path], mode: str, stages: JsonObject
+) -> None:
+    repo, wt = flow_repo
+    _publishing_flow(repo, mode, stages)
+    root = _seed_state(repo)
+
+    with pytest.raises(CoordinatorError, match="flow 'dev_review'.*'ship'.*mutation-qa") as refused:
+        batch_workflow.create_batch(_create_batch_args(repo, wt))
+
+    assert "quality_metrics.mutation" in str(refused.value.remedy)
+    assert not list((ledger_ops._records_root(root) / "batches").glob("*.json"))
+    refs = repo / ".harness/.sandboxes/resource-snapshots/refs"
+    assert not refs.is_dir() or not list(refs.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("mode", "stages"),
+    [
+        pytest.param("blocking", _GUARDED, id="every-path-is-guarded"),
+        pytest.param(
+            "blocking",
+            {"implement": _role_stage("developer", completed="end")},
+            id="no-publish-stage",
+        ),
+        pytest.param(
+            "off",
+            {"implement": _role_stage("developer", completed="ship"), "ship": _PUBLISH},
+            id="mode-off",
+        ),
+    ],
+)
+def test_a_flow_that_the_mutation_policy_allows_is_created(
+    flow_repo: tuple[Path, Path], mode: str, stages: JsonObject
+) -> None:
+    repo, wt = flow_repo
+    _publishing_flow(repo, mode, stages)
+    _seed_state(repo)
+
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+
+    assert set(created["flow_contract"]["stages"]) == set(stages)

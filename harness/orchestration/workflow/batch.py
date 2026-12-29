@@ -613,6 +613,9 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     project_snapshot = getattr(config, "project_snapshot", None)
     if not isinstance(project_snapshot, dict):
         project_snapshot = core_config._project(repo)
+    # ADR 0054, section 5: the phase reads only this frozen copy, never a later project.json. It is
+    # frozen before the flow, whose graph depends on it.
+    mutation_fields = mutation_phase.freeze_policy(project_snapshot, config)
     pinned_flow = flow_execution.pin_flow_contract(
         repo,
         batch_id,
@@ -621,6 +624,7 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         project_snapshot=project_snapshot,
         allow_default=allow_default_flow,
         writer_role=writer_role,
+        mutation_qa=bool(mutation_fields),
     )
     record: JsonObject = {
         "batch_id": batch_id,
@@ -681,11 +685,6 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
             repo_map_policy if isinstance(repo_map_policy, dict) else {}
         )
     try:
-        # ADR 0054, section 5: the phase reads only this frozen copy, never a later project.json.
-        project = getattr(config, "project_snapshot", None)
-        mutation_fields = mutation_phase.freeze_policy(
-            project if isinstance(project, dict) else core_config._project(repo), config
-        )
         record.update(mutation_fields)
         _reject_sensitive(record, "batch")
         ledger = LifecycleLedger(root)

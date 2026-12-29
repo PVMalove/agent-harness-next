@@ -30,8 +30,10 @@ from harness.orchestration.contract import (
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
+    BLOCK_BYPASS_REASON_CATEGORY,
     CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
+    MUTATION_QA_ROLE,
     OPEN_DISPATCH_STATUSES,
     PR_PREPARATION_ROLE,
     REVIEW_AXES,
@@ -252,6 +254,33 @@ def _verify_stage_dependencies_in_snapshot(
                 )
 
 
+def _require_mutation_gate(
+    flow_name: str,
+    start: str,
+    stages: Mapping[str, JsonObject],
+    roles: Mapping[str, JsonObject],
+) -> None:
+    """Refuse a flow whose publish would wait for a mutation phase its graph does not offer.
+
+    The publish gate (``history.require_mutation_qa``) holds for a flow batch too, so without this
+    check the batch would stop only after every other stage has run.
+    """
+    write_roles = {
+        name
+        for name, entry in roles.items()
+        if cast(Mapping[str, object], entry["manifest"]).get("mode") == "write"
+    }
+    unguarded = flows.unguarded_publish_stages(start, stages, MUTATION_QA_ROLE, write_roles)
+    if unguarded:
+        raise CoordinatorError(
+            f"flow '{flow_name}' reaches publish stage {', '.join(map(repr, unguarded))} without a "
+            f"{MUTATION_QA_ROLE} stage, and the project mutation policy requires that phase",
+            remedy=f"in .harness/flows.json put a {MUTATION_QA_ROLE} stage on every path from a "
+            "write stage to publish, or set quality_metrics.mutation.mode to off in "
+            ".harness/project.json",
+        )
+
+
 def pin_flow_contract(
     repo: Path,
     batch_id: str,
@@ -261,8 +290,12 @@ def pin_flow_contract(
     project_snapshot: JsonObject,
     allow_default: bool = True,
     writer_role: str = "developer",
+    mutation_qa: bool,
 ) -> tuple[JsonObject, JsonObject] | None:
     """Read, validate, snapshot and pin the selected flow before the first stage.
+
+    ``mutation_qa`` says that the batch freezes a mutation policy: the built-in flow then has the
+    ``mutation-qa`` stage, and a project flow must have one on every path to its publish.
 
     All reads of `.harness/flows.json` and snapshot preparation/pinning happen inside one
     `resource_snapshots.store_lock(repo)` so there is no TOCTOU window with config edits or prune.
@@ -293,6 +326,7 @@ def pin_flow_contract(
                 requested_flow,
                 writer_role=writer_role,
                 max_developer_retries=max_dev_retries,
+                mutation_qa=mutation_qa,
             )
             disk_role_set, role_deps, role_problems = role_inventory(repo)
             problems = list(role_problems)
@@ -366,6 +400,8 @@ def pin_flow_contract(
             stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
             start = str(selected_flow["start"])
             roles = _pin_roles(repo, stages)
+            if mutation_qa:
+                _require_mutation_gate(flow_name, start, stages, roles)
             profile_names = sorted(
                 {
                     str(stage["profile"])
@@ -1128,14 +1164,40 @@ def decision_to_outcome(decision: str) -> str | None:
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
+def _returns_failed_mutation(
+    stage: object,
+    role: object,
+    report: Mapping[str, object] | None,
+    reason_category: str | None,
+) -> bool:
+    """Whether a `retry` sends a failed `mutation-qa` along the stage's `changes_requested` edge.
+
+    A report the approver marked `block-bypass` is no evidence, so its stage runs again.
+    """
+    transitions = stage.get("on") if isinstance(stage, Mapping) else None
+    return (
+        role == MUTATION_QA_ROLE
+        and isinstance(report, Mapping)
+        and report.get("outcome") == "failed"
+        and reason_category != BLOCK_BYPASS_REASON_CATEGORY
+        and isinstance(transitions, Mapping)
+        and "changes_requested" in transitions
+    )
+
+
 def resolve_role_report_outcome(
     batch: Mapping[str, object],
     dispatch: Mapping[str, object] | None,
     report: Mapping[str, object] | None,
     decision: str,
+    *,
+    reason_category: str | None = None,
 ) -> str | None:
-    """Resolve the flow transition outcome from a structured role report and coordinator decision."""
-    del batch, dispatch
+    """Resolve the flow transition outcome from a structured role report and coordinator decision.
+
+    A `retry` of a `blocked` or `failed` report repeats the stage, except for a failed mutation
+    phase (`_returns_failed_mutation`): the same code would only fail it again.
+    """
     if decision in {"accept", "override-warning", "accept-conditional"}:
         return "completed"
     if decision == "block":
@@ -1144,6 +1206,9 @@ def resolve_role_report_outcome(
         return "failed"
     if decision == "retry":
         report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
+        role = dispatch.get("role") if dispatch is not None else None
+        if _returns_failed_mutation(current_stage(batch), role, report, reason_category):
+            return "changes_requested"
         if report_outcome in {"blocked", "failed"}:
             return "stage_retry"
         return "changes_requested"

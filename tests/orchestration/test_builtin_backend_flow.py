@@ -656,6 +656,27 @@ def test_builtin_backend_full_lifecycle_enforces_mandatory_gates(tmp_path: Path)
     assert done["flow_state"]["completed_candidate_commit"] == c2
 
 
+@pytest.mark.parametrize("mode", [None, "off"])
+def test_builtin_backend_without_a_mutation_policy_keeps_its_released_graph(
+    tmp_path: Path, mode: str | None
+) -> None:
+    repo, wt = _setup_repo(tmp_path)
+    if mode is not None:
+        project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
+        project["quality_metrics"] = {"mutation": {"mode": mode}}
+        _write_json(repo / ".harness/project.json", project)
+    _seed_state(repo)
+
+    contract = _create_batch(repo, wt, flow="builtin-backend")["flow_contract"]
+
+    assert list(contract["stages"]) == ["architect", "developer", "code-review", "qa", "publish"]
+    assert contract["stages"]["qa"]["on"]["completed"] == "publish"
+    # The digest of the graph as 2.5.0 released it.
+    assert contract["flows_sha256"] == (
+        "6f6a51f342f4a88dd1fe4fb703a5bcb6b312eadd8f2067dddb3414ddcee6304a"
+    )
+
+
 def test_builtin_backend_completion_never_auto_creates_publish_dispatch(tmp_path: Path) -> None:
     repo, wt = _setup_repo(tmp_path, with_flows_file=False, approval_policy="manual_all")
     root = _seed_state(repo)

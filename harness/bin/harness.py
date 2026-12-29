@@ -1453,11 +1453,21 @@ def cmd_workflow_overlays(args: argparse.Namespace) -> int:
 
 
 def cmd_flows(args: argparse.Namespace) -> int:
-    from harness import flows
+    from harness import builtin_flows, flows
+    from harness.configuration import read_config_json
+    from harness.health.mutation_policy import effective_policy
 
     repo = Path(args.repo).expanduser().resolve()
+    mutation_qa = False
+    if builtin_flows.is_builtin_flow_name(args.flow):
+        # Граф встроенного flow зависит от политики мутаций; графу проекта она не нужна.
+        try:
+            project = read_config_json(repo / ".harness/project.json")
+            mutation_qa = isinstance(project, dict) and effective_policy(project) is not None
+        except (OSError, ValueError) as exc:
+            fail(f"cannot read .harness/project.json: {exc}")
     try:
-        selection = flows.select_flow(repo, args.flow)
+        selection = flows.select_flow(repo, args.flow, mutation_qa=mutation_qa)
     except flows.FlowConfigError as exc:
         fail(f"{exc.message}\n{exc.remedy}")
     if selection is None:

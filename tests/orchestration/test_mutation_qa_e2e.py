@@ -18,7 +18,7 @@ from harness.orchestration import coordinator, operational_guards
 from harness.orchestration.core import git_utils
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.mutation import MutationReport, parse
-from harness.orchestration.workflow import decisions
+from harness.orchestration.workflow import decisions, flow_execution
 from tests.orchestration._coordinator_harness import CoordinatorRetryRoutingBase, _git
 
 CORE = "def within(x, limit):\n    return x <= limit\n"
@@ -107,9 +107,70 @@ class Pipeline(CoordinatorRetryRoutingBase):
         return parse((records / stored.path).read_text(encoding="utf-8"))
 
 
+class FlowPipeline(Pipeline):
+    """The same batch driven by the built-in ``builtin-backend`` flow (#1718)."""
+
+    def _batch_plan(self) -> JsonObject:
+        return {**super()._batch_plan(), "flow": "builtin-backend"}
+
+    def flow_state(self) -> JsonObject:
+        state: JsonObject = self._batch_record(self.batch_id)["flow_state"]
+        return state
+
+    def review_and_qa(self, candidate: str) -> None:
+        self._reported_review(self.batch_id, candidate)
+        self._decide(self.batch_id, "accept")
+        self.run_lane("qa", candidate)
+        self._decide(self.batch_id, "accept")
+
+    def fixed_candidate(self, rejected: str) -> str:
+        """An accepted developer commit on top of the ``rejected`` one."""
+        brief = self._dispatch(self.batch_id, "developer")["brief"]
+        self._start(brief["dispatch_id"])
+        candidate, changed = self._developer_commit("strengthen the tests")
+        commits = [rejected, candidate]
+        self._submit(
+            brief["dispatch_id"],
+            self._developer_report(
+                brief,
+                candidate,
+                changed,
+                commit_map=[
+                    {"commit_sha": sha, "plan_entry_id": brief["commit_plan"][0]["id"]}
+                    for sha in commits
+                ],
+                dod_coverage=[{"dod_item": 1, "commits": commits}],
+                divergence_justification="A fix commit follows the red mutation phase.",
+            ),
+        )
+        self._decide(self.batch_id, "accept")
+        self._assess(self.batch_id, candidate, changed)
+        return candidate
+
+    def publish(self, candidate: str) -> None:
+        """Push the candidate through the publish command and accept its report."""
+        brief = self._dispatch(
+            self.batch_id, "developer", purpose="publish", candidate=candidate
+        )["brief"]
+        coordinator.publish_dispatch(
+            self._args(dispatch=brief["dispatch_id"], remote="origin")
+        )
+        self._decide(self.batch_id, "accept")
+
+
 @pytest.fixture
 def pipeline() -> Iterator[Pipeline]:
     value = Pipeline()
+    value.setUp()
+    try:
+        yield value
+    finally:
+        value.tearDown()
+
+
+@pytest.fixture
+def flow() -> Iterator[FlowPipeline]:
+    value = FlowPipeline()
     value.setUp()
     try:
         yield value
@@ -216,3 +277,88 @@ def test_a_stage_timeout_leaves_a_partial_report_and_no_cache(
         assert batch["next_action"] == "mutation-qa"
         assert decisions._developer_retry_count(batch) == 0
     pipeline.assert_candidate_untouched(candidate)
+
+
+@pytest.mark.parametrize("mode", ["advisory", "blocking"])
+def test_builtin_backend_runs_the_phase_between_qa_and_publish(
+    flow: FlowPipeline, mode: str
+) -> None:
+    flow.policy(mode=mode)
+    candidate = flow.through_qa()
+
+    assert flow.flow_state()["current_stage"] == "mutation-qa"
+    with pytest.raises(CoordinatorError, match="does not match current flow stage"):
+        flow._dispatch(flow.batch_id, "developer", purpose="publish", candidate=candidate)
+    _, report = flow.run_lane("mutation-qa", candidate)
+    assert (report["outcome"], report["mutation"]["result"]) == ("completed", "pass")
+    flow._decide(flow.batch_id, "accept")
+    flow.publish(candidate)
+
+    assert flow._batch_record(flow.batch_id)["state"] == "completed"
+    assert flow.flow_state()["completed_candidate_commit"] == candidate
+
+
+def test_builtin_backend_advisory_never_stops_a_weak_suite(flow: FlowPipeline) -> None:
+    flow.tests = WEAK
+    flow.policy(mode="advisory")
+    candidate = flow.through_qa()
+
+    _, report = flow.run_lane("mutation-qa", candidate)
+    assert (report["outcome"], report["mutation"]["score"]) == ("completed", 0.0)
+    flow._decide(flow.batch_id, "accept")
+
+    assert flow.flow_state()["current_stage"] == "publish"
+    flow.publish(candidate)
+
+
+def test_builtin_backend_sends_a_red_phase_back_to_the_developer(flow: FlowPipeline) -> None:
+    flow.tests = WEAK
+    flow.policy(mode="blocking")
+    rejected = flow.through_qa()
+    brief, report = flow.run_lane("mutation-qa", rejected)
+    assert report["outcome"] == "failed"
+    # The automatic policy leaves this return to a human.
+    batch = flow._batch_record(flow.batch_id)
+    assert not flow_execution.assess_retry_safety(
+        flow.repo, flow.state_dir, batch, brief, report=report
+    ).safe
+
+    flow._decide(flow.batch_id, "retry")
+
+    state = flow.flow_state()
+    assert state["history"][-1]["outcome"] == "changes_requested"
+    assert (state["current_stage"], state["visits"]["developer"]) == ("developer", 2)
+    flow.tests = STRONG
+    candidate = flow.fixed_candidate(rejected)
+    assert flow.flow_state()["current_stage"] == "code-review"
+    flow.review_and_qa(candidate)
+    assert flow.flow_state()["current_stage"] == "mutation-qa"
+    flow.run_lane("mutation-qa", candidate)
+    flow._decide(flow.batch_id, "accept")
+    flow.publish(candidate)
+    assert flow.flow_state()["completed_candidate_commit"] == candidate
+
+
+@pytest.mark.parametrize(
+    ("tests", "outcome", "decision"),
+    [
+        (FAILING, "blocked", {}),
+        # The approver found the report to be no evidence, so the phase itself runs again.
+        (WEAK, "failed", {"reason_category": "block-bypass"}),
+    ],
+)
+def test_builtin_backend_repeats_a_phase_without_a_verdict(
+    flow: FlowPipeline, tests: str, outcome: str, decision: JsonObject
+) -> None:
+    flow.tests = tests
+    flow.policy(mode="blocking")
+    candidate = flow.through_qa()
+    _, report = flow.run_lane("mutation-qa", candidate)
+    assert report["outcome"] == outcome
+
+    flow._decide(flow.batch_id, "retry", **decision)
+
+    state = flow.flow_state()
+    assert (state["current_stage"], state["stage_retries"]) == ("mutation-qa", {"mutation-qa": 1})
+    assert state["visits"]["developer"] == 1
+    flow._dispatch(flow.batch_id, "mutation-qa", candidate=candidate)

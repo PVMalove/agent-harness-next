@@ -100,6 +100,27 @@ def test_flows_selects_builtin_backend_without_a_file(repo: Path) -> None:
     assert report["stages"]["publish"]["purpose"] == "publish"
 
 
+@pytest.mark.parametrize(
+    ("mode", "after_qa"),
+    [("off", "publish"), ("advisory", "mutation-qa"), ("blocking", "mutation-qa")],
+)
+def test_flows_shows_builtin_backend_under_the_mutation_policy(
+    repo: Path, mode: str, after_qa: str
+) -> None:
+    project = repo / ".harness/project.json"
+    before = project.read_bytes()
+    settings = {**json.loads(before), "quality_metrics": {"mutation": {"mode": mode}}}
+    project.write_text(json.dumps(settings), encoding="utf-8")
+    try:
+        result = harness("flows", str(repo), "--flow", "builtin-backend")
+    finally:
+        project.write_bytes(before)
+    assert result.returncode == 0, result.stderr
+    stages = json.loads(result.stdout)["stages"]
+    assert stages["qa"]["on"]["completed"] == after_qa
+    assert ("mutation-qa" in stages) is (after_qa == "mutation-qa")
+
+
 def test_flows_selects_builtin_backend_with_a_file(repo: Path) -> None:
     _write(repo, _config())
     result = harness("flows", str(repo), "--flow", "builtin-backend")
