@@ -8,14 +8,26 @@
 # decides alone.
 [ -f "$(dirname "$0")/hook-envelope.sh" ] && . "$(dirname "$0")/hook-envelope.sh" check-branch-name
 INPUT=$(cat)
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PY="$(command -v python3 || command -v python)"
 if [ -z "$PY" ]; then
   echo "Невозможно проверить имя ветки: Python 3.9+ не найден." >&2
   exit 2
 fi
 
-BRANCH_AND_CWD="$(printf '%s' "$INPUT" | "$PY" -I -X utf8 -c '
-import json, re, shlex, sys
+BRANCH_AND_CWD="$(printf '%s' "$INPUT" | HOOK_DIR="$SCRIPT_DIR" "$PY" -I -X utf8 -c '
+import json, os, re, sys
+
+# Share the shell parser with the other project hooks; do not write runtime bytecode.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ["HOOK_DIR"])
+try:
+    import pr_commands
+    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
+        raise ImportError("pr_commands.py is truncated")
+except ImportError as exc:
+    sys.stderr.write(f"[branch-name] Невозможно проверить имя ветки: {exc}\n")
+    sys.exit(2)
 try:
     data = json.load(open(0, encoding="utf-8"))
 except (ValueError, OSError, UnicodeDecodeError) as exc:
@@ -31,23 +43,27 @@ cmd = tool_input.get("command", "") if isinstance(tool_input, dict) else ""
 if not isinstance(cmd, str):
     sys.stdout.write("\t" + cwd_out)
     sys.exit(0)
-try:
-    tokens = shlex.split(cmd)
-except ValueError as exc:
-    if re.search(r"\bgit\b.*\b(checkout|switch)\b", cmd, re.DOTALL):
-        sys.stderr.write(f"[branch-name] Не удалось разобрать git-команду создания ветки: {exc}\n")
+# Only the argv of the git call itself: options of the next command and heredoc text are not its own.
+parsed = pr_commands.parse(pr_commands.expand_literals(cmd))
+CREATE = {
+    "checkout": ("-b", "-B"),
+    "switch": ("-c", "-C", "--create", "--force-create"),
+}
+for text in parsed.opaque:
+    if re.search(r"\bgit\b[^\n;|&]*\b(checkout|switch)\b[^\n;|&]*\s-", text):
+        sys.stderr.write("[branch-name] Не удалось разобрать git-команду создания ветки.\n")
         sys.exit(2)
-    sys.stdout.write("\t" + cwd_out)
-    sys.exit(0)
 branch = ""
-for i, t in enumerate(tokens):
-    if t in ("checkout", "switch") and i > 0 and tokens[i-1] == "git":
-        for j in range(i+1, len(tokens)):
-            if tokens[j] in ("-b", "-B", "-c", "-C", "--create", "--force-create") and j + 1 < len(tokens):
-                branch = tokens[j+1]
+for argv in parsed.commands:
+    for start in pr_commands.positions(argv):
+        words = argv[start + 1 :]
+        if pr_commands.program(argv[start]) != "git" or words[:1] not in (["checkout"], ["switch"]):
+            continue
+        for option, value in zip(words[1:], words[2:]):
+            if option == "--":
                 break
-        if branch:
-            break
+            if option in CREATE[words[0]]:
+                branch = branch or value
 sys.stdout.write(branch + "\t" + cwd_out)
 ')" || exit 2
 
@@ -93,7 +109,6 @@ sys.stdout.write(raw_pattern or "")
   # through the project tracker resolver and skips a local tracker or a missing gh/glab.
   ID=$(echo "$BRANCH" | grep -oE '[0-9]+' | head -n1)
   if [ -n "$ID" ]; then
-    SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
     "$PY" "$SCRIPT_DIR/tracker-issue.py" "$REPO_DIR" "$ID" "$BRANCH" || exit 2
   fi
 fi

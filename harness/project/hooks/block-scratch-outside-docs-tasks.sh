@@ -59,10 +59,17 @@ if project_dir:
                 inbox = None
             if resolved.parent == inbox and resolved.suffix == ".json":
                 raise SystemExit(3)
-            # The runtime session scratchpad, <temp>/claude-<uid>/<project>/<session_id>/scratchpad/,
-            # is the temporary directory the runtime itself assigns to this session.
+            # The runtime session scratchpad is the temporary directory the runtime itself assigns
+            # to a session: <temp>/claude-<uid>/<project>/<session_id>/scratchpad/ or the short form
+            # <temp>/claude-<uid>/s/<number>/scratchpad/. The number is not the session_id, so the
+            # short form is recognized by its shape alone.
             session = payload.get("session_id")
             outside = resolved.parts
+            for index in range(1, len(outside) - 4):
+                if (re.fullmatch(r"claude(-[^/]+)?", outside[index]) and outside[index + 1] == "s"
+                        and re.fullmatch(r"[0-9]{6,}", outside[index + 2])
+                        and outside[index + 3] == "scratchpad"):
+                    raise SystemExit(8)
             if isinstance(session, str) and session:
                 for index in range(1, len(outside) - 1):
                     if (outside[index] == session and outside[index + 1] == "scratchpad"
@@ -117,7 +124,7 @@ case $? in
     exit $?
     ;;
   2)
-    echo "[scratch-location] artifacts.md: путь Write/Edit вне проекта ${CLAUDE_PROJECT_DIR} — артефакты задач пишем в docs/tasks/ внутри проекта (или его worktree), временные файлы — во временный каталог сессии runtime (<temp>/claude-*/<project>/<session_id>/scratchpad/): $FILE_PATH" >&2
+    echo "[scratch-location] artifacts.md: путь Write/Edit вне проекта ${CLAUDE_PROJECT_DIR} — артефакты задач пишем в docs/tasks/ внутри проекта (или его worktree), временные файлы — во временный каталог сессии runtime (<temp>/claude-*/<project>/<session_id>/scratchpad/ или <temp>/claude-*/s/<номер>/scratchpad/): $FILE_PATH" >&2
     exit 2
     ;;
   3) exit 0 ;;

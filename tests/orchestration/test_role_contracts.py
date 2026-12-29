@@ -170,7 +170,10 @@ def test_code_review_role_names_its_sources_and_the_real_wrapper() -> None:
     assert "python .harness/skills/qa-gate" not in review
     assert "<harness-root>" in review and "`shell`" in review
     assert "so the coordinator can record `override-warning`" not in review
-    assert "`references/code-review-delta.md`" in review
+    # The full path: a reviewer looked for the file next to its skill (#1696).
+    delta = "`.harness/orchestration/roles/references/code-review-delta.md`"
+    assert review.count(delta) == 2
+    assert "`references/code-review-delta.md`" not in review
     assert "`delta_review_of`" in _text(REFERENCES / "code-review-delta.md")
     assert "## Delta-review" not in (ROLES / "code-review.md").read_text(
         encoding="utf-8"

@@ -115,7 +115,20 @@ def test_requires_mwg_matches_role_or_flow_resource() -> None:
 
 
 def test_prompts_include_pinned_cli_instruction_and_forbid_latest(tmp_path: Path) -> None:
-    repo, installed = _prepare_fixture_repo(tmp_path)
+    # The prompt needs only the paths and the version: no Node.js process, no installation.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    root = repo / "cli"
+    installed = mwg.InstalledCli(
+        root=root,
+        package_dir=root / "package",
+        entrypoint=root / "package/modern-web.mjs",
+        bin_dir=root / "bin",
+        wrapper=root / "bin/modern-web-guidance",
+        version="1.0.5",
+        pin_sha256="0" * 64,
+        provenance={},
+    )
     worktree = tmp_path / "wt"
     worktree.mkdir()
     brief = _frontend_brief(repo, worktree)

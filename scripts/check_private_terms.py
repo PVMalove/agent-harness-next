@@ -520,7 +520,7 @@ def _commit_step(cwd: Path | None, args: list[str]) -> Step:
     return Step("commit", cwd, tuple(files), all_tracked)
 
 
-def _git_step(cwd: Path | None, args: list[str]) -> list[Step]:
+def _git_step(cwd: Path | None, args: list[str], depth: int = 0) -> list[Step]:
     """Шаг для `git [глобальные опции] commit|push`; `-C` накапливается, как в git.
 
     Алиас из `-c alias.<имя>=<значение>` раскрывается; встроенную команду алиас не заменяет.
@@ -549,9 +549,9 @@ def _git_step(cwd: Path | None, args: list[str]) -> list[Step]:
     if subcommand == "commit":
         return [_commit_step(cwd, args[index + 1 :])]
     if alias is not None and alias.startswith("!"):
-        return analyse_command(alias[1:], cwd)
+        return analyse_command(alias[1:], cwd, depth + 1)
     if alias is not None:
-        return _git_step(cwd, [*shlex.split(alias), *args[index + 1 :]])
+        return _git_step(cwd, [*shlex.split(alias), *args[index + 1 :]], depth)
     return []
 
 
@@ -595,7 +595,7 @@ def analyse_command(command: str, cwd: Path | None, depth: int = 0) -> list[Step
         if name == "cd":
             current = _join(directory, words[1]) if len(words) == 2 else None
         elif name == "git":
-            steps += _git_step(directory, words[1:])
+            steps += _git_step(directory, words[1:], depth)
         elif name == "gh":
             steps += _gh_step(directory, words[1:])
     return steps

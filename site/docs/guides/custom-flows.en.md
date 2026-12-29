@@ -292,6 +292,25 @@ determines the transition:
 | `block` | `blocked` |
 | `fail` | `failed` |
 
+The exception is a red QA, that is, a report of the `qa` role with the `failed` outcome. If the stage
+has a `changes_requested` transition, `retry` follows it, and in `builtin-backend` the work returns to
+the developer.
+
+If QA worked around a hook or tool block, pass `--reason-category block-bypass` and name the violation
+in `--note`. Such a report is no evidence, so `retry` repeats QA whatever the report's outcome is.
+
+Under `approval_policy: auto` the coordinator returns a red QA itself. It stops and waits for a human
+if:
+
+- `max_visits` of the target stage is exhausted;
+- the log of the failed check points to an environment failure;
+- QA found a defect in the project files during preparation, before the code checks;
+- the report is marked `block-bypass`.
+
+[Troubleshooting](#troubleshooting) describes what to do after a stop. A batch created before a harness
+update runs on its pinned version. It gets the new rules for a red QA after `batch resume-stop` or
+`batch rewind`.
+
 At a `human-approval` stage the flow waits for a human under every `approval_policy`:
 
 ```bash
@@ -414,7 +433,8 @@ Additional rules apply to the roles of this flow:
   PR; see [Publish and PR](orchestration/publish.md#pr-preparation-role).
 - The `qa` and `publish` stages are required if you open the PR with `/to-pull-requests`: the
   `integration prepare` command looks for a green QA and an accepted publish of the same commit.
-- A red QA returns the code to `fix` on the `fail` decision. The `retry` decision only repeats `qa`.
+- A red QA returns the code to `fix` both on the `retry` decision (the `changes_requested` transition)
+  and on the `fail` decision (the `failed` transition).
 
 !!! note "If you created the file from the 2.5.0 guide"
     In that example the flow ended at `pr-confirm`, so the branch stayed unpublished. Add the `qa` and
@@ -495,6 +515,8 @@ profile applies to one worktree and is not visible in another.
 | `frontmatter name '…' differs from the link name '…'` | Make `name` in `SKILL.md` match the directory name. |
 | The agent does not see a skill edit | A running batch uses its pinned snapshot. Create a new batch. |
 | The flow waits with a `blocked` reason | Remove the cause and run `batch resume-stop --batch <id> --approved-by <name> --approved-at <ISO-8601> --note "<what was fixed>"`. |
+| QA failed because of the environment, and the `qa` stage has a `changes_requested` transition | Do not use `retry`: it returns the code to the developer. Repair the environment, then run `batch decide --decision block` and `batch resume-stop`. A `qa` stage without a `blocked` transition runs again on the same commit. If the batch is paused, start with `batch resume-stop`. |
+| `max_visits_exhausted`, `flow.max_visits` or `visit budget exhausted` | The stage has no visits left, so neither `retry` nor `batch rewind` returns to it. Close the batch with `batch abandon` and create a new one. |
 
 To return to the standard pipeline, delete `.harness/flows.json`. Existing batches finish on their
 pinned graph.
