@@ -59,6 +59,21 @@ def run_hook(command: str) -> subprocess.CompletedProcess[str]:
         "git checkout -- .",
         "cd /tmp && git -C x branch -D foo",
         "bash -c 'git -C /tmp/x reset --hard'",
+        # An unconditional overwrite of a remote branch, in every spelling.
+        "git push --force",
+        "git push -f origin feature/issue-1-x",
+        "git push -uf origin feature/issue-1-x",
+        "git push origin feature/issue-1-x --force",
+        "git -C /tmp/x push --force origin HEAD",
+        "git push origin +feature/issue-1-x",
+        "git push origin +HEAD:feature/issue-1-x",
+        "git push --force-with-lease --force origin feature/issue-1-x",
+        "git add a && git commit -m x && git push -f",
+        # Stash entries that no command brings back.
+        "git stash drop",
+        "git stash drop stash@{1}",
+        "git -C /tmp/x stash clear",
+        "git stash list && git stash clear",
     ],
 )
 def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> None:
@@ -81,6 +96,22 @@ def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> 
         'echo "git -C /tmp/x branch -D foo"',
         "python -c 'import os; os.system(\"git -C x reset --hard\")'",
         "rg -n 'git -C x clean -fd' docs",
+        "git push",
+        "git push -u origin feature/issue-1-x",
+        "git push --force-with-lease origin feature/issue-1-x",
+        "git push --force-with-lease=feature/issue-1-x:0123abc origin feature/issue-1-x",
+        "git push --force-with-lease --force-if-includes origin feature/issue-1-x",
+        "git push --follow-tags origin feature/issue-1-x",
+        "git push origin feature/issue-1-x | tail -f",
+        "git fetch origin +refs/heads/a:refs/remotes/origin/a",
+        "git stash",
+        "git stash push -m 'drop later' -- a.py",
+        "git stash push -- clear",
+        "git stash list",
+        "git stash apply stash@{0}",
+        "git stash pop",
+        "git commit -m 'docs: why git push --force and git stash drop are blocked'",
+        "cat > notes.md <<'EOF'\ngit push --force\ngit stash clear\nEOF",
     ],
 )
 def test_passes_a_safe_form(command: str) -> None:
@@ -92,6 +123,39 @@ def test_branch_delete_refusal_names_the_harness_command() -> None:
     result = run_hook("git -C /tmp/x branch -D feature/issue-1-x")
     assert result.returncode == 2
     assert "harness branch-delete <repo> <branch>" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "way_out"),
+    [
+        ("git push --force origin feature/issue-1-x", "git push --force-with-lease"),
+        ("git stash drop", "git stash apply"),
+        ("git stash clear", "git stash apply"),
+    ],
+)
+def test_a_force_push_and_a_stash_removal_name_the_way_out(
+    command: str, way_out: str
+) -> None:
+    result = run_hook(command)
+    assert result.returncode == 2
+    assert way_out in result.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push --force origin x 'unclosed",
+        "git push origin +x 'unclosed",
+        "git stash drop 'unclosed",
+    ],
+)
+def test_an_unparsed_force_push_or_stash_removal_is_blocked(command: str) -> None:
+    assert run_hook(command).returncode == 2
+
+
+def test_an_unparsed_push_with_a_lease_passes() -> None:
+    command = "git push --force-with-lease origin x 'unclosed"
+    assert run_hook(command).returncode == 0
 
 
 def test_unparsed_command_falls_back_to_raw_match_after_global_options() -> None:
