@@ -296,6 +296,7 @@ def _write_project_files(project: Path) -> None:
     for relative, text in (
         ("src/__init__.py", ""),
         ("src/calc.py", "def add(a, b):\n    return a + b\n"),
+        ("src/Calc.cs", "class Calc {}\n"),
         ("tests/__init__.py", ""),
         ("tests/test_runner_cases.py", TEST_CASES),
     ):
@@ -454,8 +455,9 @@ def _verify_injected_ids_refused(project: Path) -> None:
 def _verify_mutant_refusals(project: Path) -> None:
     """Mutant references are refused before the host check: this project has no mutation core."""
     for path, reason in (
-        ("src/Calc.cs", "language_not_supported"),
+        ("src/calc.ts", "language_not_supported"),
         ("src/calc.py", "mutation_unavailable"),
+        ("src/Calc.cs", "mutation_unavailable"),
         ("tests/test_runner_cases.py", "mutant_ref_invalid"),
     ):
         _expect(

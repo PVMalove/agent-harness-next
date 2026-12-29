@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from harness.health.isolated_runner_test_diff import (
@@ -421,7 +423,7 @@ public class MsSuite
     ) == "assertion_removed"
 
 
-def test_test_weakening_and_proposal_weakens_dispatch_csharp(tmp_path) -> None:
+def test_test_weakening_and_proposal_weakens_dispatch_csharp(tmp_path: Path) -> None:
     import json
 
     assert dispatch_test_weakening("tests/CalcTests.cs", CS_BASE, "") == "test_function_removed"

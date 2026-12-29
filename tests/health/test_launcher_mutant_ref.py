@@ -241,16 +241,14 @@ def test_a_csharp_weakening_proposal_is_refused(
         return [sys.executable, "-c", script, str(seen), proposal, str(response or "")]
 
     ran: list[str] = []
+
+    def fake_run(_c: Path, tid: str, **_k: object) -> isolated_runner.Outcome:
+        ran.append(tid)
+        return isolated_runner.Outcome(tid, "passed", "test_passed", exit_code=0, run_id="f" * 16)
+
     monkeypatch.setattr(shutil, "which", lambda name: name)
     monkeypatch.setattr(isolated_runner, "probe", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        isolated_runner,
-        "run_test",
-        lambda _c, tid, **_k: (
-            ran.append(tid)
-            or isolated_runner.Outcome(tid, "passed", "test_passed", exit_code=0, run_id="f" * 16)
-        ),
-    )
+    monkeypatch.setattr(isolated_runner, "run_test", fake_run)
     monkeypatch.setattr(
         codex_test_author, "_command", lambda b, s, schema, response: command(response)
     )

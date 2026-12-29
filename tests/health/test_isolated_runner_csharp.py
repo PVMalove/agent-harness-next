@@ -355,7 +355,7 @@ def test_load_mutant_csharp_prefers_registered_stryker_net(
         return real_adapter_for(name, runtime)  # type: ignore[arg-type]
 
     monkeypatch.setattr(mut_registry, "adapter_for", fake_adapter_for)
-    monkeypatch.setitem(mut_registry._FACTORIES, "stryker-net", lambda _r: FakeStryker())  # type: ignore[attr-defined]
+    monkeypatch.setitem(mut_registry._FACTORIES, "stryker-net", lambda _r: FakeStryker())
     reference = mutants.finding_ref("src/Calc.cs", fake_candidate.fingerprint)
     assert reference is not None
     loaded = mutants.load_mutant(temp_repo, reference)
