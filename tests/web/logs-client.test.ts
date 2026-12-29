@@ -6,13 +6,19 @@ import {
   LOG_LEVELS,
   LOG_LEVEL_META,
   MAX_LOG_ENTRIES,
+  attributeBatches,
   buildSagaTree,
   buildStageStrip,
+  countAtLeast,
   extractException,
   filterLogs,
+  orderLogs,
   parseLogsReply,
   plainLogLine,
   reduceLogs,
+  shortId,
+  shortSource,
+  stageName,
   stripAnsi,
 } from "../../harness/console/frontend/src/ws/logs";
 import type { LogEntryPayload, LogsEvent } from "../../harness/console/frontend/src/ws/logs";
@@ -190,6 +196,96 @@ describe("logs reducer, filters, ANSI stripping and projections", () => {
     const tree = buildSagaTree(withStages, { batchId: "batch-1" });
     expect(tree).toHaveLength(1);
     expect(tree[0]).toMatchObject({ sagaId: "saga-1", status: "error", count: 2, steps: ["architect", "qa"] });
+  });
+
+  const SAGA = "aabbccdd0123456789abcdef0123456789abcdef0123456789abcdef00009a43";
+  const sagaStep = (seq: number, name: string, event: string, second: number, overrides: Partial<LogEntryPayload> = {}) =>
+    makeEntry({
+      seq,
+      timestamp: `2026-12-29T09:43:${String(second).padStart(2, "0")}.000000Z`,
+      level: "Debug",
+      saga_id: SAGA,
+      step_id: `${SAGA}:qa:${name}`,
+      batch_id: null,
+      properties: { event: `saga.${event}`, step_name: name, contour: "qa_run" },
+      ...overrides,
+    });
+
+  test("shortId keeps the ends of a digest or a UUID and leaves readable ids alone", () => {
+    expect(shortId(SAGA)).toBe("aabbccdd…9a43");
+    expect(shortId(`execution:${SAGA}`)).toBe("execution:aabbccdd…9a43");
+    expect(shortId("dispatch-0a1b2c3d-4021-4b1c-9d5a-0123456789ab")).toBe("d0a1b2c3d");
+    expect(shortId("batch-1688")).toBe("batch-1688");
+  });
+
+  test("shortSource keeps the owner and the tail of a logger name", () => {
+    expect(shortSource("harness.console.backend.api.websocket")).toBe("console…api.websocket");
+    expect(shortSource("harness.runtime.saga.step")).toBe("runtime.saga.step");
+    expect(shortSource("runtime")).toBe("runtime");
+  });
+
+  test("stageName names a runtime step without its Saga id", () => {
+    expect(stageName(sagaStep(1, "build_bundle", "step_started", 1))).toBe("build_bundle");
+    expect(stageName(makeEntry({ saga_id: "s", step_id: "s:implement", properties: {} }))).toBe("implement");
+    expect(stageName(makeEntry({ step_id: "architect", properties: {} }))).toBe("architect");
+    expect(stageName(makeEntry({ step_id: null, properties: {} }))).toBeNull();
+  });
+
+  test("the status of a stage and of a Saga is the last event of each step", () => {
+    const entries = [
+      sagaStep(1, "build_bundle", "step_started", 1),
+      sagaStep(2, "build_bundle", "step_completed", 2),
+      sagaStep(3, "prepare_env", "step_failed", 3),
+      sagaStep(4, "prepare_env", "step_retry_forward", 4),
+    ];
+    const statuses = () => buildStageStrip(entries, { sagaId: SAGA }).stages.map((s) => [s.stage, s.status]);
+    expect(statuses()).toEqual([["build_bundle", "ok"], ["prepare_env", "running"]]);
+    expect(buildSagaTree(entries)[0]).toMatchObject({ status: "running", contour: "qa_run", steps: ["build_bundle", "prepare_env"] });
+
+    entries.push(sagaStep(5, "prepare_env", "step_completed", 5));
+    expect(statuses()).toEqual([["build_bundle", "ok"], ["prepare_env", "ok"]]);
+    expect(buildSagaTree(entries)[0]?.status).toBe("ok");
+
+    entries.push(sagaStep(6, "run_stages", "step_failed", 6));
+    expect(buildSagaTree(entries)[0]?.status).toBe("error");
+  });
+
+  test("the Saga tree starts with the latest Saga", () => {
+    const entries = [
+      sagaStep(1, "plan", "step_started", 1, { saga_id: "a-old" }),
+      sagaStep(2, "plan", "step_started", 9, { saga_id: "b-new" }),
+    ];
+    expect(buildSagaTree(entries).map((node) => node.sagaId)).toEqual(["b-new", "a-old"]);
+  });
+
+  test("orderLogs sorts the merged sources by time and keeps the arrival order of equal moments", () => {
+    const at = (seq: number, second: number) => makeEntry({ seq, timestamp: `2026-12-29T09:43:0${second}.000000Z` });
+    expect(orderLogs([at(1, 3), at(2, 1), at(3, 3), at(4, 2)]).map((e) => e.seq)).toEqual([2, 4, 1, 3]);
+  });
+
+  test("attributeBatches finds the batch of a runtime event by its dispatch, then by its correlation id", () => {
+    const stages = [{ dispatch_id: "dispatch-1", batch_id: "batch-7", ticket: "#7" }];
+    const orphan = { batch_id: null, ticket: null };
+    const entries = attributeBatches(
+      [
+        makeEntry({ seq: 1, ...orphan, dispatch_id: "dispatch-1", correlation_id: "c-1" }),
+        makeEntry({ seq: 2, ...orphan, dispatch_id: null, correlation_id: "c-1" }),
+        makeEntry({ seq: 3, ...orphan, dispatch_id: null, correlation_id: "c-2" }),
+        makeEntry({ seq: 4, batch_id: "batch-own", dispatch_id: "dispatch-1", correlation_id: "c-3" }),
+      ],
+      stages,
+    );
+    expect(entries.map((e) => e.batch_id)).toEqual(["batch-7", "batch-7", null, "batch-own"]);
+    expect(entries.map((e) => e.ticket)).toEqual(["#7", "#7", null, "#1594"]);
+  });
+
+  test("countAtLeast equals the number of rows the level filter leaves", () => {
+    const entries = LOG_LEVELS.flatMap((level, index) =>
+      Array.from({ length: index + 1 }, (_, n) => makeEntry({ seq: index * 10 + n, level })),
+    );
+    for (const level of LOG_LEVELS) {
+      expect(countAtLeast(entries, level)).toBe(filterLogs(entries, { ...EMPTY_LOG_FILTER, level }).length);
+    }
   });
 
   test("parseLogsReply rejects malformed entries", () => {

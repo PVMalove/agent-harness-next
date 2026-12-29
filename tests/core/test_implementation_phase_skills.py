@@ -71,6 +71,37 @@ def test_implement_maps_the_ticket_and_never_loops_back() -> None:
     assert "`**Integration branch:**` line on the local tracker" in text
 
 
+def test_implement_selects_the_ticket_flow_before_the_batch() -> None:
+    """#1688: the ticket names its flow; an ambiguous one is a question, never a guess."""
+    preparation = _section(_skill("implement"), "Batch preparation")
+    selection = preparation.index("**Flow selection.**")
+    assert selection < preparation.index("1. **Integration ref.**")
+    rules = preparation[selection : preparation.index("1. **Integration ref.**")]
+    for marker in (
+        # Without the file the batch stays on the pipeline it has today.
+        "**No flows file:** omit `--flow`",
+        "the ticket's `## Flow` section (the `**Flow:**` line on the local tracker)",
+        "`default_flow` names a flow from `flows`: use `default_flow`",
+        "`default_flow` is `builtin-backend`: stop and ask the developer",
+        # The question comes before the choice: a named flow does not settle mixed paths.
+        "1. The ticket names more than one flow, no single flow fits all its paths",
+        "2. The ticket names one flow: use that flow",
+        "`harness flows . --flow <name>`",
+        "the flow name, the reason for the choice",
+        "`--writer-role frontend-developer`",
+        "follow the batch's `next_action`",
+        "omit `--flow`, as the remedy says",
+        # A graph that cannot be published is announced before the batch, not at the end.
+        "no `qa` stage or no `purpose: publish` stage",
+        "with the developer's `--approved-by` and `--approved-at`",
+        "`retry` repeats the `qa` stage",
+        "propose `batch rewind --to <writer stage>`",
+    ):
+        assert marker in rules, marker
+    create = preparation[preparation.index("4. **Create the batch.**") :]
+    assert '--flow "<flow>"' in create
+
+
 def test_to_guide_uses_the_current_spec_template() -> None:
     template = ENGINEERING / "to-guide/references/guide-template.md"
     assert "Read `references/guide-template.md`" in _text(_skill("to-guide"))

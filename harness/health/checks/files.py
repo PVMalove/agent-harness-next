@@ -657,7 +657,8 @@ def check_flows(context: HealthContext) -> CheckResult:
             message="; ".join(problems),
             fix=Fix(
                 text=f"исправьте перечисленные проблемы в {flows.CONFIG_REL.as_posix()} "
-                "по схеме .harness/flows.schema.json и повторите harness health"
+                "по схеме .harness/flows.schema.json; если проблема в flows.builtin-backend, "
+                "установите backend-orchestration со штатными ролями; затем повторите harness health"
             ),
         )
     config, _ = flows.load_config(context.repo)

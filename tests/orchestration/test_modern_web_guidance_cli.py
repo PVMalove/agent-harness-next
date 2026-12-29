@@ -189,6 +189,25 @@ def test_prepare_rejects_unsafe_tar_members(
     assert not mwg.install_dir(repo, pin).exists()
 
 
+def test_prepare_explains_a_cli_that_does_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    tgz, pin = _build_fixture_tarball(tmp_path)
+    real_run = subprocess.run
+
+    def run(argv: list[str], **options: object) -> object:
+        if argv[1].endswith("modern-web.mjs"):
+            raise subprocess.TimeoutExpired(argv, 1)
+        return real_run(argv, **options)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(mwg.ModernWebGuidanceError, match="did not answer --version"):
+        mwg.prepare_cli(repo, tarball_path=tgz, pin=pin)
+    assert not mwg.install_dir(repo, pin).exists()
+
+
 def test_verify_detects_tampered_entrypoint(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

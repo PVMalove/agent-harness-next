@@ -16,6 +16,20 @@
   value for that score.
 - Do not name a model for any sub-agent call: it runs on the model the runtime assigns to sub-agents.
 
+## Flow per ticket
+
+- If the project has no `.harness/flows.json`, write no flow field in the cards, ticket files, or
+  issue bodies, and skip the rest of this section.
+- Give every `afk` ticket exactly one flow: `builtin-backend`, or a name from `flows` in
+  `.harness/flows.json`. A `hitl` ticket gets no flow field.
+- Propose the flow from the ticket's paths and the roles in each flow's stages, and state the reason
+  in the card. The user approves the flow with the plan.
+- If the paths of a ticket belong to more than one flow, do not choose. Propose to split the ticket,
+  or ask the user which flow applies.
+- Only `/implement` runs a flow; `/fast-implement` ignores it. If a `pipeline::fast` ticket gets a flow
+  other than `builtin-backend`, say so in the card and propose `pipeline::full`. The user decides with
+  the plan.
+
 ## Discovery Context per ticket
 
 - Assign every allowlisted path to every ticket it materially supports; a shared path may belong to
@@ -51,6 +65,7 @@
 - **ID & Title:** `<NN>` — short descriptive name
 - **Labels / Type:** `type::*`, `hitl` or `afk`, and for `afk` the score, the estimated hours, and
   the `pipeline::*` label
+- **Flow:** the flow name and the reason for it (see Flow per ticket)
 - **Blocked by / Wave:** each blocking ticket with its reason, or `None — can start immediately`; the wave
 - **What to build:** what the ticket delivers, in one to three sentences
 - **Contract touchpoints:** the allowlisted files to change or create and the signatures, schemas,
@@ -74,6 +89,7 @@
 **Execution wave:** <N>
 **Story Points:** <score> (afk only; omit the line for hitl)
 **Pipeline:** pipeline::fast / pipeline::full (afk only; omit the line for hitl)
+**Flow:** <flow name> (afk only; omit the line for hitl or without .harness/flows.json)
 **Task report:** required (omit the line if not required)
 **Integration branch:** <exact branch recorded by the parent epic>
 **Blocked by:** <ticket numbers or titles, each with its reason, or "None — can start immediately">
@@ -112,6 +128,9 @@
 ## Story Points
 <score> (afk only; omit the section for hitl)
 
+## Flow
+<flow name> (afk only; omit the section for hitl or without .harness/flows.json)
+
 ## Contract touchpoints
 - `<path>` — <change and the contract or signature affected>
 
@@ -129,6 +148,7 @@
 ```
 
 Keep `## Parent: #<epic>` exactly in this form and never translate it: the frontier query reads it.
-Omit it for a ticket without a parent epic, together with `## Integration Branch`. Omit
+Omit it for a ticket without a parent epic, together with `## Integration Branch`. Keep `## Flow`
+untranslated too, with only the flow name under it: `/implement` reads it. Omit
 `## Relevant Files (Discovery Context)` when there is no Discovery Context. Keep file paths in the
 path sections; elsewhere include code only as a short prototype snippet that records a decision.

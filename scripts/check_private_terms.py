@@ -48,6 +48,9 @@ DYNAMIC = re.compile(r"[$`*?\[]")
 SEPARATORS = frozenset(";&|()\n")
 # A command substitution is replaced by a marker before shlex and analysed as a nested command.
 SUBSTITUTION = re.compile("\x00([0-9]+)\x00")
+# Every level of `$(...)` reads the rest of the text again. A deeper command is unparsable, as in
+# `harness/project/hooks/shell_parser.py`.
+MAX_DEPTH = 8
 # Shell words before a command name, and prefix commands that run the next word as a command
 # with their options that take a value.
 RESERVED = frozenset({"!", "{", "if", "then", "elif", "else", "do", "while", "until"})
@@ -569,19 +572,22 @@ def _gh_step(cwd: Path | None, args: list[str]) -> list[Step]:
     return [Step("gh", cwd, tuple(files))]
 
 
-def analyse_command(command: str, cwd: Path | None) -> list[Step]:
+def analyse_command(command: str, cwd: Path | None, depth: int = 0) -> list[Step]:
     """Публикационные шаги команды Bash: git commit/push и gh issue|pr create|edit|comment.
 
     Упоминание в кавычках остаётся одним аргументом другой команды и шагом не считается, а
     подстановка `$(...)` или в обратных кавычках вне одинарных кавычек разбирается как команда;
-    `cd` меняет каталог следующих команд. ValueError — текст не разбирается как shell.
+    `cd` меняет каталог следующих команд. ValueError — текст не разбирается как shell или
+    подстановки вложены глубже `MAX_DEPTH`.
     """
+    if depth > MAX_DEPTH:
+        raise ValueError("command substitutions are nested too deeply")
     steps: list[Step] = []
     current = cwd
     for words, bodies in _segments(command):
         for body in bodies:
             # A substitution runs before its command, in the directory of that command.
-            steps += analyse_command(body, current)
+            steps += analyse_command(body, current, depth + 1)
         words, directory = _command_words(words, current)
         if not words:
             continue
@@ -629,8 +635,7 @@ def _hook(payload_text: str, environ: Mapping[str, str]) -> int:
     cwd = Path(payload["cwd"]) if isinstance(payload.get("cwd"), str) else Path.cwd()
     try:
         steps = analyse_command(command, cwd)
-    except (ValueError, RecursionError):
-        # Substitutions nested too deeply for the recursive analysis are unparsable too.
+    except ValueError:
         # Line continuations are joined as in `_segments`, or `git \` + `commit` would pass.
         if not PUBLICATION.search(command.replace("\\\n", "")):
             return 0

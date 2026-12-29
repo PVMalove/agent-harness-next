@@ -1072,6 +1072,28 @@ class HookTests(unittest.TestCase):
         )
         self.assertEqual(blocked, [(2, "", message)] * 3)
 
+    def test_a_deeply_nested_command_is_refused_without_reading_every_level(
+        self,
+    ) -> None:
+        """Every level reads the rest of the text again, so the depth has to be bounded."""
+        levels = 0
+        segments = check._segments
+
+        def counted(command: str) -> object:
+            nonlocal levels
+            levels += 1
+            return segments(command)
+
+        with mock.patch.object(check, "_segments", counted):
+            with self.assertRaises(ValueError):
+                check.analyse_command("$(echo " * 200 + "x" + ")" * 200, Path.cwd())
+        self.assertLess(levels, 20)
+
+    def test_a_commit_inside_ordinary_nesting_is_still_found(self) -> None:
+        nested = "$(echo " * 5 + "$(git commit -m x)" + ")" * 5
+        steps = check.analyse_command(f"echo {nested}", Path.cwd())
+        self.assertEqual([step.kind for step in steps], ["commit"])
+
     def test_a_too_deeply_nested_command_is_an_unparsable_command(self) -> None:
         depth = sys.getrecursionlimit() + 50
         nested = "$(echo " * depth + "x" + ")" * depth
