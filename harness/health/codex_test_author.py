@@ -218,9 +218,9 @@ def run(
     patch, test_id = _patch(repo, answer, brief)
     applied = subprocess.run(
         ["git", "apply", "--no-index", "-"],
-        input=patch,
+        # Bytes: text mode turns "\n" into "\r\n" on Windows, and the patch no longer applies.
+        input=patch.encode("utf-8"),
         cwd=repo,
-        text=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         timeout=10,
