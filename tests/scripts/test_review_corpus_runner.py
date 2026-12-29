@@ -492,16 +492,20 @@ pathlib.Path(os.environ["REVIEW_FINDINGS_PATH"]).write_text('{"findings": [], "u
 """
 
 
-@pytest.fixture
-def agent_state(tmp_path: Path) -> list[Path]:
+def _make_agent_state(root: Path) -> list[Path]:
     """A cache directory, with a socket of a running tool in it, and a state file."""
-    cache, state = tmp_path / "cache", tmp_path / "state.json"
+    cache, state = root / "cache", root / "state.json"
     (cache / "nested").mkdir(parents=True)
     (cache / "nested" / "kept").write_text("initial", encoding="utf-8")
     (cache / "link").symlink_to("nested/kept")
     os.mkfifo(cache / "pipe")
     state.write_text("{}", encoding="utf-8")
     return [cache, state]
+
+
+@pytest.fixture
+def agent_state(tmp_path: Path) -> list[Path]:
+    return _make_agent_state(tmp_path)
 
 
 def test_no_session_sees_what_another_one_wrote(tmp_path: Path, agent_state: list[Path]) -> None:
@@ -535,18 +539,18 @@ def test_a_writable_path_that_is_not_there_is_refused(tmp_path: Path) -> None:
         prepare_command(config, DirectAgent(), tmp_path / "start")
 
 
-def test_real_bubblewrap_gives_every_session_its_own_copy(agent_state: list[Path]) -> None:
+def test_real_bubblewrap_gives_every_session_its_own_copy() -> None:
     try:
         agent = bwrap_agent([ROOT])
     except SandboxUnavailable as problem:
         if os.environ.get("HARNESS_REQUIRE_TEST_SANDBOX") == "1":
             pytest.fail(f"HARNESS_REQUIRE_TEST_SANDBOX=1, but {problem.message}")
         pytest.skip(f"real bubblewrap is unavailable: {problem.message}")
-    # The sandbox replaces /tmp, so the host directories of this test lie elsewhere.
+    # The sandbox replaces /tmp, so create the host state (including its FIFO) directly in /var/tmp.
     with tempfile.TemporaryDirectory(prefix="review-", dir="/var/tmp") as scratch:
         home = Path(scratch) / "home"
         home.mkdir()
-        paths = [Path(shutil.move(path, home)) for path in agent_state]
+        paths = _make_agent_state(home)
         listed = os.pathsep.join(map(str, paths))
         script = REMEMBERS.replace('os.environ["WRITABLE"]', repr(listed))
         config = load_config(write_config(home / "agent", script, writable=paths))
