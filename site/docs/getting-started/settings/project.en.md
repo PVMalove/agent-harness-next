@@ -344,17 +344,27 @@ have the same defaults. See the [standards library guide](../../guides/standards
 
 Mutation QA makes small changes (mutants) in the code and checks that the tests notice them. Every
 field is optional; the schema and validator reject other keys inside the objects. Without the object,
-`mode: off` applies and nothing changes for the project. This harness version only validates the
-settings: the phase itself does not run yet with any `mode`. A human edits the policy: the
+`mode: off` applies and nothing changes for the project. With `advisory` and `blocking`, the separate
+`mutation-qa` phase follows an accepted `qa`. A human edits the policy: the
 [`protect-hook-policy`](../../hooks/protect-hook-policy.md) hook prevents agent tools from changing this object.
+
+The language of the changed files selects the tool: `tools.python` names it for Python and
+`tools.csharp` for C#. This version has no `stryker-net` adapter yet, so changed C# files are listed in
+the report as excluded with the reason `unsupported-language`.
+
+The project installs `cosmic-ray` and `mutmut` in its own environment: the phase downloads nothing and
+ends with `tool-failure` when the package is missing or its version is not supported. The tool only
+creates mutants and the harness runs the tests, so the environment still needs `pytest`, `pytest-cov`,
+and `coverage`. `mutmut` does not mutate error handling, code outside functions, or functions with
+decorators other than `staticmethod` and `classmethod`.
 
 | Field | Contract |
 | --- | --- |
 | `quality_metrics.mutation.mode` | String: `off`, `advisory`, or `blocking`, default `off`. `off` disables the phase, `advisory` shows the result and blocks nothing, `blocking` makes the phase a required gate. |
-| `quality_metrics.mutation.tools.python` | String: `python-ast`, `cosmic-ray`, or `mutmut`, default `python-ast`. `python-ast` is built into the harness; the project installs the other tools in its own environment. |
+| `quality_metrics.mutation.tools.python` | String: `python-ast`, `cosmic-ray`, or `mutmut`, default `python-ast`. `python-ast` is built into the harness; the project installs the other tools in its own environment: `cosmic-ray>=8.4,<9` or `mutmut>=3.6,<4`. On Windows `batch create` refuses `mutmut`: use `python-ast`, `cosmic-ray`, or WSL. |
 | `quality_metrics.mutation.tools.csharp` | String; the only value and the default is `stryker-net`. `dotnet-stryker` must exist in the project environment. |
-| `quality_metrics.mutation.tool_args.python` | Array of non-empty strings: additional arguments of the Python tool. No default. |
-| `quality_metrics.mutation.tool_args.csharp` | Array of non-empty strings: additional arguments of the C# tool. No default. |
+| `quality_metrics.mutation.tool_args.python` | Array of non-empty strings: additional arguments of the Python tool. No default. The phase does not pass these arguments yet. |
+| `quality_metrics.mutation.tool_args.csharp` | Array of non-empty strings: additional arguments of the C# tool. No default. The phase does not pass these arguments yet. |
 | `quality_metrics.mutation.categories` | Non-empty array of unique categories: `boolean-guard`, `comparison-boundary`, `error-handling`, `return-value`. All four are enabled by default. |
 | `quality_metrics.mutation.sampling_strategy` | String; the only value and the default is `category-round-robin`: above `max_mutants`, mutants are taken from each category in turn. |
 | `quality_metrics.mutation.scope` | String; the only value and the default is `changed-file`: every branching point of each changed production file is mutated. |
