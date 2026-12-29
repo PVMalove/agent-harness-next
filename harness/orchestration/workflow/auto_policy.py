@@ -1749,6 +1749,7 @@ def resolve(
             status=_load_dispatch_status(root, dispatch["dispatch_id"]),
             report=report,
             config=config,
+            reason_category=choice.reason_category,
         )
         if not retry_verdict.safe:
             stop_reason = (

@@ -30,6 +30,7 @@ from harness.orchestration.contract import (
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
+    BLOCK_BYPASS_REASON_CATEGORY,
     CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
     OPEN_DISPATCH_STATUSES,
@@ -1127,14 +1128,40 @@ def decision_to_outcome(decision: str) -> str | None:
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
+def _returns_red_qa(
+    stage: object,
+    role: object,
+    report: Mapping[str, object] | None,
+    reason_category: str | None,
+) -> bool:
+    """Whether a `retry` sends a `failed` QA report along the stage's `changes_requested` edge.
+
+    A report the approver marked `block-bypass` is no evidence, so its stage runs again.
+    """
+    transitions = stage.get("on") if isinstance(stage, Mapping) else None
+    return (
+        role == "qa"
+        and isinstance(report, Mapping)
+        and report.get("outcome") == "failed"
+        and reason_category != BLOCK_BYPASS_REASON_CATEGORY
+        and isinstance(transitions, Mapping)
+        and "changes_requested" in transitions
+    )
+
+
 def resolve_role_report_outcome(
     batch: Mapping[str, object],
     dispatch: Mapping[str, object] | None,
     report: Mapping[str, object] | None,
     decision: str,
+    *,
+    reason_category: str | None = None,
 ) -> str | None:
-    """Resolve the flow transition outcome from a structured role report and coordinator decision."""
-    del batch, dispatch
+    """Resolve the flow transition outcome from a structured role report and coordinator decision.
+
+    A `retry` of a `blocked` or `failed` report repeats the stage, except for a red QA
+    (`_returns_red_qa`).
+    """
     if decision in {"accept", "override-warning", "accept-conditional"}:
         return "completed"
     if decision == "block":
@@ -1143,6 +1170,9 @@ def resolve_role_report_outcome(
         return "failed"
     if decision == "retry":
         report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
+        role = dispatch.get("role") if dispatch is not None else None
+        if _returns_red_qa(current_stage(batch), role, report, reason_category):
+            return "changes_requested"
         if report_outcome in {"blocked", "failed"}:
             return "stage_retry"
         return "changes_requested"
@@ -1966,6 +1996,13 @@ def _is_local_tooling_blocker(report: Mapping[str, object] | None) -> bool:
     return _NETWORK_COMMAND_RE.search(command) is None
 
 
+def _has_failed_check(report: Mapping[str, object] | None) -> bool:
+    checks = report.get("checks_run") if isinstance(report, Mapping) else None
+    return isinstance(checks, list) and any(
+        isinstance(check, Mapping) and check.get("result") == "fail" for check in checks
+    )
+
+
 def assess_retry_safety(
     repo: Path,
     root: Path,
@@ -1976,6 +2013,7 @@ def assess_retry_safety(
     report: Mapping[str, object] | None = None,
     target_stage: str | None = None,
     config: Mapping[str, object] | None = None,
+    reason_category: str | None = None,
 ) -> RetrySafetyVerdict:
     """Fail-closed evaluation of whether retrying a flow stage automatically is safe."""
     del root
@@ -2123,8 +2161,17 @@ def assess_retry_safety(
         if isinstance(config, Mapping)
         else 2
     )
+    stage = stages.get(stage_id) if isinstance(stage_id, str) else None
+    returns_red_qa = _returns_red_qa(stage, role_name, rep, reason_category)
+    if returns_red_qa and not _has_failed_check(rep):
+        return deny(
+            "qa-without-failed-check",
+            "QA failed before a code check did, so a human decides who fixes the cause",
+            role=role_name,
+        )
+    follows_edge = report_outcome == "completed" or returns_red_qa
     if _stage_retry_count(state, stage_id) >= max_infra and not (
-        report_outcome == "completed" and isinstance(stage_id, str)
+        follows_edge and isinstance(stage_id, str)
     ):
         return deny(
             "max-infrastructure-retries",
@@ -2162,8 +2209,8 @@ def assess_retry_safety(
             evidence={"snapshot_commit": snap, "head": actual_head},
         )
 
-    # Safe 2: Explicit graph transition on['changes_requested'] on clean completed report.
-    if report_outcome == "completed" and isinstance(stage_id, str) and stage_id in stages:
+    # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report or a red QA.
+    if follows_edge and isinstance(stage_id, str) and stage_id in stages:
         stage_def = stages[stage_id]
         raw_on = stage_def.get("on") if isinstance(stage_def, Mapping) else None
         on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}

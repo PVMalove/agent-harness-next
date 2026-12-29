@@ -1943,6 +1943,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 status=_load_dispatch_status(root, dispatch["dispatch_id"]),
                 report=report,
                 config=config,
+                reason_category=getattr(args, "reason_category", None),
             )
             if not verdict.safe:
                 if auto_inputs is not None:
@@ -2130,7 +2131,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             else:
                 effective_decision = "accept-conditional" if conditional else args.decision
                 outcome = flow_execution.resolve_role_report_outcome(
-                    batch, dispatch, report, effective_decision
+                    batch,
+                    dispatch,
+                    report,
+                    effective_decision,
+                    reason_category=getattr(args, "reason_category", None),
                 )
                 blocker_reason = (
                     flow_execution.extract_blocker_reason(report, note=decision["note"])
