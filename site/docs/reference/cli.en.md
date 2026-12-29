@@ -161,7 +161,8 @@ over budget; the `files.context_budget` check of `harness health` compares the t
 before any run. Without the file the command prints `{"source": "builtin"}`: the built-in pipeline
 applies. With the file it first validates the whole file, then selects the flow from `--flow`, or
 `default_flow` without the flag, and prints JSON with `flow`, `selected_by` (`explicit` or
-`default`), `start` and `stages`. `--flow builtin-backend` shows the standard stages and needs no file.
+`default`), `start` and `stages`. `--flow builtin-backend` shows the standard stages and needs no file;
+with [mutation QA](../guides/custom-flows.md#mutation-qa) enabled, they include `mutation-qa`.
 A schema error, an unknown flow, or `--flow` with another name and no file ends
 the command with a non-zero code and the list of every problem found. The command writes nothing;
 the `files.flows` check in `harness health` reports the same result.
