@@ -700,6 +700,8 @@ COMMIT_MAP_DROPPED_FIELDS = frozenset({"rebased_from", "dropped"})
 # One record of a developer report's dod_coverage: the covering commits, or why the item is open.
 DOD_COVERED_FIELDS = frozenset({"dod_item", "commits"})
 DOD_NOT_COVERED_FIELDS = frozenset({"dod_item", "not_covered"})
+# The item needs no commit of its own: only its command is left, and QA runs it (#1715).
+DOD_QA_COMMAND_FIELDS = frozenset({"dod_item", "qa_command"})
 # One record of a developer-retry report's carried_item_closure (issue #503): the commits that
 # close a carried item of the brief, or why it is not closed.
 CARRIED_ITEM_CLOSED_FIELDS = frozenset({"item_id", "commits"})

@@ -689,18 +689,20 @@ def ticket_diff_plan_commands(plan: object) -> list[str] | None:
     One command per plan stage, in plan order: the templated static stages, the pytest stage over
     the selected test modules and one cargo command per Rust test target. A pytest stage that
     selects no test adds no command, because its bare argv would run the whole suite (ADR 0023,
-    section 7).
+    section 7). The acceptance commands are the last stages and keep the exact text of the project
+    configuration, because joining their argv again would quote shell syntax (#1715).
     """
     if not isinstance(plan, dict) or verification_plan.scoped_section(plan) is None:
         return None
     stages = plan.get("stages")
     if not isinstance(stages, list):
         return None
+    acceptance = plan.get("acceptance_commands") or []
     return [
         shlex.join(stage["argv"])
-        for stage in stages
+        for stage in stages[: len(stages) - len(acceptance)]
         if not (stage["kind"] == "pytest" and not stage["nodeids"])
-    ]
+    ] + list(acceptance)
 
 
 VERIFICATION_PLAN_POLICY_FIELDS = (

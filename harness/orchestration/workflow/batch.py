@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.fmea.ids import FmeaId
-from harness.orchestration import mutation_phase, operational_hold
+from harness.orchestration import acceptance_commands, mutation_phase, operational_hold
 from harness.orchestration.contract import (
     ContractError,
     is_clean_path_pattern,
@@ -33,6 +33,7 @@ from harness.orchestration.core.config import (
     _preflight_policy,
     _qa_gate_commands,
     _reject_sensitive,
+    _verification_commands,
 )
 from harness.orchestration.core.constants import (
     ATTENTION_STATE_FIELDS,
@@ -452,6 +453,10 @@ def preflight_batch(args: argparse.Namespace) -> JsonObject:
         dependencies,
         args,
     )
+    # Always present, so the coordinator sees that no criterion names a command of QA (#1715).
+    result[acceptance_commands.FIELD] = acceptance_commands.find(
+        definition_of_done, _verification_commands(config)
+    )
     if getattr(args, "writer_role", None) is not None:
         result["writer_role"] = role
     if target is not None:
@@ -668,6 +673,10 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
             record["next_action"] = next_action
     if getattr(args, "writer_role", None) is not None:
         record["writer_role"] = writer_role
+    # Only when a criterion names a project command: any other batch keeps its shape (#1715).
+    acceptance = acceptance_commands.find(dod, _verification_commands(config))
+    if acceptance:
+        record[acceptance_commands.FIELD] = acceptance
     if planned_bugfix is not None:
         record.update(bugfix.bugfix_fields(planned_bugfix[1]))
     # Frozen like the command lists, and only when configured: a legacy batch keeps its shape.
@@ -718,6 +727,11 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
                         **{field: record[field] for field in PLAN_FIELDS},
                         "goal": record["goal"],
                         **({"writer_role": writer_role} if "writer_role" in record else {}),
+                        **(
+                            {acceptance_commands.FIELD: record[acceptance_commands.FIELD]}
+                            if acceptance
+                            else {}
+                        ),
                         # ADR 0052, section 1: the kind and the bugfix object are immutable.
                         **(
                             {"kind": record["kind"], "bugfix": record["bugfix"]}

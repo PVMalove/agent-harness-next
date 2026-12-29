@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from harness.orchestration import acceptance_commands
+
 from .constants import EvidenceStatus
 from .utils import CoordinatorError, JsonObject
 
@@ -44,8 +46,14 @@ def evidence_text(value: JsonObject) -> str:
     )
 
 
-def deferred_environment_criteria(report: JsonObject) -> list[JsonObject]:
-    """Spec criteria marked ``unverified`` because proof requires an unavailable environment (#1479)."""
+def deferred_environment_criteria(
+    report: JsonObject, dispatch: JsonObject
+) -> list[JsonObject]:
+    """Spec criteria marked ``unverified`` because proof requires an unavailable environment (#1479).
+
+    A criterion whose command QA runs later in the same batch is not deferred (#1715).
+    """
+    planned = acceptance_commands.criteria(dispatch)
     review = report.get("review")
     if not isinstance(review, dict):
         return []
@@ -62,4 +70,5 @@ def deferred_environment_criteria(report: JsonObject) -> list[JsonObject]:
         and row.get("status") == "unverified"
         and row.get("unverified_reason") == "environment"
         and isinstance(row.get("criterion"), str)
+        and row["criterion"] not in planned
     ]
