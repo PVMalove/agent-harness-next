@@ -339,24 +339,14 @@ def test_builtin_backend_sends_a_red_phase_back_to_the_developer(flow: FlowPipel
     assert flow.flow_state()["completed_candidate_commit"] == candidate
 
 
-@pytest.mark.parametrize(
-    ("tests", "outcome", "decision"),
-    [
-        (FAILING, "blocked", {}),
-        # The approver found the report to be no evidence, so the phase itself runs again.
-        (WEAK, "failed", {"reason_category": "block-bypass"}),
-    ],
-)
-def test_builtin_backend_repeats_a_phase_without_a_verdict(
-    flow: FlowPipeline, tests: str, outcome: str, decision: JsonObject
-) -> None:
-    flow.tests = tests
+def test_builtin_backend_repeats_a_phase_without_a_verdict(flow: FlowPipeline) -> None:
+    flow.tests = FAILING
     flow.policy(mode="blocking")
     candidate = flow.through_qa()
     _, report = flow.run_lane("mutation-qa", candidate)
-    assert report["outcome"] == outcome
+    assert report["outcome"] == "blocked"
 
-    flow._decide(flow.batch_id, "retry", **decision)
+    flow._decide(flow.batch_id, "retry")
 
     state = flow.flow_state()
     assert (state["current_stage"], state["stage_retries"]) == ("mutation-qa", {"mutation-qa": 1})

@@ -30,7 +30,6 @@ from harness.orchestration.contract import (
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
-    BLOCK_BYPASS_REASON_CATEGORY,
     CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
     MUTATION_QA_ROLE,
@@ -1164,22 +1163,15 @@ def decision_to_outcome(decision: str) -> str | None:
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
-def _returns_failed_mutation(
-    stage: object,
-    role: object,
-    report: Mapping[str, object] | None,
-    reason_category: str | None,
+def _sends_failed_mutation_back(
+    stage: object, role: object, report: Mapping[str, object] | None
 ) -> bool:
-    """Whether a `retry` sends a failed `mutation-qa` along the stage's `changes_requested` edge.
-
-    A report the approver marked `block-bypass` is no evidence, so its stage runs again.
-    """
+    """Whether a `retry` sends a failed `mutation-qa` along the stage's `changes_requested` edge."""
     transitions = stage.get("on") if isinstance(stage, Mapping) else None
     return (
         role == MUTATION_QA_ROLE
         and isinstance(report, Mapping)
         and report.get("outcome") == "failed"
-        and reason_category != BLOCK_BYPASS_REASON_CATEGORY
         and isinstance(transitions, Mapping)
         and "changes_requested" in transitions
     )
@@ -1190,13 +1182,11 @@ def resolve_role_report_outcome(
     dispatch: Mapping[str, object] | None,
     report: Mapping[str, object] | None,
     decision: str,
-    *,
-    reason_category: str | None = None,
 ) -> str | None:
     """Resolve the flow transition outcome from a structured role report and coordinator decision.
 
     A `retry` of a `blocked` or `failed` report repeats the stage, except for a failed mutation
-    phase (`_returns_failed_mutation`): the same code would only fail it again.
+    phase (`_sends_failed_mutation_back`): the same code would only fail it again.
     """
     if decision in {"accept", "override-warning", "accept-conditional"}:
         return "completed"
@@ -1207,7 +1197,7 @@ def resolve_role_report_outcome(
     if decision == "retry":
         report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
         role = dispatch.get("role") if dispatch is not None else None
-        if _returns_failed_mutation(current_stage(batch), role, report, reason_category):
+        if _sends_failed_mutation_back(current_stage(batch), role, report):
             return "changes_requested"
         if report_outcome in {"blocked", "failed"}:
             return "stage_retry"
