@@ -1095,8 +1095,12 @@ class HookTests(unittest.TestCase):
         self.assertEqual([step.kind for step in steps], ["commit"])
 
     def test_a_too_deeply_nested_command_is_an_unparsable_command(self) -> None:
-        depth = sys.getrecursionlimit() + 50
-        nested = "$(echo " * depth + "x" + ")" * depth
+        def nest(depth: int) -> str:
+            return "$(echo " * depth + "x" + ")" * depth
+
+        deepest = check.analyse_command(f"git commit -m {nest(check.MAX_DEPTH)}", None)
+        self.assertEqual([step.kind for step in deepest], ["commit"])
+        nested = nest(check.MAX_DEPTH + 1)
         with tempfile.TemporaryDirectory() as tmp:
             repo = _repo(Path(tmp))
             with mock.patch.object(check.subprocess, "run") as run:

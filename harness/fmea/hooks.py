@@ -27,6 +27,7 @@ HOOK_FAILURE_MODES: dict[str, FmeaId] = {
     "public-metadata-file-unreadable": FmeaId.HOOK_PUBLIC_METADATA_FILE_UNREADABLE,
     "direct-commit-unresolved": FmeaId.HOOK_DIRECT_COMMIT_UNRESOLVED,
     "branch-force-delete": FmeaId.HOOK_BRANCH_FORCE_DELETE,
+    "hook-check-crashed": FmeaId.HOOK_CHECK_CRASHED,
 }
 
 _HUMAN_CONFIG = "the protected configuration belongs to the human; an agent retry would bypass the guard"

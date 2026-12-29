@@ -760,3 +760,21 @@ detection = "`stage_gate` in `harness/orchestration/workflow/bugfix.py` refuses 
 recovery = "do not dispatch publish: rewind the stranded batch back to `qa` with `batch rewind --batch <id> --to qa --approved-by <operator> --approved-at <now> --note <why>` so `bugfix_stage` moves back to `qa` on the rebased candidate, then dispatch `qa`"
 test = "tests/orchestration/test_bugfix_stage.py::test_a_qa_dispatch_at_the_publish_stage_refuses_with_fmea"
 residual_risk = "another report that advances `bugfix_stage` without checking `routing` can strand a batch at a later stage; the refusal names this failure mode and points to the rewind recovery without moving the stage automatically."
+
+[[failure_mode]]
+id = "7c9646bf-c37d-43e4-a984-a628b9185036"
+title = "hook-check-crashed"
+mode = "The Python code of `require-bounded-check.sh` fails, for example on a damaged helper module, so the hook cannot check the command and refuses every Bash command of the session. Before #1710 a module of the working directory that shadows the standard library caused the same crash, and the verdict named `unbounded-check`."
+detection = "`require-bounded-check.sh` sees an exit code of its Python code other than 0 and 2, prints `[hook-check-crashed]` before the traceback and exits 2; `hook_response.py` answers `block`, or `warn` in the `minimal` profile, with this `fmea` id."
+recovery = "do not rewrite the command; a human runs `harness update <project>` in a terminal to reinstall the hooks, then start a new session from the checkout root and retry"
+test = "tests/fmea/test_hook_recovery.py::test_a_crashed_bounded_check_names_its_own_reason_and_recovers_after_a_reinstall"
+residual_risk = "the other hooks report a crash of their own Python code as `internal-error` or as a legacy block without a remedy step."
+
+[[failure_mode]]
+id = "6b85119e-e162-401c-84ec-e83a9e728ebe"
+title = "acceptance-criterion-without-stage"
+mode = "An acceptance criterion names a project command such as `make verify`, but the QA plan of the batch has no stage for it. Before #1715 the batch did not record who verifies the criterion, so the developer ran the full gate and QA never did."
+detection = "`batch preflight` lists each definition-of-done item with its command in `acceptance_commands`; `require_covered` in `harness/orchestration/verification_plan.py` refuses a QA plan without a stage for a recorded command with `fmea` = this id."
+recovery = "propose the QA dispatch again so its plan is built from the batch's acceptance_commands; if the batch has no such record, name the project command verbatim in the definition-of-done item, repeat `batch preflight` and create the batch again"
+test = "tests/orchestration/test_acceptance_commands.py::test_a_qa_plan_without_the_stage_is_refused_and_a_new_plan_recovers"
+residual_risk = "a criterion that asks for a full run in prose, without naming the command, records nothing until the coordinator names the command."

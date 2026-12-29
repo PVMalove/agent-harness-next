@@ -279,3 +279,78 @@ def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(
         "direct-commit",
     )
     assert verdict["fmea"] is None
+
+
+@pytest.mark.fmea
+def test_a_crashed_bounded_check_names_its_own_reason_and_recovers_after_a_reinstall(
+    project: Path,
+) -> None:
+    """Issue #1710: a crash of the hook must not look like an unbounded run."""
+    helper = project / ".claude" / "hooks" / "pr_commands.py"
+    installed = helper.read_text(encoding="utf-8")
+    helper.write_text("raise RuntimeError('damaged')\n", encoding="utf-8")
+
+    blocked = _hook(project, "require-bounded-check", _command("ls", project))
+    _assert_blocked(blocked, "hook-check-crashed", FmeaId.HOOK_CHECK_CRASHED)
+
+    helper.write_text(installed, encoding="utf-8")
+    _assert_allowed(_hook(project, "require-bounded-check", _command("ls", project)))
+
+
+@pytest.mark.parametrize("hook_id", ["require-bounded-check", "block-public-attribution"])
+def test_a_command_outside_the_locale_encoding_is_checked(project: Path, hook_id: str) -> None:
+    """`python -I` ignores `PYTHONUTF8`, so the hook itself selects UTF-8 (issue #1710)."""
+    done = subprocess.run(
+        [str(BASH), str(project / ".claude" / "hooks" / f"{hook_id}.sh")],
+        input=json.dumps(_command("git log --grep=Адаптер", project), ensure_ascii=False),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**_env(project), "LC_ALL": "en_US.ISO-8859-1", "PYTHONIOENCODING": "ascii"},
+        cwd=project,
+        check=False,
+        timeout=60,
+    )
+
+    assert "UnicodeDecodeError" not in done.stderr
+    _assert_allowed((done.returncode, parse_hook_response(done.stderr)))
+
+
+@pytest.mark.parametrize(
+    ("hook_id", "text"),
+    [
+        ("require-bounded-check", "git status"),
+        ("block-dangerous-git", "git status"),
+        ("block-public-attribution", "git status"),
+        ("block-public-attribution", "git commit -m fix"),
+        ("block-scratch-outside-docs-tasks", "git status"),
+        ("check-branch-name", "git status"),
+    ],
+)
+def test_a_module_of_the_working_directory_does_not_shadow_the_standard_library(
+    project: Path, tmp_path: Path, hook_id: str, text: str
+) -> None:
+    """Issue #1710: a package such as cosmic_ray holds its own ``ast``, and every command failed."""
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    for name in ("ast", "json", "re"):
+        (shadow / f"{name}.py").write_text("import parso\n", encoding="utf-8")
+
+    done = subprocess.run(
+        [str(BASH), str(project / ".claude" / "hooks" / f"{hook_id}.sh")],
+        input=json.dumps(
+            {"tool_input": {"file_path": str(project / "docs" / "tasks" / "note.md")}}
+            if hook_id == "block-scratch-outside-docs-tasks"
+            else _command(text, project)
+        ),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=_env(project),
+        cwd=shadow,
+        check=False,
+        timeout=60,
+    )
+
+    assert "parso" not in done.stderr
+    _assert_allowed((done.returncode, parse_hook_response(done.stderr)))

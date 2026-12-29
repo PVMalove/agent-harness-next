@@ -99,6 +99,7 @@ def gate_repo(tmp_path: Path) -> tuple[Path, Path]:
                         "architecture-analysis",
                         "backend-development",
                         "code-review",
+                        "independent-verification",
                     ],
                     "fallback": [],
                     "known_limitations": [],
@@ -117,11 +118,11 @@ def gate_repo(tmp_path: Path) -> tuple[Path, Path]:
                         }
                     },
                 }
-                for role in ("architect", "developer", "code-review")
+                for role in ("architect", "developer", "code-review", "qa")
             },
         },
     )
-    for role_name in ("architect", "developer", "code-review"):
+    for role_name in ("architect", "developer", "code-review", "qa"):
         _copy_role(repo, role_name)
 
     alpha = repo / ".harness/skills/alpha/SKILL.md"
@@ -785,6 +786,176 @@ def test_assess_retry_safety_allows_confirmed_safe_cases(
         },
     )
     assert v5.safe and not v5.ambiguous_external_action
+
+
+def _qa_stage_batch(
+    repo: Path, wt: Path, *, qa_edges: dict[str, str]
+) -> tuple[Path, JsonObject, JsonObject]:
+    """A batch at a `qa` stage with ``qa_edges``, and the dispatch that reports it."""
+    root = _seed_state(repo)
+    flows_path = repo / ".harness/flows.json"
+    cfg = json.loads(flows_path.read_text(encoding="utf-8"))
+    cfg["flows"]["with_qa"] = {
+        "start": "implement",
+        "stages": {
+            "implement": {
+                "kind": "role",
+                "role": "developer",
+                "max_visits": 2,
+                "on": {"completed": "qa"},
+            },
+            "qa": {
+                "kind": "role",
+                "role": "qa",
+                "max_visits": 2,
+                "on": {"completed": "end", **qa_edges},
+            },
+        },
+    }
+    _write_json(flows_path, cfg)
+    created = _create_flow_batch(repo, wt, flow="with_qa")
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    flow_execution.advance(
+        batch, outcome="completed", dispatch_id="d1", moment="2026-12-25T12:00:00+00:00"
+    )
+    head = _git(wt, "rev-parse", "HEAD")
+    dispatch: JsonObject = {
+        "dispatch_id": "dispatch-1",
+        "role": "qa",
+        "purpose": "work",
+        "snapshot_commit": head,
+        "candidate_commit": head,
+    }
+    return root, batch, dispatch
+
+
+RED_QA_REPORT: JsonObject = {
+    "outcome": "failed",
+    "checks_run": [{"command": "make test", "result": "fail", "evidence": "1 failed"}],
+}
+
+
+@pytest.mark.parametrize(
+    ("qa_edges", "role", "outcome", "reason_category", "expected"),
+    [
+        ({"changes_requested": "implement"}, "qa", "failed", None, "changes_requested"),
+        ({"changes_requested": "implement"}, "qa", "failed", "code", "changes_requested"),
+        ({"changes_requested": "implement"}, "qa", "failed", "block-bypass", "stage_retry"),
+        ({"changes_requested": "implement"}, "qa", "completed", "block-bypass", "stage_retry"),
+        ({"changes_requested": "implement"}, "qa", "completed", None, "changes_requested"),
+        ({"changes_requested": "implement"}, "qa", "blocked", None, "stage_retry"),
+        ({"changes_requested": "implement"}, "developer", "failed", None, "stage_retry"),
+        ({}, "qa", "failed", None, "stage_retry"),
+        ({"failed": "implement"}, "qa", "failed", None, "stage_retry"),
+    ],
+)
+def test_retry_follows_changes_requested_only_for_a_red_qa_with_that_edge(
+    gate_repo: tuple[Path, Path],
+    qa_edges: dict[str, str],
+    role: str,
+    outcome: str,
+    reason_category: str | None,
+    expected: str,
+) -> None:
+    _root, batch, dispatch = _qa_stage_batch(*gate_repo, qa_edges=qa_edges)
+
+    assert (
+        flow_execution.resolve_role_report_outcome(
+            batch,
+            {**dispatch, "role": role},
+            {"outcome": outcome},
+            "retry",
+            reason_category=reason_category,
+        )
+        == expected
+    )
+
+
+def test_assess_retry_safety_allows_a_red_qa_with_a_changes_requested_edge(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    repo, _wt = gate_repo
+    root, batch, dispatch = _qa_stage_batch(*gate_repo, qa_edges={"changes_requested": "implement"})
+    # Earlier infrastructure reruns of QA do not take the developer visit away.
+    batch["flow_state"]["stage_retries"] = {"qa": 2}
+
+    verdict = flow_execution.assess_retry_safety(
+        repo, root, batch, dispatch, status={"state": "reported"}, report=RED_QA_REPORT
+    )
+
+    assert verdict.safe
+    assert verdict.reason == "explicit-changes-requested"
+    assert verdict.evidence["to_stage"] == "implement"
+
+
+@pytest.mark.parametrize(
+    ("qa_edges", "reason_category", "report", "reason"),
+    [
+        pytest.param(
+            {}, None, RED_QA_REPORT, "unproven-retry-safety", id="no-changes-requested-edge"
+        ),
+        pytest.param(
+            {"changes_requested": "implement"},
+            "block-bypass",
+            RED_QA_REPORT,
+            "qa-block-bypass",
+            id="report-is-no-evidence",
+        ),
+        pytest.param(
+            {"changes_requested": "implement"},
+            None,
+            {
+                "outcome": "failed",
+                "checks_run": [{"command": "make test", "result": "not_run", "evidence": "-"}],
+                "qa_stages": {
+                    "failed_stage": "preparation",
+                    "code_checks_started": "not_started",
+                    "diagnosis": {"category": "project-defect"},
+                },
+            },
+            "qa-without-failed-check",
+            id="no-code-check-ran",
+        ),
+    ],
+)
+def test_assess_retry_safety_leaves_other_failed_qa_reports_to_a_human(
+    gate_repo: tuple[Path, Path],
+    qa_edges: dict[str, str],
+    reason_category: str | None,
+    report: JsonObject,
+    reason: str,
+) -> None:
+    repo, _wt = gate_repo
+    root, batch, dispatch = _qa_stage_batch(*gate_repo, qa_edges=qa_edges)
+
+    verdict = flow_execution.assess_retry_safety(
+        repo,
+        root,
+        batch,
+        dispatch,
+        status={"state": "reported"},
+        report=report,
+        reason_category=reason_category,
+    )
+
+    assert not verdict.safe
+    assert verdict.reason == reason
+
+
+def test_assess_retry_safety_keeps_the_rerun_limit_of_a_qa_stage_without_the_edge(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    repo, _wt = gate_repo
+    root, batch, dispatch = _qa_stage_batch(*gate_repo, qa_edges={})
+    batch["flow_state"]["stage_retries"] = {"qa": 2}
+    batch["context_pressure"] = [{"dispatch_id": "dispatch-1", "level": "critical"}]
+
+    verdict = flow_execution.assess_retry_safety(
+        repo, root, batch, dispatch, status={"state": "reported"}, report=RED_QA_REPORT
+    )
+
+    assert not verdict.safe
+    assert verdict.reason == "max-infrastructure-retries"
 
 
 def test_auto_policy_stops_with_flow_retry_unsafe_on_ambiguous_blocked_report(

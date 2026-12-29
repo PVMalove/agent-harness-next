@@ -40,7 +40,7 @@ from .core.constants import (
     SENSITIVE_KEY,
     VERIFICATION_POLICY_STAGE_KINDS,
 )
-from . import verification_plan
+from . import acceptance_commands, verification_plan
 from .core.scope import effective_allowed_paths
 from .core.system_fields import enum_problem, enum_remedy, near_miss
 from .extensions import DEFAULT_EXTENSION, EXTENSION_KINDS, EXTENSION_NAME
@@ -689,18 +689,20 @@ def ticket_diff_plan_commands(plan: object) -> list[str] | None:
     One command per plan stage, in plan order: the templated static stages, the pytest stage over
     the selected test modules and one cargo command per Rust test target. A pytest stage that
     selects no test adds no command, because its bare argv would run the whole suite (ADR 0023,
-    section 7).
+    section 7). The acceptance commands are the last stages and keep the exact text of the project
+    configuration, because joining their argv again would quote shell syntax (#1715).
     """
     if not isinstance(plan, dict) or verification_plan.scoped_section(plan) is None:
         return None
     stages = plan.get("stages")
     if not isinstance(stages, list):
         return None
+    acceptance = plan.get("acceptance_commands") or []
     return [
         shlex.join(stage["argv"])
-        for stage in stages
+        for stage in stages[: len(stages) - len(acceptance)]
         if not (stage["kind"] == "pytest" and not stage["nodeids"])
-    ]
+    ] + list(acceptance)
 
 
 VERIFICATION_PLAN_POLICY_FIELDS = (
@@ -1143,7 +1145,7 @@ def validate_brief_policy(
             )
     require_accepted_verification_commands(
         brief["verification_commands"],
-        config,
+        {**config, acceptance_commands.FIELD: acceptance_commands.pairs(brief)},
         str(brief.get("role")),
         str(brief.get("purpose")),
         brief=brief,
@@ -1263,7 +1265,9 @@ def role_verification_commands(
 
     ``source`` — конфиг оркестрации или замороженный batch: developer, rebaser и code-review получают свои
     фокусные списки с откатом на ``verification_commands``, architect — пустой список, остальные
-    роли и не-``work`` цели — полный ``verification_commands``.
+    роли и не-``work`` цели — полный ``verification_commands``. Команды приёмки, которые источник
+    отдал QA (``acceptance_commands``, #1715), уходят из списка любой другой роли, если этот список
+    содержит весь gate.
     """
     fallback = source.get("verification_commands")
     if purpose != "work":
@@ -1273,12 +1277,17 @@ def role_verification_commands(
         return []
     if role in NO_GATE_WORK_ROLES:
         return []
+    commands = fallback
     if role in {"developer", "rebaser"}:
         # The rebaser adds no behaviour: the developer's focused proof is enough (ADR 0034).
-        return source.get("developer_verification_commands", fallback)
-    if role in REVIEW_ROLES:
-        return source.get("review_verification_commands", fallback)
-    return fallback
+        commands = source.get("developer_verification_commands", fallback)
+    elif role in REVIEW_ROLES:
+        commands = source.get("review_verification_commands", fallback)
+    if role == "qa" or not string_list(commands) or not string_list(fallback):
+        return commands
+    return acceptance_commands.leave_to_qa(
+        commands, fallback, acceptance_commands.commands(source)
+    )
 
 
 def qa_gate_commands(source: Mapping[str, object]) -> object:

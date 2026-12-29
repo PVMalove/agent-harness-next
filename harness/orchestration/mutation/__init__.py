@@ -37,6 +37,7 @@ from .registry import (
     MutationAdapter,
     adapter_for,
     register_adapter,
+    select_adapter,
 )
 from .report import MutationReport, MutationReportError, parse, render
 from .scoring import Score, score_outcomes
@@ -82,4 +83,5 @@ __all__ = [
     "run_mutation",
     "score_delta",
     "score_outcomes",
+    "select_adapter",
 ]

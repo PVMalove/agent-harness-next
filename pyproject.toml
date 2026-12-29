@@ -90,6 +90,9 @@ extend-exclude = ["benchmarks/review-corpus"]
 
 [dependency-groups]
 dev = [
+    # Contract tests of the external mutation adapters; a project installs the tool it selects.
+    "cosmic-ray==8.10.0",
+    "mutmut==3.10.0; sys_platform != 'win32'",
     "coverage==7.16.1",
     # Console server network tests; runtime delivery belongs to the launcher (harness/console/pin.py).
     "fastapi==0.162.0",

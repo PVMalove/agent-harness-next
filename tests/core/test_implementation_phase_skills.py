@@ -94,8 +94,11 @@ def test_implement_selects_the_ticket_flow_before_the_batch() -> None:
         # A graph that cannot be published is announced before the batch, not at the end.
         "no `qa` stage or no `purpose: publish` stage",
         "with the developer's `--approved-by` and `--approved-at`",
-        "`retry` repeats the `qa` stage",
-        "propose `batch rewind --to <writer stage>`",
+        "propose `batch decide --decision retry`: it returns the code to the writer",
+        "Without that transition, `retry` only repeats the `qa` stage",
+        "otherwise `batch rewind --to <writer stage>`",
+        "propose `batch decide --decision block`, then `batch resume-stop`",
+        "Propose `batch abandon` and a new batch",
     ):
         assert marker in rules, marker
     create = preparation[preparation.index("4. **Create the batch.**") :]

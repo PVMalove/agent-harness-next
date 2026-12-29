@@ -23,6 +23,7 @@ from harness.orchestration.ledger import (
 )
 from harness.orchestration.recovery_status import resume as resume_status
 from harness.orchestration.workflow import (
+    auto_policy,
     batch as batch_workflow,
     bugfix,
     completion,
@@ -72,6 +73,7 @@ def _setup_repo(
     *,
     with_flows_file: bool = False,
     approval_policy: str = "manual_all",
+    max_developer_retries: int = 3,
 ) -> tuple[Path, Path]:
     repo = (tmp_path / "repo").resolve()
     repo.mkdir()
@@ -107,7 +109,7 @@ def _setup_repo(
             "concurrency_budget": 2,
             "approval_policy": approval_policy,
             "worker_attestation_required": True,
-            "retry_policy": {"max_developer_retries": 3},
+            "retry_policy": {"max_developer_retries": max_developer_retries},
             "verification_commands": ["true"],
             "provider_profiles": {
                 "local": {
@@ -342,7 +344,7 @@ def _base_report(
         "checks_run": [
             {
                 "command": cmd,
-                "result": "not_run" if outcome == "blocked" else "pass",
+                "result": {"blocked": "not_run", "failed": "fail"}.get(outcome, "pass"),
                 "evidence": "ok",
             }
             for cmd in commands
@@ -363,6 +365,7 @@ def _record_qa_report(
     *,
     outcome: str = "completed",
     auto_accept_policy: str | None = None,
+    qa_fields: JsonObject | None = None,
 ) -> JsonObject:
     _mark_working(root, batch_id, wt, dispatch_id)
     batch = ledger_ops._load_batch(root, batch_id)
@@ -374,6 +377,7 @@ def _record_qa_report(
         outcome=outcome,
         verification_commands=_brief_commands(root, dispatch_id),
     )
+    report.update(qa_fields or {})
     reports._persist_report(
         LifecycleLedger(root),
         root,
@@ -425,7 +429,14 @@ def _clean_review(
     return report
 
 
-def _decide(repo: Path, batch_id: str, decision: str, *, note: str = "ok") -> JsonObject:
+def _decide(
+    repo: Path,
+    batch_id: str,
+    decision: str,
+    *,
+    note: str = "ok",
+    reason_category: str | None = None,
+) -> JsonObject:
     return decisions.decide_batch(
         argparse.Namespace(
             repo=str(repo),
@@ -436,7 +447,7 @@ def _decide(repo: Path, batch_id: str, decision: str, *, note: str = "ok") -> Js
             approved_at=_now(),
             note=note,
             reason=None,
-            reason_category=None,
+            reason_category=reason_category,
             retry_role=None,
         )
     )
@@ -1380,3 +1391,398 @@ def test_builtin_backend_recovery_resume_stop_and_monotonic_rewind(
     assert after_dev_rewind["flow_state"]["visits"]["qa"] == 2
     assert after_dev_rewind["flow_state"]["stage_retries"]["qa"] == 1
 
+
+def _accept_pending(repo: Path, root: Path, batch_id: str) -> None:
+    """Accept the pending report; under `approval_policy: auto` a clean one is already accepted."""
+    dispatches = ledger_ops._load_batch(root, batch_id)["dispatches"]
+    if any(item["state"] == "reported" and "decision" not in item for item in dispatches):
+        _decide(repo, batch_id, "accept")
+
+
+def _next_dispatch(
+    repo: Path, root: Path, batch_id: str, role: str, *, candidate_commit: str | None = None
+) -> JsonObject:
+    """Create the dispatch of ``role``, or take the one the `auto` policy chain already created."""
+    last = (ledger_ops._load_batch(root, batch_id)["dispatches"] or [{}])[-1]
+    if last.get("role") == role and last.get("state") == "approved":
+        return ledger_ops._load_dispatch(root, last["dispatch_id"])
+    return _dispatch_role(repo, batch_id, role, candidate_commit=candidate_commit)
+
+
+def _accept_architect(repo: Path, root: Path, batch_id: str, wt: Path) -> None:
+    arch = _next_dispatch(repo, root, batch_id, "architect")
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        arch["dispatch_id"],
+        _base_report(
+            arch["dispatch_id"],
+            "architect",
+            commit_sha="not applicable — read-only role",
+            verification_commands=_brief_commands(root, arch["dispatch_id"]),
+        ),
+    )
+    _accept_pending(repo, root, batch_id)
+
+
+def _accept_developer_and_review(
+    repo: Path, root: Path, batch_id: str, wt: Path, *, value: int, earlier: list[str]
+) -> str:
+    """Pass one developer visit, its risk assessment and a clean code-review; return its commit."""
+    dev = _next_dispatch(repo, root, batch_id, "developer")
+    candidate = _commit_file(
+        wt, "service.py", f"def run():\n    return {value}\n", f"feat: return {value}"
+    )
+    commits = [*earlier, candidate]
+    report = _base_report(
+        dev["dispatch_id"],
+        "developer",
+        commit_sha=candidate,
+        changed_files=["service.py"],
+        verification_commands=_brief_commands(root, dev["dispatch_id"]),
+    )
+    report["commit_map"] = [{"commit_sha": sha, "plan_entry_id": "step-1"} for sha in commits]
+    if earlier:
+        report["dod_coverage"] = [{"dod_item": 1, "commits": commits}]
+        report["divergence_justification"] = "Added a fix commit after the QA retry."
+    _submit_report(repo, root, batch_id, wt, dev["dispatch_id"], report)
+    _accept_pending(repo, root, batch_id)
+
+    if ledger_ops._load_batch(root, batch_id)["dispatches"][-1]["role"] == "developer":
+        _assess(repo, batch_id, candidate, ["service.py"])
+    rev = _next_dispatch(repo, root, batch_id, "code-review", candidate_commit=candidate)
+    brief = ledger_ops._load_dispatch(root, rev["dispatch_id"])
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        rev["dispatch_id"],
+        _clean_review(
+            rev["dispatch_id"],
+            candidate_commit=candidate,
+            scope=brief["review_scope"],
+            definition_of_done=brief["definition_of_done"],
+            verification_commands=_brief_commands(root, rev["dispatch_id"]),
+        ),
+    )
+    _accept_pending(repo, root, batch_id)
+    return candidate
+
+
+def _reach_qa_report(
+    tmp_path: Path,
+    *,
+    outcome: str,
+    approval_policy: str = "manual_all",
+    max_developer_retries: int = 3,
+    qa_fields: JsonObject | None = None,
+) -> tuple[Path, Path, Path, str, str]:
+    """Run `builtin-backend` up to a pending QA report with ``outcome`` and ``qa_fields``."""
+    repo, wt = _setup_repo(
+        tmp_path, approval_policy=approval_policy, max_developer_retries=max_developer_retries
+    )
+    root = _seed_state(repo)
+    batch_id = _create_batch(repo, wt, flow="builtin-backend")["batch_id"]
+    _accept_architect(repo, root, batch_id, wt)
+    candidate = _accept_developer_and_review(repo, root, batch_id, wt, value=1, earlier=[])
+    qa = _next_dispatch(repo, root, batch_id, "qa", candidate_commit=candidate)
+    _record_qa_report(
+        repo, root, batch_id, wt, qa["dispatch_id"], outcome=outcome, qa_fields=qa_fields
+    )
+    return repo, wt, root, batch_id, candidate
+
+
+def _resume_stop(repo: Path, batch_id: str) -> JsonObject:
+    return recovery.resume_stopped_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            approved_by="human-reviewer",
+            approved_at=_now(),
+            note="the cause of the stop is known",
+            restart=False,
+        )
+    )
+
+
+# The gate ran, and its log points to the environment, not to the code.
+QA_ENVIRONMENT_FAILURE: JsonObject = {
+    "qa_stages": {
+        "stages": [
+            {
+                "stage": "gate",
+                "command": "true",
+                "result": "fail",
+                "exit_code": 2,
+                "diagnostics": "OSError: [Errno 30] Read-only file system: '/tmp/harness-db-1'",
+            }
+        ],
+        "failed_stage": "gate",
+        "code_checks_started": "started",
+    },
+}
+# Preparation found a defect in the project files, so no code check ran.
+QA_PREPARATION_DEFECT: JsonObject = {
+    "checks_run": [{"command": "true", "result": "not_run", "evidence": "preparation failed"}],
+    "qa_stages": {
+        "stages": [
+            {
+                "stage": stage,
+                "command": command,
+                "result": "fail",
+                "exit_code": 1,
+                "diagnostics": "the lock file does not match the manifest",
+            }
+            for stage, command in (
+                ("preparation", "make bootstrap"),
+                ("project-file-check", "make lock-check"),
+            )
+        ],
+        "failed_stage": "preparation",
+        "code_checks_started": "not_started",
+        "diagnosis": {
+            "category": "project-defect",
+            "signals": ["project-file-check failed"],
+            "basis": "a project-file check failed",
+        },
+    },
+}
+
+
+def _auto_decide(repo: Path, batch_id: str, *, bypass_note: str | None = None) -> JsonObject:
+    return auto_policy.auto_decide(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            findings_file=None,
+            commit_plan_file=None,
+            bug_ticket=None,
+            block_bypass=bypass_note is not None,
+            note=bypass_note,
+            ticket_rca_file=None,
+        )
+    )
+
+
+def test_builtin_backend_red_qa_retry_returns_the_work_to_the_developer(tmp_path: Path) -> None:
+    repo, wt, root, batch_id, c1 = _reach_qa_report(tmp_path, outcome="failed")
+
+    _decide(repo, batch_id, "retry", note="fix the failed check")
+
+    retried = ledger_ops._load_batch(root, batch_id)
+    assert retried["flow_state"]["status"] == "running"
+    assert retried["flow_state"]["current_stage"] == "developer"
+    assert retried["flow_state"]["visits"]["developer"] == 2
+    assert retried["flow_state"]["history"][-1]["outcome"] == "changes_requested"
+    assert "qa" not in retried["flow_state"]["stage_retries"]
+    assert history._is_developer_retry(retried)
+    handoff = history._retry_handoff(root, retried, None)
+    assert handoff is not None
+    assert [check["command"] for check in handoff["retry_decision"]["failed_checks"]] == ["true"]
+
+    # The new candidate passes the risk assessment, code-review and QA again before publish.
+    c2 = _accept_developer_and_review(repo, root, batch_id, wt, value=2, earlier=[c1])
+    qa2 = _dispatch_role(repo, batch_id, "qa", candidate_commit=c2)
+    _record_qa_report(repo, root, batch_id, wt, qa2["dispatch_id"])
+    _decide(repo, batch_id, "accept")
+    assert ledger_ops._load_batch(root, batch_id)["flow_state"]["current_stage"] == "publish"
+
+
+def test_builtin_backend_blocked_qa_retry_repeats_qa_without_a_developer_visit(
+    tmp_path: Path,
+) -> None:
+    repo, _wt, root, batch_id, c1 = _reach_qa_report(tmp_path, outcome="blocked")
+
+    _decide(repo, batch_id, "retry", note="qa env restored")
+
+    retried = ledger_ops._load_batch(root, batch_id)
+    assert retried["flow_state"]["current_stage"] == "qa"
+    assert retried["flow_state"]["visits"]["developer"] == 1
+    assert retried["flow_state"]["stage_retries"]["qa"] == 1
+    rerun = _dispatch_role(repo, batch_id, "qa", candidate_commit=c1)
+    assert ledger_ops._load_dispatch(root, rerun["dispatch_id"])["candidate_commit"] == c1
+
+
+def test_builtin_backend_red_qa_retry_stops_when_developer_visits_are_exhausted(
+    tmp_path: Path,
+) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome="failed", max_developer_retries=0
+    )
+
+    _decide(repo, batch_id, "retry", note="fix the failed check")
+
+    halted = ledger_ops._load_batch(root, batch_id)
+    assert halted["state"] == "blocked"
+    assert halted["flow_state"]["halt_reason"] == "max_visits_exhausted"
+
+
+def test_builtin_backend_auto_policy_returns_a_red_qa_to_the_developer(tmp_path: Path) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome="failed", approval_policy="auto"
+    )
+
+    _auto_decide(repo, batch_id)
+
+    decided = ledger_ops._load_batch(root, batch_id)
+    assert decided["coordinator_decisions"][-1]["decision"] == "retry"
+    assert decided["flow_state"]["current_stage"] == "developer"
+    assert decided["flow_state"]["visits"]["developer"] == 2
+
+
+def test_builtin_backend_auto_policy_stops_a_red_qa_without_developer_visits(
+    tmp_path: Path,
+) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome="failed", approval_policy="auto", max_developer_retries=0
+    )
+
+    stop = _auto_decide(repo, batch_id)["stop"]
+
+    assert (stop["category"], stop["reason"]) == ("budget-exhausted", "flow.max_visits")
+    assert stop["evidence"]["verdict"]["reason"] == "max-visits-exhausted"
+    stopped = ledger_ops._load_batch(root, batch_id)
+    assert stopped["state"] == "paused"
+    assert stopped["flow_state"]["current_stage"] == "qa"
+    assert stopped["flow_state"]["visits"]["developer"] == 1
+
+
+def test_builtin_backend_auto_policy_stops_on_a_qa_environment_failure(tmp_path: Path) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome="failed", approval_policy="auto", qa_fields=QA_ENVIRONMENT_FAILURE
+    )
+
+    stop = _auto_decide(repo, batch_id)["stop"]
+
+    assert (stop["category"], stop["reason"]) == ("no-automatic-route", "qa-environment-failure")
+    stopped = ledger_ops._load_batch(root, batch_id)
+    assert stopped["state"] == "paused"
+    assert stopped["flow_state"]["current_stage"] == "qa"
+    assert stopped["flow_state"]["visits"]["developer"] == 1
+
+
+def test_builtin_backend_auto_policy_stops_on_a_defect_that_qa_preparation_found(
+    tmp_path: Path,
+) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome="failed", approval_policy="auto", qa_fields=QA_PREPARATION_DEFECT
+    )
+
+    stop = _auto_decide(repo, batch_id)["stop"]
+
+    assert (stop["category"], stop["reason"]) == ("no-automatic-route", "flow.retry-unsafe")
+    verdict = stop["evidence"]["verdict"]
+    assert verdict["reason"] == "qa-without-failed-check"
+    assert verdict["ambiguous_external_action"] is False
+    assert verdict["evidence"] == {
+        "failed_stage": "preparation",
+        "diagnosis_category": "project-defect",
+    }
+    stopped = ledger_ops._load_batch(root, batch_id)
+    assert stopped["state"] == "paused"
+    assert stopped["flow_state"]["visits"]["developer"] == 1
+
+
+def test_builtin_backend_block_and_resume_stop_repeat_a_red_qa_on_the_same_commit(
+    tmp_path: Path,
+) -> None:
+    """The route `/implement` proposes when the environment, not the change, fails QA."""
+    repo, _wt, root, batch_id, c1 = _reach_qa_report(
+        tmp_path, outcome="failed", approval_policy="auto", qa_fields=QA_ENVIRONMENT_FAILURE
+    )
+    _auto_decide(repo, batch_id)
+
+    _resume_stop(repo, batch_id)
+    _decide(repo, batch_id, "block", note="the QA disk was read-only")
+    _resume_stop(repo, batch_id)
+
+    resumed = ledger_ops._load_batch(root, batch_id)
+    assert resumed["flow_state"]["current_stage"] == "qa"
+    assert resumed["flow_state"]["visits"]["developer"] == 1
+    rerun = _dispatch_role(repo, batch_id, "qa", candidate_commit=c1)
+    assert ledger_ops._load_dispatch(root, rerun["dispatch_id"])["candidate_commit"] == c1
+
+
+def test_builtin_backend_resume_stop_and_retry_return_a_paused_red_qa_to_the_developer(
+    tmp_path: Path,
+) -> None:
+    """The route `/implement` proposes when the change fails QA and the batch is paused."""
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome="failed", approval_policy="auto", qa_fields=QA_ENVIRONMENT_FAILURE
+    )
+    _auto_decide(repo, batch_id)
+
+    _resume_stop(repo, batch_id)
+    _decide(repo, batch_id, "retry", note="the change writes outside its directory")
+
+    retried = ledger_ops._load_batch(root, batch_id)
+    assert retried["flow_state"]["current_stage"] == "developer"
+    assert retried["flow_state"]["visits"]["developer"] == 2
+    handoff = history._retry_handoff(root, retried, None)
+    assert handoff is not None
+    assert [check["command"] for check in handoff["retry_decision"]["failed_checks"]] == ["true"]
+
+
+def test_builtin_backend_fail_on_a_red_qa_stays_final(tmp_path: Path) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(tmp_path, outcome="failed")
+
+    _decide(repo, batch_id, "fail", note="the approach does not work")
+
+    failed = ledger_ops._load_batch(root, batch_id)
+    assert failed["state"] == "blocked"
+    assert failed["flow_state"]["halt_reason"] == "unmapped_outcome"
+    assert failed["flow_state"]["visits"]["developer"] == 1
+
+
+@pytest.mark.parametrize("outcome", ["failed", "completed"])
+def test_builtin_backend_repeats_qa_that_worked_around_a_block(
+    tmp_path: Path, outcome: str
+) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(tmp_path, outcome=outcome)
+
+    with pytest.raises(CoordinatorError, match="requires a recorded note naming the violation"):
+        _decide(repo, batch_id, "retry", note="none", reason_category="block-bypass")
+    _decide(
+        repo, batch_id, "retry", note="QA split a blocked command", reason_category="block-bypass"
+    )
+
+    retried = ledger_ops._load_batch(root, batch_id)
+    assert retried["flow_state"]["current_stage"] == "qa"
+    assert retried["flow_state"]["visits"]["developer"] == 1
+    recorded = retried["flow_state"]["history"][-1]
+    assert recorded["reason"] == "block-bypass: QA split a blocked command"
+
+
+@pytest.mark.parametrize("outcome", ["failed", "completed"])
+def test_builtin_backend_auto_policy_stops_on_qa_that_worked_around_a_block(
+    tmp_path: Path, outcome: str
+) -> None:
+    repo, _wt, root, batch_id, _c1 = _reach_qa_report(
+        tmp_path, outcome=outcome, approval_policy="auto"
+    )
+
+    stop = _auto_decide(repo, batch_id, bypass_note="QA split a blocked command")["stop"]
+
+    assert (stop["category"], stop["reason"]) == ("no-automatic-route", "flow.retry-unsafe")
+    assert stop["evidence"]["verdict"]["reason"] == "qa-block-bypass"
+    assert stop["evidence"]["note"] == "QA split a blocked command"
+    stopped = ledger_ops._load_batch(root, batch_id)
+    assert stopped["flow_state"]["current_stage"] == "qa"
+    assert stopped["flow_state"]["visits"]["developer"] == 1
+
+
+def test_builtin_backend_graph_is_unchanged_for_earlier_batches() -> None:
+    flow = builtin_flows.get_builtin_flow("builtin-backend")
+
+    assert flow["stages"]["qa"]["on"] == {
+        "completed": "publish",
+        "changes_requested": "developer",
+    }
+    assert builtin_flows.canonical_builtin_flow_sha256("builtin-backend", flow) == (
+        "6f6a51f342f4a88dd1fe4fb703a5bcb6b312eadd8f2067dddb3414ddcee6304a"
+    )

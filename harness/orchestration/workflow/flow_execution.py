@@ -30,6 +30,7 @@ from harness.orchestration.contract import (
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
+    BLOCK_BYPASS_REASON_CATEGORY,
     CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
     MUTATION_QA_ROLE,
@@ -130,6 +131,13 @@ def current_stage(batch: Mapping[str, object]) -> JsonObject | None:
         return None
     stage = stages.get(stage_id)
     return cast(JsonObject, stage) if isinstance(stage, dict) else None
+
+
+def has_role_stage(batch: Mapping[str, object], role: str) -> bool:
+    """Return True when the pinned flow has a stage of ``role``."""
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    stages = cast(Mapping[str, Mapping[str, object]], contract.get("stages") or {})
+    return any(stage.get("role") == role for stage in stages.values())
 
 
 def stage_next_action(batch: Mapping[str, object]) -> str | None:
@@ -1180,13 +1188,18 @@ def decision_to_outcome(decision: str) -> str | None:
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
-def _sends_failed_mutation_back(
+def _is_bypassed_qa(role: object, reason_category: str | None) -> bool:
+    """Whether the approver marked a QA report `block-bypass`: whatever its outcome, it is no evidence."""
+    return role == "qa" and reason_category == BLOCK_BYPASS_REASON_CATEGORY
+
+
+def _returns_red_report(
     stage: object, role: object, report: Mapping[str, object] | None
 ) -> bool:
-    """Whether a `retry` sends a failed `mutation-qa` along the stage's `changes_requested` edge."""
+    """Whether a `retry` sends a `failed` QA or mutation report along the `changes_requested` edge."""
     transitions = stage.get("on") if isinstance(stage, Mapping) else None
     return (
-        role == MUTATION_QA_ROLE
+        role in {"qa", MUTATION_QA_ROLE}
         and isinstance(report, Mapping)
         and report.get("outcome") == "failed"
         and isinstance(transitions, Mapping)
@@ -1199,11 +1212,14 @@ def resolve_role_report_outcome(
     dispatch: Mapping[str, object] | None,
     report: Mapping[str, object] | None,
     decision: str,
+    *,
+    reason_category: str | None = None,
 ) -> str | None:
     """Resolve the flow transition outcome from a structured role report and coordinator decision.
 
-    A `retry` of a `blocked` or `failed` report repeats the stage, except for a failed mutation
-    phase (`_sends_failed_mutation_back`): the same code would only fail it again.
+    A `retry` of a `blocked` or `failed` report repeats the stage, except for a red QA or a red
+    mutation phase (`_returns_red_report`). A `retry` of a `block-bypass` QA report always repeats
+    the stage.
     """
     if decision in {"accept", "override-warning", "accept-conditional"}:
         return "completed"
@@ -1214,7 +1230,9 @@ def resolve_role_report_outcome(
     if decision == "retry":
         report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
         role = dispatch.get("role") if dispatch is not None else None
-        if _sends_failed_mutation_back(current_stage(batch), role, report):
+        if _is_bypassed_qa(role, reason_category):
+            return "stage_retry"
+        if _returns_red_report(current_stage(batch), role, report):
             return "changes_requested"
         if report_outcome in {"blocked", "failed"}:
             return "stage_retry"
@@ -2070,6 +2088,13 @@ def _is_local_tooling_blocker(report: Mapping[str, object] | None) -> bool:
     return _NETWORK_COMMAND_RE.search(command) is None
 
 
+def _has_failed_check(report: Mapping[str, object] | None) -> bool:
+    checks = report.get("checks_run") if isinstance(report, Mapping) else None
+    return isinstance(checks, list) and any(
+        isinstance(check, Mapping) and check.get("result") == "fail" for check in checks
+    )
+
+
 def assess_retry_safety(
     repo: Path,
     root: Path,
@@ -2080,6 +2105,7 @@ def assess_retry_safety(
     report: Mapping[str, object] | None = None,
     target_stage: str | None = None,
     config: Mapping[str, object] | None = None,
+    reason_category: str | None = None,
 ) -> RetrySafetyVerdict:
     """Fail-closed evaluation of whether retrying a flow stage automatically is safe."""
     del root
@@ -2228,9 +2254,24 @@ def assess_retry_safety(
         else 2
     )
     stage = stages.get(stage_id) if isinstance(stage_id, str) else None
-    follows_edge = report_outcome == "completed" or _sends_failed_mutation_back(
-        stage, role_name, rep
-    )
+    # A QA report that does not prove a code defect waits for a human whatever the budget is.
+    if _is_bypassed_qa(role_name, reason_category):
+        return deny(
+            "qa-block-bypass",
+            "QA worked around a block, so its report is no evidence; a human decides the rerun",
+            ambiguous=False,
+            reason_category=reason_category,
+        )
+    returns_red = _returns_red_report(stage, role_name, rep)
+    if role_name == "qa" and returns_red and not _has_failed_check(rep):
+        return deny(
+            "qa-without-failed-check",
+            "QA failed, but no code check did; a human decides who fixes the cause",
+            ambiguous=False,
+            failed_stage=qa_stages.get("failed_stage"),
+            diagnosis_category=diag_category,
+        )
+    follows_edge = report_outcome == "completed" or returns_red
     if _stage_retry_count(state, stage_id) >= max_infra and not (
         follows_edge and isinstance(stage_id, str)
     ):
@@ -2270,8 +2311,8 @@ def assess_retry_safety(
             evidence={"snapshot_commit": snap, "head": actual_head},
         )
 
-    # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report or a
-    # failed mutation-qa.
+    # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report, a red QA
+    # or a red mutation-qa.
     if follows_edge and isinstance(stage_id, str) and stage_id in stages:
         raw_on = stage.get("on") if isinstance(stage, Mapping) else None
         on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}

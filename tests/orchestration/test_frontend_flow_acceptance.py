@@ -384,8 +384,9 @@ def test_frontend_flow_full_lifecycle_review_findings_fix_unslop_rereview_and_pr
     assert prepared["integration_record_id"]
 
 
+@pytest.mark.parametrize("decision", ["retry", "fail"])
 def test_frontend_flow_red_qa_returns_to_fix_and_repeats_every_review_axis(
-    tmp_path: Path,
+    tmp_path: Path, decision: str
 ) -> None:
     env = fx.setup_controlled_repo(tmp_path)
     batch_id = str(fx.create_batch(env, required_gate=["review", "qa"])["batch_id"])
@@ -412,7 +413,7 @@ def test_frontend_flow_red_qa_returns_to_fix_and_repeats_every_review_axis(
             repo=str(env.repo),
             state_dir=None,
             batch=batch_id,
-            decision="fail",
+            decision=decision,
             approved_by="human-reviewer",
             approved_at=fx.now_iso(),
             note="the change breaks the project checks",

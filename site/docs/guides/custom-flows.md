@@ -320,14 +320,29 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 | `block` | `blocked` |
 | `fail` | `failed` |
 
-Исключение — отчёт `mutation-qa` с исходом `failed`: тесты не поймали достаточно мутантов. Повтор на том же
-коде дал бы тот же результат, поэтому `retry` идёт по переходу `changes_requested`, если он есть у стадии.
-Повторов `mutation-qa` на одном коде не больше, чем задаёт
+Исключение — красный QA, то есть отчёт роли `qa` с исходом `failed`. Если у стадии есть переход
+`changes_requested`, `retry` идёт по нему, и в `builtin-backend` работа возвращается разработчику.
+
+Так же `retry` возвращает отчёт `mutation-qa` с исходом `failed`: тесты не поймали достаточно мутантов, и
+повтор на том же коде дал бы тот же результат. Повторов `mutation-qa` на одном коде не больше, чем задаёт
 [`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
 
-При `approval_policy: auto` coordinator сам возвращает красный отчёт `mutation-qa` по этому переходу. Он
-останавливается и ждёт человека, если исчерпан `max_visits` целевой стадии или отчёт `blocked`, то есть
-фаза не дала оценки.
+Если QA обошёл блокировку хука или инструмента, укажите `--reason-category block-bypass` и назовите
+нарушение в `--note`. Такой отчёт не считается доказательством, поэтому `retry` повторяет QA при любом
+исходе отчёта.
+
+При `approval_policy: auto` coordinator сам возвращает красный отчёт `qa` и `mutation-qa`. Он
+останавливается и ждёт человека, если:
+
+- исчерпан `max_visits` целевой стадии;
+- журнал упавшей проверки `qa` указывает на сбой окружения;
+- QA нашёл дефект файлов проекта ещё при подготовке, до проверок кода;
+- отчёт `qa` помечен `block-bypass`;
+- отчёт `mutation-qa` имеет исход `blocked`, то есть фаза не дала оценки.
+
+Что делать после остановки, описано в разделе [«Если что-то не работает»](#troubleshooting). Batch,
+созданный до обновления harness, работает на закреплённой версии. Новые правила для красного QA он
+получит после `batch resume-stop` или `batch rewind`.
 
 На стадии `human-approval` flow ждёт человека при любой `approval_policy`:
 
@@ -451,7 +466,8 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
   описан на странице [«Публикация и PR»](orchestration/publish.md#pr-preparation-role).
 - Стадии `qa` и `publish` обязательны, если вы открываете PR через `/to-pull-requests`: команда
   `integration prepare` ищет зелёный QA и принятый publish одного и того же commit.
-- Красный QA возвращает код в `fix` по решению `fail`. Решение `retry` только повторяет `qa`.
+- Красный QA возвращает код в `fix` и по решению `retry` (переход `changes_requested`), и по решению
+  `fail` (переход `failed`).
 - Если в проекте включён мутационный QA, поставьте стадию [`mutation-qa`](#mutation-qa) между `qa` и
   `pr-preparation`: переход `completed` у `qa` ведёт на `mutation-qa`, а у неё самой `completed` ведёт на
   `pr-preparation`, `changes_requested` — на `fix`. Без этой стадии `batch create` отказывает.
@@ -535,6 +551,8 @@ Batch с разными flow могут работать одновременн�
 | `frontmatter name '…' differs from the link name '…'` | Приведите `name` в `SKILL.md` к имени каталога. |
 | Правка скилла не видна агенту | Запущенный batch использует закреплённый снимок. Создайте новый batch. |
 | Flow ждёт с причиной `blocked` | Устраните причину и выполните `batch resume-stop --batch <id> --approved-by <имя> --approved-at <ISO-8601> --note "<что исправлено>"`. |
+| QA упал из-за окружения, а у стадии `qa` есть переход `changes_requested` | Не используйте `retry`: он вернёт код разработчику. Исправьте окружение, затем выполните `batch decide --decision block` и `batch resume-stop`. Стадия `qa` без перехода `blocked` повторится на том же commit. Если batch на паузе, начните с `batch resume-stop`. |
+| `max_visits_exhausted`, `flow.max_visits` или `visit budget exhausted` | Визиты стадии исчерпаны, поэтому ни `retry`, ни `batch rewind` на неё не вернут. Закройте batch командой `batch abandon` и создайте новый. |
 
 Чтобы вернуться к штатному pipeline, удалите `.harness/flows.json`. Уже созданные batch дойдут до
 конца по закреплённому графу.

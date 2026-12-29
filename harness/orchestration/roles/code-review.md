@@ -63,6 +63,12 @@ remains; under `approval_policy: auto`, the coordinator pauses on `review-deferr
 human `override-warning` instead of spending a developer-retry. Delta reviews use their assigned
 scope and inherited evidence.
 
+The brief's optional `acceptance_commands` lists the commands of acceptance criteria that QA runs
+after this review, as `{"dod_item": <n>, "command": "<command>"}`. Do not run a command that is
+absent from the brief's `verification_commands`. When the rest of such a criterion is met, return it as `unverified` with `unverified_reason: "environment"` and an
+`info` finding that names the QA stage as the place of the proof; the coordinator then continues to
+QA without a stop. When any other part of the criterion is not met, return it as `missing`.
+
 A deviation from the letter of the brief is a finding, not automatically a retry. When the
 implemented form is functionally equivalent or safer than the one the brief named, report it as a
 `warning` with that assessment stated. A human approver can then record `override-warning` and keep
@@ -93,7 +99,8 @@ brief item an earlier read-only role left undone for this review. Account for it
 `unverified` when it did not, with the item listed again in `incomplete_items`. Do not mark it
 `open`: `open` claims a code defect and routes the retry to a developer. A defect the item reveals
 is an ordinary finding on its axis. An `incomplete-item` whose `source.target_role` is `developer`
-reaches only a delta-review brief and follows `references/code-review-delta.md` instead.
+reaches only a delta-review brief and follows
+`.harness/orchestration/roles/references/code-review-delta.md` instead.
 When part of this review's own brief stays undone, list each undone item in `incomplete_items`
 under the common contract; its `target_role` is `code-review` (a narrowed review on the same
 candidate).
@@ -138,4 +145,4 @@ bounded summary as its evidence. A failing summary gives the sanitised local log
 specific diagnostic; do not paste raw passing output into the review report.
 
 A brief that carries `delta_review_of` or `delta_review_scope` is a delta-review: read
-`references/code-review-delta.md` before reviewing.
+`.harness/orchestration/roles/references/code-review-delta.md` before reviewing.

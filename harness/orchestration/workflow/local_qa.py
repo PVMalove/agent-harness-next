@@ -29,7 +29,13 @@ from harness.orchestration.core.config import (
     _qa_preparation_commands,
 )
 from harness.orchestration.core.config import _execution_policy, _lease_ttl
-from harness.orchestration import operation_access, qa_lane, qa_lease, verification_plan
+from harness.orchestration import (
+    acceptance_commands,
+    operation_access,
+    qa_lane,
+    qa_lease,
+    verification_plan,
+)
 from harness.orchestration.contract import ticket_diff_plan_commands
 from harness.orchestration.core.constants import (
     INTEGRATION_SHA_PATTERN,
@@ -143,6 +149,7 @@ def _pair_plan(
         ),
         integration_ref=identity["integration_ref"],
         qa_scope=qa_scope,
+        acceptance_commands=acceptance_commands.commands(batch),
     )
     if verification_plan.scoped_section(plan) is None:
         return selection, None

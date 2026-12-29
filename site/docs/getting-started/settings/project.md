@@ -305,13 +305,23 @@ hooks берут самый строгий профиль из базового 
 отдельная фаза `mutation-qa`. Политику меняет человек: hook
 [`protect-hook-policy`](../../hooks/protect-hook-policy.md) не даёт инструментам агента править этот объект.
 
+Инструмент выбирает язык изменённых файлов: для Python его называет `tools.python`, для C# —
+`tools.csharp`. Адаптера `stryker-net` в этой версии ещё нет, поэтому изменённые C#-файлы попадают в
+отчёт как исключённые с причиной `unsupported-language`.
+
+`cosmic-ray` и `mutmut` проект ставит в своё окружение сам: фаза ничего не скачивает и завершается с
+`tool-failure`, если пакета нет или его версия не поддержана. Инструмент только создаёт мутанты, а
+тесты запускает harness, поэтому окружению по-прежнему нужны `pytest`, `pytest-cov` и `coverage`.
+`mutmut` не мутирует обработку ошибок, код вне функций и функции с декораторами, кроме `staticmethod`
+и `classmethod`.
+
 | Поле | Контракт |
 | --- | --- |
 | `quality_metrics.mutation.mode` | Строка: `off`, `advisory` или `blocking`, по умолчанию `off`. `off` отключает фазу, `advisory` показывает результат и ничего не блокирует, `blocking` делает фазу обязательным gate. |
-| `quality_metrics.mutation.tools.python` | Строка: `python-ast`, `cosmic-ray` или `mutmut`, по умолчанию `python-ast`. `python-ast` встроен в harness, остальные инструменты проект ставит в своё окружение сам. |
+| `quality_metrics.mutation.tools.python` | Строка: `python-ast`, `cosmic-ray` или `mutmut`, по умолчанию `python-ast`. `python-ast` встроен в harness, остальные инструменты проект ставит в своё окружение сам: `cosmic-ray>=8.8,<9` или `mutmut>=3.8,<4`. На Windows `batch create` отклоняет `mutmut`: используйте `python-ast`, `cosmic-ray` или WSL. |
 | `quality_metrics.mutation.tools.csharp` | Строка, единственное значение и значение по умолчанию — `stryker-net`. `dotnet-stryker` должен быть в окружении проекта. |
-| `quality_metrics.mutation.tool_args.python` | Массив непустых строк: дополнительные аргументы инструмента Python. Значения по умолчанию нет. |
-| `quality_metrics.mutation.tool_args.csharp` | Массив непустых строк: дополнительные аргументы инструмента C#. Значения по умолчанию нет. |
+| `quality_metrics.mutation.tool_args.python` | Массив непустых строк: дополнительные аргументы инструмента Python. Значения по умолчанию нет. Фаза эти аргументы пока не передаёт. |
+| `quality_metrics.mutation.tool_args.csharp` | Массив непустых строк: дополнительные аргументы инструмента C#. Значения по умолчанию нет. Фаза эти аргументы пока не передаёт. |
 | `quality_metrics.mutation.categories` | Непустой массив уникальных категорий: `boolean-guard`, `comparison-boundary`, `error-handling`, `return-value`. По умолчанию включены все четыре. |
 | `quality_metrics.mutation.sampling_strategy` | Строка, единственное значение и значение по умолчанию — `category-round-robin`: если мутантов больше `max_mutants`, их выбирают по очереди из каждой категории. |
 | `quality_metrics.mutation.scope` | Строка, единственное значение и значение по умолчанию — `changed-file`: мутируются все точки ветвления в каждом изменённом production-файле. |

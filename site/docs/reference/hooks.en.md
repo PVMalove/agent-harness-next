@@ -47,7 +47,7 @@ These checks block in every profile, including `minimal`:
 | `block-scratch-outside-docs-tasks.sh` | `PreToolUse(Write, Edit)` | Temporary artifacts outside the allowed directories; the PR title and comments — only through a file in an allowed location |
 | `require-qa-gate.sh` | `PreToolUse(Bash)` | PR/MR creation if QA did not run or failed for the current tree |
 | `require-bounded-check.sh` | `PreToolUse(Bash)` | A full run of the check suite without a summary wrapper; a targeted test is not blocked |
-| `block-dangerous-git.sh` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .` |
+| `block-dangerous-git.sh` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear` |
 | `impact-first-touch.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: warns about the first touch of a path whose impact is not computed from the graph |
 | `sensitive-path-recheck.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `strict`, reports every edit of a sensitive path and writes an evidence record |
 | `targeted-check-reminder.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Nothing: in `standard` and `strict`, reminds to report targeted checks if files changed after the report |

@@ -119,11 +119,21 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
   stage is evaluated by `batch auto-decide` under `approval_policy: auto`; under any other policy,
   propose `batch review-gate` and run it only with the developer's `--approved-by` and
   `--approved-at`.
-- **Red QA in a flow.** This rule also covers `builtin-backend`. After a red `qa` report, `retry`
-  repeats the `qa` stage and does not return the code to the writer. When the change causes the
-  failure, propose `batch decide --decision fail` if the `qa` stage has a `failed` transition.
-  Otherwise, or if the batch is paused, propose `batch rewind --to <writer stage>`. Each command needs
-  the developer's approval.
+- **Red QA in a flow.** This rule also covers `builtin-backend`. Under `approval_policy: auto`,
+  `batch auto-decide` returns the code to the writer itself if a code check failed and the writer
+  stage has visits left; otherwise it pauses the batch. In every other case, read the `qa` report and
+  propose the route for the cause. Each command that you propose needs the developer's approval. If
+  the batch is paused, propose `batch resume-stop` before the `batch decide` command.
+  - **The change causes the failure.** If the `qa` stage has a `changes_requested` transition, propose
+    `batch decide --decision retry`: it returns the code to the writer. Without that transition,
+    `retry` only repeats the `qa` stage: propose `batch decide --decision fail` if the `failed`
+    transition leads to the writer stage, otherwise `batch rewind --to <writer stage>`.
+  - **The environment causes the failure.** If the `qa` stage has a `changes_requested` transition, do
+    not propose `retry`: it spends a writer visit. After the environment is repaired, propose
+    `batch decide --decision block`, then `batch resume-stop`. A `qa` stage without a `blocked`
+    transition then runs again on the same commit.
+  - **The writer stage has no visits left.** Neither `retry` nor `batch rewind` returns the code to that
+    stage. Propose `batch abandon` and a new batch.
 
 1. **Integration ref.** Use the ticket's `## Integration Branch` value (the `**Integration branch:**`
    line on the local tracker). If the ticket has no such section, use its `## Git base` value. If it has neither, use the same section of the parent epic.
@@ -144,7 +154,10 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
    preflight takes no `--goal`, `--prohibited-change`, `--branch`, `--worktree`,
    `--integration-ref`, `--required-gate` or `--flow`. Translate the
    ticket into English first: `batch create` rejects Cyrillic in `--goal`, `--definition-of-done`
-   and `--prohibited-change`. Keep commands, paths, and IDs verbatim. Map the ticket sections:
+   and `--prohibited-change`. Keep commands, paths, and IDs verbatim. A criterion that names a command
+   of the project's `verification_commands` is verified by QA: preflight lists it in
+   `acceptance_commands`. If a criterion asks for that full run only in words, name the command in the
+   English item, so that the pair appears. Map the ticket sections:
    each `## Acceptance criteria` item → `--definition-of-done`, each `## Out of scope` item →
    `--prohibited-change`, each item of the parent epic's `## Non-Goals & Rejected Alternatives` →
    `--prohibited-change` when the ticket names `## Parent: #<epic>`, and the paths of `## Contract touchpoints` and

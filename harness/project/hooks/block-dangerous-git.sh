@@ -3,7 +3,8 @@
 # mattpocock/skills "git-guardrails-claude-code" skill (skills/misc/, not part of the vendored
 # mattpocock-suite capability). Deliberately does NOT block `git push` outright, unlike upstream —
 # .harness/instructions/git-workflow.md requires pushing issue branches; push-to-base/integration is already
-# covered by block-direct-master.sh.
+# covered by block-direct-master.sh. Only an unconditional overwrite (`--force`, `-f`, `+refspec`) is
+# blocked: `--force-with-lease` refuses to erase commits that the agent has not seen.
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
 # JSON verdict and the exit code of the hook policy. Without Python or the helpers the script below
 # decides alone.
@@ -33,7 +34,12 @@ RAW_PATTERNS = {
     "git branch -D": r"\bgit\b.*\bbranch\b.*\s(-[a-zA-Z]*D|--delete\b.*\s(--force\b|-[a-zA-Z]*f))",
     "git checkout .": r"\bgit\b.*\bcheckout\b.*\s\.(\s|$)",
     "git restore .": r"\bgit\b.*\brestore\b.*\s\.(\s|$)",
+    "git push --force": r"\bgit\b.*\bpush\b.*\s(--force(?![\w-])|-[a-np-zA-Z0-9]*f|\+\S)",
+    "git stash drop": r"\bgit\b.*\bstash\s+drop\b",
+    "git stash clear": r"\bgit\b.*\bstash\s+clear\b",
 }
+# A short option cluster of `git push` with `f`; `-o` takes the rest of the word as its value.
+PUSH_FORCE = re.compile(r"-[a-np-zA-Z0-9]*f")
 # Global options of `git` that take the next word as their value (`git --help`).
 VALUE_OPTIONS = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
@@ -85,6 +91,12 @@ def destructive(subcommand, arguments):
         options & {"--staged", "-S"} and not options & {"--worktree", "-W"}
     ):
         return "git restore ."
+    if subcommand == "push" and any(
+        word == "--force" or word.startswith("+") or PUSH_FORCE.match(word) for word in arguments
+    ):
+        return "git push --force"
+    if subcommand == "stash" and arguments[:1] in (["drop"], ["clear"]):
+        return "git stash " + arguments[0]
     return None
 
 
@@ -318,13 +330,17 @@ if isinstance(command, str) and command:
                 break
 PY_EOF
 
-PATTERN="$(printf '%s' "$INPUT" | "$PY" -c "$CHECK")"
+PATTERN="$(printf '%s' "$INPUT" | "$PY" -I -X utf8 -c "$CHECK")"
 if [ -n "$PATTERN" ]; then
   REMEDY="такие операции требуют явного запроса пользователя."
   PREFIX=""
   if [ "$PATTERN" = "git branch -D" ]; then
     PREFIX="[branch-force-delete] "
     REMEDY="локальную ветку слитого тикета удаляет 'harness branch-delete <repo> <branch>': команда сама проверяет, что ветка соответствует branch_pattern, не извлечена и сохранена на origin или в слитом PR/MR."
+  elif [ "$PATTERN" = "git push --force" ]; then
+    REMEDY="безусловная перезапись стирает чужие коммиты в удалённой ветке. Свою issue-ветку перезаписывает 'git push --force-with-lease': он откажет, если в ней появились новые коммиты."
+  elif [ "$PATTERN" = "git stash drop" ] || [ "$PATTERN" = "git stash clear" ]; then
+    REMEDY="стек stash общий для всех worktree, и удалить можно чужую работу. Верни изменения командой 'git stash apply <запись>', а саму запись оставь: её удаляет пользователь."
   fi
   echo "${PREFIX}Заблокировано: команда матчит деструктивный паттерн '$PATTERN' — $REMEDY" >&2
   exit 2

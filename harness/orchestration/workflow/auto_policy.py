@@ -336,7 +336,7 @@ def accept_obstacles(
             and recommendation != ReviewRecommendation.ACCEPT
         ):
             obstacles.append("the review recommendation is not accept")
-        if deferred_environment_criteria(report):
+        if deferred_environment_criteria(report, dispatch):
             obstacles.append(DEFERRED_EVIDENCE_OBSTACLE)
     if isinstance(review, dict) and any(
         isinstance(review.get(axis), dict)
@@ -933,7 +933,7 @@ def deferred_evidence_stop(
         or review.get("recommendation") != ReviewRecommendation.ACCEPT
     ):
         return None
-    deferred = deferred_environment_criteria(report)
+    deferred = deferred_environment_criteria(report, dispatch)
     if not deferred:
         return None
     if (
@@ -974,7 +974,12 @@ def deferred_evidence_stop(
         return None
     ranks = AUTO_RETRY_SEVERITY_RANKS
     threshold = ranks[auto_retry_min_severity]
-    deferred_texts = [str(row["criterion"]) for row in deferred]
+    # A finding about a criterion that QA still verifies is no reason for a retry either (#1715).
+    deferred_texts = [
+        str(row["criterion"])
+        for row in cast(list[JsonObject], rows)
+        if row["status"] != "met"
+    ]
     for finding in standards.get("findings", []):
         if not isinstance(finding, dict):
             continue
@@ -1169,12 +1174,16 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
     )
 
 
-def flow_retry_stop(verdict: RetrySafetyVerdict, dispatch: JsonObject, report: JsonObject) -> Stop:
+def flow_retry_stop(
+    verdict: RetrySafetyVerdict, dispatch: JsonObject, report: JsonObject, inputs: Inputs
+) -> Stop:
     """The stop of a flow stage whose automatic retry ``assess_retry_safety`` refused."""
     evidence: JsonObject = {
         "dispatch_id": dispatch["dispatch_id"],
         "verdict": verdict.to_dict(),
     }
+    if inputs.block_bypass:
+        evidence["note"] = inputs.note
     if verdict.reason == "max-visits-exhausted":
         return Stop("budget-exhausted", "flow.max_visits", evidence)
     if verdict.ambiguous_external_action or report.get("outcome") != "blocked":
@@ -1767,9 +1776,10 @@ def resolve(
             status=_load_dispatch_status(root, dispatch["dispatch_id"]),
             report=report,
             config=config,
+            reason_category=choice.reason_category,
         )
         if not retry_verdict.safe:
-            return Resolution(stop=flow_retry_stop(retry_verdict, dispatch, report))
+            return Resolution(stop=flow_retry_stop(retry_verdict, dispatch, report, inputs))
         return Resolution(fields=fields, choice=choice)
     refusal: CoordinatorError | None = None
     routing: JsonObject | None = None

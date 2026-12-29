@@ -234,7 +234,9 @@ candidate commit после finding или упавшего QA снова про
 
    - `dod_coverage`: ровно одна запись на каждый пункт DoD, либо
      `{"dod_item": <n>, "commits": [<sha>, ...]}` из коммитов этого dispatch, либо
-     `{"dod_item": <n>, "not_covered": "<причина>"}`;
+     `{"dod_item": <n>, "not_covered": "<причина>"}`, либо
+     `{"dod_item": <n>, "qa_command": "<команда>"}`, если от пункта осталась только команда из
+     `acceptance_commands` brief: её запустит QA;
    - непустой `divergence_justification`: что объединено, разделено или добавлено и почему.
 
    При отображении один к одному `dod_coverage` необязателен (coordinator выводит покрытие из

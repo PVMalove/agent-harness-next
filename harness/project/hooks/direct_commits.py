@@ -15,6 +15,11 @@
 `CLAUDE_PROJECT_DIR`) вместе с опциями git `-C`, `--git-dir`, `--work-tree`, `--bare`: ветку
 спрашивает git с теми же опциями. Относительный `workdir` разрешается от `cwd` payload.
 `cd` учитывается только в простой цепочке строгого лексера (`pr_commands.strict_steps`).
+Переменная известна, если команда начинается с её буквального присваивания
+(`pr_commands.expand_literals`). `git checkout|switch <ветка>` раньше в команде меняет ветку, в
+которую попадёт commit/push, поэтому защищённая цель переключения тоже блокирует, а цепочка
+`git checkout -b <issue-ветка> && git commit` разрешена и из защищённой ветки. Коммит во временном
+репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой ветке.
 Commit/push в тексте, который не разобрать, checkout, который не определить, git, который не
 ответил, и push, способный обновить все ветки (`--all`, `--mirror`, refspec с `*`), блокируются.
 """
@@ -27,6 +32,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -53,6 +59,13 @@ GIT_ACTION_TEXT = re.compile(rf"\bgit\b[\s\S]*{ACTION_TOKEN}")
 # Environment variables that point git at a repository other than its working directory's.
 GIT_ENV = re.compile(r"\bGIT_(?:DIR|WORK_TREE)\b")
 DIR_COMMANDS = frozenset({"cd", "pushd", "popd"})
+# Subcommands that move HEAD to another branch, with the options that name a created branch.
+SWITCHES = {
+    "checkout": ("-b", "-B", "--orphan"),
+    "switch": ("-c", "-C", "--create", "--force-create", "--orphan"),
+}
+# Options that keep `git checkout|switch <branch>` a plain switch (`-p <branch>` is not one).
+SWITCH_FLAGS = frozenset({"-", "-q", "--quiet", "--no-track"})
 PIPES = frozenset({"|", "|&"})
 # Wrapper options that start the program in another directory (`env -C`, `sudo -D`).
 CHDIR_OPTIONS = frozenset({"-C", "--chdir", "-D"})
@@ -85,7 +98,13 @@ UNRESOLVED = (
     "[direct-commit-unresolved] Zero Direct Commits: не удалось определить checkout для git commit/push — команда "
     "заблокирована (fail closed). cd учитывается только в простой цепочке через && или ; без $, "
     "обратных кавычек, скобок, | и ||; путь должен существовать; GIT_DIR, GIT_WORK_TREE и env "
-    f"-C не поддерживаются. Укажи путь явно: git -C <path> commit {GUIDE}."
+    f"-C не поддерживаются; значение переменной известно, только если команда начинается с её "
+    f"буквального присваивания. Укажи путь явно: git -C <path> commit {GUIDE}."
+)
+SWITCH_UNKNOWN = (
+    "[direct-commit-unresolved] Zero Direct Commits: команда переключает ветку на значение "
+    "переменной и затем делает commit/push — ветка неизвестна, команда заблокирована (fail "
+    f"closed). Назови ветку буквально или раздели команды {GUIDE}."
 )
 WORKDIR_UNRESOLVED = (
     "[direct-commit-unresolved] Zero Direct Commits: workdir вызова exec_command должен быть строкой — фактический "
@@ -100,7 +119,8 @@ GIT_NO_ANSWER = (
 
 @dataclass(frozen=True)
 class Call:
-    """Вызов `git commit` или `git push`: каталог запуска (None — не определить) и argv git."""
+    """Вызов `git commit`, `git push` или смена ветки (`git checkout|switch <ветка>`): каталог
+    запуска (None — не определить) и argv git."""
 
     cwd: Path | None
     # (option, value) of LOCATION_OPTIONS and `--bare`, in the order git applies them.
@@ -132,7 +152,8 @@ def _git(call: Call, *args: str) -> subprocess.CompletedProcess[str] | None:
 
 
 def calls(command: str, start: Path) -> list[Call] | None:
-    """Вызовы git commit/push по порядку; None — commit/push в тексте, который не разобрать."""
+    """Вызовы git commit/push и смены ветки по порядку; None — commit/push в тексте, который не
+    разобрать."""
     parsed = pr_commands.parse(command)
     if any(CALL_TEXT.search(fragment) for fragment in parsed.opaque):
         return None
@@ -310,9 +331,38 @@ def _git_call(args: list[str], cwd: Path | None) -> Call | None:
             if any(_dynamic(value) for _, value in location):
                 cwd = None
             return Call(cwd, tuple(location), arg, tuple(args[index + 1 :]))
+        elif arg in SWITCHES:
+            if any(_dynamic(value) for _, value in location):
+                cwd = None
+            rest = tuple(args[index + 1 :])
+            moves = bool(_switch_target(arg, rest))
+            return Call(cwd, tuple(location), arg, rest) if moves else None
         else:
             return None
     return None
+
+
+def _switch_target(action: str, args: tuple[str, ...]) -> str:
+    """Ветка, на которую переключает `git checkout|switch`; "" — HEAD остаётся на своей ветке.
+
+    `git checkout <ref> -- <пути>` и `git checkout <ref> <путь>` меняют только файлы.
+    """
+    if "--detach" in args or ("--" in args[:-1] and action == "checkout"):
+        return ""
+    plain: list[str] = []
+    for index, arg in enumerate(args):
+        for option in SWITCHES[action]:
+            if arg == option:
+                return args[index + 1] if index + 1 < len(args) else ""
+            if option.startswith("--") and arg.startswith(option + "="):
+                return arg[len(option) + 1 :]
+            if not option.startswith("--") and arg.startswith(option):
+                return arg[len(option) :]
+        if arg == "-" or not arg.startswith("-"):
+            plain.append(arg)
+    if not plain or (action == "checkout" and len(plain) > 1):
+        return ""
+    return plain[0]
 
 
 def _protected(branch: str, base_branch: str) -> bool:
@@ -451,13 +501,85 @@ def _grill_docs_commit(command: str, call: Call, branch: str) -> bool:
     return _ls_remote(call, "origin", branch) == 2
 
 
+def _answer(call: Call, *args: str) -> str:
+    """Строка ответа git в репозитории вызова; "" — git не ответил или отказал."""
+    result = _git(call, *args)
+    return "" if result is None or result.returncode else result.stdout.strip()
+
+
+def _switched_to(call: Call, switches: list[Call]) -> str:
+    """Ветка, на которую команда переключила checkout вызова до него; "" — не переключала."""
+    for switch in reversed(switches):
+        same = (switch.cwd, switch.location) == (call.cwd, call.location)
+        if not same and switch.cwd is not None:
+            top = ("rev-parse", "--show-toplevel")
+            same = _answer(switch, *top) == _answer(call, *top)
+        if same or switch.cwd is None:
+            branch = _switch_target(switch.action, switch.args)
+            if branch in ("-", "@{-1}"):
+                return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
+            return branch
+    return ""
+
+
+def _surely_switches(
+    command: str, found: list[Call], switches: list[Call], branch: str
+) -> bool:
+    """Точно ли commit/push выполнится уже на ветке `branch`, а не на текущей.
+
+    Да, если вся команда — цепочка `&&` с одним прямым переключением на созданную им или
+    существующую ветку: неудачное переключение останавливает такую цепочку.
+    """
+    steps = pr_commands.strict_steps(command)
+    if steps is None or any(link != "&&" for link, _ in steps[1:]):
+        return False
+    direct = [
+        argv
+        for _, argv in steps
+        if argv[:1] == ["git"] and _git_call(argv[1:], None) is not None
+    ]
+    if len(direct) != len(found) or len(switches) != 1 or switches[0].cwd is None:
+        return False
+    creating = set(SWITCHES[switches[0].action])
+    options = {arg for arg in switches[0].args if arg.startswith("-")}
+    return options <= creating | SWITCH_FLAGS and bool(
+        options & creating
+        or _answer(
+            switches[0], "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+        )
+    )
+
+
+def _throwaway(call: Call, project: Path) -> bool:
+    """Коммит во временном репозитории: он лежит в системном temp вне проекта и не имеет remote."""
+    if call.action != "commit":
+        return False
+    where = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = _answer(call, *where)
+    own = _answer(Call(project, (), "commit", ()), *where)
+    remotes = _git(call, "remote")
+    if not common or not own or remotes is None or remotes.returncode:
+        return False
+    temp = Path(tempfile.gettempdir()).resolve()
+    return (
+        Path(common).resolve() != Path(own).resolve()
+        and temp in Path(common).resolve().parents
+        and not remotes.stdout.strip()
+    )
+
+
 def block_reason(command: str, start: Path, project: Path) -> str:
     """Причина запретить команду, запущенную в `start`; "" — команду можно выполнить."""
+    command = pr_commands.expand_literals(command)
     found = calls(command, start)
     if found is None:
         return UNPARSED
     base_branch = _base_branch(project)
+    switches: list[Call] = []
     for call in found:
+        if call.action in SWITCHES:
+            switches.append(call)
+            continue
         if call.cwd is None:
             return UNRESOLVED
         if call.action == "push":
@@ -466,14 +588,23 @@ def block_reason(command: str, start: Path, project: Path) -> str:
                 return reason
             if _explicit_destinations(call):
                 continue
+        switched = _switched_to(call, switches)
+        if _dynamic(switched):
+            return SWITCH_UNKNOWN
         result = _git(call, "rev-parse", "--abbrev-ref", "HEAD")
         if result is None:
             return GIT_NO_ANSWER
         if result.returncode:
             return UNRESOLVED if call.location else GIT_NO_ANSWER
         branch = result.stdout.strip()
-        if _protected(branch, base_branch) and not _grill_docs_commit(
-            command, call, branch
+        if _protected(switched, base_branch) or (
+            switched and _surely_switches(command, found, switches, switched)
+        ):
+            branch = switched
+        if (
+            _protected(branch, base_branch)
+            and not _grill_docs_commit(command, call, branch)
+            and not _throwaway(call, project)
         ):
             return (
                 f"{DIRECT_COMMIT}Zero Direct Commits: коммит/push в защищённую ветку "
