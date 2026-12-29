@@ -130,6 +130,25 @@ def mutant_refusal(repo: Path, reference: str) -> Outcome | None:
     return None
 
 
+def author_task(mutant_ref: str | None) -> str:
+    """The first sentence of a launcher prompt for the model that proposes the test edit."""
+    if mutant_ref is None:
+        return "Write one behavioral test using only the context below. "
+    return (
+        "Strengthen one existing test or add one new test, using only the context below; "
+        "keep every existing test, assertion and parameter case. "
+    )
+
+
+def run_proposed_test(repo: Path, test_id: str, mutant_ref: str | None) -> Outcome:
+    """The run of a launcher after it applied the proposed edit."""
+    if mutant_ref is None:
+        return isolated_runner.run_test(repo, test_id, readonly_tests=True)
+    return isolated_runner.run_test(
+        repo, test_id, mutant_ref=mutant_ref, readonly_tests=True
+    )
+
+
 def run_on_mutant(
     repo: Path,
     test_id: str,

@@ -11,8 +11,10 @@ not judge whether a replaced assertion is weaker, and it does not see `skip`, `x
 from __future__ import annotations
 
 import ast
+import json
 from collections import Counter
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import NamedTuple
 
 FUNCTION_REMOVED = "test_function_removed"
@@ -58,6 +60,14 @@ def python_weakening(before: str, after: str | None) -> str | None:
     if any(unit.cases - other.cases for unit, other in pairs):
         return CASE_REMOVED
     return None
+
+
+def proposal_weakens(repo: Path, name: str, before: str, after: str) -> bool:
+    """Whether a launcher must refuse this edit of the existing test file `name`."""
+    if not before or not name.lower().endswith(".py"):
+        return False
+    project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
+    return diff_guard_enabled(project) and python_weakening(before, after) is not None
 
 
 def _units(source: str) -> dict[str, _Unit]:
