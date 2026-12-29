@@ -276,8 +276,13 @@ def run_author(
     prompt: str,
     *,
     brief: Path | None = None,
+    mutant_ref: str | None = None,
 ) -> int:
-    """Run the selected protected adapter; unavailable adapters never fall back to another CLI."""
+    """Run the selected protected adapter; unavailable adapters never fall back to another CLI.
+
+    `mutant_ref` reaches the protected runner verbatim. The Claude author calls the runner itself,
+    so it gets the reference in its prompt.
+    """
     if profile_problems({key: selection.get(key) for key in FIELDS}):
         raise AuthorUnavailable("test_author_config_invalid")
     adapter_for(selection)
@@ -297,6 +302,7 @@ def run_author(
                 selection,
                 prompt,
                 brief=_object(brief) if brief else None,
+                mutant_ref=mutant_ref,
             )
         except antigravity_test_author.AntigravityRefused as exc:
             raise AuthorUnavailable(str(exc)) from None
@@ -314,6 +320,7 @@ def run_author(
                 selection,
                 prompt,
                 brief=_object(brief) if brief else None,
+                mutant_ref=mutant_ref,
             )
         except codex_test_author.CodexRefused as exc:
             raise AuthorUnavailable(str(exc)) from None
@@ -331,6 +338,7 @@ def run_author(
                 selection,
                 prompt,
                 brief=_object(brief) if brief else None,
+                mutant_ref=mutant_ref,
             )
         except gemini_test_author.GeminiRefused as exc:
             raise AuthorUnavailable(str(exc)) from None
@@ -340,6 +348,8 @@ def run_author(
             raise AuthorUnavailable("author_unavailable") from None
     from harness.storage import storage_path
 
+    if mutant_ref is not None:
+        prompt = f"{prompt.rstrip()}\n\nfinding_ref: {mutant_ref}\n"
     try:
         result = execute(
             [
@@ -379,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     context.add_argument("--brief", type=Path)
     context.add_argument("--planned", action="store_true")
     parser.add_argument("--prompt-file", type=Path)
+    parser.add_argument("--mutant-ref")
     args = parser.parse_args(argv)
     try:
         repo = args.repo.resolve()
@@ -404,7 +415,9 @@ def main(argv: list[str] | None = None) -> int:
             prompt = args.prompt_file.read_text(encoding="utf-8")
         except (OSError, ValueError):
             raise AuthorUnavailable("prompt_unavailable") from None
-        return run_author(repo, selection, prompt, brief=args.brief)
+        return run_author(
+            repo, selection, prompt, brief=args.brief, mutant_ref=args.mutant_ref
+        )
     except AuthorUnavailable as exc:
         answer = {"status": "disabled", "reason": exc.reason}
         if exc.reason in PREFLIGHT_FMEA:

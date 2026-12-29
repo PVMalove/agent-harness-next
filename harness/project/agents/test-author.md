@@ -62,7 +62,9 @@ differs:
   proves a different behavior, return `contract_gap` with the reason.
 - `add-missing`: write one new test for the uncovered behavior.
 - In both cases one test proves one behavior, and the expectation comes from the requirement, never
-  from the mutant. Never remove or weaken an existing test, assertion or parameter case.
+  from the mutant. Never remove or weaken an existing test, assertion or parameter case: the guard
+  refuses such an edit of a Python test file (`test_function_removed`, `assertion_removed`,
+  `parameter_case_removed`). Report a refusal; do not rephrase the edit.
 - Read only test files: in this mode never read or write production code, and never write outside
   `test_paths`. If a needed signature is missing from the handoff, return `contract_gap`.
 - Run only `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>`, with the `finding_ref`
@@ -70,8 +72,9 @@ differs:
 
 Return `status` as the runner answers, with its sanitized JSON: `killed_mutant` when the test fails on
 the mutant and passes on the candidate, or `mutant_survived` when it passes on both. A test that
-fails on the candidate has neither status: report that fact with the failed assertion and stop, and
-do not change the expectation to match the code. Only a run with `--mutant-ref` makes an already
+fails on the candidate (`candidate_failed`) has neither status: report that fact with the failed
+assertion and stop, and do not change the expectation to match the code. `mutant_timeout` and
+`mutant_error` are neither a kill nor a survival: report the answer and stop. Only a run with `--mutant-ref` makes an already
 Green test acceptable. If the runner or the guard refuses the flag, report that refusal and stop; do
 not run the test without the flag instead.
 

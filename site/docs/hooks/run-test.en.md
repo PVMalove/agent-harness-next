@@ -101,6 +101,24 @@ Only after that the test starts. If bwrap did not report `child-pid`, the sandbo
 the result is the refusal `sandbox_failed`, not a test failure. A diff check of the files does not
 serve as protection, and the runner does not perform it.
 
+**A run on a mutant.** `run-test.sh <test-id> --mutant-ref <finding_ref>` checks whether the test
+catches a given change of the code. The runner runs the test twice: first on the current candidate,
+then, when the test passed, on one mutant. The reference `finding_ref` is `<file>:<mutant_fingerprint>`;
+both fields come verbatim from a `mutants[]` record of the `mutation-report.v1` report, and the
+fingerprint is 64 characters `[0-9a-f]`. A path with a space, a parenthesis or a non-ASCII character
+has no reference.
+
+The candidate worktree does not change. The runner writes the changed file into the run directory and
+mounts it read-only over the original, last in the bwrap set, so only the process inside the sandbox
+sees the mutant. For both runs the runner replaces each `test_paths` zone with a temporary copy. Each
+run has its own `run_id`, log and `cache/`; otherwise the mutant could get the bytecode of the
+candidate. The test timeout on the mutant is three times the duration of the candidate run, but not
+less than 30 and not more than 300 seconds.
+
+Only Python mutants are supported: the runner selects the language by the file suffix and refuses any
+other one, `.cs` included, with `language_not_supported` on every OS. The mutation core of
+`backend-orchestration` finds the mutant; without it the answer is `mutation_unavailable`.
+
 **Local artifacts.** The directory `.harness/.sandboxes/runs/isolated-test-<run_id>/` contains
 `log.txt` (stdout and stderr of the probe and the test, a ceiling of 4 MiB with a truncation marker;
 the runner writes it outside the sandbox), `cache/`, and `reports/`. Only `cache/` and `reports/` are
@@ -124,23 +142,44 @@ preparation of build artifacts and the separate test database.
 
 ## 3. Contracts
 
-- **Input:** `run-test.sh <test-id>` or `run-test.sh --probe`; any other arguments give the refusal
-  `test_id_invalid`. The identifier matches `^[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}$`
+- **Input:** `run-test.sh <test-id>`, `run-test.sh <test-id> --mutant-ref <finding_ref>`, or
+  `run-test.sh --probe`; any other arguments give the refusal `test_id_invalid`. The identifier matches `^[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}$`
   (a pytest node id, a unittest dotted id): a leading `-`, a space, `;`, `$`, a backtick, and a newline
   are rejected. The settings are `test_paths` and `test_runner` from `.harness/project.json`.
 - **Output:** one JSON line no longer than 512 bytes with fixed keys:
   - `test_id` — the identifier, or `null` for an invalid one;
-  - `result` — `passed`, `failed`, `timeout`, or `refused`;
+  - `result` — `passed`, `failed`, `timeout`, or `refused`; with `--mutant-ref` an answer of the
+    table below replaces the first three;
   - `reason` — `test_passed`, `test_failed`, `timeout`, or the refusal reason;
   - `detail` — only for `isolation_unavailable`, otherwise `null`;
   - `exit_code` — the test code, or `null`;
-  - `run_id` — the hex identifier of the run directory, or `null`.
+  - `run_id` — the hex identifier of the run directory, or `null`. With `--mutant-ref` it and
+    `exit_code` belong to the last run that was executed.
 
   The test output, absolute paths, and environment variables do not get into the line, and stderr is
   empty.
+- **Answers with `--mutant-ref`:**
+
+  | Candidate | Mutant | `result` | `reason` | Exit code |
+  | --- | --- | --- | --- | --- |
+  | passed | failed with code 1 | `killed_mutant` | `red_on_mutant` | 0 |
+  | passed | passed | `mutant_survived` | `green_on_mutant` | 1 |
+  | failed | not run | `candidate_failed` | `test_failed` | 1 |
+  | timeout | not run | `candidate_failed` | `timeout` | 1 |
+  | passed | timeout | `mutant_timeout` | `timeout` | 1 |
+  | passed | another code | `mutant_error` | `test_failed` | 1 |
+  | a refusal in either run | — | `refused` | the refusal reason | 3 |
+
+  `mutant_timeout` and `mutant_error` prove neither a kill nor a survival of the mutant.
 - **Refusal reasons (a closed set):**
   - `runner_unavailable` — there is no Python, `.harness/health` does not load, or the runner crashed;
   - `test_id_invalid` — an invalid identifier or extra arguments;
+  - `mutant_ref_invalid` — the reference does not match the format, or leads through a symlink or into
+    `test_paths`;
+  - `language_not_supported` — mutants of this language are not supported;
+  - `mutant_not_found` — there is no such file or no mutant with this fingerprint, or the mutant does
+    not compile;
+  - `mutation_unavailable` — the project has no mutation core installed;
   - `config_invalid` — `project.json` is unreadable or the fields do not pass the check;
   - `test_paths_missing`, `test_runner_missing` — the field is not set;
   - `write_zone_rejected` — the write zone did not pass the checks;
@@ -148,8 +187,9 @@ preparation of build artifacts and the separate test database.
   - `database_unavailable` — the selected test could not get a separate database prepared;
   - `isolation_unavailable` with `detail`: `platform`, `bwrap_missing`, `checkout_masked`,
     `sandbox_failed`, or `probe_failed`.
-- **Exit codes:** `0` — the test passed; `1` — the test failed or exceeded the timeout; `3` — a refusal,
-  the test did not run.
+- **Exit codes:** `0` — the test passed or killed the mutant; `1` — the test failed, exceeded the
+  timeout, or did not kill the mutant; `3` — a refusal. An ordinary run does not execute the test on a
+  refusal; with `--mutant-ref` a refusal is also possible after the candidate run.
 - **`--probe`:** validates the existing `project.json` and the mount plans of both phases without
   performing the build, the server, or the test. Without `project.json` only the host check remains.
   Prints `{"status":"ok"}` with code `0`, or `status: unavailable` with code `3` and a fixed
@@ -160,8 +200,9 @@ preparation of build artifacts and the separate test database.
 
 [run-test.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/run-test.sh),
 [isolated_runner.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner.py),
+[isolated_runner_mutant.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner_mutant.py),
 [project_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/project_files.py),
-ADR 0035
+ADR 0035, ADR 0054
 
 ### Build and test database
 
