@@ -97,7 +97,7 @@ def test_init_writes_the_effective_policy_of_the_default_configuration(
     assert document["hook_versions"] == {
         f".claude/hooks/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(HOOK_TEMPLATES.iterdir())
-        if path.is_file() and path.suffix in {".sh", ".py"}
+        if path.is_file() and path.suffix in {".sh", ".py", ""}
     }
     assert (
         f"hooks policy: {POLICY_FILE}: written hook_policy_sha256={absent['sha256']}"
