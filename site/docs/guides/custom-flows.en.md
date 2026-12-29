@@ -255,9 +255,13 @@ your graph, so place it yourself between `qa` and the stage with `"purpose": "pu
 ```
 
 The stage must be on every path that brings new code to publishing, including the path after a later
-fix. If at least one path bypasses it, `batch create` refuses and names the publish stage. A flow without
-a publish stage and a project with `mode: off` do not need it. In `builtin-backend` the stage appears by
-itself when the policy is enabled.
+fix. Only its `completed` transition may lead to publishing: a red report does not open it, even if a
+human approved the report at a `human-approval` gate. If at least one path breaks this rule, `batch create`
+refuses and names the publish stage. It does not check the order of `qa` and `mutation-qa`, and the phase
+starts only after an accepted `qa` of the same code.
+
+A flow without a publish stage and a project with `mode: off` do not need it. In `builtin-backend` the
+stage appears by itself when the policy is enabled.
 
 ## Step 5. Validate before a run {#validate}
 
@@ -315,7 +319,8 @@ determines the transition:
 
 The exception is a `mutation-qa` report with the `failed` outcome: the tests did not catch enough mutants.
 A repeat on the same code would give the same result, so `retry` follows the `changes_requested`
-transition if the stage has one.
+transition if the stage has one. The number of `mutation-qa` repeats on the same code is limited by
+[`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
 
 At a `human-approval` stage the flow waits for a human under every `approval_policy`:
 
@@ -439,7 +444,7 @@ Additional rules apply to the roles of this flow:
 | `unreachable stage` | Add a transition to the stage or remove it. |
 | `success outcome '…' requires a transition` | Add a `completed` transition for a role or `approved` for a gate. |
 | `reserved built-in flow name 'builtin-backend'` | Choose another name for your flow. |
-| `reaches publish stage '…' without a mutation-qa stage` | Add a [`mutation-qa`](#mutation-qa) stage to every path to publishing, or turn the mutation policy off. |
+| `reaches publish stage '…' without an accepted mutation-qa` | Put a [`mutation-qa`](#mutation-qa) stage on every path to publishing and let only its `completed` transition lead there, or turn the mutation policy off. |
 | `frontmatter name '…' differs from the link name '…'` | Make `name` in `SKILL.md` match the directory name. |
 | The agent does not see a skill edit | A running batch uses its pinned snapshot. Create a new batch. |
 | The flow waits with a `blocked` reason | Remove the cause and run `batch resume-stop --batch <id> --approved-by <name> --approved-at <ISO-8601> --note "<what was fixed>"`. |

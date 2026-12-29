@@ -254,7 +254,11 @@ python .harness/orchestration/coordinator.py --repo . config validate --json
 ```
 
 Стадия нужна на каждом пути, по которому новый код доходит до публикации, в том числе после повторного
-исправления. Если хотя бы один путь её обходит, `batch create` отказывает и называет стадию публикации.
+исправления. К публикации может вести только её переход `completed`: красный отчёт публикацию не
+открывает, даже если его одобрил человек на `human-approval`. Если хотя бы один путь нарушает это правило,
+`batch create` отказывает и называет стадию публикации. Порядок `qa` и `mutation-qa` он не проверяет, а
+фаза запускается только после принятого `qa` того же кода.
+
 Flow без стадии публикации и проект с `mode: off` этого не требуют. В `builtin-backend` стадия появляется
 сама, когда политика включена.
 
@@ -314,6 +318,8 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 
 Исключение — отчёт `mutation-qa` с исходом `failed`: тесты не поймали достаточно мутантов. Повтор на том же
 коде дал бы тот же результат, поэтому `retry` идёт по переходу `changes_requested`, если он есть у стадии.
+Повторов `mutation-qa` на одном коде не больше, чем задаёт
+[`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
 
 На стадии `human-approval` flow ждёт человека при любой `approval_policy`:
 
@@ -437,7 +443,7 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
 | `unreachable stage` | Добавьте переход к стадии или удалите её. |
 | `success outcome '…' requires a transition` | Добавьте переход `completed` для роли или `approved` для gate. |
 | `reserved built-in flow name 'builtin-backend'` | Назовите свой flow иначе. |
-| `reaches publish stage '…' without a mutation-qa stage` | Добавьте стадию [`mutation-qa`](#mutation-qa) на каждый путь к публикации или выключите политику мутаций. |
+| `reaches publish stage '…' without an accepted mutation-qa` | Поставьте стадию [`mutation-qa`](#mutation-qa) на каждый путь к публикации, а к самой публикации ведите только её переход `completed`. Либо выключите политику мутаций. |
 | `frontmatter name '…' differs from the link name '…'` | Приведите `name` в `SKILL.md` к имени каталога. |
 | Правка скилла не видна агенту | Запущенный batch использует закреплённый снимок. Создайте новый batch. |
 | Flow ждёт с причиной `blocked` | Устраните причину и выполните `batch resume-stop --batch <id> --approved-by <имя> --approved-at <ISO-8601> --note "<что исправлено>"`. |
