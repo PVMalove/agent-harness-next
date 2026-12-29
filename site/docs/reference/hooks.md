@@ -38,7 +38,7 @@ Hook проверяет действие агента до того, как он
 
 | Hook | Событие | Что блокирует |
 | --- | --- | --- |
-| `protect-hook-policy.sh` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Правку настроек и каталогов hooks и изменение ключа политики |
+| `protect-hook-policy.sh` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Правку настроек и каталогов hooks, изменение ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json` |
 | `block-direct-master.sh` | `PreToolUse(Bash)` | Коммит и push в защищённую ветку; разрешает только создание новой integration-ветки |
 | `block-pr-merge.sh` | `PreToolUse(Bash)` | Любую команду мержа PR/MR; команду, которую не удалось разобрать, тоже блокирует |
 | `block-public-attribution.sh` | `PreToolUse(Bash)` | Запрещённые сведения в сообщениях коммитов, заголовках и телах PR/MR и в файлах, переданных как тело |

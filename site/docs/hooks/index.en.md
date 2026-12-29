@@ -31,7 +31,7 @@ of the project; the profile does not turn critical guards off.
 
 | Hook | Event | Purpose |
 | --- | --- | --- |
-| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash and the file tools) | Protection of the hooks policy: the `hook_policy` key, the hooks settings, and directories. |
+| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash and the file tools) | Protection of the hooks and mutation QA policies: the `hook_policy` and `quality_metrics.mutation` keys, the `.harness/mutation-waivers.json` file, the hooks settings, and directories. |
 | [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Task drafts are written only to `docs/tasks/` inside the project. |
 | [impact-first-touch](impact-first-touch.md) | `PreToolUse(Write/Edit)` | A warning about the first touch of a risky path in an operation. |
 | [sensitive-path-recheck](sensitive-path-recheck.md) | `PreToolUse(Write/Edit)`, `strict` profile | A warning about every new edit of a sensitive path. |

@@ -345,7 +345,8 @@ have the same defaults. See the [standards library guide](../../guides/standards
 Mutation QA makes small changes (mutants) in the code and checks that the tests notice them. Every
 field is optional; the schema and validator reject other keys inside the objects. Without the object,
 `mode: off` applies and nothing changes for the project. This harness version only validates the
-settings: the phase itself does not run yet with any `mode`.
+settings: the phase itself does not run yet with any `mode`. A human edits the policy: the
+[`protect-hook-policy`](../../hooks/protect-hook-policy.md) hook prevents agent tools from changing this object.
 
 | Field | Contract |
 | --- | --- |
@@ -366,7 +367,7 @@ settings: the phase itself does not run yet with any `mode`.
 | `quality_metrics.mutation.per_mutant_timeout_cap_seconds` | Integer from 1, default `30`: upper limit of the time for one mutant. |
 | `quality_metrics.mutation.baseline_runs` | Integer from 1, default `1`: how many times the tests run without a mutant before the first mutant. |
 | `quality_metrics.mutation.local_cache_enabled` | Boolean: `true` or `false`, default `true`. Allows the local cache in diagnostic runs and with `advisory`. With `blocking` the cache is not used. |
-| `quality_metrics.mutation.waivers_path` | Relative POSIX path of the file with the equivalent mutants a human confirmed, default `.harness/mutation-waivers.json`. No absolute paths, `:`, backslashes, empty segments, `.`/`..`, or trailing `/`. |
+| `quality_metrics.mutation.waivers_path` | Relative POSIX path of the file with the equivalent mutants a human confirmed, default `.harness/mutation-waivers.json`. No absolute paths, `:`, backslashes, empty segments, `.`/`..`, or trailing `/`. The `protect-hook-policy` hook protects only the default file from the agent; it does not protect a file at another path. |
 | `quality_metrics.mutation.hardening.enabled` | Boolean, default `true`. Allows the `mutation-hardening` mode, which strengthens a test against a found mutant. |
 | `quality_metrics.mutation.hardening.require_mutant_red` | Boolean, default `true`. Requires proof that the strengthened test fails on the target mutant. |
 | `quality_metrics.mutation.hardening.diff_guard` | Boolean, default `true`. Refuses a test diff that removes tests, assertions, or parameters. |
