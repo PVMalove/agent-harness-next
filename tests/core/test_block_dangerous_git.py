@@ -1,36 +1,40 @@
-"""block-dangerous-git finds the git subcommand after any global option (#1196)."""
+"""block-dangerous-git: the table of git_rules.py and the verdict of the hook script."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
-HOOK = (
-    Path(__file__).resolve().parents[2]
-    / "harness"
-    / "project"
-    / "hooks"
-    / "block-dangerous-git.sh"
-)
+HOOKS = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks"
+HOOK = HOOKS / "block-dangerous-git.sh"
 BASH = shutil.which("bash")
 
-pytestmark = pytest.mark.skipif(BASH is None, reason="the hook is a bash script")
+
+def _load() -> ModuleType:
+    """Import git_rules.py the way the installed copy runs: its siblings on sys.path."""
+    sys.path.insert(0, str(HOOKS))
+    bytecode = sys.dont_write_bytecode
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "git_rules_table", HOOKS / "git_rules.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.dont_write_bytecode = bytecode
+        sys.path.remove(str(HOOKS))
 
 
-def run_hook(command: str) -> subprocess.CompletedProcess[str]:
-    assert BASH is not None
-    return subprocess.run(
-        [BASH, str(HOOK)],
-        input=json.dumps({"tool_input": {"command": command}}),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+git_rules = _load()
 
 
 @pytest.mark.parametrize(
@@ -86,12 +90,43 @@ def run_hook(command: str) -> subprocess.CompletedProcess[str]:
         "git push origin feature/issue-1-x --no-verify",
         "git -c core.hooksPath=/dev/null commit -m x",
         "GIT_CONFIG_COUNT=0 git commit -m x",
+        "export GIT_CONFIG_COUNT=0; git commit -m x",
+        "env -u GIT_CONFIG_COUNT git push",
+        # Abbreviations that git accepts, and every spelling of the whole tree.
+        "git reset --har HEAD~1",
+        "git push --forc origin x",
+        "git push origin HEAD:+x",
+        "git push --mirror",
+        "git checkout ./",
+        "git checkout :/",
+        "git checkout '*'",
+        "git restore --source HEAD~1 ./",
+        "git restore -SW .",
+        "git rm -rf .",
+        # Other commands that erase uncommitted work or the last way back to a commit.
+        "git reset --merge",
+        "git checkout -f master",
+        "git switch --discard-changes master",
+        "git worktree remove --force ../w",
+        "git reflog expire --expire=now --all",
+        "git gc --prune=now",
+        "git prune",
+        "git update-ref -d refs/heads/x",
+        "gh repo delete o/r --yes",
+        # A run that the shell reaches through its own syntax.
+        "if true; then git reset --hard; fi",
+        "f() { git reset --hard; }; f",
+        "G=reset; git $G --hard",
+        "timeout 5 git reset --hard",
+        "find . -name x -exec git reset --hard ;",
+        "echo 'git reset --hard' | sh",
+        "bash <<< 'git reset --hard'",
+        "sh <(echo 'git reset --hard')",
+        "bash <<'EOF'\ngit reset --hard\nEOF",
     ],
 )
 def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> None:
-    result = run_hook(command)
-    assert result.returncode == 2, result.stderr
-    assert "Заблокировано" in result.stderr
+    assert git_rules.dangerous(command)
 
 
 @pytest.mark.parametrize(
@@ -137,17 +172,55 @@ def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> 
         "git commit -F msg.txt | head -n 5",
         "git log -n 5",
         "git merge --no-ff feature/issue-1-x",
+        # A preview, a single file and an operation that git can undo.
+        "git clean -nfd",
+        "git clean --dry-run -fd",
+        "git restore app.py",
+        "git rm -f app.py",
+        "git merge --abort",
+        "git worktree remove ../w",
+        "git gc --prune=2.weeks.ago",
+        "git push origin --delete feature/issue-1-x",
+        "git push -o ci.skip origin feature/issue-1-x",
+        "git stash push -m drop",
+        "git fetch --force origin x",
+        # The variable of another command, and text that no shell runs.
+        "echo GIT_CONFIG_COUNT=0 && git commit -m x",
+        "cat <<< 'git reset --hard'",
+        "echo 'git reset --hard' | tee notes.md",
+        'echo "unclosed && git reset --hard',
     ],
 )
 def test_passes_a_safe_form(command: str) -> None:
-    result = run_hook(command)
-    assert result.returncode == 0, result.stderr
+    assert git_rules.dangerous(command) == ""
+
+
+@pytest.mark.skipif(BASH is None, reason="the hook is a bash script")
+def test_the_script_answers_by_the_table_and_blocks_without_it(tmp_path: Path) -> None:
+    assert BASH is not None
+    lone = tmp_path / HOOK.name
+    shutil.copy(HOOK, lone)
+    codes = [
+        subprocess.run(
+            [BASH, str(script)],
+            input=json.dumps({"tool_input": {"command": command}}),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        ).returncode
+        for script, command in (
+            (HOOK, "git status"),
+            (HOOK, "git reset --hard"),
+            (lone, "git status"),
+        )
+    ]
+    assert codes == [0, 2, 2]
 
 
 def test_branch_delete_refusal_names_the_harness_command() -> None:
-    result = run_hook("git -C /tmp/x branch -D feature/issue-1-x")
-    assert result.returncode == 2
-    assert "harness branch-delete <repo> <branch>" in result.stderr
+    reason = git_rules.refusal("git -C /tmp/x branch -D feature/issue-1-x")
+    assert "harness branch-delete <repo> <branch>" in reason
 
 
 @pytest.mark.parametrize(
@@ -161,6 +234,4 @@ def test_branch_delete_refusal_names_the_harness_command() -> None:
     ],
 )
 def test_a_refusal_names_the_way_out(command: str, way_out: str) -> None:
-    result = run_hook(command)
-    assert result.returncode == 2
-    assert way_out in result.stderr
+    assert way_out in git_rules.refusal(command)
