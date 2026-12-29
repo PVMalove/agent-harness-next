@@ -1631,6 +1631,8 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         # The pinned role skill profile and its digest (issue #1316), only for a role with a profile.
         "skill_profile",
         "skill_profile_sha256",
+        # The frozen mutation policy and its digest (ADR 0054), only for a mutation-qa brief.
+        *mutation_phase.POLICY_FIELDS,
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",

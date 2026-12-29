@@ -1278,6 +1278,19 @@
         "equivalent": "A valid waiver confirms that the mutant does not change the behavior; left out of the score."
       }
     },
+    "mutation.reason": {
+      "description": "Why a mutation-qa run has no score to compare with min_score (ADR 0054); null in the report when the score decides. The mode of the policy and this reason give the outcome of the dispatch.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "preparation-failed": "A qa_preparation command failed, so no test ran; the dispatch is blocked in every mode.",
+        "tool-failure": "The project interpreter, pytest, pytest-cov or coverage cannot run; the dispatch is blocked in every mode.",
+        "baseline-flaky": "The tests failed without a mutant, so no mutant ran; the dispatch is blocked in every mode.",
+        "partial": "The stage timeout left selected mutants unexecuted; blocked under blocking, a risk under advisory.",
+        "no-decided-mutants": "Every counted mutant ended with timeout or error; blocked under blocking, a risk under advisory.",
+        "no-mutants-in-scope": "The changed files hold no mutant to count, or waivers cover every one; the phase completes without a score."
+      }
+    },
     "mutation.hardening_mode": {
       "description": "How a mutation-finding carried item is closed in the mutation-hardening mode (ADR 0054 section 6).",
       "automatic_decisions": false,
