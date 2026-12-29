@@ -699,21 +699,12 @@ def _mutation_failure(report: JsonObject) -> Failure | None:
 def _require_mutation_budget(
     batch: JsonObject, dispatch: JsonObject, routing: JsonObject
 ) -> None:
-    """Refuse a repeat of the mutation phase beyond its own budget on one candidate.
-
-    The limit is the one the dispatch pinned, ``operations.mutation_qa.max_infrastructure_retries``;
-    it is apart from the infrastructure retries of qa and from the developer retries.
-    """
+    """Refuse a repeat of the mutation phase beyond its own budget on one candidate."""
     if (
         dispatch.get("role") != MUTATION_QA_ROLE
         or routing.get("next_action") != MUTATION_QA_ROLE
     ):
         return
-    from harness.orchestration.pinned_configuration import read_snapshot
-
-    limit = mutation_phase.operation_limits(
-        read_snapshot(dispatch)["config"]
-    ).max_infrastructure_retries
     used = sum(
         1
         for decision in batch.get("coordinator_decisions", [])
@@ -721,12 +712,41 @@ def _require_mutation_budget(
         and decision["routing"].get("next_action") == MUTATION_QA_ROLE
         and decision["routing"].get("candidate_commit") == routing.get("candidate_commit")
     )
+    _refuse_exhausted_mutation_budget(
+        dispatch, used, f"pass --retry-role {batch_writer_role(batch)}"
+    )
+
+
+def _flow_mutation_repeats(batch: JsonObject, candidate: object) -> int:
+    """How many repeats of the mutation phase a ``retry`` already gave one candidate of a flow."""
+    return sum(
+        1
+        for entry in batch["flow_state"]["history"]
+        if entry.get("outcome") == "stage_retry"
+        and entry.get("decision") == "retry"
+        and entry["gate"]["name"] == MUTATION_QA_ROLE
+        and entry["run_context"]["candidate_commit"] == candidate
+    )
+
+
+def _refuse_exhausted_mutation_budget(dispatch: JsonObject, used: int, to_writer: str) -> None:
+    """Refuse one more repeat of the mutation phase after ``used`` repeats on its candidate.
+
+    The limit is the one the dispatch pinned, ``operations.mutation_qa.max_infrastructure_retries``;
+    it is apart from the infrastructure retries of qa and from the developer retries. ``to_writer``
+    tells the approver how this batch returns the work to its writer.
+    """
+    from harness.orchestration.pinned_configuration import read_snapshot
+
+    limit = mutation_phase.operation_limits(
+        read_snapshot(dispatch)["config"]
+    ).max_infrastructure_retries
     if used >= limit:
         raise CoordinatorError(
             f"the {MUTATION_QA_ROLE} retry budget is exhausted for this candidate: {used} of "
             f"{limit} repeats ran",
-            remedy="fix the cause the report names, then block or abandon this batch, or pass "
-            f"--retry-role {batch_writer_role(batch)} when the code or the tests are at fault",
+            remedy="fix the cause the report names, then block or abandon this batch, or "
+            f"{to_writer} when the code or the tests are at fault",
         )
 
 
@@ -2219,6 +2239,12 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     "name": str(report.get("role") or dispatch.get("role") or stage),
                 }
                 if outcome == "stage_retry":
+                    if dispatch.get("role") == MUTATION_QA_ROLE:
+                        _refuse_exhausted_mutation_budget(
+                            dispatch,
+                            _flow_mutation_repeats(batch, dispatch.get("candidate_commit")),
+                            "run 'batch rewind' to the stage that writes the code",
+                        )
                     adv = flow_execution.prepare_stage_retry(
                         batch,
                         moment=decision["approved_at"],

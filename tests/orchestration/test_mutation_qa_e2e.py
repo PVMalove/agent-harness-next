@@ -339,6 +339,27 @@ def test_builtin_backend_sends_a_red_phase_back_to_the_developer(flow: FlowPipel
     assert flow.flow_state()["completed_candidate_commit"] == candidate
 
 
+def test_builtin_backend_limits_the_repeats_of_the_phase_on_one_candidate(
+    flow: FlowPipeline,
+) -> None:
+    flow.tests = FAILING
+    flow.policy(mode="blocking")
+    candidate = flow.through_qa()
+    for _ in range(2):
+        flow.run_lane("mutation-qa", candidate)
+        flow._decide(flow.batch_id, "retry")
+    flow.run_lane("mutation-qa", candidate)
+
+    with pytest.raises(CoordinatorError, match="retry budget is exhausted") as refused:
+        flow._decide(flow.batch_id, "retry")
+
+    assert "2 of 2" in refused.value.message
+    batch = flow._batch_record(flow.batch_id)
+    assert batch["flow_state"]["stage_retries"] == {"mutation-qa": 2}
+    assert decisions._flow_mutation_repeats(batch, candidate) == 2
+    assert decisions._flow_mutation_repeats(batch, "0" * 40) == 0
+
+
 def test_builtin_backend_repeats_a_phase_without_a_verdict(flow: FlowPipeline) -> None:
     flow.tests = FAILING
     flow.policy(mode="blocking")
