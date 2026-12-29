@@ -98,8 +98,9 @@ Hooks ставятся в проект, поэтому действуют для
 | `runtime-autostart` (только Claude Code, ADR 0031) | PreToolUse Bash с coordinator, Stop, SubagentStop | операционный | предупр. | предупр. | предупр. | разрешает | remedy `[runtime_unavailable]` |
 
 - Вспомогательные скрипты (`record-qa-gate-pass`, `run-test`, `test-author-preflight`,
-  `qa-gate-state.py`, `direct_commits.py`, `pr_commands.py`, `tracker-issue.py`) вызываются
-  hooks или skills и сами событием не подключены, поэтому в матрицу не входят.
+  `qa-gate-state.py`, `direct_commits.py`, `pr_commands.py`, `shell_parser.py`, `git_rules.py`,
+  `tracker-issue.py`) вызываются hooks или skills и сами событием не подключены, поэтому в матрицу
+  не входят.
 - `impact-first-touch`, `targeted-check-reminder` и `sensitive-path-recheck` реализуют поведение
   из таблицы раздела 2; `protect-hook-policy` — решение владельца D8 (ADR 0026).
 - Fail-closed на границах высокого риска `strict` — не hook, а проверка coordinator и Rust при

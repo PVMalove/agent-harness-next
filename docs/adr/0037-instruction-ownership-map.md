@@ -374,7 +374,8 @@ Codex исполняет проектные hooks только после дов
 Helpers без собственного события: `harness/project/hooks/hook-envelope.sh`,
 `harness/project/hooks/hook_response.py`, `harness/project/hooks/apply_patch_payload.py`,
 `harness/project/hooks/protect_hook_policy.py`, `harness/project/hooks/direct_commits.py`,
-`harness/project/hooks/pr_commands.py`, `harness/project/hooks/qa-gate-state.py`,
+`harness/project/hooks/pr_commands.py`, `harness/project/hooks/git_rules.py`,
+`harness/project/hooks/shell_parser.py`, `harness/project/hooks/qa-gate-state.py`,
 `harness/project/hooks/tracker-issue.py`, `harness/project/hooks/change_impact_hooks.py`,
 `harness/project/hooks/runtime_autostart.py`.
 
