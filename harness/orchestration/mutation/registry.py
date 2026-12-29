@@ -88,7 +88,13 @@ def _python_ast(runtime: AdapterRuntime | None) -> MutationAdapter:
     return PythonAstAdapter(runtime)
 
 
-_FACTORIES: dict[str, AdapterFactory] = {"python-ast": _python_ast}
+def _cosmic_ray(runtime: AdapterRuntime | None) -> MutationAdapter:
+    from .external import COSMIC_RAY, ExternalPythonAdapter
+
+    return ExternalPythonAdapter(COSMIC_RAY, runtime)
+
+
+_FACTORIES: dict[str, AdapterFactory] = {"python-ast": _python_ast, "cosmic-ray": _cosmic_ray}
 
 
 def register_adapter(name: str, factory: AdapterFactory) -> None:
