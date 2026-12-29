@@ -36,13 +36,16 @@ outcome. This role adds:
 
 - **Handoff.** Pass one finding per call: the item's `hardening_mode` (`strengthen-existing` or
   `add-missing`), `candidate_tests` and `finding_ref` verbatim, with the violated requirement and the
-  public signatures. Change `strengthen-existing` to `add-missing` only after a `contract_gap` that
+  public signatures. `finding_ref` is `<file>:<mutant_fingerprint>` of one `mutation-report.v1`
+  record. With the launcher, add `--mutant-ref <finding_ref>` to the `test_author.py run` call.
+  Change `strengthen-existing` to `add-missing` only after a `contract_gap` that
   says the candidates prove another behavior, and state the reason in the report.
 - **Scope.** Every edited test must lie in the brief's allowed scope, and the author edits only inside
   `test_paths`. A candidate test outside the brief's scope goes through the ordinary blocker path.
 - **Closure.** Map the item in `carried_item_closure` (see `developer-carried-items.md`):
   - After `killed_mutant`, name the commits with the test.
-  - Without mutant evidence, also name the commits, and state in `output` that the kill is not proven
+  - Without mutant evidence (`mutant_timeout`, `mutant_error`, a refusal or no `finding_ref`), also
+    name the commits, and state in `output` that the kill is not proven
     on the mutant. Never report `killed_mutant` without that runner answer.
   - For a mutant that no requirement distinguishes from the candidate, use `not_closed` with the
     equivalence rationale for the human.

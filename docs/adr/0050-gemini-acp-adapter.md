@@ -75,7 +75,9 @@ Engine (`--policy`), headless-вызов `gemini -p --output-format stream-json`
 - **Изоляция `test-author`.** Для Gemini будет использоваться внешний изолированный адаптер
   `harness/health/gemini_test_author.py` (по модели `codex_test_author.py`): обёртка запускает
   `gemini` без инструментов записи, валидирует JSON `{path, before, after, test_id}` против
-  `test_paths` и `brief` и прогоняет тест через `isolated_runner`.
+  `test_paths` и `brief` и прогоняет тест через `isolated_runner`. Флаг `--mutant-ref <finding_ref>`
+  обёртка передаёт runner дословно, а недопустимую ссылку отклоняет до запуска `gemini`; предложение,
+  которое ослабляет Python-тест, получает `test_weakened` (ADR 0054, раздел 6).
 
 ## Рассмотренные варианты
 

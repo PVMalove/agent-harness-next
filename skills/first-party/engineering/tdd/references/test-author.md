@@ -66,7 +66,10 @@ mutant. Everything above still applies except where this section says otherwise.
 
 **Handoff.** Give the author the item's `hardening_mode`, `candidate_tests` and `finding_ref`
 verbatim, plus the behavior requirement that the mutant violates. `finding_ref` identifies exactly
-one mutant. If the item carries none, do not construct one: use "Without mutant evidence" below.
+one mutant: it is `<file>:<mutant_fingerprint>`, both fields verbatim from the `mutants[]` record of
+`mutation-report.v1`, for example `src/calc.py:` plus 64 hexadecimal characters. If the item carries
+none, do not construct one: use "Without mutant evidence" below. An item has none when its path does
+not fit the format (a space, a parenthesis or a non-ASCII character).
 Take the expectation from the requirement, never from the mutant's diff or from the current output of
 the code.
 
@@ -83,23 +86,32 @@ behavior, the author does not stretch it: it returns `contract_gap` with the rea
 developer decides whether to hand off again as `add-missing`.
 
 **Limits.** Strengthening is additive: never remove or weaken an existing test, assertion or
-parameter case. The author must never write outside `test_paths`, and in this mode must never read or
+parameter case. For Python files the guard and the launchers enforce this structurally and refuse the
+edit; only the developer makes a legitimate refactoring, and the review checks it. They do not see a
+weaker assertion that replaces a stronger one, `skip`, `xfail` or an early `return`: check those
+yourself. The author must never write outside `test_paths`, and in this mode must never read or
 write production code; the handoff carries the signatures it needs.
 
 **Evidence.** The author runs `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>`. The
 protected runner applies the mutant in a temporary copy, never in the checkout, and checks that the
 test fails on the mutant (`red-on-mutant`) and passes on the current candidate
-(`green-on-candidate`). The author never applies a mutant itself. Read the outcome:
+(`green-on-candidate`). The author never applies a mutant itself. When the launcher runs the author
+(`test_author.py run`), add `--mutant-ref <finding_ref>` to the launcher call: the Codex, Gemini and
+Antigravity adapters pass it to the runner, and the Claude author receives it in its prompt. Read the
+outcome in the `result` field:
 
 - `killed_mutant`: both checks hold. This is the Red evidence of the mode, so the "already Green"
   refusal does not apply. Verify the expectation as above; no production change follows.
 - `mutant_survived`: the test passes on the candidate and also on the mutant. It counts as a failed
   author call under the attempt limit. Add a more precise assertion or another boundary that the
   requirement supports, or return `contract_gap` when the requirement does not determine one.
-- **The test fails on the candidate:** this is neither status. The author reports the fact and stops.
+- **The test fails on the candidate** (`candidate_failed`): this is neither status. The author reports the fact and stops.
   Verify the expectation. If the requirement supports it, the candidate has a production defect:
   keep the expectation and treat the failure as an ordinary Red, or report a blocker when the fix is
   outside the scope. Otherwise it is a failed author call.
+- `mutant_timeout` and `mutant_error`: the test passed on the candidate, but its run on the mutant
+  timed out or ended with an exit code other than 1. This proves neither a kill nor a survival: use
+  "Without mutant evidence".
 
 Only a run with `--mutant-ref` lifts the "already Green" refusal. A plain run that is Green proves
 nothing about the mutant.
@@ -108,9 +120,11 @@ nothing about the mutant.
 further calls. Do not write a test that pins the implementation: report the equivalence rationale,
 because only a human confirms an equivalent mutant.
 
-**Without mutant evidence.** This route applies when preflight keeps ordinary TDD, when the selected
-adapter runs the test itself without the flag, or after a refused `--mutant-ref` run, for example from
-an installed runner that does not support the flag. A refused `--mutant-ref` run is neither
+**Without mutant evidence.** This route applies when preflight keeps ordinary TDD, when the item has
+no `finding_ref`, after `mutant_timeout` or `mutant_error`, or after a refused `--mutant-ref` run.
+The refusal reasons are `language_not_supported` (only Python is supported), `mutant_not_found` (the
+source changed after the report), `mutation_unavailable` (the project has no mutation core),
+`mutant_ref_invalid`, and `test_id_invalid` from an installed runner that does not support the flag. A refused `--mutant-ref` run is neither
 `killed_mutant` nor `mutant_survived`: do not retry it and do not count a plain run instead of it. The
 developer verifies and keeps the author's edit, or makes it when there is none, under the same
 `hardening_mode` and limits. Then run the test on the candidate and report that the kill is not
