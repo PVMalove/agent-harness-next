@@ -1,6 +1,6 @@
 """The screen snapshot requests of Reports, Orchestration, Recovery, Container route, Diagnostics,
 Harness, the Diagnostics features, Repo Map, «Открыть проект», «Справка», «Обновить Harness» and «Настройка», FMEA,
-the skill profiles, the batch commits and the Context Package map, and the `snapshot.page`
+the skill profiles, the Review benchmark, the batch commits and the Context Package map, and the `snapshot.page`
 request that completes them: parsing and the replies."""
 
 from __future__ import annotations
@@ -34,6 +34,10 @@ from ....kernel.protocol import (
     REPO_MAP_REQUEST,
     REPORT_REQUEST,
     REPORTS_REQUEST,
+    REVIEW_BENCHMARK_REQUEST,
+    REVIEW_COMPARE_REQUEST,
+    REVIEW_FINDINGS_REQUEST,
+    REVIEW_RUN_ID,
     ROUTE_REQUEST,
     ROUTE_VIEW_REQUEST,
     SKILL_PROFILES_REQUEST,
@@ -90,6 +94,10 @@ _FIELDS: dict[str, frozenset[str]] = {
     CONFIGURATION_REQUEST: frozenset({"force", "version"}),
     FMEA_REQUEST: frozenset({"force"}),
     SKILL_PROFILES_REQUEST: frozenset({"force"}),
+    REVIEW_BENCHMARK_REQUEST: frozenset({"force"}),
+    # Read on every request, so a decision is made on the current file: no `force`.
+    REVIEW_FINDINGS_REQUEST: frozenset({"run"}),
+    REVIEW_COMPARE_REQUEST: frozenset({"baseline", "variant"}),
     # Read on every request, never cached: no `force`.
     BATCH_COMMITS_REQUEST: frozenset({"batch"}),
     # An empty or absent `dispatch_id` selects the newest Context Package of the batch.
@@ -138,6 +146,14 @@ def _path(body: dict[str, object]) -> str:
     value = body.get("path")
     if not isinstance(value, str) or not 0 < len(value) <= MAX_PATH_CHARS:
         raise _Bad("path")
+    return value
+
+
+def _run_id(body: dict[str, object], name: str) -> str:
+    """A required Review benchmark run id in the runner's own format, never a path."""
+    value = body.get(name)
+    if not isinstance(value, str) or re.fullmatch(REVIEW_RUN_ID, value) is None:
+        raise _Bad(name)
     return value
 
 
@@ -230,6 +246,15 @@ def _call(
     if kind == SKILL_PROFILES_REQUEST:
         force = _flag(body, "force")
         return lambda: screens.skill_profiles(force=force)
+    if kind == REVIEW_BENCHMARK_REQUEST:
+        force = _flag(body, "force")
+        return lambda: screens.review_benchmark(force=force)
+    if kind == REVIEW_FINDINGS_REQUEST:
+        run_id = _run_id(body, "run")
+        return lambda: screens.review_benchmark_findings(run_id)
+    if kind == REVIEW_COMPARE_REQUEST:
+        baseline, variant = _run_id(body, "baseline"), _run_id(body, "variant")
+        return lambda: screens.review_benchmark_compare(baseline, variant)
     if kind == BATCH_COMMITS_REQUEST:
         batch_id = _id(body, "batch")
         return lambda: screens.batch_commits(batch_id)

@@ -28,6 +28,7 @@ from ...kernel.publish_view import GitFacts, LocalGit, publish_payload
 from ...kernel.reports import LedgerView, ledger_payload, timeline_payload
 from ...kernel.screen_views import recovery_view_payload, route_view_payload
 from ...kernel.update_harness_snapshot import diff_paths
+from ..domain.review_benchmark import compare_runs
 from ..domain.snapshots import HOME_TTL_SECONDS, TextPages
 from ....json_types import JsonObject
 from .executors import BlockingPool, run_blocking
@@ -49,6 +50,7 @@ from .ports import (
     PrTimingsReader,
     RecoveryReader,
     RepoMapCollector,
+    ReviewBenchmarkReader,
     RouteReader,
     SkillProfilesCollector,
     UpdateDiffReader,
@@ -228,6 +230,7 @@ class ScreenService:
         context_map: ContextMapReader | None = None,
         bugfix: BugfixReader | None = None,
         pr_timings: PrTimingsReader | None = None,
+        review_benchmark: ReviewBenchmarkReader | None = None,
         slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
@@ -254,6 +257,7 @@ class ScreenService:
         self._read_context_map = context_map
         self._read_bugfix = bugfix
         self._read_pr_timings = pr_timings
+        self._review_benchmark = review_benchmark
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
         # The tracker is asked at most once a minute, whatever the screen TTL.
@@ -274,6 +278,7 @@ class ScreenService:
         self._features: _Source[dict[str, object]] = _Source(ttl, clock)
         self._fmea: _Source[dict[str, object]] = _Source(ttl, clock)
         self._skill_profiles: _Source[dict[str, object]] = _Source(ttl, clock)
+        self._benchmark_runs: _Source[JsonObject] = _Source(ttl, clock)
         self._pages = TextPages()
 
     def orchestration_changed(self) -> None:
@@ -528,6 +533,8 @@ class ScreenService:
             self._health[True].drop()
         elif command_id == "repo-map-build":
             self._repo_map.drop()
+        elif command_id == "review-benchmark-adjudicate":
+            self._benchmark_runs.drop()
 
     async def features(self, *, force: bool = False) -> dict[str, object]:
         """The Harness feature registry of Diagnostics with the configuration digests a toggle
@@ -648,6 +655,39 @@ class ScreenService:
             lambda: collect(self._repo), force=force
         )
         return await self._paged(facts, cached, age)
+
+    async def _cached_benchmark(self, force: bool) -> tuple[JsonObject, bool, float]:
+        reader = self._review_benchmark
+        if reader is None:
+            raise NotFound("review_benchmark")
+        return await self._benchmark_runs.get(lambda: reader.runs(self._repo), force=force)
+
+    async def review_benchmark(self, *, force: bool = False) -> Paged:
+        """The newest Review benchmark runs with their reports; `NotFound` without its reader."""
+        facts, cached, age = await self._cached_benchmark(force)
+        return await self._paged(facts, cached, age)
+
+    async def review_benchmark_findings(self, run_id: str) -> Paged:
+        """The unique findings of one run, read on every request, so a decision is checked
+        against the current file; `NotFound` for an unknown run."""
+        reader = self._review_benchmark
+        if reader is None:
+            raise NotFound("review_benchmark")
+        found = await asyncio.to_thread(reader.findings, self._repo, run_id)
+        if found is None:
+            raise NotFound(run_id)
+        return await self._paged(found)
+
+    async def review_benchmark_compare(self, baseline: str, variant: str) -> Paged:
+        """The variant against the baseline from the cached run list, or the refusal with its
+        reasons and no number; `NotFound` for a run the list does not carry."""
+        facts, _, _ = await self._cached_benchmark(False)
+        runs = {run["run_id"]: run for run in facts["runs"]}
+        for run_id in (baseline, variant):
+            if run_id not in runs:
+                raise NotFound(run_id)
+        found = compare_runs(runs[baseline], runs[variant])
+        return await self._paged({"baseline": baseline, "variant": variant, **found})
 
     async def batch_commits(self, batch_id: str) -> Paged:
         """The commits of one batch over its integration base, its uncommitted files and its

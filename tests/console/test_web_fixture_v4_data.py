@@ -7,10 +7,16 @@ from pathlib import Path
 
 import pytest
 
+from harness.console.backend.domain.review_benchmark import compare_runs
 from harness.console.backend.infrastructure.batch_git import read_batch_commits, read_context_map
+from harness.console.backend.infrastructure.review_benchmark import (
+    collect_runs,
+    read_findings,
+)
 from harness.console.kernel.fmea_snapshot import collect_fmea
 from harness.console.kernel.skill_profiles_snapshot import collect_skill_profiles
 
+from . import _review_benchmark as review_benchmark
 from . import test_console_batch_commits as batch_commits
 from . import test_console_context_map as context_map
 from . import test_console_fmea_snapshot as fmea_snapshot
@@ -64,3 +70,20 @@ def test_the_batch_commits_fixture_has_the_shape_of_the_reader(tmp_path: Path) -
     served = read_batch_commits(repo, batch_commits.BATCH)
 
     assert _shape(_fixture("batch-commits.json")) == _shape(served)
+
+
+@pytest.mark.real_process
+def test_the_review_benchmark_fixtures_are_what_the_server_serves(tmp_path: Path) -> None:
+    """The stored runs are fixed, so the fixtures equal the replies, not only their shape."""
+    review_benchmark.store_web_runs(tmp_path)
+    served = {**collect_runs(tmp_path), "directory": review_benchmark.WEB_DIRECTORY}
+    runs = {run["run_id"]: run for run in served["runs"]}
+    baseline, variant = review_benchmark.BASELINE, review_benchmark.VARIANT
+
+    assert _fixture("review-benchmark-runs.json") == served
+    assert _fixture("review-benchmark-findings.json") == read_findings(tmp_path, baseline)
+    assert _fixture("review-benchmark-compare.json") == {
+        "baseline": baseline,
+        "variant": variant,
+        **compare_runs(runs[baseline], runs[variant]),
+    }

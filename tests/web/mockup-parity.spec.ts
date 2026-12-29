@@ -33,6 +33,9 @@ const PAGED: Readonly<Record<string, Body>> = {
   "fmea.snapshot": read("fmea-snapshot.json"),
   "batch.commits": read("batch-commits.json"),
   "context_package.map": read("context-map.json"),
+  "review_benchmark.snapshot": read("review-benchmark-runs.json"),
+  "review_benchmark.compare": read("review-benchmark-compare.json"),
+  "review_benchmark.findings": read("review-benchmark-findings.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -118,13 +121,13 @@ const PAGES: PageSpec[] = [
     route: "configuration",
     title: "Настройки",
     blocks: [".ds-pipe", "#configuration-file-state", "#configuration-files", "#configuration-policy", "#configuration-commands"],
-    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры138", "4Профили скиллов2", "5Стандарты", "6Diff и версии0"],
+    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры167", "4Профили скиллов2", "5Стандарты", "6Diff и версии0"],
   },
   {
     route: "help",
     title: "Справка",
     blocks: [".ds-help-search", ".ds-tabs-bar", "#help-tabs", "#help-intro", "#help-next"],
-    tabs: ["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"],
+    tabs: ["1Начало", "2Разделы14", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"],
   },
   {
     route: "agent-activity",
@@ -157,6 +160,12 @@ const PAGES: PageSpec[] = [
     title: "FMEA",
     blocks: [".ds-page-head", "#fmea-kpis", "#fmea-tabs", "#fmea-catalog", "#fmea-domains", "#fmea-search", "#fmea-list", "#fmea-detail", "#fmea-recovery", "#fmea-test"],
     tabs: ["1Каталог отказов6", "2Контур срабатываний и RCAADR 0046", "3Целостность и команды3/4"],
+  },
+  {
+    route: "review-benchmark",
+    title: "Review benchmark",
+    blocks: [".ds-page-head", "#benchmark-tabs", "#benchmark-runs", "#benchmark-report", "#benchmark-manifest", "#benchmark-metrics", "#benchmark-categories", "#benchmark-facts"],
+    tabs: ["1Прогоны и метрики5", "2Сравнение", "3Адъюдикация0"],
   },
   { route: "recovery?batch=b-887", title: "Восстановление", blocks: ["#recovery-note", "#recovery-summary", "#recovery-history"] },
   { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-context", "#route-env", "#route-select", "#route-tabs", "#route-tab-state", "#view-actions"] },

@@ -30,7 +30,7 @@ next, and every change runs as an explicit command.
 
 ### Sections
 
-The menu splits 13 sections into three groups: Browse, Work, and Context. Reports and publication
+The menu splits 14 sections into three groups: Browse, Work, and Context. Reports and publication
 share one section, so publication opens as the "Publication and Release Gate" tab.
 
 | Section | What it shows |
@@ -46,6 +46,7 @@ share one section, so publication opens as the "Publication and Release Gate" ta
 | Harness | Execution architecture and loop, runtime and adapter infrastructure, maintenance with safe cleanup, and the harness command catalog. |
 | Repo Map | Files and symbols in the General and By task modes, RAG memory, and the link graph with hubs. |
 | FMEA | The failure-mode catalog by domain, the trigger and RCA loop, catalog integrity, and check commands. |
+| Review benchmark | Reviewer benchmark runs with metrics by category, a baseline and variant comparison on one corpus version, and human adjudication of disputed and side findings. |
 | Settings | File overview, adapters, a parameter editor with live JSON and an AI chat, skill profiles, diff, and saved versions. |
 | Help | Getting started, sections, hotkeys, statuses, safety, questions, and documentation with search across all tabs. |
 
@@ -98,6 +99,7 @@ draft.
       harness: ["Harness", "Execution architecture and loop, runtime and adapter infrastructure, maintenance, cleanup, and the command catalog."],
       "repo-map": ["Repo Map", "Files and symbols in the General and By task modes, RAG memory, and the link graph with hubs."],
       fmea: ["FMEA", "The failure-mode catalog by domain, the trigger and RCA loop, catalog integrity, and check commands."],
+      "review-benchmark": ["Review benchmark", "Reviewer benchmark runs with metrics, a baseline and variant comparison, and adjudication of disputed and side findings."],
       configuration: ["Settings", "File overview, adapters, parameters with live JSON and the AI chat, skill profiles, diff, and versions."],
       help: ["Help", "Getting started, sections, hotkeys, statuses, safety, questions, and documentation."]
     };

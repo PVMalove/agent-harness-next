@@ -1235,6 +1235,9 @@
           "reports.report": "#/$defs/ReportRequest",
           "reports.snapshot": "#/$defs/ReportsSnapshotRequest",
           "reports.timeline": "#/$defs/TimelineRequest",
+          "review_benchmark.compare": "#/$defs/ReviewBenchmarkCompareRequest",
+          "review_benchmark.findings": "#/$defs/ReviewBenchmarkFindingsRequest",
+          "review_benchmark.snapshot": "#/$defs/ReviewBenchmarkSnapshotRequest",
           "skill_profiles.snapshot": "#/$defs/SkillProfilesSnapshotRequest",
           "snapshot.page": "#/$defs/SnapshotPageRequest",
           "steps.subscribe": "#/$defs/StepsSubscribeRequest",
@@ -1353,6 +1356,15 @@
         },
         {
           "$ref": "#/$defs/SkillProfilesSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/ReviewBenchmarkSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/ReviewBenchmarkFindingsRequest"
+        },
+        {
+          "$ref": "#/$defs/ReviewBenchmarkCompareRequest"
         },
         {
           "$ref": "#/$defs/BatchCommitsRequest"
@@ -6410,7 +6422,7 @@
     },
     "PagedReply": {
       "additionalProperties": false,
-      "description": "The first page of a report body, a dispatch brief, a batch chronology, an update diff,\nthe commits of a batch or the repo map of a Context Package as JSON text.",
+      "description": "The first page of a report body, a dispatch brief, a batch chronology, an update diff,\nthe commits of a batch, the repo map of a Context Package, or the findings or the comparison\nof Review benchmark runs as JSON text.",
       "properties": {
         "done": {
           "title": "Done",
@@ -6455,7 +6467,9 @@
             "reports.timeline",
             "update_harness.diff",
             "batch.commits",
-            "context_package.map"
+            "context_package.map",
+            "review_benchmark.findings",
+            "review_benchmark.compare"
           ],
           "title": "Type",
           "type": "string"
@@ -7418,6 +7432,124 @@
       "title": "ReportsSnapshotRequest",
       "type": "object"
     },
+    "ReviewBenchmarkCompareRequest": {
+      "additionalProperties": false,
+      "description": "The `variant` run against the `baseline` run; different corpora are refused in the reply.",
+      "properties": {
+        "baseline": {
+          "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$",
+          "title": "Baseline",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "review_benchmark.compare",
+          "title": "Type",
+          "type": "string"
+        },
+        "variant": {
+          "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$",
+          "title": "Variant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "baseline",
+        "variant"
+      ],
+      "title": "ReviewBenchmarkCompareRequest",
+      "type": "object"
+    },
+    "ReviewBenchmarkFindingsRequest": {
+      "additionalProperties": false,
+      "description": "The unique findings of one run; read on every request, so no `force`.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "run": {
+          "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$",
+          "title": "Run",
+          "type": "string"
+        },
+        "type": {
+          "const": "review_benchmark.findings",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "run"
+      ],
+      "title": "ReviewBenchmarkFindingsRequest",
+      "type": "object"
+    },
+    "ReviewBenchmarkSnapshotRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "review_benchmark.snapshot",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ReviewBenchmarkSnapshotRequest",
+      "type": "object"
+    },
     "RosterDispatch": {
       "additionalProperties": false,
       "description": "A dispatch of the journal view; its timing is \"\" until read, `last_event_at` of a\ndispatch that is not live is when it ended, and `silent` is true for a live dispatch only.\nThe observation is set for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted. `runtime` is the `resolved_runtime` of the dispatch record (\"\" until read).\n`commits` is the number of commits the dispatch authored on the batch branch, as\n`batch.commits` counts them; null until counted or when the batch cannot be read.",
@@ -7649,7 +7781,8 @@
             "update_harness.snapshot",
             "configuration.snapshot",
             "fmea.snapshot",
-            "skill_profiles.snapshot"
+            "skill_profiles.snapshot",
+            "review_benchmark.snapshot"
           ],
           "title": "Type",
           "type": "string"
