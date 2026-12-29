@@ -348,7 +348,7 @@ Codex исполняет проектные hooks только после дов
 
 | Hook | Правило | Событие | Claude Code | Codex |
 | --- | --- | --- | --- | --- |
-| `harness/project/hooks/protect-hook-policy.sh` | ADR 0024: hooks и `hook_policy` не меняет агент | PreToolUse Bash, Write/Edit | да | да (Bash, apply_patch) |
+| `harness/project/hooks/protect-hook-policy.sh` | ADR 0024: hooks и `hook_policy` не меняет агент | PreToolUse Bash, Write/Edit; PostToolUse Bash | да | да (Bash, apply_patch) |
 | `harness/project/hooks/block-public-attribution.sh` | `git-workflow.md` §1, `AGENTS.md.tmpl` Delivery | PreToolUse Bash | да | да |
 | `harness/project/hooks/block-direct-master.sh` | `git-workflow.md` §1: без коммитов в base | PreToolUse Bash | да | да |
 | `harness/project/hooks/block-pr-merge.sh` | `git-workflow.md` §1: без auto-merge | PreToolUse Bash | да | да |
@@ -377,6 +377,10 @@ Helpers без собственного события: `harness/project/hooks/h
 `harness/project/hooks/pr_commands.py`, `harness/project/hooks/qa-gate-state.py`,
 `harness/project/hooks/tracker-issue.py`, `harness/project/hooks/change_impact_hooks.py`,
 `harness/project/hooks/runtime_autostart.py`.
+
+Git-hooks сессии Claude Code подключает `core.hooksPath` из `env` настроек: файлы
+`harness/project/hooks/pre-commit`, `pre-push` и остальные без суффикса вызывают
+`harness/project/hooks/git_hook.py` (правило `git-workflow.md` §1: без коммитов в base).
 
 Проверки вне hooks:
 

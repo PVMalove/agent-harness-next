@@ -35,9 +35,8 @@
 пропускает текст DoD в `gh issue create --body`, описание `glab issue create`, сообщение
 `git commit`, аргументы `echo`/`printf` и команд чтения, комментарии и буквальный текст heredoc.
 Настоящий запуск через `bash -c`, `eval`, `timeout`, `find -exec`, `$(...)`, обратные кавычки,
-process substitution или heredoc оболочки хук блокирует. Исполняемый текст, который парсер не
-разобрал, и код интерпретатора хук проверяет консервативно, по подстроке; `import pytest` запуском не
-считается, а `pytest.main` считается.
+process substitution или heredoc оболочки хук блокирует. Текст, который парсер не разобрал,
+и код интерпретатора (`python -c "import pytest; pytest.main()"`) хук пропускает.
 
 Хук поведенческий: в профиле `minimal` [конверт hook-response](hook-response.md) понижает его
 блокировку до предупреждения.

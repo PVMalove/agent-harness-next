@@ -35,9 +35,8 @@ boundaries and parses simple commands, nested shells, and executable substitutio
 `gh issue create --body`, the `glab issue create` description, the `git commit` message, the arguments of
 `echo`/`printf`, and the arguments of read commands do not count as a check run. Comments and the literal text of a
 heredoc are also skipped. A real run through `bash -c`, `eval`, `timeout`, `find -exec`,
-`$(...)`, backticks, process substitution, or a shell heredoc is blocked. Unparseable
-executable text and interpreter code are checked conservatively by substring; `import pytest` does not
-count as a run, and `pytest.main` does.
+`$(...)`, backticks, process substitution, or a shell heredoc is blocked. The hook passes text that the
+parser cannot read and interpreter code (`python -c "import pytest; pytest.main()"`).
 
 The hook is a behavioral hook: in the `minimal` profile the [hook-response envelope](hook-response.md) lowers its
 block to a warning.

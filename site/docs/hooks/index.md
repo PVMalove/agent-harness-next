@@ -9,7 +9,7 @@
 | Hook | Событие | Назначение |
 | --- | --- | --- |
 | [block-dangerous-git](block-dangerous-git.md) | `PreToolUse(Bash)` | Блокировка разрушительных Git-команд. |
-| [block-direct-master](block-direct-master.md) | `PreToolUse(Bash)` | Запрет прямых коммитов и пушей в защищённые ветки (`master`, `main`, `base_branch`, `integration/*`, `release/*`). |
+| [block-direct-master](block-direct-master.md) | `PreToolUse(Bash)`, Git-hooks | Запрет прямых коммитов и пушей в защищённые ветки (`master`, `main`, `base_branch`, `integration/*`, `release/*`). |
 | [block-pr-merge](block-pr-merge.md) | `PreToolUse(Bash)` | Запрет автослияния PR/MR: merge выполняет человек. |
 | [block-public-attribution](block-public-attribution.md) | `PreToolUse(Bash)` | Блокировка AI-атрибуции в публичных Git-метаданных. |
 | [check-branch-name](check-branch-name.md) | `PreToolUse(Bash)` | Проверка имени новой ветки и существования связанной задачи (Issue First). |
@@ -31,7 +31,7 @@
 
 | Hook | Событие | Назначение |
 | --- | --- | --- |
-| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов) | Защита политики hooks и мутационного QA: ключи `hook_policy` и `quality_metrics.mutation`, файл `.harness/mutation-waivers.json`, настройки и каталоги hooks. |
+| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов), `PostToolUse(Bash)` | Защита политики hooks и мутационного QA: ключи `hook_policy` и `quality_metrics.mutation`, файл `.harness/mutation-waivers.json`, настройки и каталоги hooks. |
 | [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Черновики задач пишутся только в `docs/tasks/` внутри проекта. |
 | [impact-first-touch](impact-first-touch.md) | `PreToolUse(Write/Edit)` | Предупреждение о первом касании рискованного пути в операции. |
 | [sensitive-path-recheck](sensitive-path-recheck.md) | `PreToolUse(Write/Edit)`, профиль `strict` | Предупреждение о каждой новой правке чувствительного пути. |

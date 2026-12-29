@@ -38,9 +38,9 @@ These checks block in every profile, including `minimal`:
 
 | Hook | Event | What it blocks |
 | --- | --- | --- |
-| `protect-hook-policy.sh` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Edits to the hooks settings and directories, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file |
-| `block-direct-master.sh` | `PreToolUse(Bash)` | A commit and push to a protected branch; allows only the creation of a new integration branch |
-| `block-pr-merge.sh` | `PreToolUse(Bash)` | Any PR/MR merge command; if the command cannot be parsed, the refusal also fires |
+| `protect-hook-policy.sh` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the hooks settings and directories, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file |
+| `block-direct-master.sh` | `PreToolUse(Bash)`; in Claude Code also the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch |
+| `block-pr-merge.sh` | `PreToolUse(Bash)` | A command that merges a PR/MR, also through the API |
 | `block-public-attribution.sh` | `PreToolUse(Bash)` | Forbidden information in commit messages, in PR/MR titles and bodies, and in files passed as the body |
 | `check-branch-name.sh` | `PreToolUse(Bash)` | Creation of a branch whose name does not match `branch_pattern` |
 | `check-worktree-branch-name.sh` | `PreToolUse(EnterWorktree)` | The same name rule for the worktree tool |
