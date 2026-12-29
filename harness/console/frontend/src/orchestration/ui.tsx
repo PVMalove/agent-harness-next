@@ -1,7 +1,7 @@
 /* The small v4 blocks of the Orchestration mockup: the status dot and the orange pulse of a live
    step, the status pill, a KPI card of the compact strip, a key-value grid and the island (a
    design-system panel with a compact head). Classes start with ds-orch-. */
-import type { ReactNode } from "react";
+import type { ReactNode, Ref, UIEventHandler } from "react";
 import type { DotTone } from "./model";
 
 export function Dot({ tone, label }: { tone: DotTone; label?: string }) {
@@ -108,9 +108,32 @@ export function Island({
 }
 
 /** A list that may scroll by design (console-fit.spec.ts): a focusable region with `data-scroll`. */
-export function ScrollList({ label, id, className, children }: { label: string; id?: string; className?: string; children: ReactNode }) {
+export function ScrollList({
+  label,
+  id,
+  className,
+  ref,
+  onScroll,
+  children,
+}: {
+  label: string;
+  id?: string;
+  className?: string;
+  ref?: Ref<HTMLDivElement>;
+  onScroll?: UIEventHandler<HTMLDivElement>;
+  children: ReactNode;
+}) {
   return (
-    <div className={`ds-orch-scroll${className ? ` ${className}` : ""}`} id={id} data-scroll="list" role="region" tabIndex={0} aria-label={label}>
+    <div
+      className={`ds-orch-scroll${className ? ` ${className}` : ""}`}
+      id={id}
+      ref={ref}
+      onScroll={onScroll}
+      data-scroll="list"
+      role="region"
+      tabIndex={0}
+      aria-label={label}
+    >
       {children}
     </div>
   );

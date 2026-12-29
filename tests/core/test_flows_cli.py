@@ -105,19 +105,21 @@ def test_flows_selects_builtin_backend_without_a_file(repo: Path) -> None:
     assert report["stages"]["publish"]["purpose"] == "publish"
 
 
+@pytest.mark.parametrize("selection", [("--flow", "builtin-backend"), ()], ids=["flag", "default"])
 @pytest.mark.parametrize(
     ("mode", "after_qa"),
     [("off", "publish"), ("advisory", "mutation-qa"), ("blocking", "mutation-qa")],
 )
 def test_flows_shows_builtin_backend_under_the_mutation_policy(
-    repo: Path, mode: str, after_qa: str
+    repo: Path, mode: str, after_qa: str, selection: tuple[str, ...]
 ) -> None:
+    _write(repo, {**_config(), "default_flow": "builtin-backend"})
     project = repo / PROJECT
     settings = json.loads(project.read_bytes())
     settings["quality_metrics"] = {"mutation": {"mode": mode}}
     project.write_text(json.dumps(settings), encoding="utf-8")
 
-    result = harness("flows", str(repo), "--flow", "builtin-backend")
+    result = harness("flows", str(repo), *selection)
 
     assert result.returncode == 0, result.stderr
     stages = json.loads(result.stdout)["stages"]
@@ -134,6 +136,9 @@ def test_flows_reads_the_mutation_policy_only_for_builtin_backend(repo: Path) ->
     assert "invalid .harness/project.json" in refused.stderr
     assert "harness health" in refused.stderr
     assert harness("flows", str(repo)).returncode == 0
+
+    _write(repo, {**_config(), "default_flow": "builtin-backend"})
+    assert "invalid .harness/project.json" in harness("flows", str(repo)).stderr
 
 
 def test_flows_selects_builtin_backend_with_a_file(repo: Path) -> None:
@@ -160,6 +165,19 @@ def test_flows_uses_the_default_flow(repo: Path) -> None:
         "developer",
     )
     assert set(report["stages"]) == {"developer", "review"}
+
+
+def test_flows_uses_builtin_backend_as_the_default(repo: Path) -> None:
+    _write(repo, {**_config(), "default_flow": "builtin-backend"})
+    result = harness("flows", str(repo))
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert (report["source"], report["flow"], report["selected_by"], report["start"]) == (
+        "builtin",
+        "builtin-backend",
+        "default",
+        "architect",
+    )
 
 
 def test_flows_prefers_an_explicit_flow_over_the_default(repo: Path) -> None:

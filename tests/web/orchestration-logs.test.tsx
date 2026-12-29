@@ -158,6 +158,103 @@ describe("Orchestration Logs tab", () => {
     expect(document.querySelectorAll("#orch-logs-list .ds-orch-log-row")).toHaveLength(3);
   });
 
+  const SAGA = "aabbccdd0123456789abcdef0123456789abcdef0123456789abcdef00009a43";
+  const rows = () => [...document.querySelectorAll<HTMLElement>("#orch-logs-list .ds-orch-log-row")];
+  const seqs = () => rows().map((row) => Number(row.dataset.seq));
+  /** A Saga event as harness-runtime writes it: a dispatch, but no batch and no ticket. */
+  const sagaLog = (seq: number, step: string, event: string, overrides: Partial<LogEntryPayload> = {}) =>
+    makeLog({
+      seq,
+      timestamp: `2026-12-29T09:43:${String(seq).padStart(2, "0")}.000000Z`,
+      level: "Debug",
+      message: "saga step",
+      correlation_id: SAGA,
+      saga_id: SAGA,
+      step_id: `${SAGA}:qa:${step}`,
+      batch_id: null,
+      ticket: null,
+      properties: { event: `saga.${event}`, step_name: step, contour: "qa_run" },
+      ...overrides,
+    });
+
+  test("a batch shows the runtime events that only its dispatch links to it", () => {
+    const socket = renderLogs("?tab=logs&batch=b-887");
+    sendLogs(socket, [sagaLog(1, "build_bundle", "step_started"), sagaLog(2, "plan", "step_started", { dispatch_id: "d-other", correlation_id: "x", saga_id: "x" })]);
+    expect(seqs()).toEqual([1]);
+    expect(document.querySelector("#orch-logs-stage-strip")?.getAttribute("data-known")).toBe("true");
+  });
+
+  test("a selected Saga names its steps and statuses, shortens ids and keeps the field filters folded", () => {
+    const socket = renderLogs("?tab=logs&batch=");
+    sendLogs(socket, [
+      sagaLog(2, "build_bundle", "step_completed"),
+      sagaLog(1, "build_bundle", "step_started"),
+      sagaLog(3, "run_stages", "step_failed"),
+    ]);
+
+    const strip = document.querySelector("#orch-logs-stage-strip") as HTMLElement;
+    expect(strip.querySelectorAll("[data-stage]")).toHaveLength(0);
+
+    act(() => fireEvent.click(document.querySelector(`[data-saga="${SAGA}"]`) as HTMLElement));
+    expect([...strip.querySelectorAll<HTMLElement>("[data-stage]")].map((node) => [node.dataset.stage, node.dataset.status])).toEqual([
+      ["build_bundle", "ok"],
+      ["run_stages", "error"],
+    ]);
+    expect(seqs()).toEqual([1, 2, 3]);
+    expect(rows()[2]?.textContent).toContain("run_stages");
+    expect((document.querySelector("#orch-logs-fields") as HTMLDetailsElement).open).toBe(false);
+
+    const panel = document.querySelector("#orch-logs-panel") as HTMLElement;
+    expect(panel.textContent).toContain("aabbccdd…9a43");
+    expect(panel.textContent).not.toContain(SAGA);
+    expect(panel.querySelector(`#orch-logs-stream h2 [title="${SAGA}"]`)).not.toBeNull();
+  });
+
+  test("the figure of a level chip is the number of rows the chip leaves", () => {
+    const socket = renderLogs("?tab=logs&batch=");
+    sendLogs(socket, [
+      makeLog({ seq: 1, level: "Debug" }),
+      makeLog({ seq: 2, level: "Information" }),
+      makeLog({ seq: 3, level: "Warning" }),
+      makeLog({ seq: 4, level: "Fatal", source: "console" }),
+    ]);
+    act(() => fireEvent.change(document.querySelector("#orch-logs-source") as HTMLElement, { target: { value: "runtime" } }));
+    const chips = [...document.querySelectorAll<HTMLElement>("#orch-logs-filters .ds-orch-lchip")];
+    expect(chips).toHaveLength(4);
+    for (const chip of chips) {
+      act(() => fireEvent.click(chip));
+      expect([chip.textContent, rows().length]).toEqual([chip.textContent, Number(chip.querySelector("em")?.textContent)]);
+    }
+  });
+
+  test("the copy button reports the real result and then resets", async () => {
+    vi.useFakeTimers();
+    try {
+      const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("denied"));
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      const socket = renderLogs("?tab=logs&batch=");
+      sendLogs(socket, [makeLog({ seq: 1 })]);
+      const copy = () => rows()[0]!.querySelector("[data-copy]") as HTMLElement;
+
+      await act(async () => fireEvent.click(copy()));
+      expect(copy().dataset.copy).toBe("copied");
+      act(() => vi.advanceTimersByTime(2000));
+      expect(copy().dataset.copy).toBe("idle");
+
+      await act(async () => fireEvent.click(copy()));
+      expect(copy().dataset.copy).toBe("manual");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the runtime state is stated once", () => {
+    const socket = renderLogs("?tab=logs&batch=");
+    sendLogs(socket, [makeLog({ seq: 1 })]);
+    const text = document.querySelector("#orch-logs-panel")?.textContent ?? "";
+    expect(text.split("runtime подключён")).toHaveLength(2);
+  });
+
   test("Pipeline batch card opens the Logs tab synced to that batch", () => {
     const { socket } = renderAppRoute("#/orchestration");
     act(() => answerPaged(socket, "orchestration.snapshot", ORCHESTRATION));

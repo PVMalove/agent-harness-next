@@ -300,11 +300,12 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 ```
 
 !!! note "После появления файла меняется поведение по умолчанию"
-    Без `--flow` новый batch берёт `default_flow`, если `.harness/flows.json` существует. Это касается
-    и batch, который создаёт `/implement`. Чтобы пройти штатные стадии `architect → developer →
-    code-review → qa → publish`, передайте `--flow builtin-backend`. При включённом мутационном QA между
-    `qa` и `publish` идёт ещё `mutation-qa`. Batch вида `bugfix` (`/fix-bug`) идёт по своему маршруту и
-    `default_flow` не использует.
+    Без `--flow` новый batch берёт `default_flow`, если `.harness/flows.json` существует. Чтобы пройти
+    штатные стадии `architect → developer → code-review → qa → publish`, передайте
+    `--flow builtin-backend` или укажите это имя в `default_flow`. При включённом мутационном QA между
+    `qa` и `publish` идёт ещё `mutation-qa`. `/implement` передаёт `--flow` сам: как он выбирает flow,
+    описано в разделе [«Backend и frontend в одном проекте»](#two-flows). Batch вида `bugfix` (`/fix-bug`) идёт по своему
+    маршруту и `default_flow` не использует.
 
 При создании batch закрепляет граф, роли и снимки ресурсов. Правки `flows.json`, ролей и скиллов
 действуют только на новые batch.
@@ -340,7 +341,8 @@ python .harness/orchestration/coordinator.py --repo . batch gate \
 
 В поставке есть роли для UI-задач: `frontend-developer`, три независимых ревью (`review-standards`,
 `review-spec`, `review-unslop`) и `pr-preparation`. Их связывает `review-gate`: он сводит замечания
-трёх ревью в одну задачу исправления, после которой все ревью повторяются.
+трёх ревью в одну задачу исправления, после которой все ревью повторяются. Одобренный код проверяет
+`qa`, затем вы подтверждаете PR, и стадия `publish` публикует ветку.
 
 Перед первым запуском подготовьте закреплённый CLI Modern Web Guidance. Нужны Node.js 22 или новее и
 доступ к `registry.npmjs.org`:
@@ -404,7 +406,7 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
             "review-gate": {
               "kind": "gate", "gate": "review-gate", "max_visits": 4,
               "on": {
-                "approved": "pr-preparation",
+                "approved": "qa",
                 "changes_requested": "fix",
                 "changes_requested_unslop": "fix-unslop"
               }
@@ -417,13 +419,21 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
               "kind": "role", "role": "frontend-developer", "profile": "unslop-fix",
               "max_visits": 3, "on": {"completed": "review-standards"}
             },
+            "qa": {
+              "kind": "role", "role": "qa", "max_visits": 4,
+              "on": {"completed": "pr-preparation", "changes_requested": "fix", "failed": "fix"}
+            },
             "pr-preparation": {
               "kind": "role", "role": "pr-preparation",
               "max_visits": 3, "on": {"completed": "pr-confirm"}
             },
             "pr-confirm": {
               "kind": "gate", "gate": "human-approval",
-              "max_visits": 3, "on": {"approved": "end", "rejected": "halt"}
+              "max_visits": 3, "on": {"approved": "publish", "rejected": "halt"}
+            },
+            "publish": {
+              "kind": "role", "role": "frontend-developer", "profile": "frontend-dev",
+              "purpose": "publish", "on": {"completed": "end"}
             }
           }
         }
@@ -439,6 +449,77 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
   обычной разработки этого скилла быть не должно.
 - От `pr-preparation` до `end` нельзя пройти в обход `human-approval`. PR открывает человек; порядок
   описан на странице [«Публикация и PR»](orchestration/publish.md#pr-preparation-role).
+- Стадии `qa` и `publish` обязательны, если вы открываете PR через `/to-pull-requests`: команда
+  `integration prepare` ищет зелёный QA и принятый publish одного и того же commit.
+- Красный QA возвращает код в `fix` по решению `fail`. Решение `retry` только повторяет `qa`.
+- Если в проекте включён мутационный QA, поставьте стадию [`mutation-qa`](#mutation-qa) между `qa` и
+  `pr-preparation`: переход `completed` у `qa` ведёт на `mutation-qa`, а у неё самой `completed` ведёт на
+  `pr-preparation`, `changes_requested` — на `fix`. Без этой стадии `batch create` отказывает.
+
+!!! note "Если файл создан по руководству 2.5.0"
+    В том примере flow заканчивался на `pr-confirm`, поэтому ветка оставалась неопубликованной.
+    Добавьте стадии `qa` и `publish` и замените два перехода: `approved` у `review-gate` на `qa`,
+    `approved` у `pr-confirm` на `publish`. Новый граф действует на новые batch.
+
+## Backend и frontend в одном проекте {#two-flows}
+
+Проект может вести backend-тикеты по штатному pipeline, а frontend-тикеты по flow из файла. Для этого
+возьмите файл из раздела [«Готовый frontend-flow»](#frontend) и замените в нём одну строку:
+
+```diff
+   "version": 1,
+-  "default_flow": "frontend",
++  "default_flow": "builtin-backend",
+```
+
+Теперь проекту доступны два flow:
+
+| Flow | Где описан | Для каких тикетов |
+| --- | --- | --- |
+| `builtin-backend` | Встроен в harness, в `flows` его не добавляют | Backend; batch без `--flow` тоже идёт по нему |
+| `frontend` | `flows` в `.harness/flows.json` | UI |
+
+Harness 2.5.0 отклоняет такой `default_flow`, поэтому нужна более новая версия. Ролям frontend-flow
+нужны назначения в `assignment_plans`, как в [шаге 3](#assignment). Проверьте оба flow:
+
+```bash
+harness flows .
+harness flows . --flow frontend
+```
+
+Первая команда печатает `"flow": "builtin-backend"` и `"selected_by": "default"`, вторая — стадии
+frontend-flow.
+
+### Как тикет получает flow
+
+`/to-tickets` предлагает flow для каждого `afk`-тикета и называет причину, а вы утверждаете выбор
+вместе с планом. В опубликованном тикете flow записан отдельным разделом:
+
+```markdown
+## Flow
+frontend
+```
+
+В локальном трекере это строка `**Flow:** frontend`. В тикет, созданный раньше или вручную, добавьте
+раздел сами. `/implement` читает его, до создания batch показывает flow, причину выбора и стадии и
+передаёт `--flow` в `batch create`.
+
+`/implement` останавливается и спрашивает вас, если:
+
+- раздела `## Flow` нет, а `default_flow` равен `builtin-backend`;
+- в тикете названо несколько flow;
+- пути тикета относятся к разным flow, например к backend и frontend, даже если в тикете назван один.
+  Такой тикет лучше разделить через `/to-tickets`: один batch проходит только один flow;
+- пути тикета не подходят выбранному flow, например тикет с backend-файлами называет `frontend`.
+
+Если раздела нет, а `default_flow` называет flow из файла, `/implement` берёт `default_flow`.
+
+Flow исполняет только `/implement`, то есть тикет с меткой `pipeline::full`. `/fast-implement` раздел
+`## Flow` не читает.
+
+Batch с разными flow могут работать одновременно, каждый в своём worktree. Для этого задайте
+`concurrency_budget` не меньше 2 в `.harness/orchestration.json`: по умолчанию он равен 1. Профиль
+ресурсов применяется к одному worktree и не виден в другом.
 
 ## Если что-то не работает {#troubleshooting}
 
@@ -449,7 +530,7 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
 | `stage on a cycle requires max_visits` | Задайте `max_visits` каждой стадии, в которую можно вернуться. |
 | `unreachable stage` | Добавьте переход к стадии или удалите её. |
 | `success outcome '…' requires a transition` | Добавьте переход `completed` для роли или `approved` для gate. |
-| `reserved built-in flow name 'builtin-backend'` | Назовите свой flow иначе. |
+| `reserved built-in flow name 'builtin-backend'` | Назовите свой flow иначе. В `flows` это имя запрещено, а в `default_flow` его указать можно. |
 | `reaches publish stage '…' without an accepted mutation-qa` | Поставьте стадию [`mutation-qa`](#mutation-qa) на каждый путь к публикации, а к самой публикации ведите только её переход `completed`. Либо выключите политику мутаций. |
 | `frontmatter name '…' differs from the link name '…'` | Приведите `name` в `SKILL.md` к имени каталога. |
 | Правка скилла не видна агенту | Запущенный batch использует закреплённый снимок. Создайте новый batch. |

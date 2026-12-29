@@ -1459,7 +1459,11 @@ def cmd_flows(args: argparse.Namespace) -> int:
 
     repo = Path(args.repo).expanduser().resolve()
     mutation_qa = False
-    if builtin_flows.is_builtin_flow_name(args.flow):
+    name = args.flow
+    if name is None:
+        config, _ = flows.load_config(repo)
+        name = flows.builtin_default(config) if config is not None else None
+    if builtin_flows.is_builtin_flow_name(name):
         # Граф встроенного flow зависит от политики мутаций. Граф проекта с ней сверяет `batch create`.
         try:
             project = read_config_json(repo / ".harness/project.json")

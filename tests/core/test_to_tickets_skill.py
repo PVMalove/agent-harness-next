@@ -137,6 +137,35 @@ def test_published_acceptance_criteria_keep_the_spec_ids(heading: str) -> None:
     )
 
 
+def test_the_plan_gives_every_afk_ticket_one_flow() -> None:
+    rules = _section(TICKETS / TEMPLATE, "Flow per ticket")
+    assert "If the project has no `.harness/flows.json`, write no flow field" in rules
+    assert "Give every `afk` ticket exactly one flow" in rules
+    assert "`builtin-backend`" in rules
+    assert "A `hitl` ticket gets no flow field" in rules
+    assert "belong to more than one flow, do not choose" in rules
+    assert "- **Flow:**" in _section(TICKETS / TEMPLATE, r"Ticket card \(plan\)")
+    approve = _section(TICKETS / "SKILL.md", "Approve the plan")
+    assert "every `afk` ticket names exactly one flow" in approve
+    assert "scores, flows, labels, and epic sections" in approve
+
+
+def test_the_flow_field_leaves_the_other_ticket_fields_readable() -> None:
+    template = (TICKETS / TEMPLATE).read_text(encoding="utf-8")
+    local = template.split("## Local ticket file", 1)[1].split("```", 2)[1]
+    fields = [line.split(":**", 1)[0] for line in local.splitlines()]
+    assert fields[fields.index("**Pipeline") + 1] == "**Flow"
+
+    issue = template.split("## Tracker issue body", 1)[1].split("```markdown", 1)[1]
+    issue = issue.split("```", 1)[0].replace("<score>", "5")
+    before, rest = issue.split("## Flow\n", 1)
+    value, after = rest.split("\n\n", 1)
+    assert value.startswith("<flow name>")
+    with_flow = parse_body(f"{before}## Flow\nbuiltin-backend\n\n{after}")
+    assert with_flow == parse_body(before + after)
+    assert with_flow.criteria and with_flow.files
+
+
 def test_applicable_epic_non_goals_become_ticket_scope_boundaries() -> None:
     scope = _section(TICKETS / "SKILL.md", "Keep to the approved scope")
     assert "Copy each applicable, verifiable non-goal" in scope

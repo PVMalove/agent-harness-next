@@ -113,9 +113,19 @@ user manager в `/run/user/<uid>`, движки контейнеров. Чере
 кандидата. Таймаут теста на мутанте равен трём длительностям запуска на кандидате, но не меньше 30 и
 не больше 300 секунд.
 
-Поддержаны только мутанты Python: язык runner определяет по расширению файла и для любого другого,
-включая `.cs`, отказывает с `language_not_supported` на любой ОС. Мутант ищет ядро мутаций из
-`backend-orchestration`; без него ответом будет `mutation_unavailable`.
+Поддержаны мутанты Python (`.py`) и C# (`.cs`): язык runner определяет по расширению файла и для
+любого другого отказывает с `language_not_supported` на любой ОС. Мутант ищет ядро мутаций из
+`backend-orchestration`; без него ответом будет `mutation_unavailable`. Для `.cs` раннер сначала
+проверяет зарегистрированный адаптер `stryker-net`, а если его нет или он не вернул совпадений,
+использует встроенный детерминированный поиск `isolated_runner_csharp.py` по четырём категориям
+ADR 0054. Для команд `dotnet`/`dotnet.exe` runner дополняет окружение переменными для работы в
+read-only песочнице (`DOTNET_CLI_HOME=/tmp`, `NUGET_SCRATCH=/tmp/nuget-scratch`,
+`UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`, pass-through `DOTNET_ROOT` и
+`NUGET_PACKAGES`, а без `test_runner.build` ещё `UseArtifactsOutput=true` и
+`ArtifactsPath=/tmp/dotnet-artifacts`). Если `test_runner.build` не задан, ненулевой код `dotnet`
+с ошибками компиляции или restore (`CS`/`FS`/`VB`/`NETSDK`/`NU`, кроме `MSB3073`) в логе даёт
+отказ `build_failed` с кодом 3, поэтому несобирающийся проект отличим от `killed_mutant` и
+`mutant_survived`.
 
 **Локальные артефакты.** Каталог `.harness/.sandboxes/runs/isolated-test-<run_id>/` содержит
 `log.txt` (stdout и stderr probe и теста, потолок 4 MiB с маркером обрезки; его пишет runner вне

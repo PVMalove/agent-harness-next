@@ -31,26 +31,39 @@ Other tools get the refusal `tool_not_allowed`. If the payload comes from anothe
 (`agent_type` differs from `test-author`), the guard passes the call silently: the route of the developer and
 of other agents does not change.
 
-**Diff-guard of Python tests.** The guard compares an edit of an existing `.py` file with the version
-on disk by the syntax tree and refuses it when it weakens the tests:
+**Diff-guard of Python and C# tests.** The guard compares an edit of an existing `.py` file by its
+syntax tree and an edit of an existing `.cs` file by the strict lexer and structural parser in
+`.harness/health/isolated_runner_csharp.py`, refusing edits that weaken the tests:
 
-- `test_function_removed` — a test function, a `test*` method or a `Test*` class is gone, also when a
-  patch deletes or moves the file;
-- `assertion_removed` — a function has fewer checks. `assert`, `assert*` calls, and `raises`, `warns`
-  and `fail` count; an `assert` of a constant does not;
-- `parameter_case_removed` — a case of `parametrize` or `fixture(params=…)` is gone or changed;
-- `test_file_unparsable` — one of the versions does not parse;
+- `test_function_removed` — a test function, a `test*` method or a `Test*` class (Python), or a C#
+  test method/type marked with xUnit, NUnit, or MSTest attributes (`[Fact]`, `[Theory]`, `[Test]`,
+  `[TestCase]`, `[TestMethod]`, `[DataTestMethod]`, `[TestFixture]`, `[TestClass]`, etc.) is gone,
+  also when a patch deletes or moves the file;
+- `assertion_removed` — a function or method has fewer checks. In Python, `assert`, `assert*` calls,
+  `raises`, `warns`, and `fail` count (an `assert` of a constant does not). In C#, `Assert.*`,
+  `ClassicAssert.*`, `StringAssert.*`, `CollectionAssert.*`, `FileAssert.*`, `DirectoryAssert.*`,
+  `Debug`/`Trace`/`Contract.Assert`, `Assert*` helpers, FluentAssertions/AwesomeAssertions
+  `.Should()...` chains, Shouldly, mock verifications (`.Verify*`, `.Received`, `.DidNotReceive`),
+  and `[ExpectedException]` count; trivial `Assert.True(true)`, `Assert.IsTrue(true)`,
+  `Assert.False(false)`, `Assert.IsFalse(false)`, and `Assert.Pass` do not;
+- `parameter_case_removed` — a case of `parametrize` or `fixture(params=…)` (Python), or of C#
+  `[InlineData]`, `[TestCase]`, `[DataRow]`, `[MemberData]`, `[TestCaseSource]`, `[DynamicData]`,
+  `[ClassData]`, `[Values]`, or `[Range]` (including literal source elements in the same class) is
+  gone or changed;
+- `test_file_unparsable` — one of the versions does not parse (edits are never skipped silently);
 - `edit_unresolvable` — the result of the edit cannot be computed from the call.
 
-The guard allows a new test, a new case and a more precise assertion. When a name is defined twice, the
-last definition counts, as in Python, so a test cannot be shadowed by a weaker one either. The guard
-does not see a weaker assertion that keeps the number of checks, `skip`, `xfail` or an early `return`:
-the review checks them. The guard also finds a list of cases by a name set in the module or in the class
-body, and it resolves a shared decorator `both = pytest.mark.parametrize(…)`. A non-literal list counts
-as one case, and the guard does not see later code that changes the list, such as `del CASES[1:]`. Files
-of other languages are not compared. `quality_metrics.mutation.hardening.diff_guard: false` turns the comparison off; by
-default it is on, also with `mode: off`. The guard loads the comparison from
-`.harness/health/isolated_runner_test_diff.py` and refuses with `diff_guard_unavailable` without it.
+The guard allows a new test, a new case, and a more precise assertion. When a name is defined twice
+in Python, the last definition counts, so a test cannot be shadowed by a weaker one either. The guard
+does not see a weaker assertion that keeps the number of checks, `skip`, `xfail`, or an early
+`return`: the review checks them. In Python, the guard also finds a list of cases by a name set in
+the module or in the class body, and it resolves a shared decorator `both = pytest.mark.parametrize(…)`.
+A non-literal list counts as one case, and the guard does not see later code that changes the list,
+such as `del CASES[1:]`. Files of other languages are not compared.
+`quality_metrics.mutation.hardening.diff_guard: false` turns the comparison off; by default it is on,
+also with `mode: off`. The guard loads the comparison from
+`.harness/health/isolated_runner_test_diff.py` (with its sibling `isolated_runner_csharp.py`) and
+refuses with `diff_guard_unavailable` without it.
 
 **Soft refusal.** The hook prints one `PreToolUse` JSON with `permissionDecision: deny` and the reason
 `test-author: <reason>` and exits with code 0. It writes no files, changes neither the dispatch nor the ledger,

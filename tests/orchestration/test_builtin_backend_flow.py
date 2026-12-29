@@ -809,12 +809,14 @@ def test_builtin_backend_blocked_developer_halts_and_preserves_reason(tmp_path: 
     assert halted["flow_state"]["halt_details"]["reason"] == "database fixture unavailable"
 
 
-def _write_default_flows_file(repo: Path) -> None:
+def _write_default_flows_file(
+    repo: Path, *, default_flow: str = "custom", version: int = 1
+) -> None:
     _write_json(
         repo / ".harness/flows.json",
         {
-            "version": 1,
-            "default_flow": "custom",
+            "version": version,
+            "default_flow": default_flow,
             "flows": {
                 "custom": {
                     "start": "implement",
@@ -831,8 +833,102 @@ def _write_default_flows_file(repo: Path) -> None:
     )
 
 
+def test_builtin_default_flow_runs_the_builtin_graph_with_its_checks(tmp_path: Path) -> None:
+    repo, wt = _setup_repo(tmp_path, with_flows_file=False)
+    root = _seed_state(repo)
+    _write_default_flows_file(repo, default_flow="builtin-backend")
+    created = _create_batch(repo, wt, flow=None)
+    batch_id = created["batch_id"]
+    contract = created["flow_contract"]
+
+    expected_flow = builtin_flows.get_builtin_flow(
+        "builtin-backend", writer_role="developer", max_developer_retries=3
+    )
+    assert (contract["flow_source"], contract["flow_name"], contract["selected_by"]) == (
+        "builtin",
+        "builtin-backend",
+        "default",
+    )
+    assert contract["stages"] == expected_flow["stages"]
+    assert contract["flows_sha256"] == builtin_flows.canonical_builtin_flow_sha256(
+        "builtin-backend", expected_flow
+    )
+    assert (contract["profiles"], contract["resources"]) == ({}, {})
+    assert flow_execution.is_builtin_backend_flow(created)
+
+    # Editing the file after start changes neither the graph nor the selection.
+    _write_default_flows_file(repo, default_flow="custom")
+    assert ledger_ops._load_batch(root, batch_id)["flow_contract"] == contract
+
+    arch = _dispatch_role(repo, batch_id, "architect")
+    _submit_report(
+        repo,
+        root,
+        batch_id,
+        wt,
+        arch["dispatch_id"],
+        _base_report(
+            arch["dispatch_id"],
+            "architect",
+            commit_sha="not applicable — read-only role",
+            verification_commands=_brief_commands(root, arch["dispatch_id"]),
+        ),
+    )
+    _decide(repo, batch_id, "accept")
+    dev = _dispatch_role(repo, batch_id, "developer")
+    c1 = _commit_file(wt, "service.py", "def run():\n    return 1\n", "feat: add service")
+    dev_report = _base_report(
+        dev["dispatch_id"],
+        "developer",
+        commit_sha=c1,
+        changed_files=["service.py"],
+        verification_commands=_brief_commands(root, dev["dispatch_id"]),
+    )
+    dev_report["commit_map"] = [{"commit_sha": c1, "plan_entry_id": "step-1"}]
+    _submit_report(repo, root, batch_id, wt, dev["dispatch_id"], dev_report)
+    _decide(repo, batch_id, "accept")
+
+    # The checks bound to the built-in flow apply: no code-review before the risk assessment.
+    with pytest.raises(CoordinatorError, match="no coordinator risk assessment"):
+        _dispatch_role(repo, batch_id, "code-review", candidate_commit=c1)
+
+
+@pytest.mark.parametrize("mode", ["off", "blocking"])
+def test_default_and_explicit_builtin_backend_pin_the_same_graph(
+    tmp_path: Path, mode: str
+) -> None:
+    contracts = []
+    for name, flow in (("default", None), ("explicit", "builtin-backend")):
+        base = tmp_path / name
+        base.mkdir()
+        repo, wt = _setup_repo(base, with_flows_file=False)
+        _copy_role(repo, "mutation-qa")
+        project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
+        project["quality_metrics"] = {"mutation": {"mode": mode}}
+        _write_json(repo / ".harness/project.json", project)
+        _seed_state(repo)
+        _write_default_flows_file(repo, default_flow="builtin-backend")
+        contracts.append(_create_batch(repo, wt, flow=flow)["flow_contract"])
+    default, explicit = contracts
+    assert (default["selected_by"], explicit["selected_by"]) == ("default", "explicit")
+    # orchestration_snapshot digests the per-repo configuration, so only the graph is compared.
+    for field in ("flow_name", "flow_source", "flows_sha256", "start", "stages", "roles"):
+        assert default[field] == explicit[field], field
+    assert ("mutation-qa" in default["stages"]) is (mode == "blocking")
+
+
+def test_builtin_default_flow_does_not_bypass_the_file_validation(tmp_path: Path) -> None:
+    repo, wt = _setup_repo(tmp_path, with_flows_file=False)
+    root = _seed_state(repo)
+    _write_default_flows_file(repo, default_flow="builtin-backend", version=2)
+    with pytest.raises(CoordinatorError, match="invalid .harness/flows.json"):
+        _create_batch(repo, wt, flow=None)
+    assert not list((ledger_ops._records_root(root) / "batches").glob("*.json"))
+
+
+@pytest.mark.parametrize("default_flow", ["custom", "builtin-backend"])
 def test_legacy_batch_not_migrated_and_supersedes_rejects_builtin_backend(
-    tmp_path: Path,
+    tmp_path: Path, default_flow: str
 ) -> None:
     repo, wt = _setup_repo(tmp_path, with_flows_file=False)
     root = _seed_state(repo)
@@ -841,7 +937,7 @@ def test_legacy_batch_not_migrated_and_supersedes_rejects_builtin_backend(
     assert not flow_execution.has_flow(legacy)
 
     # Adding .harness/flows.json after start does not migrate the legacy batch.
-    _write_default_flows_file(repo)
+    _write_default_flows_file(repo, default_flow=default_flow)
     reloaded = ledger_ops._load_batch(root, legacy_id)
     assert not flow_execution.has_flow(reloaded)
 
@@ -927,10 +1023,12 @@ def test_legacy_batch_not_migrated_and_supersedes_rejects_builtin_backend(
     assert not flow_execution.has_flow(superseded)
 
 
+@pytest.mark.parametrize("default_flow", ["custom", "builtin-backend"])
 def test_bugfix_batch_disables_default_flow_and_rejects_explicit_flow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, default_flow: str
 ) -> None:
-    repo, wt = _setup_repo(tmp_path, with_flows_file=True)
+    repo, wt = _setup_repo(tmp_path, with_flows_file=False)
+    _write_default_flows_file(repo, default_flow=default_flow)
     _seed_state(repo)
     _git(repo, "checkout", "-q", "-b", "integration/demo", "main")
     _git(repo, "push", "-u", "origin", "integration/demo")

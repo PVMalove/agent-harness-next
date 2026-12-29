@@ -115,9 +115,19 @@ run has its own `run_id`, log and `cache/`; otherwise the mutant could get the b
 candidate. The test timeout on the mutant is three times the duration of the candidate run, but not
 less than 30 and not more than 300 seconds.
 
-Only Python mutants are supported: the runner selects the language by the file suffix and refuses any
-other one, `.cs` included, with `language_not_supported` on every OS. The mutation core of
-`backend-orchestration` finds the mutant; without it the answer is `mutation_unavailable`.
+Python (`.py`) and C# (`.cs`) mutants are supported: the runner selects the language by the file
+suffix and refuses any other one with `language_not_supported` on every OS. The mutation core of
+`backend-orchestration` is required; without it the answer is `mutation_unavailable`. For `.cs`,
+the runner first checks a registered `stryker-net` adapter and falls back to the built-in
+deterministic discovery in `isolated_runner_csharp.py` across the four ADR 0054 categories when the
+adapter is absent or returns no matches. For `dotnet`/`dotnet.exe` commands, the runner extends the
+environment for the read-only sandbox (`DOTNET_CLI_HOME=/tmp`, `NUGET_SCRATCH=/tmp/nuget-scratch`,
+`UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`, pass-through `DOTNET_ROOT` and
+`NUGET_PACKAGES`, and when `test_runner.build` is absent also `UseArtifactsOutput=true` and
+`ArtifactsPath=/tmp/dotnet-artifacts`). When `test_runner.build` is absent and `dotnet` exits
+non-zero with compiler, SDK, or restore errors (`CS`/`FS`/`VB`/`NETSDK`/`NU`, excluding `MSB3073`)
+in the log, the runner refuses with `build_failed` (exit code 3), keeping an unbuildable project
+distinct from `killed_mutant` and `mutant_survived`.
 
 **Local artifacts.** The directory `.harness/.sandboxes/runs/isolated-test-<run_id>/` contains
 `log.txt` (stdout and stderr of the probe and the test, a ceiling of 4 MiB with a truncation marker;

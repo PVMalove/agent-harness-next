@@ -478,7 +478,7 @@ def test_visual_evidence_presence_absence_and_applicability_gates(
     )
     approved = fx.auto_decide(env, batch_id)
     assert approved["outcome"] == "decided"
-    assert ledger_ops._load_batch(env.root, batch_id)["flow_state"]["current_stage"] == "pr_prep"
+    assert ledger_ops._load_batch(env.root, batch_id)["flow_state"]["current_stage"] == "qa"
 
 
 def test_visual_evidence_skip_allowed_only_on_non_ui_diff(tmp_path: Path) -> None:
@@ -541,7 +541,7 @@ def test_visual_evidence_skip_allowed_only_on_non_ui_diff(tmp_path: Path) -> Non
     fx.settle_pending_auto(env, batch_id)
     gate = fx.auto_decide(env, batch_id)
     assert gate["outcome"] == "decided"
-    assert ledger_ops._load_batch(env.root, batch_id)["flow_state"]["current_stage"] == "pr_prep"
+    assert ledger_ops._load_batch(env.root, batch_id)["flow_state"]["current_stage"] == "qa"
 
 
 def test_interruption_recovery_profile_journal_snapshot_and_batch_rewind(
@@ -697,6 +697,9 @@ def test_interruption_recovery_profile_journal_snapshot_and_batch_rewind(
         fx.settle_pending_auto(env, batch_id)
     fx.auto_decide(env, batch_id)
 
+    qa_brief = fx.dispatch_stage(env, batch_id, "qa", candidate_commit=c1)
+    fx.record_qa_report(env, batch_id, qa_brief)
+    fx.settle_pending_auto(env, batch_id)
     pr_brief = fx.dispatch_stage(env, batch_id, "pr-preparation", candidate_commit=c1)
     fx.submit_report(
         env,
@@ -795,6 +798,9 @@ def test_interruption_recovery_profile_journal_snapshot_and_batch_rewind(
             note="evaluate review gate after rewind",
         )
     )
+    qa2_brief = fx.dispatch_stage(env, batch_id, "qa", candidate_commit=c2)
+    fx.record_qa_report(env, batch_id, qa2_brief)
+    _accept_manual()
     pr2_brief = fx.dispatch_stage(env, batch_id, "pr-preparation", candidate_commit=c2)
     fx.submit_report(
         env,
@@ -817,6 +823,11 @@ def test_interruption_recovery_profile_journal_snapshot_and_batch_rewind(
     )
     with pytest.raises(CoordinatorError):
         fx.run_pr_handoff(env, batch_id, candidate_commit=c3)
+    # The publish stage follows the confirmation, so it must refuse the unconfirmed revision too.
+    with pytest.raises(CoordinatorError, match="does not match pinned flow candidate_commit"):
+        fx.dispatch_stage(
+            env, batch_id, "frontend-developer", purpose="publish", candidate_commit=c3
+        )
 
 
 def test_backend_flow_non_regression_and_legacy_isolation(tmp_path: Path) -> None:

@@ -218,7 +218,7 @@ def test_an_invalid_reference_is_refused_without_a_launch(
     assert launcher.argv == launcher.probes == []
 
 
-@pytest.mark.parametrize("path", ["src/Calc.cs", "src/calc.ts", "src/calc"])
+@pytest.mark.parametrize("path", ["src/calc.ts", "src/calc"])
 def test_another_language_is_refused_on_every_host(project: Path, path: str) -> None:
     launcher = FakeLauncher([])
     outcome = _run(project, launcher, f"{path}:{FINGERPRINT}", platform="win32")
@@ -385,7 +385,7 @@ def test_the_mutant_timeout_follows_the_candidate(project: Path) -> None:
 def test_main_accepts_only_the_flag_after_the_test_id(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    reference = f"src/Calc.cs:{FINGERPRINT}"
+    reference = f"src/calc.ts:{FINGERPRINT}"
     for arguments in (
         ["t", "--mutant-ref", reference],
         ["--mutant-ref", reference, "t"],

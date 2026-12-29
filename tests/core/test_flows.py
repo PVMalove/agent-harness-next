@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 from typing import cast
 
@@ -890,6 +891,105 @@ def test_select_flow_builtin_backend_with_project_flows_file(tmp_path: Path) -> 
         "builtin",
     )
     assert selected.flow["start"] == "architect"
+
+
+def _builtin_default() -> JsonObject:
+    return {**_valid(), "default_flow": "builtin-backend"}
+
+
+def test_validate_config_accepts_builtin_backend_as_the_default() -> None:
+    assert flows.validate_config(_builtin_default(), ROLES) == []
+
+
+def test_select_flow_uses_builtin_backend_as_the_default(tmp_path: Path) -> None:
+    _install_backend_roles(tmp_path)
+    _write(tmp_path, _builtin_default())
+
+    default = flows.select_flow(tmp_path, None)
+    explicit = flows.select_flow(tmp_path, "builtin-backend")
+    assert default is not None and explicit is not None
+    assert (default.name, default.selected_by, default.source) == (
+        "builtin-backend",
+        "default",
+        "builtin",
+    )
+    assert explicit.selected_by == "explicit"
+    assert default.flow == explicit.flow
+
+    project = flows.select_flow(tmp_path, "standard")
+    assert project is not None
+    assert (project.name, project.selected_by, project.source) == ("standard", "explicit", "file")
+
+
+def test_builtin_default_does_not_bypass_the_file_validation(tmp_path: Path) -> None:
+    _install_backend_roles(tmp_path)
+    _write(tmp_path, {**_builtin_default(), "version": 2})
+    with pytest.raises(flows.FlowConfigError, match="version: unsupported version 2"):
+        flows.select_flow(tmp_path, None)
+
+
+def test_check_reports_the_roles_the_builtin_default_misses(tmp_path: Path) -> None:
+    _write(tmp_path, _builtin_default())
+    problems = flows.check(tmp_path)
+    assert problems is not None and problems.count(flows.NO_ROLES_PROBLEM) == 1
+
+    _install_roles(tmp_path)
+    problems = flows.check(tmp_path)
+    assert problems == ["flows.builtin-backend.stages.qa.role: unknown role 'qa'"]
+
+    (tmp_path / ".harness/orchestration/roles/qa.md").write_text("# role\n", encoding="utf-8")
+    assert flows.check(tmp_path) == []
+
+
+def _documented_frontend_config(page: str) -> JsonObject:
+    text = (_REPO_ROOT / "site/docs/guides" / page).read_text(encoding="utf-8")
+    block = text.split("{#frontend}", 1)[1].split("```json\n", 1)[1].split("```", 1)[0]
+    config: JsonObject = json.loads(block)
+    return config
+
+
+def test_documented_frontend_flow_is_valid_and_publishes_a_verified_candidate(
+    tmp_path: Path,
+) -> None:
+    """`integration prepare` needs an accepted publish and a green QA of the same candidate."""
+    config = _documented_frontend_config("custom-flows.md")
+    assert config == _documented_frontend_config("custom-flows.en.md")
+    shutil.copytree(
+        _REPO_ROOT / "harness/orchestration/roles", tmp_path / ".harness/orchestration/roles"
+    )
+    _write(tmp_path, config)
+    assert flows.check(tmp_path) == []
+
+    stages = config["flows"]["frontend"]["stages"]
+    assert stages["review-gate"]["on"]["approved"] == "qa"
+    assert stages["qa"]["role"] == "qa"
+    assert stages["qa"]["on"] == {
+        "completed": "pr-preparation",
+        "changes_requested": "fix",
+        "failed": "fix",
+    }
+    assert stages["pr-confirm"]["on"]["approved"] == "publish"
+    assert stages["publish"]["purpose"] == "publish"
+    assert stages["publish"]["role"] == stages["dev"]["role"]
+    assert stages["publish"]["on"] == {"completed": "end"}
+
+
+def test_documented_frontend_flow_takes_the_mutation_stage_the_guide_describes() -> None:
+    flow = _documented_frontend_config("custom-flows.md")["flows"]["frontend"]
+    stages = flow["stages"]
+
+    def unguarded() -> list[str]:
+        return flows.unguarded_publish_stages(
+            flow["start"], stages, "mutation-qa", {"frontend-developer"}
+        )
+
+    assert unguarded() == ["publish"]
+    stages["qa"]["on"]["completed"] = "mutation-qa"
+    stages["mutation-qa"] = {
+        **_stage("mutation-qa", completed="pr-preparation", changes_requested="fix"),
+        "max_visits": 3,
+    }
+    assert unguarded() == []
 
 
 def _write_role(path: Path, body: str) -> None:

@@ -209,9 +209,8 @@ def run(
                 "Return the repository-relative test path, its complete original text "
                 "(empty for a new file), the complete updated text, and one pytest node ID. "
                 "Use a final newline in the updated text.\n\n" + prompt
-            ),
+            ).encode("utf-8"),
             cwd=scratch,
-            text=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=240,
@@ -230,7 +229,7 @@ def run(
     patch, test_id = _patch(repo, answer, brief)
     applied = subprocess.run(
         ["git", "apply", "--no-index", "-"],
-        # Bytes: text mode rewrites every LF as CRLF on Windows, and the patch no longer applies.
+        # Bytes: in text mode Windows turns "\n" into "\r\n", and the patch does not apply.
         input=patch.encode("utf-8"),
         cwd=repo,
         stdout=subprocess.DEVNULL,

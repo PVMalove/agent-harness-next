@@ -11,12 +11,16 @@ import re
 import stat
 import time
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from . import isolated_runner
 from .isolated_runner import Mutant, Outcome, Refused
+
+if TYPE_CHECKING:
+    from harness.orchestration.mutation.model import MutantCandidate
+    from harness.orchestration.mutation.registry import MutationAdapter
 
 # `<file>:<mutant_fingerprint>`, both verbatim from a `mutants[]` record of mutation-report.v1. No
 # segment is empty, '.' or '..'. The first character excludes every protected top-level directory.
@@ -26,7 +30,7 @@ FINDING_REF_PATTERN = re.compile(
     r"(?P<file>[A-Za-z0-9_][A-Za-z0-9_./-]{0,254}):(?P<fingerprint>[0-9a-f]{64})"
 )
 # The language selection point: the source suffix selects the mutation adapter.
-ADAPTERS = {".py": "python-ast"}
+ADAPTERS = {".py": "python-ast", ".cs": "stryker-net"}
 # The only exit code of a killed mutant, as in the python-ast adapter.
 KILLED_EXIT_CODE = 1
 MIN_MUTANT_SECONDS = 30.0
@@ -97,10 +101,15 @@ def _mutated_source(repo: Path, file: str, fingerprint: str, adapter: str) -> by
     `plan_mutants` samples, so the reference still names exactly one mutant.
     """
     try:
+        from harness.orchestration.mutation.model import MutationError
         from harness.orchestration.mutation.python_ast import apply_mutant
         from harness.orchestration.mutation.registry import adapter_for
     except ImportError:
         raise Refused("mutation_unavailable") from None
+    if adapter == "stryker-net":
+        return _mutated_csharp_source(
+            repo, file, fingerprint, adapter_for, apply_mutant, MutationError
+        )
     matches = [
         item
         for item in adapter_for(adapter).discover(repo, [file])
@@ -117,6 +126,58 @@ def _mutated_source(repo: Path, file: str, fingerprint: str, adapter: str) -> by
             warnings.simplefilter("ignore")
             compile(source, file, "exec")
     except (OSError, SyntaxError, ValueError):
+        raise Refused("mutant_not_found") from None
+    return source
+
+
+def _mutated_csharp_source(
+    repo: Path,
+    file: str,
+    fingerprint: str,
+    adapter_for: Callable[[str], MutationAdapter],
+    apply_mutant: Callable[[bytes, MutantCandidate], bytes],
+    mutation_error: type[Exception],
+) -> bytes:
+    """Apply a C# mutant via registered ``stryker-net`` or the built-in stdlib fallback."""
+    from . import isolated_runner_csharp
+
+    raw = (repo / file).read_bytes()
+    selected = None
+    try:
+        registered = adapter_for("stryker-net")
+    except mutation_error:
+        registered = None
+    if registered is not None:
+        adapter_matches = [
+            item
+            for item in registered.discover(repo, [file])
+            if item.fingerprint == fingerprint
+        ]
+        if adapter_matches:
+            selected = min(adapter_matches, key=lambda item: item.stable_key)
+            try:
+                source = apply_mutant(raw, selected)
+                bom = 3 if source.startswith(b"\xef\xbb\xbf") else 0
+                isolated_runner_csharp.parse_csharp(source[bom:].decode("utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                raise Refused("mutant_not_found") from None
+            return bytes(source)
+    try:
+        fallback_matches = [
+            item
+            for item in isolated_runner_csharp.discover_csharp_mutants(repo, file)
+            if item.fingerprint == fingerprint
+        ]
+    except (OSError, UnicodeDecodeError, isolated_runner_csharp.CSharpParseError):
+        raise Refused("mutant_not_found") from None
+    if not fallback_matches:
+        raise Refused("mutant_not_found")
+    chosen = min(fallback_matches, key=lambda item: item.stable_key)
+    try:
+        source = isolated_runner_csharp.apply_csharp_mutant(raw, chosen)
+        bom = 3 if source.startswith(b"\xef\xbb\xbf") else 0
+        isolated_runner_csharp.parse_csharp(source[bom:].decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
         raise Refused("mutant_not_found") from None
     return source
 
