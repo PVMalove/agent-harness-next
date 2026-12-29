@@ -42,6 +42,6 @@ block to a warning.
 ## 3. Contract
 
 - **Input:** A Bash command on stdin and the target project's `.harness/project.json`. Parsing needs
-  Python 3.10+ and the neighboring `pr_commands.py`. If the config exists, a Python or module error gives exit code `2`.
+  Python 3.10+ and the neighboring `pr_commands.py`. If the config exists, a Python or module error gives exit code `2`, and the verdict names the reason `hook-check-crashed`, not `unbounded-check`.
 - **Output:** Exit code `0` for an allowed call. For a full run without the wrapper: exit code `2` and a fix
   command in stderr.

@@ -215,7 +215,8 @@ in "Decisions and retries"). Opening a PR and the merge remain manual.
    each commit. A mapping that is not one-to-one (a merged commit, a split or unclosed entry) is a
    divergence. Then the report must carry `dod_coverage`, exactly one record for each DoD item:
    `{"dod_item": <n>, "commits": [<sha>, ...]}` with commits of this dispatch, or
-   `{"dod_item": <n>, "not_covered": "<reason>"}`. The report must also carry a non-empty
+   `{"dod_item": <n>, "not_covered": "<reason>"}`, or `{"dod_item": <n>, "qa_command": "<command>"}`
+   when only a command from the `acceptance_commands` of the brief is left, because QA runs it. The report must also carry a non-empty
    `divergence_justification`: what was merged, split, or added, and why. For a one-to-one mapping,
    `dod_coverage` is optional (the coordinator derives the coverage from the `covers` of the plan), and
    `divergence_justification` is rejected.

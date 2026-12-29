@@ -29,6 +29,7 @@ from typing import NamedTuple, Protocol
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import resolve_project_tracker
+from harness.orchestration import acceptance_commands
 from harness.orchestration.core import ci_source
 from harness.orchestration.core import utils
 from harness.orchestration.core.config import _config, _reject_sensitive
@@ -1165,7 +1166,8 @@ def integration_collect_ci(args: argparse.Namespace) -> JsonObject:
     (unsupported tracker, unavailable or unusable CI, unknown checkout, stale or foreign pair,
     missing or pending check) records nothing and says that local QA is still needed.  A required
     ``*-light`` check confirms only a pair whose stored QA selection is ``ticket-diff``; for any
-    other pair it is the fallback ``light_check`` (issue #937).
+    other pair, and for a batch whose acceptance criteria name a command of QA (#1715), it is the
+    fallback ``light_check`` (issue #937): the light check does not run that command.
     """
     repo = _repo(args)
     root = _state_root(args, repo)
@@ -1182,6 +1184,12 @@ def integration_collect_ci(args: argparse.Namespace) -> JsonObject:
         # Read inside the lock: in the runtime-store epoch the pair record lives in the store view.
         selection = release_gate.pair_selection(
             ledger, pair["candidate_sha"], pair["target_sha"]
+        )
+        source_batch = record["identity"].get("source_batch_id")
+        acceptance = (
+            acceptance_commands.commands(_load_batch(root, source_batch))
+            if source_batch
+            else []
         )
     tracker = resolve_project_tracker(repo).effective
     if tracker.type != "github" or not tracker.host or not tracker.project:
@@ -1204,7 +1212,7 @@ def integration_collect_ci(args: argparse.Namespace) -> JsonObject:
         target_sha=pair["target_sha"],
         required_checks=required,
         base_ref=record["identity"]["integration_ref"],
-        allow_light=selection == release_gate.SELECTION_TICKET_DIFF,
+        allow_light=selection == release_gate.SELECTION_TICKET_DIFF and not acceptance,
     )
     result = _collected(
         verdict.outcome,

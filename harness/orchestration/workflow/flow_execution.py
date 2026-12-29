@@ -132,6 +132,13 @@ def current_stage(batch: Mapping[str, object]) -> JsonObject | None:
     return cast(JsonObject, stage) if isinstance(stage, dict) else None
 
 
+def has_role_stage(batch: Mapping[str, object], role: str) -> bool:
+    """Return True when the pinned flow has a stage of ``role``."""
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    stages = cast(Mapping[str, Mapping[str, object]], contract.get("stages") or {})
+    return any(stage.get("role") == role for stage in stages.values())
+
+
 def stage_next_action(batch: Mapping[str, object]) -> str | None:
     """Return the lifecycle `next_action` for the current stage of a running flow batch."""
     state = batch.get("flow_state")

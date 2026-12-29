@@ -25,7 +25,7 @@ from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 
 from harness.fmea.ids import FmeaId
-from harness.orchestration import contract
+from harness.orchestration import acceptance_commands, contract
 from harness.orchestration.core.constants import (
     COMMIT_MAP_DROPPED_FIELDS,
     COMMIT_MAP_PLANNED_FIELDS,
@@ -33,6 +33,7 @@ from harness.orchestration.core.constants import (
     COMMIT_PLAN_ENTRY_FIELDS,
     DOD_COVERED_FIELDS,
     DOD_NOT_COVERED_FIELDS,
+    DOD_QA_COMMAND_FIELDS,
     ReportOutcome,
 )
 from harness.orchestration.core.utils import (
@@ -46,7 +47,9 @@ from harness.orchestration.ledger.recovery_chain import active_dispatches
 COVERAGE_FIELDS = ("dod_coverage", "divergence_justification")
 COVERAGE_REMEDY = (
     "set dod_coverage to one record per definition-of-done item: "
-    '{"dod_item": <n>, "commits": [<sha>, ...]} or {"dod_item": <n>, "not_covered": "<reason>"}'
+    '{"dod_item": <n>, "commits": [<sha>, ...]} or {"dod_item": <n>, "not_covered": "<reason>"}; '
+    'an item whose only open part is a command of the brief\'s acceptance_commands may be '
+    '{"dod_item": <n>, "qa_command": "<command>"}'
 )
 PLAN_ENTRY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 PLAN_FILE_REMEDY = (
@@ -647,6 +650,7 @@ def _check_coverage(
     resolve: Callable[[str], str],
     pairs: list[tuple[str, str]],
     covers: dict[object, list[int]],
+    qa_commands: list[JsonObject],
 ) -> None:
     if not isinstance(coverage, list):
         raise CoordinatorError(
@@ -658,9 +662,11 @@ def _check_coverage(
         if not isinstance(record, dict) or set(record) not in (
             DOD_COVERED_FIELDS,
             DOD_NOT_COVERED_FIELDS,
+            DOD_QA_COMMAND_FIELDS,
         ):
             raise CoordinatorError(
-                "dod_coverage records must be {dod_item, commits} or {dod_item, not_covered}",
+                "dod_coverage records must be {dod_item, commits}, {dod_item, not_covered} "
+                "or {dod_item, qa_command}",
                 remedy=COVERAGE_REMEDY,
             )
         item = record["dod_item"]
@@ -681,6 +687,15 @@ def _check_coverage(
                 raise CoordinatorError(
                     f"dod_coverage item {item} is not_covered without a reason",
                     remedy="state in not_covered why the item is not covered, or list the commits that cover it",
+                )
+            continue
+        if "qa_command" in record:
+            if {"dod_item": item, "command": record["qa_command"]} not in qa_commands:
+                raise CoordinatorError(
+                    f"dod_coverage item {item} names a qa_command that the brief's "
+                    "acceptance_commands do not assign to it",
+                    remedy="copy the command of this item from the brief's acceptance_commands, "
+                    "list the commits that cover the item, or record it as not_covered",
                 )
             continue
         commits = record["commits"]
@@ -766,6 +781,7 @@ def check_report(
             resolve,
             resolved,
             _plan_covers(dispatch),
+            acceptance_commands.pairs(dispatch),
         )
     if one_to_one:
         if "divergence_justification" in report:

@@ -154,7 +154,10 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
    preflight takes no `--goal`, `--prohibited-change`, `--branch`, `--worktree`,
    `--integration-ref`, `--required-gate` or `--flow`. Translate the
    ticket into English first: `batch create` rejects Cyrillic in `--goal`, `--definition-of-done`
-   and `--prohibited-change`. Keep commands, paths, and IDs verbatim. Map the ticket sections:
+   and `--prohibited-change`. Keep commands, paths, and IDs verbatim. A criterion that names a command
+   of the project's `verification_commands` is verified by QA: preflight lists it in
+   `acceptance_commands`. If a criterion asks for that full run only in words, name the command in the
+   English item, so that the pair appears. Map the ticket sections:
    each `## Acceptance criteria` item → `--definition-of-done`, each `## Out of scope` item →
    `--prohibited-change`, each item of the parent epic's `## Non-Goals & Rejected Alternatives` →
    `--prohibited-change` when the ticket names `## Parent: #<epic>`, and the paths of `## Contract touchpoints` and

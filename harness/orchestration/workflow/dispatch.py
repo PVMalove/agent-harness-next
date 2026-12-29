@@ -21,6 +21,7 @@ from typing import cast
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
 from harness.fmea.ids import FmeaId
 from harness.orchestration import (
+    acceptance_commands,
     hook_policy,
     infrastructure_retry,
     mutation_phase,
@@ -283,6 +284,7 @@ def _verification_plan(
         runtime_images=runtime_images,
         integration_ref=integration_ref,
         qa_scope=_bugfix_qa_scope(batch) if role_name == "qa" else None,
+        acceptance_commands=acceptance_commands.commands(batch),
     )
 
 
@@ -661,7 +663,10 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
             try:
                 require_accepted_verification_commands(
                     checks,
-                    config,
+                    {
+                        **config,
+                        acceptance_commands.FIELD: acceptance_commands.pairs(batch),
+                    },
                     args.role,
                     args.purpose,
                     allowed_paths=cast(list[str] | None, batch.get("allowed_paths")),
@@ -1931,7 +1936,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             runtime_images,
         )
         if plan is not None and role_name in {"code-review", "qa"}:
-            verification_plan.require_covered(plan)
+            verification_plan.require_covered(
+                plan, acceptance_commands.commands(batch) if role_name == "qa" else ()
+            )
         # A ticket-diff plan derives the commands the role reports from its own stages.
         derived_commands = mutation_plan_commands(plan) or ticket_diff_plan_commands(plan)
         if derived_commands is not None:
@@ -2250,6 +2257,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             brief["qa_execution"] = qa_execution
         if plan is not None:
             brief["verification_plan"] = plan
+        if acceptance_commands.FIELD in batch:
+            brief[acceptance_commands.FIELD] = batch[acceptance_commands.FIELD]
         brief.update(mutation_fields)
         if pinned_profile is not None:
             # Absent rather than null for a role without a profile.

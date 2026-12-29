@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,7 @@ from harness.health.mutation_policy import DEFAULTS
 from harness.orchestration import coordinator, mutation_phase, operational_guards
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger import ledger_ops
+from harness.orchestration.mutation import registry
 from harness.orchestration.workflow import history
 from tests.orchestration._coordinator_harness import CoordinatorRetryRoutingBase
 
@@ -107,7 +109,6 @@ def test_a_batch_whose_policy_left_its_plan_is_refused(
     ("mutation", "orchestration", "named"),
     [
         ({"mode": "advisory", "min_score": 2}, {}, "min_score"),
-        ({"mode": "advisory", "tools": {"python": "mutmut"}}, {}, "mutmut"),
         (
             {"mode": "advisory"},
             {"operations": {"mutation_qa": {"worker_image": "mutation:local"}}},
@@ -150,6 +151,19 @@ def test_a_policy_the_phase_cannot_honour_creates_no_batch(
 
     assert named in caught.value.message
     assert caught.value.remedy
+    assert not list((fixture._records() / "batches").glob("batch-*.json"))
+
+
+def test_mutmut_on_windows_creates_no_batch(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(registry, "sys", SimpleNamespace(platform="win32"))
+    fixture.project({"mode": "advisory", "tools": {"python": "mutmut"}})
+
+    with pytest.raises(CoordinatorError, match="tools.python: mutmut .*Windows") as caught:
+        fixture._create_batch()
+
+    assert "cosmic-ray" in caught.value.remedy
     assert not list((fixture._records() / "batches").glob("batch-*.json"))
 
 

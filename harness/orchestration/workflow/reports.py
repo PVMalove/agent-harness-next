@@ -21,7 +21,7 @@ from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
-from harness.orchestration import mutation_phase, operational_hold
+from harness.orchestration import acceptance_commands, mutation_phase, operational_hold
 from harness.orchestration.contract import NO_GATE_WORK_ROLES
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
@@ -2072,10 +2072,12 @@ def _validate_report_inner(
         report["changed_files"], "completion report changed_files", allow_empty=True
     )
     checks = report["checks_run"]
-    # Only a work role that owns no verification gate (the architect) reports an empty list; every
-    # other role must report the non-empty command list its brief approved.
-    owns_no_gate = (
-        dispatch.get("purpose") == "work" and dispatch.get("role") in NO_GATE_WORK_ROLES
+    # Only a work role that owns no verification gate (the architect), or whose whole gate QA runs as
+    # acceptance commands (#1715), reports an empty list; every other role must report the non-empty
+    # command list its brief approved.
+    owns_no_gate = dispatch.get("purpose") == "work" and (
+        dispatch.get("role") in NO_GATE_WORK_ROLES
+        or (acceptance_commands.FIELD in dispatch and not dispatch["verification_commands"])
     )
     if not isinstance(checks, list) or (not checks and not owns_no_gate):
         raise CoordinatorError(

@@ -190,7 +190,10 @@ def _plan(batch: JsonObject) -> tuple[JsonObject, list[JsonObject]]:
 
 
 def _dod_coverage(
-    batch: JsonObject, plan: list[JsonObject], coverage: dict[int, list[str]]
+    batch: JsonObject,
+    plan: list[JsonObject],
+    coverage: dict[int, list[str]],
+    verified: set[int],
 ) -> list[JsonObject]:
     return [
         {
@@ -200,10 +203,31 @@ def _dod_coverage(
                 entry["id"] for entry in plan if position in entry.get("covers", [])
             ],
             "commits": coverage.get(position, []),
-            "covered": bool(coverage.get(position)),
+            "covered": bool(coverage.get(position)) or position in verified,
         }
         for position, text in enumerate(batch["definition_of_done"], start=1)
     ]
+
+
+def _qa_verified(rows: list[Row]) -> set[int]:
+    """The definition-of-done items the developer left to QA whose command an accepted QA passed."""
+    left: dict[int, str] = {}
+    passed: set[str] = set()
+    for entry, _, report in rows:
+        if report is None or _decided(entry) not in ACCEPTED_DECISIONS:
+            continue
+        for record in report.get("dod_coverage") or []:
+            if "qa_command" in record:
+                left[record["dod_item"]] = record["qa_command"]
+            else:
+                left.pop(record["dod_item"], None)
+        if entry.get("role") == "qa":
+            passed.update(
+                check["command"]
+                for check in report["checks_run"]
+                if check["result"] == "pass"
+            )
+    return {item for item, command in left.items() if command in passed}
 
 
 def _reviews(rows: list[Row]) -> list[JsonObject]:
@@ -334,7 +358,7 @@ def build(
         "retries": _retries(batch),
         "budget": _budget(config, batch),
         "commit_plan": plan_summary,
-        "dod_coverage": _dod_coverage(batch, plan, coverage),
+        "dod_coverage": _dod_coverage(batch, plan, coverage, _qa_verified(rows)),
         "review": _reviews(rows),
         "qa": _qa(rows),
         "unenforced_restrictions": _unenforced_restrictions(rows),

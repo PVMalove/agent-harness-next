@@ -33,7 +33,7 @@ from ..gate_runner.gate_runner import (
     sanitise,
     stage_ids,
 )
-from ..repo_map.change_impact import ChangedPath
+from ..repo_map.change_impact import ChangedPath, production_paths
 from ..storage import storage_path
 from . import mutation_phase, qa_lane, qa_lease
 from .core.config import _qa_preparation_commands
@@ -44,8 +44,8 @@ from .mutation import (
     MutationBaselineError,
     MutationError,
     MutationRun,
-    adapter_for,
     run_mutation,
+    select_adapter,
 )
 
 EXIT_CODES = {"pass": 0, "fail": 1, "not_run": 2}
@@ -95,14 +95,18 @@ def _mutate(
     repo: Path, checkout: Path, scratch: Path, dispatch: JsonObject, stage: JsonObject
 ) -> tuple[MutationRun | None, str | None, str]:
     """Run the engine in the prepared checkout: the run, its reason and its summary."""
-    policy = mutation_phase.core_policy(dispatch[mutation_phase.POLICY_FIELD])
+    frozen = dispatch[mutation_phase.POLICY_FIELD]
+    policy = mutation_phase.core_policy(frozen)
+    changed = _changed(dispatch["verification_plan"])
     try:
         run = run_mutation(
             checkout,
-            _changed(dispatch["verification_plan"]),
+            changed,
             policy,
-            adapter=adapter_for(
-                stage["argv"][1], AdapterRuntime(project_python(checkout), scratch)
+            adapter=select_adapter(
+                frozen["tools"],
+                production_paths(changed, exclude_paths=policy.exclude_paths).files,
+                AdapterRuntime(project_python(checkout), scratch),
             ),
             tests=stage["nodeids"],
             environment_fingerprint=stage["environment_fingerprint"],
