@@ -11,12 +11,16 @@ import re
 import stat
 import time
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from . import isolated_runner
 from .isolated_runner import Mutant, Outcome, Refused
+
+if TYPE_CHECKING:
+    from harness.orchestration.mutation.model import MutantCandidate
+    from harness.orchestration.mutation.registry import MutationAdapter
 
 # `<file>:<mutant_fingerprint>`, both verbatim from a `mutants[]` record of mutation-report.v1. No
 # segment is empty, '.' or '..'. The first character excludes every protected top-level directory.
@@ -130,8 +134,8 @@ def _mutated_csharp_source(
     repo: Path,
     file: str,
     fingerprint: str,
-    adapter_for: object,
-    apply_mutant: object,
+    adapter_for: Callable[[str], MutationAdapter],
+    apply_mutant: Callable[[bytes, MutantCandidate], bytes],
     mutation_error: type[Exception],
 ) -> bytes:
     """Apply a C# mutant via registered ``stryker-net`` or the built-in stdlib fallback."""
@@ -140,7 +144,7 @@ def _mutated_csharp_source(
     raw = (repo / file).read_bytes()
     selected = None
     try:
-        registered = adapter_for("stryker-net")  # type: ignore[operator]
+        registered = adapter_for("stryker-net")
     except mutation_error:
         registered = None
     if registered is not None:
@@ -152,7 +156,7 @@ def _mutated_csharp_source(
         if adapter_matches:
             selected = min(adapter_matches, key=lambda item: item.stable_key)
             try:
-                source = apply_mutant(raw, selected)  # type: ignore[operator]
+                source = apply_mutant(raw, selected)
                 bom = 3 if source.startswith(b"\xef\xbb\xbf") else 0
                 isolated_runner_csharp.parse_csharp(source[bom:].decode("utf-8"))
             except (OSError, UnicodeDecodeError, ValueError):
