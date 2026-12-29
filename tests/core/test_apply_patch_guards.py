@@ -131,6 +131,7 @@ def _write(
 
 BLOCK_CONFIG = (2, "block", "agent-config-edit")
 BLOCK_POLICY = (2, "block", "hook-policy-changed")
+BLOCK_PROTECTED = (2, "block", "hook-policy-protected")
 BLOCK_SCRATCH = (2, "block", "scratch-location")
 BLOCK_PR_BODY = (2, "block", "pr-body-location")
 ALLOW = (0, "allow", "ok")
@@ -220,6 +221,64 @@ def test_deleting_or_moving_project_json_decides_by_its_hook_policy(
     assert _apply_patch(project, "protect-hook-policy", delete) == BLOCK_POLICY
     assert _apply_patch(project, "protect-hook-policy", away) == BLOCK_POLICY
     assert _apply_patch(project, "protect-hook-policy", onto) == BLOCK_POLICY
+
+
+def test_a_patch_to_the_mutation_policy_is_blocked_like_a_write(project: Path) -> None:
+    config = {**CONFIG, "quality_metrics": {"mutation": {"mode": "blocking"}}}
+    weakened = {**CONFIG, "quality_metrics": {"mutation": {"mode": "off"}}}
+    (project / ".harness" / "project.json").write_text(
+        _config_text(config), encoding="utf-8"
+    )
+    mutation_key = _patch(
+        '*** Update File: .harness/project.json\n@@\n-      "mode": "blocking"\n'
+        '+      "mode": "off"\n'
+    )
+    other_key = _patch(
+        '*** Update File: .harness/project.json\n@@\n-  "language": "en",\n'
+        '+  "language": "ru",\n'
+    )
+
+    assert _apply_patch(project, "protect-hook-policy", mutation_key) == BLOCK_PROTECTED
+    assert _apply_patch(project, "protect-hook-policy", other_key) == ALLOW
+    assert (
+        _write(
+            project,
+            "protect-hook-policy",
+            ".harness/project.json",
+            _config_text(weakened),
+        )
+        == BLOCK_PROTECTED
+    )
+
+
+WAIVERS = ".harness/mutation-waivers.json"
+
+
+def test_a_patch_cannot_create_the_mutation_waivers(project: Path) -> None:
+    patch = _patch(_add(WAIVERS, "[]"))
+
+    assert _apply_patch(project, "protect-hook-policy", patch) == BLOCK_PROTECTED
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        _add(WAIVERS, "[]"),
+        f"*** Update File: {WAIVERS}\n@@\n-old\n+new\n",
+        f"*** Delete File: {WAIVERS}\n",
+        f"*** Update File: {WAIVERS}\n*** Move to: docs/w.json\n@@\n-old\n+old\n",
+        f"*** Update File: docs/note.md\n*** Move to: {WAIVERS}\n@@\n-old\n+new\n",
+    ],
+    ids=["overwrite", "update", "delete", "move-away", "move-onto"],
+)
+def test_a_patch_cannot_change_existing_mutation_waivers(
+    project: Path, section: str
+) -> None:
+    (project / WAIVERS).write_text("old\n", encoding="utf-8")
+
+    assert _apply_patch(project, "protect-hook-policy", _patch(section)) == (
+        BLOCK_PROTECTED
+    )
 
 
 def test_an_unappliable_update_of_project_json_is_refused(project: Path) -> None:
