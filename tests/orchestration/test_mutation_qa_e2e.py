@@ -392,6 +392,38 @@ def test_builtin_backend_sends_a_red_phase_back_to_the_developer(flow: FlowPipel
     assert flow.flow_state()["completed_candidate_commit"] == candidate
 
 
+@pytest.mark.parametrize("target", ["developer", "code-review", "qa", "mutation-qa"])
+def test_builtin_backend_publishes_after_a_rewind_from_publish(
+    flow: FlowPipeline, target: str
+) -> None:
+    flow.policy(mode="blocking")
+    candidate = flow.through_qa()
+    flow.run_lane("mutation-qa", candidate)
+    flow._decide(flow.batch_id, "accept")
+    assert flow.flow_state()["current_stage"] == "publish"
+
+    coordinator.rewind_batch(
+        flow._args(batch=flow.batch_id, to=target, note="check it again", **flow._approval())
+    )
+
+    # The stages before the target keep their evidence; the target and the later ones run again.
+    if target == "developer":
+        flow.tests = STRONG + "    assert within(2, 3) is True\n"
+        candidate = flow.fixed_candidate(candidate)
+    if target in {"developer", "code-review"}:
+        flow._reported_review(flow.batch_id, candidate)
+        flow._decide(flow.batch_id, "accept")
+    if target != "mutation-qa":
+        flow.run_lane("qa", candidate)
+        flow._decide(flow.batch_id, "accept")
+    flow.run_lane("mutation-qa", candidate)
+    flow._decide(flow.batch_id, "accept")
+    flow.publish(candidate)
+    state = flow.flow_state()
+    assert (state["status"], state["visits"]["publish"]) == ("completed", 2)
+    assert state["completed_candidate_commit"] == candidate
+
+
 def test_builtin_backend_auto_policy_returns_a_red_phase_to_the_developer(
     auto_flow: AutoFlowPipeline,
 ) -> None:

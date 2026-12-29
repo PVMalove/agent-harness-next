@@ -1362,3 +1362,89 @@ def test_a_flow_that_the_mutation_policy_allows_is_created(
     created = batch_workflow.create_batch(_create_batch_args(repo, wt))
 
     assert set(created["flow_contract"]["stages"]) == set(stages)
+
+
+def _at_ship(flow_repo: tuple[Path, Path]) -> JsonObject:
+    """A batch that reached ``ship``, a publish stage without ``max_visits`` outside every cycle."""
+    repo, wt = flow_repo
+    ship: JsonObject = {**_PUBLISH}
+    del ship["max_visits"]
+    _publishing_flow(repo, "blocking", {**_GUARDED, "ship": ship})
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    for number in range(3):
+        _complete(batch, f"d{number}")
+    assert batch["flow_state"]["current_stage"] == "ship"
+    return batch
+
+
+def _complete(batch: JsonObject, dispatch_id: str) -> JsonObject:
+    return flow_execution.advance(
+        batch, outcome="completed", dispatch_id=dispatch_id, moment="2026-12-29T12:00:00+00:00"
+    )
+
+
+def _rewind_to(batch: JsonObject, stage_id: str) -> str:
+    return flow_execution.prepare_rewind(batch, stage_id, moment="2026-12-29T12:30:00+00:00")
+
+
+def test_a_stage_outside_every_cycle_is_entered_again_after_a_rewind(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    batch = _at_ship(flow_repo)
+
+    assert _rewind_to(batch, "mutate") == "mutation-qa"
+    result = _complete(batch, "d3")
+
+    assert (result["status"], result["current_stage"]) == ("running", "ship")
+    assert batch["flow_state"]["visits"] == {"implement": 1, "check": 1, "mutate": 2, "ship": 2}
+
+
+def test_rewinds_stay_finite(flow_repo: tuple[Path, Path]) -> None:
+    batch = _at_ship(flow_repo)
+    with pytest.raises(CoordinatorError, match=r"'ship': visit budget exhausted \(1/1\)"):
+        _rewind_to(batch, "ship")
+
+    _rewind_to(batch, "mutate")
+    _complete(batch, "d3")
+
+    with pytest.raises(CoordinatorError, match=r"'mutate': visit budget exhausted \(2/2\)"):
+        _rewind_to(batch, "mutate")
+
+
+def test_a_stage_on_a_cycle_keeps_its_limit_after_a_rewind(flow_repo: tuple[Path, Path]) -> None:
+    batch = _at_ship(flow_repo)
+    _rewind_to(batch, "mutate")
+    _complete(batch, "d3")
+    _rewind_to(batch, "check")
+
+    result = _complete(batch, "d4")
+
+    assert (result["status"], result["halt_reason"]) == ("halted", "max_visits_exhausted")
+    assert result["halt_details"]["stage_id"] == "mutate"
+
+
+@pytest.mark.parametrize(
+    ("target", "kept"),
+    [("implement", []), ("check", ["implement"]), ("mutate", ["implement", "check"])],
+)
+def test_a_rewind_keeps_the_evidence_of_the_stages_that_led_to_its_target(
+    flow_repo: tuple[Path, Path], target: str, kept: list[str]
+) -> None:
+    batch = _at_ship(flow_repo)
+    stages = ["implement", "check", "mutate"]
+    state = batch["flow_state"]
+    state["delivery_evidence"] = [
+        {"stage_id": stage_id, "visit": 1, "dispatch_id": f"d{number}"}
+        for number, stage_id in enumerate(stages)
+    ]
+
+    superseded = flow_execution.supersede_delivery_evidence(
+        batch, reason="rewind", target_stage=target
+    )
+
+    archived = stages[len(kept) :]
+    assert [item["stage_id"] for item in state["delivery_evidence"]] == kept
+    assert [item["stage_id"] for item in state["superseded_delivery_evidence"]] == archived
+    assert superseded == [f"d{stages.index(stage_id)}" for stage_id in archived]

@@ -100,6 +100,18 @@ def test_unguarded_publish_stages(start: str, changes: JsonObject, unguarded: li
     assert flows.unguarded_publish_stages(start, stages, "mutation-qa", {"developer"}) == unguarded
 
 
+@pytest.mark.parametrize(
+    ("stage_id", "on_cycle"),
+    [("plan", False), ("dev", True), ("mutate", True), ("ship", False)],
+)
+def test_is_on_cycle(stage_id: str, on_cycle: bool) -> None:
+    stages = cast(
+        dict[str, JsonObject], {"plan": _stage("architect", completed="dev"), **_GUARDED_FLOW}
+    )
+
+    assert flows.is_on_cycle(stage_id, stages) is on_cycle
+
+
 def test_flows_rejects_unslop_profile_isolation_violations() -> None:
     roles = {"frontend-developer", "review-standards", "review-spec", "review-unslop"}
 

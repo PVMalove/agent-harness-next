@@ -103,9 +103,16 @@ class Route(CoordinatorRetryRoutingBase):
         )
 
 
+class FlowRoute(Route):
+    """The same batch driven by the built-in ``builtin-backend`` flow."""
+
+    def _batch_plan(self) -> JsonObject:
+        return {**super()._batch_plan(), "flow": "builtin-backend"}
+
+
 @pytest.fixture
-def route() -> Iterator[Route]:
-    value = Route()
+def route(request: pytest.FixtureRequest) -> Iterator[Route]:
+    value: Route = getattr(request, "param", Route)()
     value.setUp()
     try:
         yield value
@@ -302,6 +309,7 @@ def _rewind(route: Route) -> JsonObject:
     )
 
 
+@pytest.mark.parametrize("route", [Route, FlowRoute], indirect=True)
 def test_a_rewind_repeats_the_phase_that_a_condition_left_open(route: Route) -> None:
     candidate = route.verified("blocking")
     route.reported(candidate, "tool-failure")

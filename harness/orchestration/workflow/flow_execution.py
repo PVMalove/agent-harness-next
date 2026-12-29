@@ -1026,10 +1026,26 @@ def effective_limit(stage: Mapping[str, object]) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1 else 1
 
 
-def total_transition_budget(contract: Mapping[str, object]) -> int:
-    """Return the finite upper bound on transitions across all stages in a flow."""
+def visit_limit(
+    contract: Mapping[str, object], state: Mapping[str, object], stage_id: str
+) -> int:
+    """How many visits the transitions of the graph may give one stage.
+
+    `max_visits` keeps the cycles of the graph finite. A stage outside every cycle is entered again
+    only after a `batch rewind`, which a human approves and which spends a visit of its target, so
+    one more visit of such a stage always fits.
+    """
     stages = cast(Mapping[str, Mapping[str, object]], contract["stages"])
-    return sum(effective_limit(stage) for stage in stages.values())
+    limit = effective_limit(stages[stage_id])
+    if flows.is_on_cycle(stage_id, stages):
+        return limit
+    return max(limit, _stage_visit(state, stage_id) + 1)
+
+
+def total_transition_budget(contract: Mapping[str, object], state: Mapping[str, object]) -> int:
+    """Return the finite upper bound on transitions across all stages in a flow."""
+    stages = cast(Mapping[str, object], contract["stages"])
+    return sum(visit_limit(contract, state, stage_id) for stage_id in stages)
 
 
 def _identity_kind(name: str, explicit: str | None = None) -> str:
@@ -1281,6 +1297,25 @@ def record_delivery_evidence(
     return record
 
 
+def _visits_before(state: Mapping[str, object], stage_id: str) -> set[tuple[object, object]]:
+    """The stage visits that were decided before the flow last entered ``stage_id``."""
+    history = cast(list[JsonObject], state.get("history") or [])
+    entered = max(
+        (
+            index
+            for index, entry in enumerate(history)
+            if entry.get("target") == stage_id and entry.get("outcome") != "stage_retry"
+        ),
+        default=-1,
+    )
+    return {
+        (entry.get("from_stage"), entry["gate"].get("visit"))
+        for entry in history[: entered + 1]
+        if entry.get("outcome") not in {"stage_retry", "rewind"}
+        and isinstance(entry.get("gate"), dict)
+    }
+
+
 def supersede_delivery_evidence(
     batch: JsonObject,
     *,
@@ -1288,12 +1323,18 @@ def supersede_delivery_evidence(
     superseded_at: str | None = None,
     target_stage: str | None = None,
 ) -> list[str]:
-    """Move active `delivery_evidence` into the append-only superseded archive."""
-    del target_stage
+    """Move active `delivery_evidence` into the append-only superseded archive.
+
+    ``target_stage`` is the stage a rewind returns to. The evidence of the stages that led to it stays
+    active, because they checked the same candidate and the target needs their result.
+    """
     state = cast(JsonObject, batch["flow_state"])
-    active = cast(list[JsonObject], state.get("delivery_evidence") or [])
+    recorded = cast(list[JsonObject], state.get("delivery_evidence") or [])
+    before = _visits_before(state, target_stage) if target_stage is not None else set()
+    kept = [item for item in recorded if (item.get("stage_id"), item.get("visit")) in before]
+    active = [item for item in recorded if item not in kept]
     if not active:
-        state["delivery_evidence"] = []
+        state["delivery_evidence"] = kept
         return []
     archive = cast(list[JsonObject], state.setdefault("superseded_delivery_evidence", []))
     dispatches: list[str] = []
@@ -1306,7 +1347,7 @@ def supersede_delivery_evidence(
         did = item.get("dispatch_id")
         if isinstance(did, str) and did and did not in dispatches:
             dispatches.append(did)
-    state["delivery_evidence"] = []
+    state["delivery_evidence"] = kept
     return dispatches
 
 
@@ -1481,9 +1522,9 @@ def advance(
     else:
         visits = cast(dict[str, int], state["visits"])
         current_visits = visits.get(target, 0)
-        limit = effective_limit(stages[target])
+        limit = visit_limit(contract, state, target)
         current_total = cast(int, state["total_transitions"])
-        budget = total_transition_budget(contract)
+        budget = total_transition_budget(contract, state)
         if current_visits + 1 > limit or current_total + 1 > budget:
             _halt_batch(
                 batch,
@@ -2239,12 +2280,12 @@ def assess_retry_safety(
             visits: Mapping[str, object] = raw_visits if isinstance(raw_visits, Mapping) else {}
             raw_used = visits.get(next_target, 0)
             used = raw_used if isinstance(raw_used, int) and not isinstance(raw_used, bool) else 0
-            limit = effective_limit(cast(Mapping[str, object], stages[next_target]))
+            limit = visit_limit(contract, state, next_target)
             raw_total = state.get("total_transitions", 0)
             total = (
                 raw_total if isinstance(raw_total, int) and not isinstance(raw_total, bool) else 0
             )
-            budget = total_transition_budget(contract)
+            budget = total_transition_budget(contract, state)
             if used + 1 <= limit and total + 1 <= budget:
                 return RetrySafetyVerdict(
                     safe=True,
@@ -2447,7 +2488,7 @@ def prepare_rewind(
             "choose another reached stage with remaining budget or abandon the batch",
         )
     current_total = cast(int, state["total_transitions"])
-    budget = total_transition_budget(contract)
+    budget = total_transition_budget(contract, state)
     if current_total + 1 > budget:
         raise CoordinatorError(
             f"cannot rewind flow batch: total transition budget exhausted ({current_total}/{budget})",

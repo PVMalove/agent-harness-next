@@ -356,6 +356,16 @@ def _reachable(start: str, edges: Mapping[str, list[str]]) -> set[str]:
     return seen
 
 
+def is_on_cycle(stage_id: str, stages: Mapping[str, Mapping[str, object]]) -> bool:
+    """Может ли flow вернуться в стадию по переходам графа."""
+    edges: dict[str, list[str]] = {}
+    for source, stage in stages.items():
+        transitions = stage.get("on")
+        if isinstance(transitions, Mapping):
+            edges[source] = [str(target) for target in transitions.values()]
+    return stage_id in _reachable(stage_id, edges)
+
+
 def unguarded_publish_stages(
     start: str,
     stages: Mapping[str, Mapping[str, object]],
