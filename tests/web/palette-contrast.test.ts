@@ -73,6 +73,13 @@ describe.each(THEMES)("the design system v4 palette, %s theme", (theme) => {
       });
     }
   }
+  for (const tone of ["ds-syn-key", "ds-syn-str", "ds-syn-num", "ds-syn-bool"]) {
+    for (const surface of ["ds-surface", "ds-raised"]) {
+      test(`JSON --${tone} reaches 4.5:1 on --${surface}`, () => {
+        expect(contrast(ds[tone]!, ds[surface]!)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
   for (const [tone, surface] of [["ds-ok", "ds-ok-bg"], ["ds-warn", "ds-warn-bg"], ["ds-err", "ds-err-bg"], ["ds-accent", "ds-accent-bg"]] as const) {
     test(`--${tone} on its own tint --${surface} reaches 4.5:1`, () => {
       expect(contrast(ds[tone]!, ds[surface]!)).toBeGreaterThanOrEqual(4.5);

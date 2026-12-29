@@ -61,6 +61,10 @@ marks all unclosed dispatches as `abandoned`, and writes the decision next to th
 immutable brief, the reports, and the QA artifacts stay in place. You cannot apply it again to a batch that is
 already terminal.
 
+While a worker is running, `batch abandon`, `batch not-required`, and `dispatch cancel` refuse: the command names
+the dispatch and writes nothing. Wait until `dispatch status --dispatch <id>` shows the execution as `exited` or
+`lost`, or stop the worker through its runtime, and then repeat the command.
+
 After a confirmed launch failure, continue the same batch after you remove the cause:
 
 ```bash

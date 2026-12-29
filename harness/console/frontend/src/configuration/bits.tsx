@@ -1,7 +1,7 @@
 /* Small pieces of «Настройки» v4: a status pill whose word carries the state, a copy button for
    a command (the browser only copies, it runs nothing) and the coloured JSON of a document with
    the lines a draft changed. */
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { useI18n } from "../i18n";
 import { jsonLines } from "./model";
@@ -36,20 +36,67 @@ export function CopyButton({ text }: { text: string }) {
   );
 }
 
+interface LineParts {
+  indent: string;
+  name: string;
+  colon: string;
+  value: string;
+  comma: string;
+}
+
 /** One line of pretty JSON split into its indent, key, value and punctuation for colouring. */
-function Highlighted({ text }: { text: string }) {
-  const match = /^(\s*)(?:("(?:[^"\\]|\\.)*")(:\s?))?(.*?)(,?)$/.exec(text);
-  if (!match) return <>{text}</>;
-  const [, indent, key, colon, value = "", comma] = match;
-  const kind = value.startsWith('"') ? "str" : /^(true|false|null)$/.test(value) ? "bool" : /^-?\d/.test(value) ? "num" : "punct";
+function lineParts(text: string): LineParts {
+  const [, indent = "", name = "", colon = "", value = text, comma = ""] =
+    /^(\s*)(?:("(?:[^"\\]|\\.)*")(:\s?))?(.*?)(,?)$/.exec(text) ?? [];
+  return { indent, name, colon, value, comma };
+}
+
+function Highlighted({ parts: { indent, name, colon, value, comma }, text = false }: { parts: LineParts; text?: boolean }) {
+  const kind =
+    text || value.startsWith('"') ? "str" : /^(true|false|null)$/.test(value) ? "bool" : /^-?\d/.test(value) ? "num" : "punct";
   return (
     <>
       {indent}
-      {key && <span className="ds-cf-j-key">{key}</span>}
+      {name && <span className="ds-cf-j-key">{name}</span>}
       {colon && <span className="ds-cf-j-punct">{colon}</span>}
       {value && <span className={`ds-cf-j-${kind}`}>{value}</span>}
       {comma && <span className="ds-cf-j-punct">{comma}</span>}
     </>
+  );
+}
+
+/** A line whose string value holds line breaks as the lines it prints: each break starts a line one
+    step deeper instead of an escaped `\n`, and the indent those lines share is dropped. */
+function printedLines(parts: LineParts): LineParts[] {
+  if (!parts.value.startsWith('"')) return [parts];
+  const [first = "", ...rest] = (JSON.parse(parts.value) as string).split(/\r?\n/).map((line) => JSON.stringify(line).slice(1, -1));
+  if (rest.length === 0) return [parts];
+  const shared = Math.min(...rest.filter((line) => line.trim()).map((line) => line.search(/\S/)));
+  return [
+    { ...parts, value: `"${first}`, comma: "" },
+    ...rest.map((line, index) => {
+      const own = line.slice(shared);
+      const value = own.trimStart();
+      const last = index === rest.length - 1;
+      return {
+        indent: `${parts.indent}  ${own.slice(0, own.length - value.length)}`,
+        name: "",
+        colon: "",
+        value: last ? `${value}"` : value,
+        comma: last ? parts.comma : "",
+      };
+    }),
+  ];
+}
+
+/** `value` as coloured JSON without line numbers, for a `pre`: a long line wraps under its own start. */
+export function JsonText({ value }: { value: unknown }) {
+  return jsonLines(value).map((line, index) =>
+    printedLines(lineParts(line.text)).map((parts, part) => (
+      <span className="ds-cf-j-line" key={`${index}.${part}`} style={{ "--ds-cf-indent": `${parts.indent.length + 2}ch` } as CSSProperties}>
+        <Highlighted parts={parts} text={part > 0} />
+      </span>
+    )),
   );
 }
 
@@ -61,7 +108,7 @@ export function JsonCode({ lines, label, focus, id }: { lines: readonly JsonLine
         <div className="ds-cf-j-row" key={index} data-changed={line.changed || undefined} data-focus={(focus != null && line.key === focus) || undefined}>
           <span className="ds-cf-j-ln" aria-hidden="true">{index + 1}</span>
           <span className="ds-cf-j-code">
-            <Highlighted text={line.text} />
+            <Highlighted parts={lineParts(line.text)} />
           </span>
         </div>
       ))}

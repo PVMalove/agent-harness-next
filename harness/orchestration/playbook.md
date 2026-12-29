@@ -328,6 +328,12 @@ or `retry`, and it is never inferred from silence, a missing self-report or a ca
 An approved but unsent dispatch has its own cancel path; cancelling that brief is not abandoning the
 whole batch.
 
+While the runtime observes a worker as `launching`, `running` or `unknown`, no command retires its
+dispatch: `batch abandon`, `batch not-required`, `batch decide --decision abandon`, `batch resume` and
+`dispatch cancel` refuse, name the dispatch and write nothing. Wait until `dispatch status --dispatch
+<id>` shows the execution as `exited` or `lost`, or stop the worker through its runtime. Then repeat
+the command.
+
 After a forced abandon, `batch create --supersedes <batch>` with `--approved-by` and
 `--approved-at` (a human; a `policy:` approver is refused) plans a superseding batch for the same
 ticket and issue branch. It refuses, with a remedy and without writing anything, a source that is

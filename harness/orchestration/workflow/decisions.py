@@ -37,6 +37,7 @@ from harness.orchestration.core.report_evidence import (
     evidence_is_none,
 )
 from harness.orchestration.core.constants import (
+    BatchState,
     MUTATION_QA_ROLE,
     RUNNER_OWNED_ROLES,
     PLANNING_ROLES,
@@ -99,6 +100,7 @@ from harness.orchestration.workflow.approval import (
     _approval,
 )
 from harness.orchestration.workflow import carried_items, conditions, failure_domains
+from harness.orchestration.workflow import execution_reaction
 from harness.orchestration.workflow.failure_domains import Failure
 from harness.orchestration.workflow import commit_plan as plan_rules
 from harness.orchestration.workflow import rebase
@@ -1345,12 +1347,18 @@ def _abandon_routing(stage: str, report: JsonObject, moment: str) -> JsonObject:
 
 
 def _close_open_statuses(
-    ledger: LifecycleLedger, root: Path, batch: JsonObject, state: str, moment: str
+    repo: Path,
+    ledger: LifecycleLedger,
+    root: Path,
+    batch: JsonObject,
+    state: str,
+    moment: str,
 ) -> None:
     """Move every live ``dispatch_status`` of the batch to ``state`` (invariant I2, ADR 0048).
 
     The status row decides, not the batch entry: an entry the batch already counts as settled
     can still have a live status, and a batch closed over it would break the invariant.
+    A worker that may still run is a refusal; only the mark ``deleting`` does not wait for it.
     """
     for entry in batch.get("dispatches", []):
         status_path = (
@@ -1364,12 +1372,14 @@ def _close_open_statuses(
         status = _load_dispatch_status(root, entry["dispatch_id"])
         if status.get("state") not in OPEN_DISPATCH_STATUSES:
             continue
+        if state != BatchState.DELETING.value:
+            execution_reaction.require_closable(repo, root, entry["dispatch_id"])
         status.update({"state": state, "updated_at": moment})
         _replace_record(ledger, DispatchStatusRecord.from_dict(status))
 
 
 def _abandon_open_dispatches(
-    ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
+    repo: Path, ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
 ) -> list[str]:
     """Mark every dispatch that can no longer settle as ``abandoned``; nothing is deleted."""
     abandoned = []
@@ -1378,7 +1388,7 @@ def _abandon_open_dispatches(
             continue
         entry["state"] = "abandoned"
         abandoned.append(entry["dispatch_id"])
-    _close_open_statuses(ledger, root, batch, "abandoned", moment)
+    _close_open_statuses(repo, ledger, root, batch, "abandoned", moment)
     return abandoned
 
 
@@ -2538,7 +2548,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 batch["state"] = "awaiting-approval"
         if args.decision == "abandon":
             moment = utils._now()
-            abandoned = _abandon_open_dispatches(ledger, root, batch, moment)
+            abandoned = _abandon_open_dispatches(repo, ledger, root, batch, moment)
             _record_abandon(
                 repo, root, batch, approval, abandon_reason, moment, abandoned
             )
