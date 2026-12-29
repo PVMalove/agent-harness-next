@@ -115,7 +115,7 @@ def run(ctx: SimpleNamespace) -> None:
         settings_template["hooks"]["PostToolUse"]
     ):
         sys.exit("protect-hook-policy.sh is not wired after a shell command")
-    check_git_hooks(pv_project, settings_template["env"], test_root / "git-hooks")
+    check_git_hooks(settings_template["env"], test_root / "git-hooks")
     config_path = str(project_json)
     protect_cases = (
         ("Bash", {"command": "cat .harness/project.json"}, 0),
@@ -1722,10 +1722,14 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("a hook left .claude/hooks/__pycache__, which uninstall cannot prune")
 
 
-def check_git_hooks(project: Path, env: dict[str, str], repo: Path) -> None:
-    """Git сам отказывает агенту в коммите в защищённую ветку: установленные hooks и `env` настроек."""
-    shutil.copytree(project / ".claude" / "hooks", repo / ".claude" / "hooks")
+def check_git_hooks(env: dict[str, str], repo: Path) -> None:
+    """Git сам отказывает агенту в коммите в защищённую ветку: `env` настроек ведёт к hooks проекта."""
+    (repo / ".harness").mkdir(parents=True)
+    (repo / ".harness" / "project.json").write_text("{}", encoding="utf-8")
     run_step(["git", "init", "-q", "-b", "master"], cwd=repo, check=True)
+    # A temporary repository without a remote is nobody's project and stays unguarded.
+    remote = ["git", "remote", "add", "origin", str(repo / "origin.git")]
+    run_step(remote, cwd=repo, check=True)
     commit = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     commit += ["commit", "-q", "--allow-empty", "-m", "x"]
     agent = {**os.environ, **env}

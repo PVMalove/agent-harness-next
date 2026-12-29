@@ -454,6 +454,21 @@ def test_non_executable_critical_script_fails(repo: Path, name: str) -> None:
     assert f"{name}: нет бита исполнения" in result["message"]
 
 
+@pytest.mark.parametrize("path", [None, ".claude/hooks", "/no/such/.claude/hooks"])
+def test_git_hooks_that_git_would_not_run_fail(repo: Path, path: str | None) -> None:
+    document = load(repo, SETTINGS)
+    if path is None:
+        del document["env"]
+    else:
+        document["env"]["GIT_CONFIG_VALUE_1"] = path
+    save(repo, SETTINGS, document)
+
+    result = check(repo)
+
+    assert result["status"] == "fail"
+    assert "Git-hooks не подключены" in result["message"]
+
+
 def test_removed_managed_entry_fails_and_names_the_hook(repo: Path) -> None:
     document = load(repo, SETTINGS)
     drop_script(document, "require-qa-gate.sh")

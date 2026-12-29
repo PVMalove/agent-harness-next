@@ -81,6 +81,14 @@ def copy_installed_repo(template: Path, destination: Path) -> Path:
         link_path = destination / rel
         link_path.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(target, link_path, target_is_directory=is_dir)
+    # The settings hold the absolute path of the hooks, which `harness update` refreshes after a move.
+    settings = destination / ".claude/settings.local.json"
+    if settings.is_file():
+        moved = settings.read_bytes().replace(
+            template.resolve().as_posix().encode(),
+            destination.resolve().as_posix().encode(),
+        )
+        settings.write_bytes(moved)
     return destination
 
 

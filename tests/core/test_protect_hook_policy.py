@@ -515,6 +515,11 @@ def test_a_command_that_changed_a_protected_value_stops_the_work_once(
     assert _shell(project, "PreToolUse", "2") == ("hook-policy-changed", True)
     assert _shell(project, "PreToolUse", "3") is None
 
+    # A command that runs in parallel or fails has no answer of its own: the next one asks.
+    (project / file).unlink()
+    assert _shell(project, "PreToolUse", "4") == ("hook-policy-changed", True)
+    assert _shell(project, "PreToolUse", "5") is None
+
 
 def test_a_command_that_changed_no_protected_value_is_allowed(project: Path) -> None:
     assert _bash(project, f"grep x {WAIVERS} > .harness/project.json; $X") is None

@@ -38,6 +38,9 @@ ALLOWED = [
     "gh pr view 1",
 ]
 BLOCKED = [
+    "gh pr -R o/r merge 5",
+    "echo 'gh pr merge 5' | sh",
+    "G=gh; $G pr merge 5",
     MERGE,
     GLAB_MERGE,
     "cd /repo && " + GLAB_ACCEPT,

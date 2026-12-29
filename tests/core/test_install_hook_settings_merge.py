@@ -212,40 +212,38 @@ def test_update_moves_change_impact_hooks_from_the_old_write_edit_group(
         assert edits == ["Write|Edit|MultiEdit|NotebookEdit"], script
 
 
-@pytest.mark.parametrize(
-    "former",
-    [
-        {},
-        {
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": "gc.auto",
-            "GIT_CONFIG_VALUE_0": "0",
-        },
-    ],
-    ids=["no-env", "former-template"],
-)
-def test_update_adds_the_git_env_and_keeps_a_users_git_config_env(
-    repo: Path, former: dict[str, str]
-) -> None:
-    """`gc.auto=0` and `core.hooksPath` reach an older settings file, never over the user's."""
+def _git_env(*settings: tuple[str, str]) -> dict[str, str]:
+    env = {"GIT_CONFIG_COUNT": str(len(settings))}
+    for index, (key, value) in enumerate(settings):
+        env |= {f"GIT_CONFIG_KEY_{index}": key, f"GIT_CONFIG_VALUE_{index}": value}
+    return env
+
+
+def test_update_merges_the_git_env_with_the_settings_of_the_project(repo: Path) -> None:
+    """The absolute `core.hooksPath` of the harness is the last one; the user's settings stay."""
     install(repo)
-    assert load(repo)["env"] == template_document()["env"]
-    document = load(repo)
-    document["env"] = {"EDITOR": "vim", **former}
-    save(repo, document)
+    gc = ("gc.auto", "0")
+    ours = ("core.hooksPath", (repo.resolve() / ".claude/hooks").as_posix())
+    husky = ("core.hooksPath", ".husky")
+    damaged = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.pager"}
+    assert load(repo)["env"] == _git_env(gc, ours)
+    for before, after in (
+        ({}, _git_env(gc, ours)),
+        (_git_env(gc), _git_env(gc, ours)),
+        (_git_env(gc, ("core.hooksPath", ".claude/hooks")), _git_env(gc, ours)),
+        (_git_env(gc, ("core.hooksPath", "/old/.claude/hooks")), _git_env(gc, ours)),
+        (_git_env(("gc.auto", "1"), husky), _git_env(("gc.auto", "1"), husky, ours)),
+        (damaged, damaged),
+    ):
+        document = load(repo)
+        document["env"] = {"EDITOR": "vim", **before}
+        save(repo, document)
 
-    assert harness("update", str(repo)).returncode == 0
-    assert load(repo)["env"] == {"EDITOR": "vim", **template_document()["env"]}
+        result = harness("update", str(repo))
 
-    document = load(repo)
-    document["env"] = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.pager"}
-    save(repo, document)
-
-    assert harness("update", str(repo)).returncode == 0
-    assert load(repo)["env"] == {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "core.pager",
-    }
+        assert result.returncode == 0, result.stderr
+        assert load(repo)["env"] == {"EDITOR": "vim", **after}
+        assert ("GIT_CONFIG_* в env повреждён" in result.stdout) == (before is damaged)
 
 
 def test_update_leaves_user_modified_managed_entry_untouched(repo: Path) -> None:
@@ -266,9 +264,11 @@ def test_force_seed_file_and_force_seed_files_write_the_template_bytes(
     repo: Path,
 ) -> None:
     install(repo)
-    template = (
-        Path(__file__).resolve().parents[2] / "harness/project/settings.local.json.tmpl"
-    ).read_bytes()
+    from harness.bin.harness import PROJECT_TEMPLATE_DIR
+    from harness.health.hook_settings import render_settings
+
+    source = PROJECT_TEMPLATE_DIR / "settings.local.json.tmpl"
+    template = render_settings(source.read_bytes(), repo)
     for flag in (["--force-seed-file", SETTINGS], ["--force-seed-files"]):
         save(repo, {"hooks": {}, "permissions": {"allow": ["Bash(own)"]}})
         result = harness("update", str(repo), *flag)

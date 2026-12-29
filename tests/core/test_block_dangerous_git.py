@@ -123,6 +123,16 @@ git_rules = _load()
         "bash <<< 'git reset --hard'",
         "sh <(echo 'git reset --hard')",
         "bash <<'EOF'\ngit reset --hard\nEOF",
+        "bash <<'END OF'\ngit reset --hard\nEND OF",
+        "bash -lc 'git reset --hard'",
+        "echo $((1<<2)); git reset --hard",
+        "source <(echo 'git reset --hard')",
+        # Other ways to take the Git hooks or the last guard of a command away.
+        "git merge --no-verify side",
+        "git -c core.hooksPath=/dev/null cherry-pick side",
+        "env -i git commit -m x",
+        "git -c clean.requireForce=false clean -d",
+        "git -c gc.pruneExpire=now gc",
     ],
 )
 def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> None:
@@ -186,6 +196,11 @@ def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> 
         "git fetch --force origin x",
         # The variable of another command, and text that no shell runs.
         "echo GIT_CONFIG_COUNT=0 && git commit -m x",
+        "GIT_CONFIG_COUNT=0 pytest tests/x.py && git commit -m x",
+        "GIT_CONFIG_GLOBAL=/dev/null git commit -m x",
+        "bash scripts/x.sh -m 'docs: git reset --hard'",
+        "git reflog expire --dry-run --all",
+        "git merge -m --no-verify side",
         "cat <<< 'git reset --hard'",
         "echo 'git reset --hard' | tee notes.md",
         'echo "unclosed && git reset --hard',
