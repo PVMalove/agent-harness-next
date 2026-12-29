@@ -8,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from harness.health.mutation_policy import DEFAULTS
-from harness.orchestration import coordinator, operational_guards
+from harness.orchestration import coordinator, mutation_phase, operational_guards
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger import ledger_ops
 from harness.orchestration.workflow import history
@@ -151,3 +151,11 @@ def test_a_policy_the_phase_cannot_honour_creates_no_batch(
     assert named in caught.value.message
     assert caught.value.remedy
     assert not list((fixture._records() / "batches").glob("batch-*.json"))
+
+
+def test_the_core_policy_of_a_full_frozen_policy_keeps_every_limit() -> None:
+    frozen = {**DEFAULTS, "mode": "blocking", "tool_args": {"python": []}, "baseline_runs": 3}
+
+    policy = mutation_phase.core_policy(frozen)
+
+    assert (policy.mode, policy.baseline_runs, policy.max_mutants) == ("blocking", 3, 60)

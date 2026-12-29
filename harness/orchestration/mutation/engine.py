@@ -58,6 +58,7 @@ def _limits(policy: MutationPolicy) -> ExecutionLimits:
         policy.per_mutant_timeout_min_seconds,
         policy.per_mutant_timeout_multiplier,
         policy.per_mutant_timeout_cap_seconds,
+        policy.baseline_runs,
     )
 
 
@@ -159,9 +160,11 @@ def run_mutation(
         image_digest=image_digest,
         diagnostic=diagnostic,
     )
-    if cache_dir is not None and key is not None:
+    report = parse(text)
+    # A partial report depends on the speed of one run, so a later run must not repeat it.
+    if cache_dir is not None and key is not None and report.completeness == "complete":
         write_cached(cache_dir, key, text)
-    return MutationRun(text, parse(text), cache_hit=False)
+    return MutationRun(text, report, cache_hit=False)
 
 
 def _report_text(

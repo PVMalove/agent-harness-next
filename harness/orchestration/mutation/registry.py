@@ -22,6 +22,20 @@ class ExecutionLimits:
     per_mutant_min: int
     multiplier: float
     cap: int
+    baseline_runs: int = 1
+
+
+@dataclass(frozen=True)
+class AdapterRuntime:
+    """Where a runner executes an adapter: the project interpreter and a scratch directory.
+
+    With a runtime the workspace is a disposable checkout: the adapter mutates its files in place,
+    restores each one and writes every temporary file to ``scratch``. A copy would not do there: an
+    editable install of the interpreter imports the checkout, never the copy.
+    """
+
+    python: Path
+    scratch: Path
 
 
 @dataclass(frozen=True)
@@ -61,17 +75,17 @@ class MutationAdapter(Protocol):
         limits: ExecutionLimits,
         tests: Sequence[str],
     ) -> ExecutionResult:
-        """Run each mutant against its covering tests without changing `workspace`."""
+        """Run each mutant against its covering tests; `workspace` ends with its original bytes."""
         ...
 
 
-AdapterFactory = Callable[[], MutationAdapter]
+AdapterFactory = Callable[[AdapterRuntime | None], MutationAdapter]
 
 
-def _python_ast() -> MutationAdapter:
+def _python_ast(runtime: AdapterRuntime | None) -> MutationAdapter:
     from .python_ast import PythonAstAdapter
 
-    return PythonAstAdapter()
+    return PythonAstAdapter(runtime)
 
 
 _FACTORIES: dict[str, AdapterFactory] = {"python-ast": _python_ast}
@@ -87,12 +101,13 @@ def register_adapter(name: str, factory: AdapterFactory) -> None:
     _FACTORIES[name] = factory
 
 
-def adapter_for(name: str) -> MutationAdapter:
-    """A new instance of the named adapter."""
+def adapter_for(name: str, runtime: AdapterRuntime | None = None) -> MutationAdapter:
+    """A new instance of the named adapter; without a ``runtime`` it works on a copy of the
+    workspace with the current interpreter."""
     factory = _FACTORIES.get(name)
     if factory is None:
         raise MutationError(
             f"unknown mutation adapter {name!r}",
             remedy="use one of the registered adapters: " + ", ".join(sorted(_FACTORIES)),
         )
-    return factory()
+    return factory(runtime)

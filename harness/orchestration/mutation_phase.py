@@ -11,17 +11,31 @@ from collections.abc import Mapping
 from ..health.mutation_policy import effective_policy
 from . import operational_guards
 from .core.utils import CoordinatorError, JsonObject
-from .mutation import MutationError, adapter_for
+from .mutation import (
+    MutationError,
+    MutationPolicy,
+    adapter_for,
+    policy_from_mapping,
+)
 
 ROLE = "mutation-qa"
 POLICY_FIELD = "mutation_policy"
 POLICY_SHA256_FIELD = "mutation_policy_sha256"
 POLICY_FIELDS = (POLICY_FIELD, POLICY_SHA256_FIELD)
+# The keys of the frozen policy that the mutation core does not know.
+_PHASE_KEYS = frozenset({"tools", "tool_args", "scope", "hardening"})
 
 
 def frozen_fields(batch: Mapping[str, object]) -> JsonObject:
     """The frozen policy and its sha256 of a batch, or nothing when its phase is off."""
     return {field: batch[field] for field in POLICY_FIELDS if field in batch}
+
+
+def core_policy(policy: Mapping[str, object]) -> MutationPolicy:
+    """The part of a frozen policy the mutation core takes; the phase keeps the other keys."""
+    return policy_from_mapping(
+        {key: value for key, value in policy.items() if key not in _PHASE_KEYS}
+    )
 
 
 def policy_problem(record: Mapping[str, object]) -> str | None:
