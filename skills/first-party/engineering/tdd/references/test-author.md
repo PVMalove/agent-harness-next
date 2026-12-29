@@ -86,10 +86,10 @@ behavior, the author does not stretch it: it returns `contract_gap` with the rea
 developer decides whether to hand off again as `add-missing`.
 
 **Limits.** Strengthening is additive: never remove or weaken an existing test, assertion or
-parameter case. For Python files the guard and the launchers enforce this structurally and refuse the
-edit; only the developer makes a legitimate refactoring, and the review checks it. They do not see a
-weaker assertion that replaces a stronger one, `skip`, `xfail` or an early `return`: check those
-yourself. The author must never write outside `test_paths`, and in this mode must never read or
+parameter case. For Python and C# files the guard and the launchers enforce this structurally and
+refuse the edit; only the developer makes a legitimate refactoring, and the review checks it. They do
+not see a weaker assertion that replaces a stronger one, `skip`, `xfail` or an early `return`: check
+those yourself. The author must never write outside `test_paths`, and in this mode must never read or
 write production code; the handoff carries the signatures it needs.
 
 **Evidence.** The author runs `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>`. The
@@ -122,7 +122,7 @@ because only a human confirms an equivalent mutant.
 
 **Without mutant evidence.** This route applies when preflight keeps ordinary TDD, when the item has
 no `finding_ref`, after `mutant_timeout` or `mutant_error`, or after a refused `--mutant-ref` run.
-The refusal reasons are `language_not_supported` (only Python is supported), `mutant_not_found` (the
+The refusal reasons are `language_not_supported` (only Python and C# are supported), `mutant_not_found` (the
 source changed after the report), `mutation_unavailable` (the project has no mutation core),
 `mutant_ref_invalid`, and `test_id_invalid` from an installed runner that does not support the flag. A refused `--mutant-ref` run is neither
 `killed_mutant` nor `mutant_survived`: do not retry it and do not count a plain run instead of it. The

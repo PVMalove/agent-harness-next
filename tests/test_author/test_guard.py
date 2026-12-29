@@ -16,15 +16,18 @@ ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "harness" / "project" / "hooks" / "test-author-guard.py"
 AGENT = ROOT / "harness" / "project" / "agents" / "test-author.md"
 TEST_DIFF = ROOT / "harness" / "health" / "isolated_runner_test_diff.py"
+TEST_CSHARP = ROOT / "harness" / "health" / "isolated_runner_csharp.py"
 
 
 def _project(tmp_path: Path) -> Path:
     """Create the smallest configured project used by guard tests."""
     project = tmp_path / "project"
     (project / ".harness" / "health").mkdir(parents=True)
-    (project / ".harness" / "health" / TEST_DIFF.name).write_bytes(
-        TEST_DIFF.read_bytes()
-    )
+    for source in (TEST_DIFF, TEST_CSHARP):
+        if source.exists():
+            (project / ".harness" / "health" / source.name).write_bytes(
+                source.read_bytes()
+            )
     (project / ".claude" / "agents").mkdir(parents=True)
     (project / ".claude" / "hooks").mkdir()
     (project / "tests" / "unit").mkdir(parents=True)
@@ -469,15 +472,137 @@ def test_a_deletion_that_joins_the_next_line_is_checked(tmp_path: Path) -> None:
 
 def test_other_languages_and_other_agents_are_not_compared(tmp_path: Path) -> None:
     project = _with_test(tmp_path)
-    (project / "tests" / "unit" / "PriceTests.cs").write_text("class A {}\n")
+    (project / "tests" / "unit" / "PriceTests.ts").write_text("export class A {}\n")
     other = _payload(
-        "Write", {"file_path": "tests/unit/PriceTests.cs", "content": ""}
+        "Write", {"file_path": "tests/unit/PriceTests.ts", "content": ""}
     )
     assert _reason(_run_guard(project, other)) is None
     developer = _payload(
         "Write", {"file_path": TEST_FILE, "content": ""}, agent_type="developer"
     )
     assert _reason(_run_guard(project, developer)) is None
+
+
+CS_TEST_FILE = "tests/unit/CalcTests.cs"
+CS_BASE = """\
+using Xunit;
+
+namespace Calc.Tests;
+
+public class CalcTests
+{
+    [Fact]
+    public void Adds()
+    {
+        Assert.Equal(3, 1 + 2);
+        Assert.True(1 < 2);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 3)]
+    public void AddsTheory(int a, int expected)
+    {
+        Assert.Equal(expected, a + 1);
+    }
+}
+"""
+
+
+def _with_cs_test(tmp_path: Path, text: str = CS_BASE) -> Path:
+    project = _project(tmp_path)
+    (project / CS_TEST_FILE).write_text(text, encoding="utf-8", newline="\n")
+    return project
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "reason"),
+    [
+        ("Write", {"file_path": CS_TEST_FILE, "content": ""}, "test_function_removed"),
+        (
+            "Edit",
+            {
+                "file_path": CS_TEST_FILE,
+                "old_string": "        Assert.True(1 < 2);\n",
+                "new_string": "",
+            },
+            "assertion_removed",
+        ),
+        (
+            "Edit",
+            {
+                "file_path": CS_TEST_FILE,
+                "old_string": "    [InlineData(2, 3)]\n",
+                "new_string": "",
+            },
+            "parameter_case_removed",
+        ),
+        (
+            "Edit",
+            {
+                "file_path": CS_TEST_FILE,
+                "old_string": "        Assert.True(1 < 2);\n",
+                "new_string": "        Assert.True(1 < 2)\n",
+            },
+            "test_file_unparsable",
+        ),
+        (
+            "Edit",
+            {
+                "file_path": CS_TEST_FILE,
+                "old_string": "        Assert.True(1 < 2);\n",
+                "new_string": "        Assert.True(1 < 2);\n        Assert.NotEqual(0, 1);\n",
+            },
+            None,
+        ),
+    ],
+)
+def test_cs_write_and_edit_are_diff_guarded(
+    tmp_path: Path, tool: str, tool_input: dict[str, object], reason: str | None
+) -> None:
+    project = _with_cs_test(tmp_path)
+    assert _reason(_run_guard(project, _payload(tool, tool_input))) == reason
+
+
+def test_cs_patch_delete_move_and_crlf_are_diff_guarded(tmp_path: Path) -> None:
+    project = _with_cs_test(tmp_path, CS_BASE.replace("\n", "\r\n"))
+    update = (
+        f"*** Update File: {CS_TEST_FILE}\n@@\n"
+        "-    [InlineData(2, 3)]\n"
+    )
+    assert _reason(_run_guard(project, _patch_payload(project, update))) == (
+        "parameter_case_removed"
+    )
+    delete = f"*** Delete File: {CS_TEST_FILE}\n"
+    assert _reason(_run_guard(project, _patch_payload(project, delete))) == (
+        "test_function_removed"
+    )
+    move = (
+        f"*** Update File: {CS_TEST_FILE}\n"
+        "*** Move to: tests/unit/MovedCalcTests.cs\n"
+        "@@\n-        Assert.Equal(3, 1 + 2);\n"
+    )
+    assert _reason(_run_guard(project, _patch_payload(project, move))) == (
+        "test_function_removed"
+    )
+
+
+def test_cs_diff_guard_can_be_disabled_in_project_json(tmp_path: Path) -> None:
+    project = _with_cs_test(tmp_path)
+    config = project / ".harness" / "project.json"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    data["quality_metrics"] = {
+        "mutation": {"mode": "off", "hardening": {"diff_guard": False}}
+    }
+    config.write_text(json.dumps(data), encoding="utf-8")
+    payload = _payload("Write", {"file_path": CS_TEST_FILE, "content": ""})
+    assert _reason(_run_guard(project, payload)) is None
+
+
+def test_cs_unparsable_existing_file_fails_closed(tmp_path: Path) -> None:
+    project = _with_cs_test(tmp_path, "public class CalcTests { [Fact] }")
+    payload = _payload("Write", {"file_path": CS_TEST_FILE, "content": CS_BASE})
+    assert _reason(_run_guard(project, payload)) == "test_file_unparsable"
 
 
 def test_the_project_setting_turns_the_diff_guard_off(tmp_path: Path) -> None:

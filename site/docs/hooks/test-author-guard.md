@@ -32,27 +32,39 @@ Guard разрешает ровно три вида вызовов:
 (`agent_type` не `test-author`), guard молча пропускает вызов, и маршрут developer и остальных
 агентов не меняется.
 
-**Diff-guard Python-тестов.** Правку существующего файла `.py` guard сравнивает с версией на диске по
-синтаксическому дереву и отклоняет, если она ослабляет тесты:
+**Diff-guard Python- и C#-тестов.** Правку существующего файла `.py` guard сравнивает с версией на
+диске по синтаксическому дереву, а файла `.cs` — строгим лексером и структурным парсером из
+`.harness/health/isolated_runner_csharp.py`. Guard отклоняет правку, если она ослабляет тесты:
 
-- `test_function_removed`: пропала тестовая функция, метод `test*` или класс `Test*`, в том числе при
-  удалении и переносе файла патчем;
-- `assertion_removed`: в функции стало меньше проверок. Считаются `assert`, вызовы `assert*`, а также
-  `raises`, `warns` и `fail`; `assert` с константой не считается;
-- `parameter_case_removed`: из `parametrize` или `fixture(params=…)` пропал или изменился случай;
-- `test_file_unparsable`: одна из версий не разбирается;
+- `test_function_removed`: пропала тестовая функция, метод `test*`, класс `Test*` (Python) или
+  тестовый метод/тип C# с атрибутами xUnit, NUnit или MSTest (`[Fact]`, `[Theory]`, `[Test]`,
+  `[TestCase]`, `[TestMethod]`, `[DataTestMethod]`, `[TestFixture]`, `[TestClass]` и др.), в том
+  числе при удалении и переносе файла патчем;
+- `assertion_removed`: в методе или функции стало меньше проверок. В Python считаются `assert`,
+  вызовы `assert*`, `raises`, `warns` и `fail` (`assert` с константой не считается). В C# считаются
+  `Assert.*`, `ClassicAssert.*`, `StringAssert.*`, `CollectionAssert.*`, `FileAssert.*`,
+  `DirectoryAssert.*`, `Debug`/`Trace`/`Contract.Assert`, хелперы `Assert*`, цепочки
+  FluentAssertions/AwesomeAssertions `.Should()...`, Shouldly, mock-проверки (`.Verify*`,
+  `.Received`, `.DidNotReceive`) и `[ExpectedException]`; тривиальные `Assert.True(true)`,
+  `Assert.IsTrue(true)`, `Assert.False(false)`, `Assert.IsFalse(false)` и `Assert.Pass` не считаются;
+- `parameter_case_removed`: из `parametrize`, `fixture(params=…)` (Python) или из атрибутов C#
+  `[InlineData]`, `[TestCase]`, `[DataRow]`, `[MemberData]`, `[TestCaseSource]`, `[DynamicData]`,
+  `[ClassData]`, `[Values]`, `[Range]` (включая литеральные элементы источника в том же классе) пропал
+  или изменился случай;
+- `test_file_unparsable`: одна из версий не разбирается (ошибка не пропускается молча);
 - `edit_unresolvable`: по вызову нельзя вычислить результат правки.
 
-Новый тест, новый случай и уточнённый ассерт guard пропускает. Если имя определено дважды, действует
-последнее определение, как в Python, поэтому затенить тест более слабым тоже нельзя. Guard не видит
+Новый тест, новый случай и уточнённый ассерт guard пропускает. Если имя определено дважды в Python,
+действует последнее определение, поэтому затенить тест более слабым тоже нельзя. Guard не видит
 замену ассерта более слабым при том же числе проверок, `skip`, `xfail` и ранний `return`: их проверяет
-review. Список случаев guard находит и по имени, заданному в модуле или в теле класса, а общий декоратор
-`both = pytest.mark.parametrize(…)` раскрывает. Нелитеральный список считается одним случаем, а
-изменение списка последующим кодом, например `del CASES[1:]`, guard не видит. Файлы других языков
-guard не сравнивает.
+review. В Python список случаев guard находит и по имени, заданному в модуле или в теле класса, а
+общий декоратор `both = pytest.mark.parametrize(…)` раскрывает. Нелитеральный список считается одним
+случаем, а изменение списка последующим кодом, например `del CASES[1:]`, guard не видит. Файлы других
+языков guard не сравнивает.
 Сравнение отключает `quality_metrics.mutation.hardening.diff_guard: false`; по умолчанию оно включено
 и при `mode: off`. Модуль сравнения guard загружает из
-`.harness/health/isolated_runner_test_diff.py`, а без него отказывает с `diff_guard_unavailable`.
+`.harness/health/isolated_runner_test_diff.py` (вместе с соседним `isolated_runner_csharp.py`), а без
+него отказывает с `diff_guard_unavailable`.
 
 **Мягкий отказ.** Hook печатает один JSON `PreToolUse` с `permissionDecision: deny` и причиной
 `test-author: <причина>` и завершается кодом 0. Он не пишет файлов, не меняет dispatch и ledger и
