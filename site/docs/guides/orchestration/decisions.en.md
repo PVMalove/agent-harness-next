@@ -394,9 +394,10 @@ python .harness/orchestration/coordinator.py --repo . batch create ... \
 The confirmation is a separate human decision bound to the report bytes through `report_sha256`.
 It is checked like an approval: the TTL and a separate terminal prompt under
 `human_approval_gate: tty`. A confirmer with the `policy:` prefix is rejected. The report may carry
-any decision, `retry` or `reject` included. The command names a remedy and writes nothing when the
-confirmation is incomplete, the carry flags come without `--supersedes`, the dispatch is not a
-`reported` architect of the source, the report outcome is not `completed`, the SHA-256 differs from
+any decision, `retry` or `reject` included, or none, when `batch abandon` closed the batch before a
+decision. The command names a remedy and writes nothing when the
+confirmation is incomplete, the carry flags come without `--supersedes`, the dispatch is not an
+architect of the source or delivered no report, the report outcome is not `completed`, the SHA-256 differs from
 the recorded `report_sha256`, the Definition of Done differs, the source has an
 `abandoned.last_accepted` record (the ordinary carry applies then), or a path of the report's
 `commit_plan` lies outside the new batch's `allowed_paths`.
