@@ -28,6 +28,7 @@ from harness.token_estimator import (
     TOKEN_ESTIMATOR_VERSION,
 )
 from harness.orchestration import (
+    mutation_phase,
     operational_guards,
 )
 from harness.orchestration.contract import (
@@ -1236,6 +1237,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         "writer_role",
         # ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
         "bugfix",
+        # ADR 0054, section 5: absent on both means that the mutation phase is off.
+        *mutation_phase.POLICY_FIELDS,
     ):
         if (field in batch) != (field in plan):
             raise CoordinatorError(
@@ -1249,10 +1252,21 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         or batch.get("writer_role") != plan.get("writer_role")
         or batch_writer_role(batch) not in BATCH_WRITER_ROLES
         or batch.get("bugfix") != plan.get("bugfix")
+        or any(
+            batch.get(field) != plan.get(field)
+            for field in mutation_phase.POLICY_FIELDS
+        )
         or (batch.get("kind") == "bugfix") != (plan.get("kind") == "bugfix")
     ):
         raise CoordinatorError(
             "batch record does not match its immutable plan",
+            remedy="the batch record diverged from its immutable plan -- "
+            + INTERNAL_INVARIANT_REMEDY,
+        )
+    policy_problem = mutation_phase.policy_problem(batch)
+    if policy_problem is not None:
+        raise CoordinatorError(
+            f"batch {policy_problem}",
             remedy="the batch record diverged from its immutable plan -- "
             + INTERNAL_INVARIANT_REMEDY,
         )

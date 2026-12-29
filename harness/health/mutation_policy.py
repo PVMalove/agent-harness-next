@@ -9,6 +9,7 @@ because an installed project has no schema file next to the package. The module 
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -187,3 +188,24 @@ def quality_metrics_problems(value: object) -> list[str]:
                 f"(defaults: {DEFAULTS[MIN_TIMEOUT]} and {DEFAULTS[CAP_TIMEOUT]})"
             )
     return problems
+
+
+def effective_policy(project: JsonObject) -> JsonObject | None:
+    """The mutation policy of `project.json` with every default filled in, or `None` when it is
+    off: the block is absent, or its `mode` is `off`.
+
+    Raises:
+        ValueError: The `quality_metrics` block breaks its rules; the message names each problem.
+    """
+    if "quality_metrics" not in project:
+        return None
+    problems = quality_metrics_problems(project["quality_metrics"])
+    if problems:
+        raise ValueError("; ".join(problems))
+    policy: JsonObject = copy.deepcopy(DEFAULTS)
+    for name, value in project["quality_metrics"].get("mutation", {}).items():
+        default = policy.get(name)
+        policy[name] = (
+            {**default, **value} if isinstance(default, dict) else copy.deepcopy(value)
+        )
+    return None if policy["mode"] == "off" else policy

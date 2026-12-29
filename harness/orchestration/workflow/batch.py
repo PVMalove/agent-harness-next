@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.fmea.ids import FmeaId
-from harness.orchestration import operational_hold
+from harness.orchestration import mutation_phase, operational_hold
 from harness.orchestration.contract import (
     ContractError,
     is_clean_path_pattern,
@@ -634,6 +634,12 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         record["repo_map_policy"] = (
             repo_map_policy if isinstance(repo_map_policy, dict) else {}
         )
+    # ADR 0054, section 5: the phase reads only this frozen copy, never a later project.json.
+    project = getattr(config, "project_snapshot", None)
+    mutation_fields = mutation_phase.freeze_policy(
+        project if isinstance(project, dict) else core_config._project(repo), config
+    )
+    record.update(mutation_fields)
     _reject_sensitive(record, "batch")
     ledger = LifecycleLedger(root)
     try:
@@ -671,6 +677,7 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
                         if "bugfix" in record
                         else {}
                     ),
+                    **mutation_fields,
                     # The link is immutable: integrity compares it with the batch's own copy.
                     **(
                         {"supersedes": record["supersedes"]}
