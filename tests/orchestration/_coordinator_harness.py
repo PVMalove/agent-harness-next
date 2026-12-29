@@ -1658,9 +1658,14 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
         self,
         allowed: list[str] | None = None,
         entries: list[JsonObject] | None = None,
+        *,
+        decided: bool = True,
     ) -> tuple[str, JsonObject, list[JsonObject]]:
         """A batch abandoned after its architect reported a commit plan nobody accepted.
-        Returns the batch, its architect dispatch entry and the reported plan."""
+        Returns the batch, its architect dispatch entry and the reported plan.
+
+        ``decided`` abandons it by a decision on that report (``batch decide``); otherwise
+        ``batch abandon`` closes the batch and the report never gets a decision (issue #1685)."""
         items = self._batch_plan()["definition_of_done"]
         batch_id = cast(str, self._plan_batch(items, allowed)["batch_id"])
         brief = self._dispatch(batch_id, "architect")["brief"]
@@ -1670,7 +1675,13 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
             brief["dispatch_id"],
             {**self._base_report(brief, "architect"), "commit_plan": entries},
         )
-        self._decide(batch_id, "abandon", reason="the architect plan left the scope")
+        reason = "the architect plan left the scope"
+        if decided:
+            self._decide(batch_id, "abandon", reason=reason)
+        else:
+            coordinator.abandon_batch(
+                self._args(batch=batch_id, reason=reason, **self._approval())
+            )
         architect = next(
             item
             for item in self._batch_record(batch_id)["dispatches"]

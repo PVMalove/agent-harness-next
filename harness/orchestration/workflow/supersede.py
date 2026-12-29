@@ -323,6 +323,23 @@ def _confirmed_architect(
     return reference, plan
 
 
+def _reported(holder: JsonObject, entry: JsonObject) -> bool:
+    """Whether the worker of ``entry`` delivered a report.
+
+    ``batch abandon`` closes a report nobody decided on together with the open dispatches, so its
+    entry is ``abandoned`` although the report is intact (issue #1685). A report that a rewind or a
+    resume retired earlier is not among the dispatches the abandon closed and stays retired.
+    """
+    if entry.get("state") == "reported":
+        return True
+    closed = (holder.get("abandoned") or {}).get("open_dispatches") or []
+    return (
+        entry.get("state") == "abandoned"
+        and entry.get("dispatch_id") in closed
+        and isinstance(entry.get("report"), str)
+    )
+
+
 def _report_holder(
     root: Path, source: JsonObject, dispatch_id: str
 ) -> tuple[JsonObject, JsonObject]:
@@ -346,13 +363,13 @@ def _report_holder(
     if (
         entry is None
         or entry.get("role") != "architect"
-        or entry.get("state") != "reported"
+        or not _reported(holder, entry)
     ):
         source_id = source.get("batch_id")
         raise CoordinatorError(
             f"{dispatch_id} is not a reported architect dispatch of batch {source_id}",
             remedy="pass --carry-architect the dispatch_id of the reported architect of batch "
-            f"{source_id} ('batch status --batch {source_id}'), {RUN_ARCHITECT_AGAIN}",
+            f"{source_id} ('dispatch status --batch {source_id}'), {RUN_ARCHITECT_AGAIN}",
         )
     return holder, entry
 

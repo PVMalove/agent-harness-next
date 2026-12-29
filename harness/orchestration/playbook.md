@@ -354,10 +354,11 @@ again, only after a human confirms that exact report: `batch create --supersedes
 --architect-confirmed-at <time>`, beside the `--approved-by` and `--approved-at` of the supersede.
 The confirmation is a separate human decision bound to the report bytes; a `policy:` confirmer is
 refused. `batch create` refuses, with a remedy and without writing anything, a missing or partial
-confirmation, a dispatch that is not a `reported` architect of the abandoned batch with outcome
-`completed`, a SHA-256 that is not the recorded `report_sha256`, another Definition of Done, and a
+confirmation, a dispatch that is not an architect of the abandoned batch with a recorded report of
+outcome `completed`, a SHA-256 that is not the recorded `report_sha256`, another Definition of Done, and a
 source with an `abandoned.last_accepted` record (the ordinary supersede resumes from it). The report
-may carry any decision, `retry` or `reject` included: the human confirms its bytes. Under
+may carry any decision, `retry` or `reject` included, or none, when `batch abandon` closed the batch
+before a decision: the human confirms its bytes. Under
 `human_approval_gate: tty` the confirmation is asked for separately from the supersede approval. A
 source that itself carried a confirmed report hands it on: `--carry-architect` names the same
 dispatch, and the reference keeps the batch that holds the report. The

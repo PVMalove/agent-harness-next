@@ -78,6 +78,82 @@ class CoordinatorDeltaReviewTests(CoordinatorRetryRoutingBase):
         stored = self._batch_record(batch["batch_id"])
         self.assertEqual([item["role"] for item in stored["dispatches"]], ["developer"])
 
+    def test_a_report_batch_abandon_closed_without_a_decision_is_carried(self) -> None:
+        """Issue #1685: ``batch abandon`` closes the undecided report, and the report stays valid."""
+        source, architect, entries = self._abandoned_with_unaccepted_architect(decided=False)
+        self.assertEqual((architect["state"], architect.get("decision")), ("abandoned", None))
+
+        batch = self._supersede(source, **self._architect_confirmation(architect))
+
+        carried = batch["supersedes"]["architect"]
+        self.assertEqual(
+            (carried["batch_id"], carried["dispatch_id"], carried["report_sha256"]),
+            (source, architect["dispatch_id"], architect["report_sha256"]),
+        )
+        self.assertEqual(
+            (batch["commit_plan"], batch["next_action"]), (entries, "developer")
+        )
+        coordinator.approve_batch(
+            self._args(batch=batch["batch_id"], **self._approval())
+        )
+        brief = self._dispatch(batch["batch_id"], "developer")["brief"]
+        self.assertEqual(brief["commit_plan"], entries)
+
+    def test_a_report_the_auto_policy_stopped_on_is_carried_after_batch_abandon(self) -> None:
+        """Issue #1685 as reported: the policy cannot decide the report, and a human abandons."""
+        source = self._auto_batch()
+        brief = self._auto_dispatch("architect")
+        self._start(brief["dispatch_id"])
+        self._submit(
+            brief["dispatch_id"],
+            self._base_report(
+                brief,
+                "architect",
+                blockers={"status": "present", "details": "the plan needs a human"},
+            ),
+        )
+        self._auto_decide()
+        stop = self._batch_record(source)["auto_stop"]
+        self.assertEqual(
+            (stop["category"], stop["reason"]), ("no-automatic-route", "unknown-reason")
+        )
+        closed = coordinator.abandon_batch(
+            self._args(batch=source, reason="split the ticket", **self._approval())
+        )
+        self.assertEqual(closed["abandoned_dispatches"], [brief["dispatch_id"]])
+        (architect,) = self._batch_record(source)["dispatches"]
+
+        batch = self._supersede(source, **self._architect_confirmation(architect))
+
+        self.assertEqual(
+            (batch["supersedes"]["architect"]["dispatch_id"], batch["next_action"]),
+            (brief["dispatch_id"], "developer"),
+        )
+
+    def test_an_architect_without_a_report_is_not_carried(self) -> None:
+        source = cast(str, self._create_batch()["batch_id"])
+        dispatch_id = self._dispatch(source, "architect")["brief"]["dispatch_id"]
+        coordinator.abandon_batch(
+            self._args(batch=source, reason="the worker died", **self._approval())
+        )
+        before = self._ledger_bytes()
+
+        with self.assertRaises(coordinator.CoordinatorError) as refused:
+            coordinator.create_batch(
+                self._args(
+                    **self._superseding_plan(
+                        source,
+                        **self._architect_confirmation(
+                            {"dispatch_id": dispatch_id, "report_sha256": "0" * 64}
+                        ),
+                    )
+                )
+            )
+
+        self.assertIn("not a reported architect dispatch", refused.exception.message)
+        self.assertIn(f"'dispatch status --batch {source}'", refused.exception.remedy)
+        self.assertEqual(self._ledger_bytes(), before)
+
     def test_an_architect_report_is_not_carried_without_a_human_confirmation_of_its_bytes(
         self,
     ) -> None:
@@ -2225,6 +2301,29 @@ class CarriedItemsReviewAccountingTests(unittest.TestCase):
                 self.assertEqual(
                     (routing["reason_category"], routing["route"]), expected
                 )
+
+
+class ReportedDispatchTests(unittest.TestCase):
+    """Which dispatch entries of an abandoned batch hold a report to carry (issue #1685), no ledger."""
+
+    def test_only_a_report_the_abandon_itself_closed_counts_beside_a_reported_one(self) -> None:
+        report = "reports/dispatch-1.json"
+        for label, state, recorded, closed, expected in (
+            ("reported", "reported", report, [], True),
+            ("closed by the abandon", "abandoned", report, ["dispatch-1"], True),
+            ("closed without a report", "abandoned", None, ["dispatch-1"], False),
+            ("retired before the abandon", "abandoned", report, [], False),
+            ("cancelled", "cancelled", report, ["dispatch-1"], False),
+        ):
+            with self.subTest(label):
+                entry: JsonObject = {
+                    "dispatch_id": "dispatch-1",
+                    "state": state,
+                    "report": recorded,
+                }
+                holder: JsonObject = {"abandoned": {"open_dispatches": closed}}
+
+                self.assertIs(supersede._reported(holder, entry), expected)
 
 
 class CarriedItemsBriefRolesTests(unittest.TestCase):
