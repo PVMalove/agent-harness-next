@@ -9,13 +9,17 @@ import pytest
 
 from harness.orchestration.mutation import (
     MutationError,
-    MutationPolicy,
     adapter_for,
     run_mutation,
 )
 from harness.orchestration.mutation.engine import MutationRun
 from harness.repo_map.change_impact import ChangedPath
-from tests.orchestration.test_mutation_python_ast import CHANGED, CORE, write_fixture_project
+from tests.orchestration.test_mutation_python_ast import (
+    CHANGED,
+    CORE,
+    _advisory,
+    write_fixture_project,
+)
 
 # Only the inner point is tested, so the `<=` to `<` mutant survives.
 WEAK_TESTS = """\
@@ -25,7 +29,7 @@ from pkg.core import within
 def test_inside():
     assert within(1, 3) is True
 """
-POLICY = MutationPolicy(mode="advisory", categories=("comparison-boundary",))
+POLICY = _advisory(categories=("comparison-boundary",))
 WAIVERS = ".harness/mutation-waivers.json"
 
 

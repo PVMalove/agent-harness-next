@@ -20,6 +20,7 @@ from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.mutation import MutationReport, parse
 from harness.orchestration.workflow import decisions
 from tests.orchestration._coordinator_harness import CoordinatorRetryRoutingBase, _git
+from tests.orchestration.test_mutation_python_ast import UNHURRIED
 
 CORE = "def within(x, limit):\n    return x <= limit\n"
 STRONG = """\
@@ -44,7 +45,10 @@ class Pipeline(CoordinatorRetryRoutingBase):
         """Lets the fixture be built without a test method."""
 
     def policy(self, **mutation: object) -> None:
-        value = {"qa_gate_commands": ["true"], "quality_metrics": {"mutation": mutation}}
+        value = {
+            "qa_gate_commands": ["true"],
+            "quality_metrics": {"mutation": {**UNHURRIED, **mutation}},
+        }
         (self.repo / ".harness/project.json").write_text(json.dumps(value), encoding="utf-8")
 
     def _developer_commit(self, name: str) -> tuple[str, list[str]]:

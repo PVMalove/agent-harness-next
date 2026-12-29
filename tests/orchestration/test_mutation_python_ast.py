@@ -27,6 +27,9 @@ from harness.orchestration.mutation import (
 from harness.orchestration.mutation.python_ast import TOOL_VERSION
 from harness.repo_map.change_impact import ChangedPath
 
+# Every mutant starts its own pytest. The default limit of 5 seconds is too short for a busy CI
+# runner: the mutant gets `timeout` instead of its real outcome.
+UNHURRIED = {"per_mutant_timeout_min_seconds": 120, "per_mutant_timeout_cap_seconds": 120}
 CORE = """\
 def within(x, limit):
     # A boundary the tests must pin down.
@@ -69,7 +72,7 @@ def test_the_python_ast_adapter_reports_a_killed_boundary_mutant(tmp_path: Path)
     run = run_mutation(
         tmp_path,
         CHANGED,
-        MutationPolicy(mode="advisory"),
+        _advisory(),
         adapter=adapter_for("python-ast"),
     )
 
@@ -110,7 +113,7 @@ def test_a_parametrized_test_id_with_a_pipe_stays_a_whole_candidate_test(tmp_pat
     run = run_mutation(
         tmp_path,
         CHANGED,
-        MutationPolicy(mode="advisory", categories=("comparison-boundary",)),
+        _advisory(categories=("comparison-boundary",)),
         adapter=adapter_for("python-ast"),
     )
 
@@ -175,7 +178,7 @@ def test_the_package_never_imports_coverage_or_pytest() -> None:
 
 
 def _advisory(**overrides: object) -> MutationPolicy:
-    return MutationPolicy(mode="advisory", **overrides)  # type: ignore[arg-type]
+    return MutationPolicy(mode="advisory", **{**UNHURRIED, **overrides})  # type: ignore[arg-type]
 
 
 def _runtime(tmp_path: Path, python: Path = Path(sys.executable)) -> AdapterRuntime:
