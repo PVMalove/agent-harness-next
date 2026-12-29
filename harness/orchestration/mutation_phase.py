@@ -22,7 +22,7 @@ from .mutation import (
     adapter_for,
     policy_from_mapping,
 )
-from .mutation.model import REASON_NO_MUTANTS
+from .mutation.model import REASON_NO_MUTANTS as REASON_NO_MUTANTS
 
 POLICY_FIELD = "mutation_policy"
 POLICY_SHA256_FIELD = "mutation_policy_sha256"
@@ -88,6 +88,29 @@ def verdict(mode: str, reason: str | None, score: float | None, min_score: float
     if score is not None and score >= min_score:
         return Verdict("pass", "completed")
     return Verdict("fail", "completed", True) if advisory else Verdict("fail", "failed")
+
+
+DEFAULT_LEASE_SECONDS = 1800
+DEFAULT_INFRASTRUCTURE_RETRIES = 2
+
+
+@dataclass(frozen=True)
+class OperationLimits:
+    """``operations.mutation_qa``: the lease and the repeats of the phase, apart from those of qa."""
+
+    lease_seconds: int
+    max_infrastructure_retries: int
+
+
+def operation_limits(config: Mapping[str, object]) -> OperationLimits:
+    """The limits of a validated configuration, with the defaults of ADR 0054, section 5."""
+    operations = config.get("operations")
+    settings = operations.get("mutation_qa") if isinstance(operations, dict) else None
+    values = settings if isinstance(settings, dict) else {}
+    return OperationLimits(
+        values.get("lease_seconds", DEFAULT_LEASE_SECONDS),
+        values.get("max_infrastructure_retries", DEFAULT_INFRASTRUCTURE_RETRIES),
+    )
 
 
 def frozen_fields(batch: Mapping[str, object]) -> JsonObject:

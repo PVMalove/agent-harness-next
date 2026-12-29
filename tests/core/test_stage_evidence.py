@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from harness.errors import HarnessError
-from harness.gate_runner import stage_evidence
+from harness.gate_runner import gate_runner, stage_evidence
 from harness.gate_runner.junit import failed_nodeids
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -119,6 +119,25 @@ def test_an_invalid_stage_value_is_refused(
 
     with pytest.raises(stage_evidence.StageEvidenceError):
         stage_evidence.StageEvidenceDocument.from_json(document)
+
+
+def test_the_report_of_a_mutation_stage_is_stored_beside_its_streams() -> None:
+    planned = gate_runner.PlannedStage("mutation-1", "mutation", "changed-files")
+    context = gate_runner.EvidenceContext("a" * 40, planned=(planned,))
+    ran = gate_runner.StageCommand("mutation-qa python-ast", "mutation-qa python-ast", 0, "")
+
+    bundle = gate_runner.build_stage_evidence(
+        context,
+        [("preparation-1", ran), ("mutation-1", ran)],
+        mutation_reports={"mutation-1": "{}\n"},
+    )
+
+    prepared, mutated = bundle.document.stages
+    assert prepared.mutation_report is None
+    stored = mutated.mutation_report
+    assert stored is not None
+    assert stored.path == f"qa-artifacts/{stored.sha256}.mutation-report.json"
+    assert bundle.files[stored.path] == "{}\n"
 
 
 def test_a_not_run_stage_may_carry_the_exit_code_of_a_run_that_selected_nothing() -> (
