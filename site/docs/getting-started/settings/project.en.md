@@ -303,8 +303,8 @@ have the same defaults. See the [standards library guide](../../guides/standards
 
 Mutation QA makes small changes (mutants) in the code and checks that the tests notice them. Every
 field is optional; the schema and validator reject other keys inside the objects. Without the object,
-`mode: off` applies and nothing changes for the project. This harness version only validates the
-settings: the phase itself does not run yet with any `mode`. A human edits the policy: the
+`mode: off` applies and nothing changes for the project. With `advisory` and `blocking`, the separate
+`mutation-qa` phase follows an accepted `qa`. A human edits the policy: the
 [`protect-hook-policy`](../../hooks/protect-hook-policy.md) hook prevents agent tools from changing this object.
 
 | Field | Contract |

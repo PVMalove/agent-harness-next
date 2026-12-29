@@ -268,7 +268,8 @@ harness health .
 ```
 
 `harness flows` validates the whole file and prints the selected flow. The command changes nothing and
-lists every error at once. It does not open the resource sources; preparing a profile checks them. To
+lists every error at once. It does not require the [`mutation-qa` stage](#mutation-qa) in your graph:
+`batch create` checks that. It does not open the resource sources; preparing a profile checks them. To
 see what the agent will get, apply the profile to a separate worktree that nobody is working in:
 
 ```bash
@@ -314,8 +315,7 @@ determines the transition:
 
 The exception is a `mutation-qa` report with the `failed` outcome: the tests did not catch enough mutants.
 A repeat on the same code would give the same result, so `retry` follows the `changes_requested`
-transition if the stage has one. With `--reason-category block-bypass` the report is no evidence, and the
-stage is repeated.
+transition if the stage has one.
 
 At a `human-approval` stage the flow waits for a human under every `approval_policy`:
 

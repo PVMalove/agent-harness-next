@@ -85,8 +85,10 @@ operation plan from current configuration. See the [backend guide](../../../back
 `operations` is a separate top-level object, not a part of `access_policy.operations`. It sets the
 container and the limits of the mutation QA phase. [`quality_metrics.mutation`](../project.md) of
 `project.json` decides when the phase is enabled and which threshold it checks. The object and all
-its fields are optional, except `path` and `access` of each cache. This harness version only
-validates the values: the phase itself does not run yet.
+its fields are optional, except `path` and `access` of each cache.
+
+For now the phase runs on the host, not in a container. So with the policy enabled, `batch create`
+refuses `worker_image`, `resources` and an `access_policy.operations.qa` container.
 
 | Field | Contract |
 | --- | --- |
