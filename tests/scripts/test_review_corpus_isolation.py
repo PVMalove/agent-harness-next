@@ -315,6 +315,100 @@ def test_real_bubblewrap_repro_runs_csharp() -> None:
     assert sandbox.run(case, "faulty", network).outcome == "network"
 
 
+@pytest.fixture
+def csharp_guarded() -> GuardedReproSandbox:
+    """The guard as a real process for C#, without bubblewrap around it."""
+    toolchains = detect_toolchains()
+    if toolchains.dotnet is None:
+        pytest.skip("dotnet-sdk-missing: C# isolation tests need a real .NET SDK")
+    return GuardedReproSandbox(ProgramRunner(toolchains, Direct(), guarded=True))
+
+
+def test_csharp_child_network_attempt_is_not_hidden(csharp_guarded: GuardedReproSandbox) -> None:
+    source = """\
+using System;
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Reflection;
+
+if (args.Length > 0 && args[0] == "child")
+{
+    new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp).Dispose();
+    return;
+}
+
+var info = new ProcessStartInfo(Environment.ProcessPath!);
+info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+info.ArgumentList.Add("child");
+using var child = Process.Start(info)!;
+child.WaitForExit();
+"""
+
+    assert csharp_guarded.run(public_case("cs-002"), "faulty", source).outcome == "network"
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["System.Threading.Thread.Sleep(60_000);\n", "while (true) { }\n"],
+    ids=["sleep", "infinite-loop"],
+)
+def test_csharp_hung_repro_is_stopped(csharp_guarded: GuardedReproSandbox, source: str) -> None:
+    case = replace(public_case("cs-002"), timeout_seconds=2)
+
+    assert csharp_guarded.run(case, "faulty", source).outcome == "timeout"
+
+
+def test_csharp_repro_that_takes_too_much_memory_is_stopped(
+    csharp_guarded: GuardedReproSandbox,
+) -> None:
+    source = """\
+var kept = new System.Collections.Generic.List<byte[]>();
+for (var i = 0; i < 512; i++)
+{
+    var block = new byte[1024 * 1024];
+    System.Array.Fill<byte>(block, 1);
+    kept.Add(block);
+}
+System.Threading.Thread.Sleep(5000);
+"""
+    limited = GuardedReproSandbox(replace(csharp_guarded.runner, memory_bytes=2**27))
+
+    result = limited.run(public_case("cs-002"), "faulty", source)
+
+    assert result.outcome == "error"
+    assert "more than 134217728 bytes of memory" in result.output
+
+
+def test_csharp_post_build_working_directory_has_no_candidate_sources_or_pdb(
+    csharp_guarded: GuardedReproSandbox,
+) -> None:
+    source = """\
+using System;
+using System.IO;
+
+var work = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+if (!File.Exists(Path.Combine(work, "Case.csproj")))
+{
+    Console.Error.WriteLine($"unexpected work directory: {work}");
+    Environment.Exit(1);
+}
+foreach (var path in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories))
+{
+    var name = Path.GetFileName(path);
+    var isCandidate = name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(name, "Repro.cs", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(name, "Invariant.cs", StringComparison.OrdinalIgnoreCase);
+    if (isCandidate || name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine($"found forbidden file: {path}");
+        Environment.Exit(1);
+    }
+}
+"""
+
+    assert csharp_guarded.run(public_case("cs-002"), "faulty", source).outcome == "holds"
+
+
 def test_real_bubblewrap_hides_the_repository_from_the_reviewer(tmp_path: Path) -> None:
     try:
         # The factory proves by a probe that every hidden root is empty inside the sandbox.
