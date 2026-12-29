@@ -422,7 +422,8 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
   описан на странице [«Публикация и PR»](orchestration/publish.md#pr-preparation-role).
 - Стадии `qa` и `publish` обязательны, если вы открываете PR через `/to-pull-requests`: команда
   `integration prepare` ищет зелёный QA и принятый publish одного и того же commit.
-- Красный QA возвращает код в `fix` по решению `fail`. Решение `retry` только повторяет `qa`.
+- Красный QA возвращает код в `fix` и по решению `retry` (переход `changes_requested`), и по решению
+  `fail` (переход `failed`).
 
 !!! note "Если файл создан по руководству 2.5.0"
     В том примере flow заканчивался на `pr-confirm`, поэтому ветка оставалась неопубликованной.

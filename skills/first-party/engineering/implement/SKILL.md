@@ -119,11 +119,13 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
   stage is evaluated by `batch auto-decide` under `approval_policy: auto`; under any other policy,
   propose `batch review-gate` and run it only with the developer's `--approved-by` and
   `--approved-at`.
-- **Red QA in a flow.** This rule also covers `builtin-backend`. After a red `qa` report, `retry`
-  repeats the `qa` stage and does not return the code to the writer. When the change causes the
-  failure, propose `batch decide --decision fail` if the `qa` stage has a `failed` transition.
-  Otherwise, or if the batch is paused, propose `batch rewind --to <writer stage>`. Each command needs
-  the developer's approval.
+- **Red QA in a flow.** This rule also covers `builtin-backend`. When the change causes a red `qa`
+  report, propose `batch decide --decision retry`: it returns the code to the writer if the `qa` stage
+  has a `changes_requested` transition. Under `approval_policy: auto`, `batch auto-decide` makes this
+  retry itself. Without that transition, `retry` only repeats the `qa` stage: propose
+  `batch decide --decision fail` if the stage has a `failed` transition, otherwise
+  `batch rewind --to <writer stage>`. If the batch is paused, propose
+  `batch rewind --to <writer stage>`. Each command that you propose needs the developer's approval.
 
 1. **Integration ref.** Use the ticket's `## Integration Branch` value (the `**Integration branch:**`
    line on the local tracker). If the ticket has no such section, use its `## Git base` value. If it has neither, use the same section of the parent epic.

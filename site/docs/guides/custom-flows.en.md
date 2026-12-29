@@ -423,7 +423,8 @@ Additional rules apply to the roles of this flow:
   PR; see [Publish and PR](orchestration/publish.md#pr-preparation-role).
 - The `qa` and `publish` stages are required if you open the PR with `/to-pull-requests`: the
   `integration prepare` command looks for a green QA and an accepted publish of the same commit.
-- A red QA returns the code to `fix` on the `fail` decision. The `retry` decision only repeats `qa`.
+- A red QA returns the code to `fix` both on the `retry` decision (the `changes_requested` transition)
+  and on the `fail` decision (the `failed` transition).
 
 !!! note "If you created the file from the 2.5.0 guide"
     In that example the flow ended at `pr-confirm`, so the branch stayed unpublished. Add the `qa` and

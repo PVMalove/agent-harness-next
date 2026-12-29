@@ -135,11 +135,13 @@ coordinator останавливается, сообщает о нём разр�
   `human-approval` всегда требует решения разработчика через `batch gate`. Стадию `review-gate` при
   `approval_policy: auto` вычисляет `batch auto-decide`; при любой другой политике предложите
   `batch review-gate` и запускайте его только с `--approved-by` и `--approved-at` разработчика.
-- **Красный QA во flow.** Правило действует и для `builtin-backend`. После красного отчёта `qa` решение
-  `retry` повторяет стадию `qa` и не возвращает код writer. Если причина в изменении, предложите
-  `batch decide --decision fail`, когда у стадии `qa` есть переход `failed`. Если перехода нет или batch
-  на паузе, предложите `batch rewind --to <стадия writer>`. Каждая команда требует одобрения
-  разработчика.
+- **Красный QA во flow.** Правило действует и для `builtin-backend`. Если красный отчёт `qa` вызван
+  изменением, предложите `batch decide --decision retry`: он возвращает код writer, когда у стадии `qa`
+  есть переход `changes_requested`. При `approval_policy: auto` такой `retry` делает сам
+  `batch auto-decide`. Без этого перехода `retry` только повторяет стадию `qa`: предложите
+  `batch decide --decision fail`, если у неё есть переход `failed`, иначе
+  `batch rewind --to <стадия writer>`. Если batch на паузе, предложите
+  `batch rewind --to <стадия writer>`. Каждая предложенная команда требует одобрения разработчика.
 
 1. **Integration ref.** Возьмите значение секции `## Integration Branch` тикета (строку
    `**Integration branch:**` в локальном трекере). Если её нет,
