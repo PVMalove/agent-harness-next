@@ -90,6 +90,27 @@ COSMIC_RAY = ExternalTool(
     },
     frozenset(_COSMIC_RAY_RETURNS),
 )
+_MUTMUT_RETURNS = ("False-to-True", "Float", "Integer", "True-to-False")
+# The driver names these operators after the syntax nodes they change: mutmut numbers its mutants.
+MUTMUT = ExternalTool(
+    "mutmut",
+    (3, 6),
+    (4,),
+    {
+        **dict.fromkeys(
+            (
+                "GreaterThan-to-GreaterThanEqual",
+                "GreaterThanEqual-to-GreaterThan",
+                "LessThan-to-LessThanEqual",
+                "LessThanEqual-to-LessThan",
+            ),
+            "comparison-boundary",
+        ),
+        **dict.fromkeys(("And-to-Or", "IfExp", "Not-removed", "Or-to-And"), "boolean-guard"),
+        **dict.fromkeys(_MUTMUT_RETURNS, "return-value"),
+    },
+    frozenset(_MUTMUT_RETURNS),
+)
 
 
 class _Source:

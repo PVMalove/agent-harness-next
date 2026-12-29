@@ -6,12 +6,13 @@ only its language: it finds candidates, hashes symbol bodies and executes mutant
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from .model import AdapterIdentity, MutantCandidate, MutantResult, MutationError
+from .model import AdapterIdentity, MutantCandidate, MutantResult, MutationError, MutationToolError
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,24 @@ def _cosmic_ray(runtime: AdapterRuntime | None) -> MutationAdapter:
     return ExternalPythonAdapter(COSMIC_RAY, runtime)
 
 
-_FACTORIES: dict[str, AdapterFactory] = {"python-ast": _python_ast, "cosmic-ray": _cosmic_ray}
+def _mutmut(runtime: AdapterRuntime | None) -> MutationAdapter:
+    if sys.platform == "win32":
+        raise MutationToolError(
+            "mutmut is not supported on Windows: its versions before 3.9.0 need os.fork, and the "
+            "harness has not verified the later ones there",
+            remedy="select python-ast or cosmic-ray in quality_metrics.mutation.tools.python, or "
+            "run the harness on Linux or in WSL",
+        )
+    from .external import MUTMUT, ExternalPythonAdapter
+
+    return ExternalPythonAdapter(MUTMUT, runtime)
+
+
+_FACTORIES: dict[str, AdapterFactory] = {
+    "python-ast": _python_ast,
+    "cosmic-ray": _cosmic_ray,
+    "mutmut": _mutmut,
+}
 
 
 def register_adapter(name: str, factory: AdapterFactory) -> None:

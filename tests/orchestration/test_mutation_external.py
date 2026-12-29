@@ -12,6 +12,7 @@ import venv
 from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,15 +25,20 @@ from harness.orchestration.mutation import (
     parse,
     run_mutation,
 )
+from harness.orchestration.mutation import registry
 from harness.orchestration.mutation.python_ast import apply_mutant
 from tests.orchestration.test_mutation_python_ast import CHANGED, write_fixture_project
 
-TOOLS = ["cosmic-ray"]
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="mutmut is refused on Windows")
+TOOLS = ["cosmic-ray", pytest.param("mutmut", marks=POSIX_ONLY)]
 IMAGE_DIGEST = "a" * 64
-LT_TO_LTE = {"cosmic-ray": "core/ReplaceComparisonOperator_Lt_LtE"}
-TRUE_TO_FALSE = {"cosmic-ray": "core/ReplaceTrueWithFalse"}
-FALSE_TO_TRUE = {"cosmic-ray": "core/ReplaceFalseWithTrue"}
-AND_TO_OR = {"cosmic-ray": "core/ReplaceAndWithOr"}
+LT_TO_LTE = {
+    "cosmic-ray": "core/ReplaceComparisonOperator_Lt_LtE",
+    "mutmut": "LessThan-to-LessThanEqual",
+}
+TRUE_TO_FALSE = {"cosmic-ray": "core/ReplaceTrueWithFalse", "mutmut": "True-to-False"}
+FALSE_TO_TRUE = {"cosmic-ray": "core/ReplaceFalseWithTrue", "mutmut": "False-to-True"}
+AND_TO_OR = {"cosmic-ray": "core/ReplaceAndWithOr", "mutmut": "And-to-Or"}
 
 
 def _runtime(tmp_path: Path, python: Path = Path(sys.executable)) -> AdapterRuntime:
@@ -99,7 +105,11 @@ FLAG = True
 
 
 class Shop:
+    size = 1 if FLAG else 2
+
     @decorate(True)
+    def decorated(self): pass
+
     def ready(self, stock, price):
         label = "цена"; return price < 5 and label
 
@@ -133,7 +143,7 @@ def test_a_mutant_covers_the_whole_expression_of_its_statement(
         return match
 
     condition = of(AND_TO_OR[tool], "Shop.open")
-    assert (condition.line, condition.end_line, condition.category) == (11, 14, "boolean-guard")
+    assert (condition.line, condition.end_line, condition.category) == (15, 18, "boolean-guard")
     assert condition.replacement.startswith("(") and condition.replacement.endswith(")")
     assert of(AND_TO_OR[tool], "Shop.ready").replacement == "price < 5 or label"
     assert of(TRUE_TO_FALSE[tool], "Shop.open").normalized_diff == (
@@ -161,6 +171,44 @@ def test_cosmic_ray_replaces_the_exception_of_a_handler(tmp_path: Path) -> None:
         ("error-handling", 3, "(CosmicRayTestingException, ValueError)"),
         ("error-handling", 3, "(OSError, CosmicRayTestingException)"),
     ]
+
+
+@POSIX_ONLY
+def test_mutmut_mutates_functions_only_and_names_its_operators(tmp_path: Path) -> None:
+    source = b"""\
+LIMIT = 1 if ready else 2
+
+
+class Shop:
+    open = 1 if ready else 2
+
+    def price(self, x):
+        y = copy.deepcopy(x) + 1
+        if not x:
+            return 1.5
+        return (1 if y in x else -2)
+"""
+
+    found = _discover("mutmut", tmp_path, source)
+
+    assert [(item.operator_id, item.category, item.replacement) for item in found] == [
+        ("Not-removed", "boolean-guard", "x"),
+        ("Float", "return-value", "2.5"),
+        ("IfExp", "boolean-guard", "(1 if (y in x) and False else -2)"),
+        ("IfExp", "boolean-guard", "(1 if (y in x) or True else -2)"),
+        ("Integer", "return-value", "(2 if y in x else -2)"),
+        ("Integer", "return-value", "(1 if y in x else -3)"),
+    ]
+    assert {item.symbol for item in found} == {"Shop.price"}
+
+
+def test_mutmut_is_refused_on_windows_when_it_is_selected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registry, "sys", SimpleNamespace(platform="win32"))
+
+    with pytest.raises(MutationToolError, match="os.fork") as caught:
+        adapter_for("mutmut")
+    assert "Windows" in caught.value.message and "3.9.0" in caught.value.message
+    assert all(name in caught.value.remedy for name in ("python-ast", "cosmic-ray", "WSL"))
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -202,6 +250,11 @@ def _shadow(
         ("cosmic-ray", "8.10.0", True),
         ("cosmic-ray", "8.3.9", False),
         ("cosmic-ray", "9.0.0", False),
+        pytest.param("mutmut", "3.6.0", True, marks=POSIX_ONLY),
+        pytest.param("mutmut", "3.10.0", True, marks=POSIX_ONLY),
+        pytest.param("mutmut", "3.5.9", False, marks=POSIX_ONLY),
+        pytest.param("mutmut", "2.5.1", False, marks=POSIX_ONLY),
+        pytest.param("mutmut", "4.0.0", False, marks=POSIX_ONLY),
     ],
 )
 def test_only_a_version_inside_the_supported_range_is_accepted(
