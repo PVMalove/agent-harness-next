@@ -47,7 +47,6 @@ NO_RECOVERY: dict[str, str] = {
     "hook-policy-changed": _HUMAN_CONFIG,
     "hook-policy-unparseable": _HUMAN_CONFIG,
     "agent-config-edit": _HUMAN_CONFIG,
-    "project-json-shell-write": "the verdict asks the human, whose decision is not a remedy step",
     "apply-patch-unparseable": (
         "a reinstalled adapter or another runtime payload is needed; "
         "that is an infrastructure or human action"

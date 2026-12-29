@@ -1,12 +1,10 @@
 #!/bin/bash
 # PreToolUse(Bash): "Zero Auto-Merge" from .harness/instructions/git-workflow.md, enforced deterministically.
-# pr_commands.py blocks `gh pr merge` and `glab mr merge`/`accept` text unless every command bash
-# would run is an allowlisted inert one (echo, cat, grep, git commit, gh pr comment, ...) or the
-# text is only heredoc data: a quoted-delimiter body that cat or tee writes to a file with its own
-# stdout redirection, outside a pipeline, while no other part of the command names that file,
-# the writer or exec. A heredoc fed to a shell or an interpreter (bash, python3 -) stays blocked.
-# A merge through the API (a PUT to `.../pulls/5/merge`, `.../merges`, a GraphQL merge mutation) is
-# blocked too; a GET of the same address only tells whether the PR is merged and passes.
+# pr_commands.py blocks a command that runs `gh pr merge`, `glab mr merge`/`accept` or a merge through
+# the API (a PUT to `.../pulls/5/merge`, `.../merges`, a GraphQL merge mutation), also inside
+# `bash -c`, `eval`, substitutions and a heredoc fed to a shell. A GET of the same address only tells
+# whether the PR is merged and passes. Merge text in an argument, a message or a heredoc written to a
+# file is data; a command the parser cannot read passes: branch rules on the server have the last word.
 # Python decides every call; only its exit 0 with the word `allow` lets the command run, so a
 # missing interpreter, any nonzero status or a partial copy of the helper blocks (fail closed).
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
@@ -23,5 +21,5 @@ fi
 if VERDICT="$("$PY" "$SCRIPT_DIR/pr_commands.py" merge)" && [ "$VERDICT" = "allow" ]; then
   exit 0
 fi
-echo "Zero Auto-Merge: 'gh pr merge' и 'glab mr merge'/'accept' запрещены агенту — мердж в основную ветку выполняет только разработчик вручную (.harness/instructions/git-workflow.md). Упоминание merge допускается только в командах echo/printf/cat/grep/head/tail/wc, git commit и текстовых подкомандах gh/glab без \$, обратных кавычек, комментариев и скобок. В цепочке с другими командами merge-текст допустим только в теле heredoc с разделителем в кавычках (<<'EOF'), которое cat или tee записывает в файл своим перенаправлением stdout (> файл) вне конвейера, если этот файл, cat/tee и exec не называет другая часть команды. Heredoc на stdin оболочки или интерпретатора (bash, python3 -) и запуск записанного файла блокируются. Слияние через API (gh api, glab api, curl) тоже запрещено." >&2
+echo "Zero Auto-Merge: 'gh pr merge', 'glab mr merge'/'accept' и слияние через API (gh api, glab api, curl) запрещены агенту — мердж в основную ветку выполняет только разработчик вручную (.harness/instructions/git-workflow.md)." >&2
 exit 2

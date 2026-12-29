@@ -281,9 +281,11 @@ def _runtime_parts(
         ):
             continue
         if spec.critical:
-            fails.append(
+            problem = (
                 f"не подключён критический hook {spec.hook_id} ({adapter.runtime})"
             )
+            if problem not in fails:
+                fails.append(problem)
         elif (
             text := f"не подключён hook {spec.hook_id} ({adapter.runtime})"
         ) not in warns:

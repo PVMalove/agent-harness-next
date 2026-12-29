@@ -806,17 +806,29 @@ def _matching_arg(pattern: str, rule: str) -> Callable[[str], str]:
     return parse
 
 
-def _missing_env(document: JsonObject, template: JsonObject) -> JsonObject | None:
-    """The document's `env` plus the template's, when the document sets none of its variables.
+# `GIT_CONFIG_*` of the template before `core.hooksPath` (#1189): `update` replaces it.
+FORMER_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "gc.auto",
+    "GIT_CONFIG_VALUE_0": "0",
+}
 
-    The template sets `gc.auto=0` for the git of every agent command (#1189); a project that
-    already sets one of these variables keeps its own value and gets nothing.
+
+def _missing_env(document: JsonObject, template: JsonObject) -> JsonObject | None:
+    """The document's `env` plus the template's, when the document sets none of its variables or
+    exactly the ones of the former template.
+
+    The template sets `gc.auto=0` (#1189) and `core.hooksPath` for the git of every agent command; a
+    project that already sets one of these variables itself keeps its own value and gets nothing.
     """
     wanted = template.get("env")
     present = document.get("env", {})
     if not isinstance(wanted, dict) or not wanted or not isinstance(present, dict):
         return None
-    if any(name in present for name in wanted):
+    own = {
+        name: value for name, value in present.items() if name.startswith("GIT_CONFIG_")
+    }
+    if own != FORMER_GIT_ENV and any(name in present for name in wanted):
         return None
     return {**present, **wanted}
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Общий разбор Bash-команд для PreToolUse-хуков (общий лексер и строгий лексер подмножества).
 
-Модуль stdlib-only: поставляется в `.claude/hooks/` рядом с `pr_commands.py`, `direct_commits.py`,
-`qa-gate-state.py` и `protect_hook_policy.py` без зависимости от пакета `harness`.
+Модуль stdlib-only: поставляется в `.claude/hooks/` рядом с `pr_commands.py`, `direct_commits.py`
+и `qa-gate-state.py` без зависимости от пакета `harness`.
 """
 
 from __future__ import annotations
@@ -34,9 +34,6 @@ PRINTERS = frozenset(
         "wc",
     }
 )
-INTERPRETER = re.compile(r"python[0-9.]*|perl|ruby|node|php")
-# The word after one of these interpreter options is program text (`python -c`, `perl -le`).
-CODE_OPTION = re.compile(r"-[A-Za-z]*[ceEpr]|--eval|--print")
 KEYWORDS = frozenset(
     {"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until"}
 )
@@ -113,20 +110,12 @@ WORD_EDGE = " \t\r\n;&|()<>"
 
 @dataclass(frozen=True)
 class Parsed:
-    """Simple commands, которые выполнит bash, и фрагменты, которые по токенам не решить.
-
-    Фрагмент `opaque` bash исполнит, но его разбор недоступен (незакрытая кавычка, код
-    интерпретатора, stdin оболочки); вызывающий код решает по нему только в сторону блокировки.
-    """
+    """Simple commands, которые выполнит bash. Текст, который не разобрать (незакрытая кавычка, код
+    интерпретатора), сюда не попадает: вызывающий hook такую команду пропускает."""
 
     commands: list[list[str]] = field(default_factory=list)
-    opaque: list[str] = field(default_factory=list)
-    # The code of `python -c`/`perl -e` style options: opaque as well, but data for the QA gate.
-    code: list[str] = field(default_factory=list)
     # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
     stdin_shells: list[str] = field(default_factory=list)
-    # Targets of the redirections that write (`> file`), without quotes.
-    writes: list[str] = field(default_factory=list)
 
 
 def program(word: str) -> str:
@@ -151,45 +140,17 @@ def parse(command: str) -> Parsed:
     return parsed
 
 
-def computed_analysis_text(command: str) -> str:
-    """Exclude literal stdin data only when the strict shell structure proves it is inert.
-
-    Unknown stdin interpreters, pipelines and command substitutions keep the original text:
-    data in those contexts could become a command or a computed argument.
-    """
-    # Mask only simple variable *values* for this structural check. Command substitutions and
-    # computed heredoc receivers remain opaque; actual analysis still uses the original words.
-    structural = re.sub(r"\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})", "VARIABLE", command)
-    steps = strict_steps(structural)
-    if steps is None or re.search(r"^[^\n]*\$[^\n]*<<", command, re.MULTILINE):
-        return command
-    if any(link.strip() in {"|", "|&"} for link, _ in steps):
-        return command
-    source, scripts, expanded, broken = _split_heredocs(command.replace("\\\n", ""))
-    return command if broken else "\n".join([source, *scripts, *expanded])
-
-
 def _parse(text: str, out: Parsed, depth: int) -> None:
-    """Добавить в `out` simple commands и непрозрачные фрагменты текста `text`."""
+    """Добавить в `out` simple commands текста `text`."""
     if depth > MAX_DEPTH:
-        out.opaque.append(text)
         return
-    joined = text.replace("\\\n", "")
-    source, scripts, expanded, broken = _split_heredocs(joined)
-    if broken:
-        # Heredoc bodies cannot be told from commands: the whole text decides, towards a block.
-        out.opaque.append(joined)
+    source, scripts, expanded = _split_heredocs(text.replace("\\\n", ""))
     for script in scripts:
         _parse(script, out, depth + 1)
     for body in expanded:
-        _, substitutions, broken = _scan(body, quoting=False)
-        if broken:
-            out.opaque.append(body)
-        for inner in substitutions:
+        for inner in _scan(body, quoting=False)[1]:
             _parse(inner, out, depth + 1)
-    text, substitutions, broken = _scan(source, quoting=True)
-    if broken:
-        out.opaque.append(source)
+    text, substitutions = _scan(source, quoting=True)
     for inner in substitutions:
         _parse(inner, out, depth + 1)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATORS)
@@ -200,7 +161,6 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
     try:
         tokens = list(lexer)
     except ValueError:
-        out.opaque.append(source)
         return
     words: list[str] = []
     target = ""
@@ -208,8 +168,6 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
         if not (token and set(token) <= set(SEPARATORS)):
             if not target:
                 words.append(token)
-            elif ">" in target:
-                out.writes.append(token)
             target = ""
             continue
         # A redirection (`>`, `2>&1`, `&>`, `<<<`) keeps the command going: its target word and
@@ -230,15 +188,16 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
         target = token[redirect:]
 
 
-def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
-    """Текст без операторов и тел heredoc, тела-скрипты, тела с подстановками и признак сбоя."""
+def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
+    """Текст без операторов и тел heredoc, тела-скрипты и тела с подстановками; пусто, если тела
+    нельзя отличить от команд."""
     kept: list[str] = []
     scripts: list[str] = []
     expanded: list[str] = []
     stack: list[str] = []
     # (strip leading tabs, delimiter, literal body, stack depth at the operator)
     pending: list[tuple[bool, str, bool, int]] = []
-    broken: tuple[str, list[str], list[str], bool] = (text, [], [], True)
+    undecided: tuple[str, list[str], list[str]] = ("", [], [])
     index = line_start = 0
     while index < len(text):
         top = stack[-1] if stack else ""
@@ -247,7 +206,7 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
         step = 1
         if char == "\n" and pending:
             if top not in COMMAND_CONTEXTS or {op[3] for op in pending} != {len(stack)}:
-                return broken
+                return undecided
             line = text[line_start:index]
             to_shell = bool(SHELLS & {program(word) for word in WORD_BREAK.split(line)})
             kept.append(char)
@@ -264,7 +223,7 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
                 if used == len(lines):
                     # bash reads an unterminated heredoc to the end of input: the rest is commands.
                     scripts.append(body)
-                    return "".join(kept), scripts, expanded, False
+                    return "".join(kept), scripts, expanded
                 used += 1
                 target = scripts if to_shell else None if literal else expanded
                 if target is not None:
@@ -281,20 +240,20 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
             step = 2
         elif top and char == CLOSERS[top]:
             if top == "((" and text[index + 1 : index + 2] != ")":
-                return broken
+                return undecided
             step = 2 if top == "((" else 1
             stack.pop()
             if any(op[3] > len(stack) for op in pending):
-                return broken
+                return undecided
         elif top in ARITHMETIC_CONTEXTS and text.startswith("<<", index):
-            return broken
+            return undecided
         elif top in COMMAND_CONTEXTS and text.startswith("<<<", index):
             step = 3
         elif top in COMMAND_CONTEXTS and text.startswith("<<", index):
             match = HEREDOC.match(text, index)
             # A delimiter that runs on into quotes or `$` is not decided ("" is in WORD_EDGE).
             if match is None or text[match.end() : match.end() + 1] not in WORD_EDGE:
-                return broken
+                return undecided
             literal = bool(match.group(2) or match.group(3))
             pending.append((match.group(1) == "-", match.group(4), literal, len(stack)))
             kept.append(" ")
@@ -311,7 +270,7 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
             and text[index + 4 : index + 5] in WORD_EDGE
         ):
             # A `case` pattern's `)` would end the substitution early in this scan.
-            return broken
+            return undecided
         else:
             if char == "\n" and top in COMMAND_CONTEXTS:
                 line_start = index + 1
@@ -320,7 +279,7 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str], bool]:
                 stack.append(context)
         kept.append(text[index : index + step])
         index += step
-    return ("".join(kept), scripts, expanded, False) if not stack else broken
+    return ("".join(kept), scripts, expanded) if not stack else undecided
 
 
 def _heredoc_context(text: str, index: int, top: str) -> tuple[str, int]:
@@ -340,8 +299,8 @@ def _heredoc_context(text: str, index: int, top: str) -> tuple[str, int]:
     return "", 1
 
 
-def _scan(text: str, quoting: bool) -> tuple[str, list[str], bool]:
-    """Текст без комментариев, тела `$(…)`, `` `…` ``, `<(…)`, `>(…)` и признак незакрытой конструкции."""
+def _scan(text: str, quoting: bool) -> tuple[str, list[str]]:
+    """Текст без комментариев, тела `$(…)`, `` `…` ``, `<(…)`, `>(…)`."""
     kept: list[str] = []
     bodies: list[str] = []
     quote = ""
@@ -365,7 +324,7 @@ def _scan(text: str, quoting: bool) -> tuple[str, list[str], bool]:
                 _backquote_end(text, start) if char == "`" else _paren_end(text, start)
             )
             if end < 0:
-                return "".join(kept) + text[index:], bodies, True
+                return "".join(kept) + text[index:], bodies
             bodies.append(text[start:end])
             kept.append(text[index : end + 1])
             index = end + 1
@@ -384,7 +343,7 @@ def _scan(text: str, quoting: bool) -> tuple[str, list[str], bool]:
             continue
         kept.append(char)
         index += 1
-    return "".join(kept), bodies, bool(quote)
+    return "".join(kept), bodies
 
 
 def _backquote_end(text: str, start: int) -> int:
@@ -474,20 +433,7 @@ def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None
         for word in argv[evaluator + 1 :]:
             _parse(word, out, depth + 1)
     if _reads_stdin(argv, names):
-        out.opaque.append(source)
         out.stdin_shells.append(source)
-    interpreter = next(
-        (i for i, name in enumerate(names) if INTERPRETER.fullmatch(name)), None
-    )
-    if interpreter is not None:
-        options = argv[interpreter + 1 :]
-        code = [
-            text
-            for option, text in zip(options, options[1:])
-            if CODE_OPTION.fullmatch(option)
-        ]
-        out.opaque.extend(code)
-        out.code.extend(code)
 
 
 def _reads_stdin(argv: list[str], names: list[str]) -> bool:
@@ -534,14 +480,13 @@ class StrictLexer:
         self.text = text
         self.variables = variables
         self.index = 0
-        self.heredocs: list[tuple[str, bool, bool, int]] = []
+        self.heredocs: list[tuple[str, bool, bool]] = []
         self.links: list[str] = []
         self.redirects: list[tuple[str, str]] = []
         self.descriptors: list[str] = []
         self.owners: list[int] = []
         self.substitutions: list[str] = []
         self.substitution_owners: list[int] = []
-        self.bodies: list[tuple[int, int, int, bool]] = []
         self._descriptor = ""
 
     def commands(self) -> list[list[str]]:
@@ -642,9 +587,7 @@ class StrictLexer:
         self._descriptor = ""
         if operator in ("<<", "<<-"):
             literal = any(char in self.text[start : self.index] for char in "'\"\\")
-            self.heredocs.append(
-                (word, operator == "<<-", literal, len(self.redirects) - 1)
-            )
+            self.heredocs.append((word, operator == "<<-", literal))
 
     def _word(self) -> str:
         """Прочитать слово с позиции и вернуть его значение без кавычек."""
@@ -718,8 +661,7 @@ class StrictLexer:
     def _read_bodies(self) -> None:
         """Прочитать тела ожидающих heredoc в порядке операторов со строки после перевода."""
         text = self.text
-        for delimiter, strip_tabs, literal, redirect in self.heredocs:
-            body = self.index
+        for delimiter, strip_tabs, literal in self.heredocs:
             while True:
                 if self.index >= len(text):
                     raise OutsideSubset  # no delimiter line
@@ -735,16 +677,7 @@ class StrictLexer:
                 runs = ("$(", "`") if self.variables else ("$", "`", "\\")
                 if not literal and any(text in line for text in runs):
                     raise OutsideSubset
-            self.bodies.append((redirect, body, start, literal))
         self.heredocs = []
-
-
-def strict_commands(command: str) -> list[list[str]] | None:
-    """argv simple commands строгого лексера; None — команда вне его подмножества bash."""
-    try:
-        return StrictLexer(command).commands()
-    except OutsideSubset:
-        return None
 
 
 def strict_steps(command: str) -> list[tuple[str, list[str]]] | None:
@@ -755,16 +688,6 @@ def strict_steps(command: str) -> list[tuple[str, list[str]]] | None:
     except OutsideSubset:
         return None
     return list(zip(lexer.links, commands))
-
-
-def strict_redirections(command: str) -> list[tuple[str, str]] | None:
-    """(оператор, цель) каждого перенаправления строгого лексера; None — команда вне подмножества."""
-    lexer = StrictLexer(command)
-    try:
-        lexer.commands()
-    except OutsideSubset:
-        return None
-    return lexer.redirects
 
 
 def variable_steps(command: str) -> list[Step] | None:

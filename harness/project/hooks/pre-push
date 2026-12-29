@@ -1,0 +1,8 @@
+#!/bin/sh
+# Git hook of an agent session: git_hook.py checks the branch, then runs the hook of the project.
+PY="$(command -v python3 || command -v python)"
+if [ -z "$PY" ]; then
+  echo "Невозможно проверить Git-команду: Python 3.9+ не найден." >&2
+  exit 1
+fi
+exec "$PY" "$(dirname "$0")/git_hook.py" "$(basename "$0")" "$@"

@@ -49,7 +49,8 @@ GITIGNORE_LINES = ("/docs/tasks/", "/.harness/.sandboxes/")
 # the project, seeded file suffixes). The CLI copies exactly these, so uninstall finds them all.
 SEED_FOLDERS: tuple[tuple[str, str, frozenset[str]], ...] = (
     ("instructions", ".harness/instructions", frozenset({".md"})),
-    ("hooks", ".claude/hooks", frozenset({".sh", ".py"})),
+    # Git runs its hooks by a name without a suffix: `pre-commit`, `pre-push`.
+    ("hooks", ".claude/hooks", frozenset({".sh", ".py", ""})),
     ("rules", ".claude/rules", frozenset({".md"})),
     ("agents", ".claude/agents", frozenset({".md"})),
 )

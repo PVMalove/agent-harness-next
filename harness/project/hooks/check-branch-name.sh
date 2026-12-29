@@ -96,18 +96,6 @@ def created(words):
             yield attached
 
 
-# Inline interpreter code is text for this check; other opaque text may still create a branch.
-for text in parsed.opaque:
-    if text in parsed.code:
-        continue
-    for part in re.split(r"[\n;|&]", text):
-        words = part.split()
-        for action, options in CREATE.items():
-            if "git" in part and action in words and any(
-                word.startswith(options) for word in words[words.index(action) + 1 :]
-            ):
-                sys.stderr.write("[branch-name] Не удалось разобрать git-команду создания ветки.\n")
-                sys.exit(2)
 branches = [
     branch
     for argv in parsed.commands

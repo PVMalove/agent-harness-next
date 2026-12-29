@@ -163,7 +163,6 @@ EXTRA_REASONS: Dict[str, Tuple[str, ...]] = {
     "protect-hook-policy": (
         "hook-policy-changed",
         "hook-policy-unparseable",
-        "project-json-shell-write",
         "agent-config-edit",
         "apply-patch-unparseable",
     ),
@@ -205,7 +204,7 @@ EXIT_CODES = {"allow": 0, "warn": 0, "ask": 0, "block": 2}
 # (Claude Code задаёт CLAUDE_PROJECT_DIR); иначе тот же отказ остаётся ``block``.
 ASK_EXIT_CODE = 3
 ASK_REASONS: Dict[str, Tuple[str, ...]] = {
-    "protect-hook-policy": ("project-json-shell-write",),
+    "protect-hook-policy": ("hook-policy-changed",),
 }
 # Маркер повторного запуска: исходный сценарий видит его и не оборачивает себя второй раз.
 ENVELOPE_MARKER = "HARNESS_HOOK_ENVELOPE"

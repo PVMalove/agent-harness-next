@@ -5,7 +5,8 @@
 # .harness/instructions/git-workflow.md requires pushing issue branches; push-to-base/integration is already
 # covered by block-direct-master.sh. Only an unconditional overwrite (`--force`, `-f`, `+refspec`) is
 # blocked: `--force-with-lease` refuses to erase commits that the agent has not seen. `--no-verify` of
-# commit and push is blocked too: it skips the Git hooks of the project.
+# commit and push is blocked too, and so is another `core.hooksPath` for them: both skip the Git hooks
+# of the project and of git_hook.py.
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
 # JSON verdict and the exit code of the hook policy. Without Python or the helpers the script below
 # decides alone.
@@ -20,27 +21,13 @@ fi
 # The command is parsed as shell, not grepped as raw text: a destructive command is blocked only
 # where the shell would run `git` (a command word, also inside $(...), backticks, `sh -c`, `eval`
 # and heredoc bodies fed to a shell). The same text inside a quoted string, an argument of another
-# interpreter (`python -c ...`) or a heredoc body fed to a non-shell is data and passes. Text the
-# parser cannot read falls back to the raw match, so an unreadable command still fails closed.
+# interpreter (`python -c ...`) or a heredoc body fed to a non-shell is data and passes. A command the
+# parser cannot read passes too.
 read -r -d '' CHECK <<'PY_EOF'
 import json
 import re
 import sys
 
-# Raw-text fallback for a command the parser cannot read: any words may stand between `git`
-# and the subcommand (global options) and between the subcommand and its option.
-RAW_PATTERNS = {
-    "git reset --hard": r"\bgit\b.*\breset\b.*\s--hard\b",
-    "git clean -f": r"\bgit\b.*\bclean\b.*\s(-[a-zA-Z]*f|--force\b)",
-    "git branch -D": r"\bgit\b.*\bbranch\b.*\s(-[a-zA-Z]*D|--delete\b.*\s(--force\b|-[a-zA-Z]*f))",
-    "git checkout .": r"\bgit\b.*\bcheckout\b.*\s\.(\s|$)",
-    "git restore .": r"\bgit\b.*\brestore\b.*\s\.(\s|$)",
-    "git push --force": r"\bgit\b.*\bpush\b.*\s(--force(?![\w-])|-[a-np-zA-Z0-9]*f|\+\S)",
-    "git stash drop": r"\bgit\b.*\bstash\s+drop\b",
-    "git stash clear": r"\bgit\b.*\bstash\s+clear\b",
-    "git commit --no-verify": r"\bgit\b.*\bcommit\b.*\s--no-veri",
-    "git push --no-verify": r"\bgit\b.*\bpush\b.*\s--no-veri",
-}
 # A short option cluster of `git push` with `f`; `-o` takes the rest of the word as its value.
 PUSH_FORCE = re.compile(r"-[a-np-zA-Z0-9]*f")
 # `--no-verify` and the abbreviations git accepts; `-n` means it for `commit`, a dry run for `push`.
@@ -126,13 +113,19 @@ def destructive(subcommand, arguments):
     return None
 
 
-def check_git(arguments):
+def check_git(arguments, before=()):
     """Skip the global options of `git` (`-C dir`, `-c k=v`, `--no-pager` ...), check the rest."""
     index = 0
     while index < len(arguments) and arguments[index].startswith("-"):
         index += 2 if arguments[index] in VALUE_OPTIONS else 1
     if index < len(arguments):
         pattern = destructive(arguments[index], arguments[index + 1 :])
+        settings = [word.lower() for word in arguments[:index]]
+        if arguments[index] in ("commit", "push") and (
+            any("core.hookspath=" in word for word in settings)
+            or any(word.startswith("GIT_CONFIG_") for word in before)
+        ):
+            pattern = "git " + arguments[index] + " --no-verify"
         if pattern:
             raise Blocked(pattern)
 
@@ -141,7 +134,7 @@ def check_words(words):
     for index, word in enumerate(words):
         name = basename(word)
         if name == "git":
-            check_git(words[index + 1 :])
+            check_git(words[index + 1 :], words[:index])
         elif name in SHELLS:
             for option, script in zip(words[index + 1 :], words[index + 2 :]):
                 if re.fullmatch(r"-[a-z]*c[a-z]*", option):
@@ -349,11 +342,8 @@ if isinstance(command, str) and command:
         scan(command, 0, None)
     except Blocked as blocked:
         print(blocked.args[0])
-    except Exception:
-        for pattern, raw in RAW_PATTERNS.items():
-            if re.search(raw, command):
-                print(pattern)
-                break
+    except (Unparsed, RecursionError):
+        pass
 PY_EOF
 
 PATTERN="$(printf '%s' "$INPUT" | "$PY" -I -X utf8 -c "$CHECK")"
@@ -368,7 +358,7 @@ if [ -n "$PATTERN" ]; then
   elif [ "$PATTERN" = "git stash drop" ] || [ "$PATTERN" = "git stash clear" ]; then
     REMEDY="стек stash общий для всех worktree, и удалить можно чужую работу. Верни изменения командой 'git stash apply <запись>', а саму запись оставь: её удаляет пользователь."
   elif [ "$PATTERN" = "git commit --no-verify" ] || [ "$PATTERN" = "git push --no-verify" ]; then
-    REMEDY="команда пропускает Git-hooks проекта. Повтори её без --no-verify, а если Git-hook откажет, устрани причину отказа."
+    REMEDY="команда пропускает Git-hooks проекта. Повтори её без --no-verify, core.hooksPath и GIT_CONFIG_*, а если Git-hook откажет, устрани причину отказа."
   fi
   echo "${PREFIX}Заблокировано: команда матчит деструктивный паттерн '$PATTERN' — $REMEDY" >&2
   exit 2

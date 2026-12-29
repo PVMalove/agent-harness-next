@@ -43,11 +43,6 @@ if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
     raise ImportError("pr_commands.py is truncated")
 
 PYTHON = re.compile(r"python[0-9.]*")
-# In interpreter code: a run (`pytest.main`, a `pytest` argument), not `import pytest`.
-PYTEST = re.compile(
-    r"(?<![A-Za-z0-9_.])(?<!import )(?<!from )pytest(?:\.main(?![A-Za-z0-9_])|(?![A-Za-z0-9_.]))"
-)
-UNITTEST = re.compile(r"(?<![A-Za-z0-9_])python[0-9.]*\s+-m\s+unittest(?![A-Za-z0-9_])")
 UNITTEST_TEST = re.compile(
     r"unittest\s+[A-Za-z0-9_.]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+"
 )
@@ -170,7 +165,6 @@ for gate in gates:
             text[: len(part)] == [pr_commands.program(part[0]), *part[1:]]
             for text in runnable
         )
-        or any(" ".join(part) in fragment for fragment in parsed.opaque)
         for part in parts
     ):
         raise SystemExit(2)
@@ -186,13 +180,6 @@ for argv in runnable:
         and argv[1:3] == ["-m", "unittest"]
         and not UNITTEST_TEST.search(text)
     ):
-        raise SystemExit(2)
-# Interpreter code, an incomplete shell command or dynamic shell stdin cannot be classified
-# as literal text: keep the conservative full-run check for these opaque fragments.
-for text in parsed.opaque:
-    if PYTEST.search(text) and "::" not in text:
-        raise SystemExit(2)
-    if UNITTEST.search(text) and not UNITTEST_TEST.search(text):
         raise SystemExit(2)
 ' 2>&1 >/dev/null)"
 STATUS=$?

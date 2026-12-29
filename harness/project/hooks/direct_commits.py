@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Zero Direct Commits: каждый `git commit`/`git push` проверяется в том checkout, где он выполнится.
+"""Zero Direct Commits: явные `git commit`/`git push` проверяются до запуска команды.
+
+Запрет в сессии Claude Code исполняют Git-hooks `pre-commit` и `pre-push` (`git_hook.py`): Git сам
+сообщает им ветку и целевые рефы, как бы команда ни была записана. Этот hook отвечает раньше и
+понятнее на прямой вызов и остаётся единственной локальной проверкой в runtime, которые не передают
+командам `core.hooksPath`.
 
 `python direct_commits.py < payload.json` печатает `allow` и завершается с кодом 0, если ни один
 вызов commit/push не идёт из защищённой ветки (`master`, `main`, `base_branch`, `integration/*`,
@@ -9,31 +14,22 @@
 `integration/*` (/publish-epic) или `release/X.Y` (release-ветка линии), и отдельный коммит
 документов прожарки в ещё не опубликованную `integration/*`.
 
-Вызовы находит разбор `pr_commands.parse`: упоминание commit/push в аргументах печатающих
-команд, в кавычках и в теле heredoc вызовом не считается. Checkout вызова — каталог запуска
-(`cd` раньше в команде, иначе `workdir` вызова `exec_command`, иначе `cwd` из payload, иначе
-`CLAUDE_PROJECT_DIR`) вместе с опциями git `-C`, `--git-dir`, `--work-tree`, `--bare`: ветку
-спрашивает git с теми же опциями. Относительный `workdir` разрешается от `cwd` payload.
-`cd` учитывается только в простой цепочке строгого лексера (`pr_commands.strict_steps`).
-Переменная известна, если команда начинается с её буквального присваивания
-(`pr_commands.expand_literals`). `git checkout|switch <ветка>` раньше в команде меняет ветку, в
-которую попадёт commit/push, поэтому защищённая цель переключения тоже блокирует, а цепочка
-`git checkout -b <issue-ветка> && git commit` разрешена и из защищённой ветки. Коммит во временном
-репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой ветке.
-Commit/push в тексте, который не разобрать, checkout, который не определить, git, который не
-ответил, и push, способный обновить все ветки (`--all`, `--mirror`, refspec с `*`), блокируются.
-Код `python -c` не считается вызовом, только если он лишь печатает текст (`_only_prints`).
+Вызовы находит разбор `pr_commands.parse`. Checkout вызова — каталог запуска (`cd` раньше в команде,
+иначе `workdir` вызова `exec_command`, иначе `cwd` из payload, иначе `CLAUDE_PROJECT_DIR`) вместе с
+опциями git `-C`, `--git-dir`, `--work-tree`, `--bare`: ветку спрашивает git с теми же опциями.
+`git checkout|switch <ветка>` раньше в команде меняет ветку, в которую попадёт commit/push. Команду,
+которую разбор не понял, и вызов, checkout или ветку которого не определить, hook пропускает.
+Коммит во временном репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой
+ветке. Payload, в котором команда или `workdir` не строка, блокируется.
 """
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
 import shlex
 import subprocess
-import warnings
 import sys
 import tempfile
 from dataclasses import dataclass, replace
@@ -55,13 +51,6 @@ ISSUE_BRANCH = f"работай на issue-ветке {GUIDE}."
 # Префикс проанализированного режима отказа direct-commit (каталог FMEA, ADR 0041).
 DIRECT_COMMIT = "[direct-commit] "
 CALL_TEXT = re.compile(r"\bgit\b[\s\S]*\b(?:commit|push)\b")
-# `commit`/`push` as a whole token: not a part of an option (`--commit-plan-file`) or a name.
-ACTION_TOKEN = r"(?<![\w-])(?:commit|push)(?![\w-])"
-ACTION_WORD = re.compile(ACTION_TOKEN)
-GIT_ACTION_TEXT = re.compile(rf"\bgit\b[\s\S]*{ACTION_TOKEN}")
-# Python calls that cannot start a process; code with any other call or an import stays a block.
-PRINT_CALLS = frozenset({"len", "print", "repr", "str"})
-OTHER_INTERPRETERS = re.compile(r"\b(?:node|perl|php|ruby)\b")
 # Environment variables that point git at a repository other than its working directory's.
 GIT_ENV = re.compile(r"\bGIT_(?:DIR|WORK_TREE)\b")
 DIR_COMMANDS = frozenset({"cd", "pushd", "popd"})
@@ -72,8 +61,6 @@ SWITCHES = {
 }
 # With these options `git checkout` changes files or detaches HEAD: the branch stays.
 STAY_OPTIONS = frozenset({"--detach", "--ours", "--patch", "--theirs", "-p"})
-# Options that keep `git checkout|switch <branch>` a plain switch (`-p <branch>` is not one).
-SWITCH_FLAGS = frozenset({"-", "-q", "--quiet", "--no-track"})
 PIPES = frozenset({"|", "|&"})
 # Wrapper options that start the program in another directory (`env -C`, `sudo -D`).
 CHDIR_OPTIONS = frozenset({"-C", "--chdir", "-D"})
@@ -95,33 +82,12 @@ PUSH_VALUE_OPTIONS = frozenset(
 )
 # The release branch of line X.Y: the only `release/*` name a push may create.
 RELEASE_LINE = re.compile(r"release/[0-9]+\.[0-9]+")
-# Bound of every git call, `ls-remote` included: a git that does not answer blocks (fail closed).
+# Bound of every git call, `ls-remote` included.
 GIT_TIMEOUT_SECONDS = 20
-UNPARSED = (
-    "[direct-commit-unresolved] Zero Direct Commits: команду с git commit/push не удалось разобрать (код интерпретатора, "
-    "команда из переменной или подстановки, незакрытая кавычка) — она заблокирована (fail "
-    f"closed). Выполни commit или push отдельной простой командой {GUIDE}."
-)
 UNRESOLVED = (
-    "[direct-commit-unresolved] Zero Direct Commits: не удалось определить checkout для git commit/push — команда "
-    "заблокирована (fail closed). cd учитывается только в простой цепочке через && или ; без $, "
-    "обратных кавычек, скобок, | и ||; путь должен существовать; GIT_DIR, GIT_WORK_TREE и env "
-    f"-C не поддерживаются; значение переменной известно, только если команда начинается с её "
-    f"буквального присваивания. Укажи путь явно: git -C <path> commit {GUIDE}."
-)
-SWITCH_UNKNOWN = (
-    "[direct-commit-unresolved] Zero Direct Commits: команда переключает ветку на значение "
-    "переменной и затем делает commit/push — ветка неизвестна, команда заблокирована (fail "
-    f"closed). Назови ветку буквально или раздели команды {GUIDE}."
-)
-WORKDIR_UNRESOLVED = (
-    "[direct-commit-unresolved] Zero Direct Commits: workdir вызова exec_command должен быть строкой — фактический "
-    f"checkout неизвестен, команда заблокирована (fail closed). Укажи workdir строкой {GUIDE}."
-)
-GIT_NO_ANSWER = (
-    "Zero Direct Commits: git завершился с ошибкой, не запустился или не ответил за "
-    f"{GIT_TIMEOUT_SECONDS} с — ветку checkout не определить, команда заблокирована (fail "
-    f"closed). Проверь git в этом checkout и повтори {GUIDE}."
+    "[direct-commit-unresolved] Zero Direct Commits: в payload вызова команда или workdir не строка — "
+    "checkout неизвестен, команда заблокирована. Выполни commit или push отдельной простой "
+    f"командой {GUIDE}."
 )
 
 
@@ -139,7 +105,7 @@ class Call:
 
 def _git(call: Call, *args: str) -> subprocess.CompletedProcess[str] | None:
     """Запустить git в том же репозитории, что и вызов; None — checkout не определён или git
-    не запустился либо не ответил за GIT_TIMEOUT_SECONDS. Вызывающий код блокирует команду."""
+    не запустился либо не ответил за GIT_TIMEOUT_SECONDS."""
     if call.cwd is None:
         return None
     argv = ["git", "-C", str(call.cwd)]
@@ -159,85 +125,23 @@ def _git(call: Call, *args: str) -> subprocess.CompletedProcess[str] | None:
         return None
 
 
-def calls(command: str, start: Path) -> list[Call] | None:
-    """Вызовы git commit/push и смены ветки по порядку; None — commit/push в тексте, который не
-    разобрать."""
-    parsed = pr_commands.parse(command)
-    printed = (
-        []
-        if OTHER_INTERPRETERS.search(command)
-        else list(filter(_only_prints, parsed.code))
-    )
-    if any(
-        CALL_TEXT.search(fragment) and fragment not in printed
-        for fragment in parsed.opaque
-    ):
-        return None
-    if _unparsed_computed(pr_commands.computed_analysis_text(command), parsed.commands):
-        return None
-    found = _calls_in(parsed.commands, start)
-    if GIT_ENV.search(command):
-        return [replace(call, cwd=None) for call in found]
-    if not any(_dir_change(argv) for argv in parsed.commands):
-        return found
-    walked = _walk(command, start)
+def calls(command: str, start: Path) -> list[Call]:
+    """Вызовы git commit/push и смены ветки по порядку; у вызова с неизвестным checkout `cwd` —
+    None."""
+    commands = pr_commands.parse(command).commands
+    found = _calls_in(commands, start)
+    walked: list[Call] | None = found
+    if any(_dir_change(argv) for argv in commands):
+        walked = _walk(command, start)
     # The walk must account for every call: one in a heredoc a shell reads is not a step.
-    if walked is None or len(walked) != len(found):
+    if GIT_ENV.search(command) or walked is None or len(walked) != len(found):
         return [replace(call, cwd=None) for call in found]
     return walked
-
-
-def _only_prints(code: str) -> bool:
-    """Код Python без импортов, который вызывает только `PRINT_CALLS`: запустить git он не может."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            nodes = list(ast.walk(ast.parse(code)))
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return False
-    return not any(
-        isinstance(node, (ast.Import, ast.ImportFrom))
-        or isinstance(node, ast.Call)
-        and not (isinstance(node.func, ast.Name) and node.func.id in PRINT_CALLS)
-        for node in nodes
-    )
 
 
 def _dynamic(word: str) -> bool:
     """Значение слова bash вычислит при запуске: в нём есть `$` или обратная кавычка."""
     return "$" in word or "`" in word
-
-
-def _computed(argv: list[str]) -> bool:
-    """Программу или текст для оболочки команда получит только при запуске (`$X`, `sh -c "$(…)"`)."""
-    if _dynamic(argv[0]):
-        return True
-    names = [pr_commands.program(word) for word in argv]
-    evaluator = next(
-        (i for i, name in enumerate(names) if name in pr_commands.EVALUATORS), None
-    )
-    return evaluator is not None and any(map(_dynamic, argv[evaluator + 1 :]))
-
-
-def _unparsed_computed(command: str, commands: list[list[str]]) -> bool:
-    """commit/push может оказаться git-подкомандой в вычисляемой команде, текст которой не разобрать.
-
-    Часть опции (`--commit-plan-file`) и имени файла к отказу не ведёт; слово `commit` в другой
-    команде цепочки ведёт, только если вычисляемая команда может получить его из переменной.
-    """
-    computed = [argv for argv in commands if _computed(argv)]
-    if not computed:
-        return False
-    # The value of `$X` is unknown: `git … commit` anywhere in the text may end up in it.
-    if GIT_ACTION_TEXT.search(command):
-        return True
-    # `$GIT commit`: the program is unknown, so a `commit`/`push` argument is its subcommand.
-    if any(ACTION_WORD.search(word) for argv in computed for word in argv):
-        return True
-    # `SUB=commit; $GIT $SUB`: a computed argument may carry the word from another command.
-    return bool(ACTION_WORD.search(command)) and any(
-        _dynamic(word) for argv in computed for word in argv[1:]
-    )
 
 
 def _dir_change(argv: list[str]) -> list[str]:
@@ -400,14 +304,14 @@ def _switch_target(action: str, args: tuple[str, ...]) -> str:
     return plain[0]
 
 
-def _protected(branch: str, base_branch: str) -> bool:
+def is_protected(branch: str, base_branch: str) -> bool:
     """Защищённая ли ветка: master, main, base_branch проекта, integration/* или release/*."""
     return branch in {"master", "main", base_branch} - {""} or branch.startswith(
         ("integration/", "release/")
     )
 
 
-def _push_may_create(branch: str) -> bool:
+def push_may_create(branch: str) -> bool:
     """Защищённая ветка, которую push может создать, пока её нет на remote:
     `integration/*` (/publish-epic) или `release/X.Y`."""
     return branch.startswith("integration/") or bool(RELEASE_LINE.fullmatch(branch))
@@ -444,13 +348,15 @@ def _push_block_reason(call: Call, base_branch: str) -> str:
             f"запрещён; укажи целевую ветку явно и {ISSUE_BRANCH}"
         )
     for dest in destinations:
-        if not _push_may_create(dest):
-            if _protected(dest, base_branch):
+        if not push_may_create(dest):
+            if is_protected(dest, base_branch):
                 return (
                     f"Zero Direct Commits: push с целевым рефом '{dest}' "
                     "запрещён — "
                     f"{ISSUE_BRANCH}"
                 )
+            continue
+        if call.cwd is None:
             continue
         code = _ls_remote(call, remote, dest)
         if code == 0:
@@ -485,7 +391,7 @@ def _ls_remote(call: Call, remote: str, branch: str) -> int | None:
     return None if result is None else result.returncode
 
 
-def _grill_doc(path: str) -> bool:
+def is_grill_doc(path: str) -> bool:
     """Путь документации прожарки: `CONTEXT.md`, `CONTEXT-MAP.md`, `**/CONTEXT.md`,
     `docs/adr/**`, `**/docs/adr/**`."""
     parts = path.split("/")
@@ -531,7 +437,7 @@ def _grill_docs_commit(command: str, call: Call, branch: str) -> bool:
     if staged is None or staged.returncode:
         return False
     paths = [path for path in staged.stdout.split("\0") if path]
-    if not paths or not all(map(_grill_doc, paths)):
+    if not paths or not all(map(is_grill_doc, paths)):
         return False
     return _ls_remote(call, "origin", branch) == 2
 
@@ -543,58 +449,25 @@ def _answer(call: Call, *args: str) -> str:
 
 
 def _switched_to(call: Call, switches: list[Call]) -> str:
-    """Ветка, на которую команда переключила checkout вызова до него; "" — осталась или вернулась
-    на ветку, с которой команда начала."""
-    # `-` goes back to the branch before the last switch; None — the one before this command.
-    current: str | None = ""
-    previous: str | None = None
-    for switch in switches:
+    """Ветка, на которую команда переключила checkout вызова до него; "" — осталась на своей."""
+    for switch in reversed(switches):
         same = (switch.cwd, switch.location) == (call.cwd, call.location)
         if not same and switch.cwd is not None:
             top = ("rev-parse", "--show-toplevel")
             same = _answer(switch, *top) == _answer(call, *top)
-        if same or switch.cwd is None:
-            branch = _switch_target(switch.action, switch.args)
-            back = branch in ("-", "@{-1}")
-            current, previous = previous if back else branch, current
-    if current is None:
-        return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
-    return current
-
-
-def _surely_switches(
-    command: str, found: list[Call], switches: list[Call], branch: str
-) -> bool:
-    """Точно ли commit/push выполнится уже на ветке `branch`, а не на текущей.
-
-    Да, если вся команда — цепочка `&&` с одним прямым переключением на созданную им или
-    существующую ветку: неудачное переключение останавливает такую цепочку. Вывод коммита может
-    уходить в конвейер (`git commit … | tail`), а сообщение — быть подстановкой `$(cat <<EOF …)`.
-    """
-    steps = pr_commands.variable_steps(command)
-    if steps is None:
-        return False
-    links = [step.link.replace("\n", "") for step in steps[1:]] + [""]
-    direct = []
-    for step, following in zip(steps, links):
-        call = _git_call(step.argv[1:], None) if step.argv[:1] == ["git"] else None
-        if call is None:
+        if not same:
             continue
-        if call.action in SWITCHES and following != "&&":
-            return False
-        direct.append(call)
-    if not set(links[:-1]) <= {"&&", "|"}:
-        return False
-    if len(direct) != len(found) or len(switches) != 1 or switches[0].cwd is None:
-        return False
-    creating = set(SWITCHES[switches[0].action])
-    options = {arg for arg in switches[0].args if arg.startswith("-")}
-    return options <= creating | SWITCH_FLAGS and bool(
-        options & creating
-        or _answer(
-            switches[0], "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+        branch = _switch_target(switch.action, switch.args)
+        if any(arg.startswith(SWITCHES[switch.action]) for arg in switch.args):
+            return branch
+        if branch in ("-", "@{-1}"):
+            return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
+        # `git checkout <file>` names no branch and leaves the checkout on its own one.
+        known = _answer(
+            call, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
         )
-    )
+        return branch if known or _dynamic(branch) else ""
+    return ""
 
 
 def _temp_dirs() -> set[Path]:
@@ -622,40 +495,23 @@ def _throwaway(call: Call, project: Path) -> bool:
 def block_reason(command: str, start: Path, project: Path) -> str:
     """Причина запретить команду, запущенную в `start`; "" — команду можно выполнить."""
     command = pr_commands.expand_literals(command)
-    found = calls(command, start)
-    if found is None:
-        return UNPARSED
-    base_branch = _base_branch(project)
+    base_branch = project_base_branch(project)
     switches: list[Call] = []
-    for call in found:
+    for call in calls(command, start):
         if call.action in SWITCHES:
             switches.append(call)
             continue
-        if call.cwd is None:
-            return UNRESOLVED
         if call.action == "push":
             reason = _push_block_reason(call, base_branch)
             if reason:
                 return reason
             if _explicit_destinations(call):
                 continue
-        switched = _switched_to(call, switches)
-        if _dynamic(switched):
-            return SWITCH_UNKNOWN
-        result = _git(call, "rev-parse", "--abbrev-ref", "HEAD")
-        if result is None:
-            return GIT_NO_ANSWER
-        if result.returncode:
-            if _throwaway(call, project):
-                continue  # `git init` without a commit has no HEAD yet
-            return UNRESOLVED if call.location else GIT_NO_ANSWER
-        branch = result.stdout.strip()
-        if _protected(switched, base_branch) or (
-            switched and _surely_switches(command, found, switches, switched)
-        ):
-            branch = switched
+        branch = _switched_to(call, switches) or _answer(
+            call, "symbolic-ref", "--quiet", "--short", "HEAD"
+        )
         if (
-            _protected(branch, base_branch)
+            is_protected(branch, base_branch)
             and not _grill_docs_commit(command, call, branch)
             and not _throwaway(call, project)
         ):
@@ -667,7 +523,7 @@ def block_reason(command: str, start: Path, project: Path) -> str:
     return ""
 
 
-def _base_branch(project: Path) -> str:
+def project_base_branch(project: Path) -> str:
     """`base_branch` из `.harness/project.json` проекта; "" — его нет."""
     try:
         data = json.loads(
@@ -715,14 +571,10 @@ def main() -> int:
     project = Path(os.environ.get("CLAUDE_PROJECT_DIR", "."))
     if isinstance(command, str):
         start = command_start(data, project)
-        reason = (
-            WORKDIR_UNRESOLVED
-            if start is None
-            else block_reason(command, start, project)
-        )
+        reason = UNRESOLVED if start is None else block_reason(command, start, project)
     else:
         # A payload without a string command is checked by its raw text (fail closed).
-        reason = UNPARSED if CALL_TEXT.search(raw) else ""
+        reason = UNRESOLVED if CALL_TEXT.search(raw) else ""
     if reason:
         print(reason, file=sys.stderr)
         return 2

@@ -43,7 +43,6 @@ CONTEXT = "@@ "
 EMPTY_CONTEXT = "@@"
 ENVIRONMENT = "*** Environment ID:"
 HEREDOC_OPENINGS = ("<<EOF", "<<'EOF'", '<<"EOF"')
-HEADERS = (ADD, UPDATE, DELETE, MOVE)
 SHELL_LINE = re.compile(
     r"^\s*(?:cd[ \t]+(?:(?P<w>[^\s'\"\\$`&|;<>()]+)|'(?P<r>[^']*)'|\"(?P<d>[^\"\\$`]*)\")"
     r"[ \t]*&&[ \t]*)?(?:apply_patch|applypatch)[ \t]*<<[ \t]*(?P<q>['\"]?)"
@@ -358,17 +357,6 @@ def mentions_patch(command: str) -> bool:
     return bool(PATCH_WORD.search(command)) and any(
         line.strip(WS) == BEGIN for line in command.split("\n")
     )
-
-
-def header_paths(command: str) -> Tuple[str, ...]:
-    """Пути заголовков патча в произвольном тексте: запасной разбор для Bash."""
-    paths = []
-    for line in command.split("\n"):
-        trimmed = line.strip(WS)
-        for marker in HEADERS:
-            if trimmed.startswith(marker):
-                paths.append(trimmed[len(marker) :])
-    return tuple(paths)
 
 
 def targets(ops: Sequence[FileOp]) -> List[str]:

@@ -423,6 +423,16 @@ HOOK_CATALOG: tuple[HookSpec, ...] = (
         "hook_policy_sha256 в brief",
         apply_patch=True,
     ),
+    # Сравнение защищённых настроек после команды; в других runtime его делает следующая команда.
+    HookSpec(
+        "protect-hook-policy",
+        "protect-hook-policy.sh",
+        "PostToolUse",
+        ("Bash",),
+        True,
+        "hook_policy_sha256 в brief",
+        runtimes=("claude",),
+    ),
     HookSpec(
         "block-public-attribution",
         "block-public-attribution.sh",
@@ -681,7 +691,8 @@ def critical_wiring(
     """(подключено, всего, id неподключённых) среди критических hooks файла настроек.
 
     Считаются критические hooks, подключаемые в файле настроек, у которых runtime доставляет
-    хотя бы один инструмент. Hook подключён, когда покрыт каждый такой инструмент.
+    хотя бы один инструмент. Hook подключён, когда покрыт каждый такой инструмент каждого его
+    события.
     """
     specs = [
         (spec, tools)
@@ -690,9 +701,14 @@ def critical_wiring(
         and spec.wiring == "settings"
         and (tools := supported_tools(spec, support, runtime))
     ]
+    hook_ids = {spec.hook_id for spec, _ in specs}
     missing = tuple(
-        spec.hook_id
-        for spec, tools in specs
-        if not all(is_wired(document, spec, tool, runtime=runtime) for tool in tools)
+        dict.fromkeys(
+            spec.hook_id
+            for spec, tools in specs
+            if not all(
+                is_wired(document, spec, tool, runtime=runtime) for tool in tools
+            )
+        )
     )
-    return len(specs) - len(missing), len(specs), missing
+    return len(hook_ids) - len(missing), len(hook_ids), missing

@@ -431,8 +431,8 @@ residual_risk = "a literal path of a file that exists but holds stale text passe
 [[failure_mode]]
 id = "8451d526-0340-407c-b0a0-d4d7a5aede91"
 title = "hook-direct-commit-unresolved"
-mode = "A `git commit` or `git push` comes in a form whose checkout the hook cannot determine (a `cd` chain with `$`, substitutions, pipes or `||`, interpreter code, a command from a variable, `GIT_DIR`/`GIT_WORK_TREE`) or cannot parse; the hook cannot tell a protected branch from an issue branch and refuses the command."
-detection = "`block_reason` in `harness/project/hooks/direct_commits.py` returns `UNPARSED`, `UNRESOLVED` or `WORKDIR_UNRESOLVED` with the prefix `[direct-commit-unresolved]`; `hook_response.py` answers `block` with this `fmea` id."
+mode = "The payload of a `git commit` or `git push` call carries a `command` or a `workdir` that is not a string; the hook cannot tell which checkout the command runs in and refuses it."
+detection = "`main` in `harness/project/hooks/direct_commits.py` returns `UNRESOLVED` with the prefix `[direct-commit-unresolved]`; `hook_response.py` answers `block` with this `fmea` id."
 recovery = "run git commit or git push as a single plain command from the directory of the issue checkout (no cd chain, variables, substitutions or pipes), then retry"
 test = "tests/fmea/test_hook_recovery.py::test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkout"
 residual_risk = "a plain command still runs from the session directory; a session whose directory is the main checkout on a protected branch then gets the direct-commit block instead, and must switch to its issue worktree first."
