@@ -352,6 +352,18 @@ def test_a_writable_test_zone_is_a_private_copy(project: Path) -> None:
         assert source != zone and not Path(source).exists()
 
 
+def test_a_zone_copy_keeps_symlinks_as_links(project: Path) -> None:
+    zone = project / "tests"
+    (zone / "data").mkdir()
+    (zone / "data" / "source").symlink_to("../../src", target_is_directory=True)
+    (zone / "gone").symlink_to("missing")
+    copy = project / "copy"
+    runner._copy_zone(zone, copy)
+    assert os.readlink(copy / "data" / "source") == "../../src"
+    assert os.readlink(copy / "gone") == "missing"
+    assert (copy / "test_calc.py").read_text(encoding="utf-8") == TESTS
+
+
 def test_read_only_tests_need_no_copy(project: Path) -> None:
     launcher = FakeLauncher([STARTED, STARTED])
     _run(project, launcher, _ref(project, "gte-to-gt"), readonly_tests=True)

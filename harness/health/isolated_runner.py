@@ -830,9 +830,27 @@ def _zone_copies(zones: Sequence[Path], run_dir: Path) -> list[Path | Mount]:
     copies: list[Path | Mount] = []
     for index, zone in enumerate(zones):
         copy = run_dir / "zones" / str(index)
-        shutil.copytree(zone, copy, symlinks=True)
+        _copy_zone(zone, copy)
         copies.append(Mount(copy, zone, True))
     return copies
+
+
+def _copy_zone(zone: Path, copy: Path) -> None:
+    """Copy a directory with its symlinks kept as links, never followed out of the zone."""
+    links: list[Path] = []
+
+    def skip_links(directory: str, names: list[str]) -> list[str]:
+        found = [name for name in names if Path(directory, name).is_symlink()]
+        links.extend(Path(directory, name) for name in found)
+        return found
+
+    shutil.copytree(zone, copy, ignore=skip_links)
+    for link in links:
+        os.symlink(
+            os.readlink(link),
+            copy / link.relative_to(zone),
+            target_is_directory=link.is_dir(),
+        )
 
 
 def _run_once(
