@@ -331,6 +331,7 @@ case "$1" in
     work=$(dirname "$2")
     grep -q '<TargetFramework>net8.0<' "$2" || exit 1
     grep -q '<clear />' "$work/nuget.config" || exit 1
+    [ "$NUGET_SCRATCH" = "$work/.home/scratch" ] || exit 1
     test -f "$work/Oracle.cs" && test -f "$work/Invariant.cs" || exit 1
     mkdir "$work/out" && cp "$work/QuantityParser.cs" "$work/out/Case.dll" ;;
   *)
