@@ -443,14 +443,15 @@ def test_missing_critical_script_fails(repo: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the executable bit is a POSIX notion")
-def test_non_executable_critical_script_fails(repo: Path) -> None:
-    script = repo / HOOKS_DIR / "block-pr-merge.sh"
+@pytest.mark.parametrize("name", ["block-pr-merge.sh", "pre-push"])
+def test_non_executable_critical_script_fails(repo: Path, name: str) -> None:
+    script = repo / HOOKS_DIR / name
     script.chmod(script.stat().st_mode & ~0o111)
 
     result = check(repo)
 
     assert result["status"] == "fail"
-    assert "block-pr-merge.sh: нет бита исполнения" in result["message"]
+    assert f"{name}: нет бита исполнения" in result["message"]
 
 
 def test_removed_managed_entry_fails_and_names_the_hook(repo: Path) -> None:

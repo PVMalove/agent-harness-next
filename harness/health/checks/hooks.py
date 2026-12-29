@@ -52,6 +52,8 @@ GROUP = "hooks"
 CHECK_ID = "hooks.policy"
 HOOK_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
 HOOKS_DIR = ".claude/hooks"
+# Git-hooks, которые запрещают коммит и push в защищённую ветку (`git_hook.py`).
+GIT_GUARDS = ("pre-commit", "pre-merge-commit", "pre-push")
 ENVELOPE_REL = f"{HOOKS_DIR}/hook_response.py"
 ENVELOPE_SOURCE_REL = f"{HOOKS_DIR}/hook-envelope.sh"
 TEST_AUTHOR_AGENT = ".claude/agents/test-author.md"
@@ -182,9 +184,9 @@ def _escalation_text(item: JsonObject) -> str:
     return f"{item['profile']}: {'; '.join(parts)}"
 
 
-def _script_problem(repo: Path, spec: HookSpec) -> str | None:
+def _script_problem(repo: Path, script: str) -> str | None:
     """Причина, по которой скрипт hook-а непригоден: нет файла или нет бита исполнения."""
-    relative = f"{HOOKS_DIR}/{spec.script}"
+    relative = f"{HOOKS_DIR}/{script}"
     path = repo / relative
     if not path.is_file():
         return f"{relative}: файл отсутствует"
@@ -264,6 +266,12 @@ def _runtime_parts(
         fails.append(f"{adapter.config} не читается как JSON-объект")
         return
 
+    env = document.get("env")
+    if isinstance(env, dict) and HOOKS_DIR in env.values():
+        # Git пропускает файл без бита исполнения, и защита веток молча отключается.
+        for name in GIT_GUARDS:
+            if problem := _script_problem(repo, name):
+                fails.append(problem)
     wired, total, missing = critical_wiring(
         document, adapter.support, runtime=adapter.runtime
     )
@@ -665,7 +673,7 @@ def check_policy(context: HealthContext) -> CheckResult:
         if spec.script in checked:
             continue  # один скрипт на нескольких событиях проверяется один раз
         checked.add(spec.script)
-        script_problem = _script_problem(context.repo, spec)
+        script_problem = _script_problem(context.repo, spec.script)
         if script_problem is None:
             continue
         (fails if spec.critical else warns).append(script_problem)
