@@ -40,6 +40,7 @@ TARGET_AGENT = "test-author"
 AGENT_RELATIVE = Path(".claude/agents/test-author.md")
 RUNNER_RELATIVE = Path(".claude/hooks/run-test.sh")
 TEST_DIFF_RELATIVE = Path(".harness/health/isolated_runner_test_diff.py")
+SUPPORTED_DIFF_SUFFIXES = frozenset({".py", ".cs"})
 SHELL_META = frozenset(";|&<>$`\\\n\r")
 PATCH_UNPARSEABLE = (
     "patch_unparseable: send one *** Begin Patch ... *** End Patch patch with "
@@ -416,9 +417,9 @@ def _edit_results(before: str, tool_input: dict[str, object]) -> list[str | None
 
 
 def _test_source(repo: Path, name: str) -> str | None:
-    """The text of an existing Python test file with LF line ends; None when there is none."""
+    """The text of an existing supported test file with LF line ends; None when there is none."""
     path = repo / name
-    if path.suffix.lower() != ".py" or not path.exists():
+    if path.suffix.lower() not in SUPPORTED_DIFF_SUFFIXES or not path.exists():
         return None
     try:
         text = path.read_bytes().decode("utf-8-sig")
@@ -430,14 +431,14 @@ def _test_source(repo: Path, name: str) -> str | None:
 def _check_weakening(
     repo: Path, name: str, before: str | None, results: list[str | None]
 ) -> None:
-    """Refuse when any possible result weakens the Python test file `name`."""
-    if before is None or not name.lower().endswith(".py"):
+    """Refuse when any possible result weakens a supported test file `name`."""
+    if before is None or Path(name).suffix.lower() not in SUPPORTED_DIFF_SUFFIXES:
         return
     module = _test_diff_module(repo)
     if not module.diff_guard_enabled(_project_config(repo)):
         return
     for after in results:
-        reason = module.python_weakening(before, after)
+        reason = module.test_weakening(name, before, after)
         if reason is not None:
             raise GuardRefusal(reason)
 

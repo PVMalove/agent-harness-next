@@ -1,4 +1,4 @@
-"""The structural diff-guard: does an edit weaken a Python test file (docs/adr/0054, section 6)?
+"""The structural diff-guard: does an edit weaken a Python or C# test file (docs/adr/0054, section 6)?
 
 Used by test-author-guard.py, which loads this file by its path, and by the Codex, Gemini and
 Antigravity launchers. Standard library only, and no import of another harness module.
@@ -12,16 +12,20 @@ test diff.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
+import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple
 
 FUNCTION_REMOVED = "test_function_removed"
 ASSERTION_REMOVED = "assertion_removed"
 CASE_REMOVED = "parameter_case_removed"
 UNPARSABLE = "test_file_unparsable"
+SUPPORTED_SUFFIXES = frozenset({".py", ".cs"})
 CHECK_CALLS = frozenset({"raises", "warns", "fail"})
 CASE_CALLS = frozenset({"parametrize", "fixture"})
 
@@ -64,12 +68,49 @@ def python_weakening(before: str, after: str | None) -> str | None:
     return None
 
 
+def _csharp_module() -> ModuleType:
+    """Load the sibling ``isolated_runner_csharp.py`` whether imported or loaded by path."""
+    if __package__:
+        from . import isolated_runner_csharp
+
+        return isolated_runner_csharp
+    path = Path(__file__).resolve().with_name("isolated_runner_csharp.py")
+    spec = importlib.util.spec_from_file_location("isolated_runner_csharp", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["isolated_runner_csharp"] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop("isolated_runner_csharp", None)
+        raise
+    return module
+
+
+def csharp_weakening(before: str, after: str | None) -> str | None:
+    """The reason why ``after`` weakens the C# test file ``before``; None for an additive edit."""
+    reason = _csharp_module().csharp_weakening(before, after)
+    return None if reason is None else str(reason)
+
+
+def test_weakening(name: str, before: str, after: str | None) -> str | None:
+    """Dispatch weakening checks for supported test file suffixes (``.py`` and ``.cs``)."""
+    suffix = Path(name).suffix.lower()
+    if suffix == ".py":
+        return python_weakening(before, after)
+    if suffix == ".cs":
+        reason = _csharp_module().csharp_weakening(before, after)
+        return None if reason is None else str(reason)
+    return None
+
+
 def proposal_weakens(repo: Path, name: str, before: str, after: str) -> bool:
     """Whether a launcher must refuse this edit of the existing test file `name`."""
-    if not before or not name.lower().endswith(".py"):
+    if not before or Path(name).suffix.lower() not in SUPPORTED_SUFFIXES:
         return False
     project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
-    return diff_guard_enabled(project) and python_weakening(before, after) is not None
+    return diff_guard_enabled(project) and test_weakening(name, before, after) is not None
 
 
 def _units(source: str) -> dict[str, _Unit]:

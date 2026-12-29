@@ -207,6 +207,66 @@ def test_a_launch_without_a_reference_is_unchanged(
 
 
 @pytest.mark.parametrize("runtime", RUNTIMES)
+def test_a_csharp_weakening_proposal_is_refused(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    runtime: str,
+) -> None:
+    cs_path = "tests/AgeTests.cs"
+    cs_before = (
+        "using Xunit;\n"
+        "public class AgeTests {\n"
+        "    [Theory]\n"
+        "    [InlineData(18)]\n"
+        "    [InlineData(21)]\n"
+        "    public void Adult(int age) { Assert.True(age >= 18); }\n"
+        "}\n"
+    )
+    cs_after = cs_before.replace("    [InlineData(21)]\n", "")
+    (repo / cs_path).write_text(cs_before, encoding="utf-8", newline="\n")
+    _configure(repo, runtime)
+    proposal = json.dumps(
+        {"path": cs_path, "before": cs_before, "after": cs_after, "test_id": f"{cs_path}::Adult"}
+    )
+    seen = repo / "prompt-seen.txt"
+    script = (
+        "import pathlib, sys\n"
+        "pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())\n"
+        "out = sys.argv[3]\n"
+        "pathlib.Path(out).write_text(sys.argv[2]) if out else print(sys.argv[2])\n"
+    )
+
+    def command(response: Path | None) -> list[str]:
+        return [sys.executable, "-c", script, str(seen), proposal, str(response or "")]
+
+    ran: list[str] = []
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(isolated_runner, "probe", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        isolated_runner,
+        "run_test",
+        lambda _c, tid, **_k: (
+            ran.append(tid)
+            or isolated_runner.Outcome(tid, "passed", "test_passed", exit_code=0, run_id="f" * 16)
+        ),
+    )
+    monkeypatch.setattr(
+        codex_test_author, "_command", lambda b, s, schema, response: command(response)
+    )
+    monkeypatch.setattr(gemini_test_author, "_command", lambda *_a: command(None))
+    monkeypatch.setattr(antigravity_test_author, "_command", lambda *_a: command(None))
+
+    assert _launch(repo) == 3
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "disabled",
+        "reason": "test_weakened",
+    }
+    assert ran == []
+    assert (repo / cs_path).read_text(encoding="utf-8") == cs_before
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
 def test_a_weakening_proposal_is_refused(
     repo: Path, launched: Launched, capsys: pytest.CaptureFixture[str], runtime: str
 ) -> None:
