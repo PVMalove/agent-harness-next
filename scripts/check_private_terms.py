@@ -40,6 +40,8 @@ DIFF_OPTIONS = (
 )
 # A hung git must not hold the Bash hook or the CI check indefinitely.
 GIT_TIMEOUT_SECONDS = 120
+# Deeper nesting of `$(...)` is unparsable: the answer must not depend on the size of the stack.
+MAX_NESTING = 32
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 # Hook: shell text is parsed only far enough to find publication commands and their files.
 HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
@@ -517,7 +519,7 @@ def _commit_step(cwd: Path | None, args: list[str]) -> Step:
     return Step("commit", cwd, tuple(files), all_tracked)
 
 
-def _git_step(cwd: Path | None, args: list[str]) -> list[Step]:
+def _git_step(cwd: Path | None, args: list[str], depth: int = 0) -> list[Step]:
     """Шаг для `git [глобальные опции] commit|push`; `-C` накапливается, как в git.
 
     Алиас из `-c alias.<имя>=<значение>` раскрывается; встроенную команду алиас не заменяет.
@@ -546,9 +548,9 @@ def _git_step(cwd: Path | None, args: list[str]) -> list[Step]:
     if subcommand == "commit":
         return [_commit_step(cwd, args[index + 1 :])]
     if alias is not None and alias.startswith("!"):
-        return analyse_command(alias[1:], cwd)
+        return analyse_command(alias[1:], cwd, depth + 1)
     if alias is not None:
-        return _git_step(cwd, [*shlex.split(alias), *args[index + 1 :]])
+        return _git_step(cwd, [*shlex.split(alias), *args[index + 1 :]], depth)
     return []
 
 
@@ -569,19 +571,22 @@ def _gh_step(cwd: Path | None, args: list[str]) -> list[Step]:
     return [Step("gh", cwd, tuple(files))]
 
 
-def analyse_command(command: str, cwd: Path | None) -> list[Step]:
+def analyse_command(command: str, cwd: Path | None, depth: int = 0) -> list[Step]:
     """Публикационные шаги команды Bash: git commit/push и gh issue|pr create|edit|comment.
 
     Упоминание в кавычках остаётся одним аргументом другой команды и шагом не считается, а
     подстановка `$(...)` или в обратных кавычках вне одинарных кавычек разбирается как команда;
-    `cd` меняет каталог следующих команд. ValueError — текст не разбирается как shell.
+    `cd` меняет каталог следующих команд. ValueError — текст не разбирается как shell или его
+    подстановки вложены глубже `MAX_NESTING`.
     """
+    if depth > MAX_NESTING:
+        raise ValueError("command substitutions are nested too deeply")
     steps: list[Step] = []
     current = cwd
     for words, bodies in _segments(command):
         for body in bodies:
             # A substitution runs before its command, in the directory of that command.
-            steps += analyse_command(body, current)
+            steps += analyse_command(body, current, depth + 1)
         words, directory = _command_words(words, current)
         if not words:
             continue
@@ -589,7 +594,7 @@ def analyse_command(command: str, cwd: Path | None) -> list[Step]:
         if name == "cd":
             current = _join(directory, words[1]) if len(words) == 2 else None
         elif name == "git":
-            steps += _git_step(directory, words[1:])
+            steps += _git_step(directory, words[1:], depth)
         elif name == "gh":
             steps += _gh_step(directory, words[1:])
     return steps
@@ -629,8 +634,7 @@ def _hook(payload_text: str, environ: Mapping[str, str]) -> int:
     cwd = Path(payload["cwd"]) if isinstance(payload.get("cwd"), str) else Path.cwd()
     try:
         steps = analyse_command(command, cwd)
-    except (ValueError, RecursionError):
-        # Substitutions nested too deeply for the recursive analysis are unparsable too.
+    except ValueError:
         # Line continuations are joined as in `_segments`, or `git \` + `commit` would pass.
         if not PUBLICATION.search(command.replace("\\\n", "")):
             return 0

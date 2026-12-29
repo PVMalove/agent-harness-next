@@ -38,6 +38,8 @@ CLI_ENV_VAR = "HARNESS_MWG_CLI"
 VERSION_ENV_VAR = "HARNESS_MWG_VERSION"
 ENTRYPOINT_ENV_VAR = "HARNESS_MWG_ENTRYPOINT"
 _NODE_MAJOR_RE = re.compile(r"^v?(\d+)\.")
+# The first start of Node.js on a loaded Windows machine takes longer than 15 s.
+NODE_TIMEOUT_SECONDS = 60
 
 
 class ModernWebGuidanceError(ValueError):
@@ -179,7 +181,7 @@ def _check_node(node_bin: str, min_major: int, repo: Path) -> str:
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=NODE_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ModernWebGuidanceError(
@@ -458,7 +460,7 @@ def prepare_cli(
             capture_output=True,
             text=True,
             check=False,
-            timeout=15,
+            timeout=NODE_TIMEOUT_SECONDS,
         )
         if version_check.returncode != 0 or version_check.stdout.strip() != expected_version:
             raise ModernWebGuidanceError(
