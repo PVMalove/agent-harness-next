@@ -29,9 +29,10 @@ disable-model-invocation: true
 
 ### Реализация
 
-**Цель:** провести ровно один тикет через `architect → developer → code-review → qa → publish`,
-затем предложить `/to-pull-requests`. Эта сессия **и есть** coordinator: она создаёт dispatch и
-наблюдает за ними, но сама тикет не реализует.
+**Цель:** провести ровно один тикет через `architect → developer → code-review → qa → publish` или через
+стадии flow, выбранного для тикета («Подготовка batch» → «Выбор flow»), затем предложить
+`/to-pull-requests`. Эта сессия **и есть** coordinator: она создаёт dispatch и наблюдает за ними, но
+сама тикет не реализует.
 
 Языковой контракт: агенты общаются между собой и пишут свободный текст протокола и доказательств
 состояния по-английски. Каждый completion report для этого coordinator пишется по-русски и содержит
@@ -101,6 +102,45 @@ coordinator останавливается, сообщает о нём разр�
 При `approval_policy: auto` прочитайте `references/auto-path.md` до шага 5: он определяет, кто
 запускает `batch approve` и даёт все последующие одобрения.
 
+**Выбор flow.** Выберите flow тикета до шага 1. Не угадывайте его и не правьте тикет, чтобы записать
+выбор. Файл flow — `<repo>/.harness/flows.json`.
+
+- **Файла нет:** не передавайте `--flow`. Если тикет называет flow, отличный от `builtin-backend`,
+  остановитесь и сообщите об этом.
+- **Файл есть:** прочитайте раздел `## Flow` тикета (строку `**Flow:**` в локальном трекере). Затем
+  сравните пути тикета с ролями-writer в стадиях каждого flow: UI-файлам подходит flow с
+  `frontend-developer`, если он есть в проекте, остальным файлам — flow с backend-writer, например
+  `developer`. Примените первое подходящее правило:
+  1. Тикет называет несколько flow, ни один flow не подходит всем его путям или им не подходит flow,
+     который дают правила 2 и 3: остановитесь и спросите разработчика. Укажите flow, который назван в
+     тикете, если он есть. Тикет со смешанными путями предложите разделить через `/to-tickets`.
+  2. Тикет называет один flow: используйте его.
+  3. Имени нет, а `default_flow` называет flow из `flows`: используйте `default_flow`.
+  4. Имени нет, а `default_flow` равен `builtin-backend`: остановитесь и спросите разработчика, какой
+     flow нужен.
+- **Показ выбора.** Выполните `harness flows . --flow <name>`; ошибка команды — блокер. До
+  `batch create` покажите разработчику имя flow, причину выбора (поле тикета, `default_flow` или ответ
+  разработчика) и напечатанные стадии при любой `approval_policy`. Если во flow из файла нет стадии
+  `qa` или стадии с `purpose: publish`, предупредите, что `integration prepare` и `/to-pull-requests`
+  откажут его результату, и спросите, продолжать ли.
+- **Передача.** Укажите выбранное имя в `--flow` у `batch create`; `batch preflight` этого флага не
+  принимает. Если `batch create --supersedes` отклоняет `--flow`, потому что исходный batch создан без
+  flow, покажите отказ и уберите `--flow`, как советует `remedy`.
+- **Writer.** Если среди напечатанных стадий есть роль `frontend-developer`, передайте
+  `--writer-role frontend-developer` в `batch preflight` и `batch create`. Для `builtin-backend`
+  выбирайте исполнителя по разделу «Контракт coordinator».
+- **Flow проекта.** Для flow из файла закреплённый граф заменяет постоянный порядок ролей этого скилла:
+  следуйте `next_action` batch. Передавайте `--required-gate review`, только если в графе есть стадия
+  ревью, и `--required-gate qa`, только если есть стадия `qa`. При `next_action: flow-gate` стадия
+  `human-approval` всегда требует решения разработчика через `batch gate`. Стадию `review-gate` при
+  `approval_policy: auto` вычисляет `batch auto-decide`; при любой другой политике предложите
+  `batch review-gate` и запускайте его только с `--approved-by` и `--approved-at` разработчика.
+- **Красный QA во flow.** Правило действует и для `builtin-backend`. После красного отчёта `qa` решение
+  `retry` повторяет стадию `qa` и не возвращает код writer. Если причина в изменении, предложите
+  `batch decide --decision fail`, когда у стадии `qa` есть переход `failed`. Если перехода нет или batch
+  на паузе, предложите `batch rewind --to <стадия writer>`. Каждая команда требует одобрения
+  разработчика.
+
 1. **Integration ref.** Возьмите значение секции `## Integration Branch` тикета (строку
    `**Integration branch:**` в локальном трекере). Если её нет,
    возьмите `## Git base`. Если нет ни той, ни другой, возьмите ту же секцию родительского эпика.
@@ -114,7 +154,7 @@ coordinator останавливается, сообщает о нём разр�
 3. **Scope batch.** Запустите `batch preflight` с теми же значениями `--ticket`,
    `--definition-of-done`, `--allowed-path`, `--expected-*`, `--dependency` и `--writer-role`, что
    и у `batch create`; флагов `--goal`, `--prohibited-change`, `--branch`, `--worktree`,
-   `--integration-ref` и `--required-gate` у preflight нет.
+   `--integration-ref`, `--required-gate` и `--flow` у preflight нет.
    Сначала переведите тикет на английский: `batch create` отклоняет кириллицу в `--goal`,
    `--definition-of-done` и `--prohibited-change`. Команды, пути и ID оставьте дословными.
    Сопоставьте разделы тикета: каждый пункт `## Acceptance criteria` → `--definition-of-done`,
@@ -139,8 +179,11 @@ coordinator останавливается, сообщает о нём разр�
      --integration-ref "<integration-branch>" --goal "<English goal>" \
      --definition-of-done "<English item>" --prohibited-change "<English item>" \
      --allowed-path "<path or glob>" --expected-file "<path>" --expected-service "<service>" \
-     --expected-changed-lines <N> --required-gate review --required-gate qa
+     --expected-changed-lines <N> --required-gate review --required-gate qa \
+     --flow "<flow>"
    ```
+
+   Передавайте `--flow`, только если flow выбран по правилам «Выбора flow».
 
    Обязательны `--ticket`, `--branch`, `--worktree`, `--definition-of-done`, `--prohibited-change` и
    хотя бы один `--allowed-path`. `--branch` должен соответствовать `branch_pattern`.
@@ -188,12 +231,16 @@ coordinator останавливается, сообщает о нём разр�
 она единственная `status::*`. Неудачная запись метки это блокер, а не предупреждение.
 
 До `batch create` запустите preflight на уровне batch с ограниченными ожидаемыми файлами, сервисами и
-размером diff. Закрепите явный scope writer через `--allowed-path` (повторяйте флаг; путь или glob
-внутри потолка записи developer). Batch с пересекающимися файлами работают параллельно в своих
+размером diff. Определите исполнителя по тикету и манифестам ролей. Для специализированной работы
+передайте одинаковый `--writer-role database-migrations` или `--writer-role messaging-integration` в
+`batch preflight` и `batch create`; по умолчанию исполнитель — `developer`. Если совместимым частям
+нужны разные исполнители, заведите зависимые тикеты. Закрепите явный scope writer через
+`--allowed-path` (повторяйте флаг; путь или glob внутри потолка записи developer). Batch с пересекающимися файлами работают параллельно в своих
 worktree, а изменение вне scope отклоняется. Если preflight отклонил тикет, остановитесь и предложите
 разработчику разделить его через `/to-tickets`. Никогда не поручайте architect выяснять, нужно ли было делить слишком большой тикет.
 При `batch create` укажите `--required-gate review --required-gate qa`: полный конвейер implement
-явно задаёт оба независимых gate, review по Standards/Spec и serialized clean-room QA. До dispatch
+явно задаёт оба независимых gate, review по Standards/Spec и serialized clean-room QA. Для flow проекта
+передавайте только те gate, которые называет «Подготовка batch» → «Выбор flow». До dispatch
 write-роли (`developer`) проверьте, что эти обязательные gate записаны в `required_gates` batch. Если
 их нет, остановитесь сразу и не отправляйте воркера в обход risk gate.
 
@@ -599,6 +646,11 @@ module-owned guidance:
 (добавьте `--batch <batch-id>`, если ветку публиковали несколько batch). Команда пишет только
 неизменяемую integration-запись, и её безопасно повторять. Если она отказала, передайте разработчику
 её remedy и не обходите его. Никогда не правьте завершённый batch и его отчёты вручную.
+
+Если во flow этого batch есть стадия `pr-preparation`, затем выполните
+`batch pr-handoff --batch <id>`. Команда проверяет, что подтверждение PR разработчиком по-прежнему
+относится к опубликованному candidate. Вместе с предложением `/to-pull-requests` покажите подтверждённые
+заголовок, описание и целевую ветку; если она отказала, передайте её remedy.
 
 При `approval_policy: auto` сначала покажите итоговый отчёт `batch auto-report --batch <id>`
 (решения, принятые риски, findings, retry, бюджет, покрытие DoD, результаты review и QA). Затем

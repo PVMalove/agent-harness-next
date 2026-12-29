@@ -144,11 +144,12 @@ by step how to add a skill and build a pipeline.
   stops the flow.
 - A stage on a cycle must set `max_visits` from 1 to 100, so every cycle is finite. A stage that is
   unreachable from `start` is an error.
-- `default_flow` is required and names a flow in `flows`. An explicit flow selection takes precedence
-  over `default_flow`, but the whole file is still validated: a missing or unknown `default_flow`
-  fails before any run.
-- The `builtin-backend` name is reserved: `--flow builtin-backend` selects the standard stages with or
-  without the file.
+- `default_flow` is required and names a flow in `flows` or the built-in `builtin-backend`. An explicit
+  choice of a flow from the file takes precedence over `default_flow`, but the whole file is still
+  validated: a missing or unknown `default_flow` fails before any run. An explicit
+  `--flow builtin-backend` does not read the file.
+- The `builtin-backend` name is reserved: you cannot describe your own flow with this name in `flows`.
+  `--flow builtin-backend` selects the standard stages with or without the file.
 
 `harness flows <repo> [--flow NAME]` validates the file and prints the selected flow as JSON; without
 the file it prints `{"source": "builtin"}`. `harness health` reports the same result in the

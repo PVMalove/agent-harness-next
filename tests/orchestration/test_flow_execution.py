@@ -535,6 +535,105 @@ def test_apply_stage_profile_applies_pinned_and_resets_when_none(
     )
 
 
+def test_batches_with_different_flows_keep_separate_worktree_profiles(
+    flow_repo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    repo, backend_wt = flow_repo
+    root = _seed_state(repo)
+    _copy_role(repo, "qa")
+    ui_wt = (tmp_path / "wt-ui").resolve()
+    _git(repo, "worktree", "add", "-b", "feature/issue-1688-ui", str(ui_wt), "main")
+
+    backend = batch_workflow.create_batch(
+        _create_batch_args(repo, backend_wt, flow="builtin-backend")
+    )
+    ui = batch_workflow.create_batch(
+        _create_batch_args(
+            repo, ui_wt, flow="with_gate", ticket="#1688", branch="feature/issue-1688-ui"
+        )
+    )
+    assert backend["flow_contract"]["profiles"] == {}
+    assert set(ui["flow_contract"]["profiles"]) == {"dev", "review"}
+
+    # The profile of the project flow stays inside its own worktree.
+    dev = ui["flow_contract"]["profiles"]["dev"]
+    ui_stage = {
+        "flow_name": "with_gate",
+        "stage_id": "implement",
+        "visit": 1,
+        "role": "developer",
+        "profile": "dev",
+        "snapshot": dev["snapshot"],
+        "links": dev["links"],
+    }
+    applied = flow_execution.apply_stage_profile(repo, ui_wt, {"flow_stage": ui_stage}, ui)
+    assert applied is not None and applied["status"] == "applied"
+    skill = Path(".claude/skills/alpha/SKILL.md")
+    assert (ui_wt / skill).is_file()
+    assert not (backend_wt / skill).exists()
+
+    # A stage without a profile in the built-in batch does not reset the other worktree.
+    backend_stage = {
+        "flow_name": "builtin-backend",
+        "stage_id": "architect",
+        "visit": 1,
+        "role": "architect",
+        "profile": None,
+        "snapshot": None,
+        "links": {},
+    }
+    flow_execution.apply_stage_profile(repo, backend_wt, {"flow_stage": backend_stage}, backend)
+    assert (ui_wt / skill).is_file()
+
+    # Closing the built-in batch keeps the snapshots the other batch holds.
+    flow_execution.release_flow_pins(repo, backend)
+    refs = repo / ".harness/.sandboxes/resource-snapshots/refs"
+    assert (refs / f"{ui['batch_id']}.json").is_file()
+    for created in (backend, ui):
+        history._validate_batch_integrity(
+            root, ledger_ops._load_batch(root, created["batch_id"])
+        )
+
+
+def test_batches_with_different_flows_hold_open_dispatches_at_the_same_time(
+    flow_repo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from harness.orchestration.workflow import dispatch as dispatch_workflow
+
+    repo, backend_wt = flow_repo
+    root = _seed_state(repo)
+    _copy_role(repo, "qa")
+    ui_wt = (tmp_path / "wt-ui").resolve()
+    _git(repo, "worktree", "add", "-b", "feature/issue-1688-ui", str(ui_wt), "main")
+    batches = {
+        "builtin-backend": _create_batch_args(repo, backend_wt, flow="builtin-backend"),
+        "with_gate": _create_batch_args(
+            repo, ui_wt, flow="with_gate", ticket="#1688", branch="feature/issue-1688-ui"
+        ),
+    }
+    opened: dict[str, str] = {}
+    for flow_name, args in batches.items():
+        batch_id = batch_workflow.create_batch(args)["batch_id"]
+        _approve_batch(repo, batch_id)
+        proposal = dispatch_workflow.create_dispatch(
+            _dispatch_args(repo, batch_id, role="architect", propose=True)
+        )
+        dispatch_workflow.create_dispatch(
+            _dispatch_args(
+                repo,
+                batch_id,
+                role="architect",
+                propose=False,
+                transition_digest=proposal["transition_digest"],
+            )
+        )
+        opened[flow_name] = batch_id
+    for flow_name, batch_id in opened.items():
+        batch = ledger_ops._load_batch(root, batch_id)
+        assert batch["flow_contract"]["flow_name"] == flow_name
+        assert [entry["state"] for entry in batch["dispatches"]] == ["approved"]
+
+
 def test_delivery_select_checkout_rejects_other_worktree_for_flow_stage(
     flow_repo: tuple[Path, Path], tmp_path: Path
 ) -> None:
