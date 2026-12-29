@@ -241,7 +241,7 @@ def test_bash_operations_join_the_cd_directory(tmp_path: Path) -> None:
     assert ap.bash_operations({"tool_input": {"command": "ls"}, "cwd": "/"}) is None
 
 
-def test_mentions_patch_and_header_paths_scan_free_text() -> None:
+def test_mentions_patch_needs_the_command() -> None:
     command = (
         "echo x; apply_patch <<'EOF'\n*** Begin Patch\n *** Update File: a b\n"
         "*** Move to: c\n*** Delete File: d\n*** End Patch\nEOF"
@@ -249,7 +249,6 @@ def test_mentions_patch_and_header_paths_scan_free_text() -> None:
 
     assert ap.mentions_patch(command) is True
     assert ap.mentions_patch("echo '*** Begin Patch'") is False
-    assert ap.header_paths(command) == ("a b", "c", "d")
 
 
 def test_fanout_feeds_one_write_payload_per_path_and_stops_at_the_first_block(

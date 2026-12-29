@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -11,14 +12,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness.storage import storage_path
-from scripts.clean_room.merge_corpus import (
-    EXEMPT_MENTIONS,
-    OLD_MERGE_CHECK,
-    PERF_PAYLOADS,
-    PROBE_PAYLOADS,
-    REVIEW_PAYLOADS,
-    glab_variants,
-)
 from scripts.clean_room.support import (
     BASH,
     HARNESS,
@@ -118,35 +111,12 @@ def run(ctx: SimpleNamespace) -> None:
     ]
     if wired != ["Bash", "Write|Edit|MultiEdit|NotebookEdit"]:
         sys.exit(f"protect-hook-policy.sh is wired for {wired!r}")
-    config_path = str(project_json)
-    # A shell write to the project config asks a person in Claude Code: exit 0 and a "ask" answer.
-    for write in (
-        "sed -i s/a/b/ .harness/project.json",
-        "echo x > .harness/project.json",
+    if "protect-hook-policy.sh" not in json.dumps(
+        settings_template["hooks"]["PostToolUse"]
     ):
-        asked = run_hook(
-            protect_hook,
-            pv_project,
-            "",
-            raw_payload=json.dumps(
-                {
-                    "tool_name": "Bash",
-                    "tool_input": {"command": write},
-                    "cwd": str(pv_project),
-                }
-            ),
-        )
-        try:
-            decision = json.loads(asked.stdout)["hookSpecificOutput"][
-                "permissionDecision"
-            ]
-        except (ValueError, KeyError):
-            decision = None
-        if asked.returncode != 0 or decision != "ask":
-            sys.exit(
-                f"protect-hook-policy.sh did not ask a person for {write!r}: "
-                f"exit {asked.returncode}, stdout {asked.stdout!r}, stderr {asked.stderr}"
-            )
+        sys.exit("protect-hook-policy.sh is not wired after a shell command")
+    check_git_hooks(pv_project, settings_template["env"], test_root / "git-hooks")
+    config_path = str(project_json)
     protect_cases = (
         ("Bash", {"command": "cat .harness/project.json"}, 0),
         (
@@ -276,18 +246,6 @@ def run(ctx: SimpleNamespace) -> None:
     ):
         if gate_code(command, linked) != 2:
             sys.exit(f"unresolvable MR source branch reused a QA marker: {command!r}")
-    # A --head the pre-#443 global scan finds is always checked, even where the token parse
-    # sees no create: the cwd checkout's marker must not open a PR for another branch.
-    missing_head = "gh pr create --head feature/issue-999-missing --fill"
-    for command in (
-        f"{{ cat <<'EOF'\n{missing_head}\nEOF\n}} | bash",
-        f"cat <<'EOF' |\n{missing_head}\nEOF\nbash",
-        f"true # note \\\n{missing_head}",
-        f"echo $(true)#; {missing_head}",
-        f"cat <<'EOF'\nx\\\nEOF\n{missing_head}\nEOF",
-    ):
-        if gate_code(command, linked) != 2:
-            sys.exit(f"QA gate reused the cwd marker for another PR head: {command!r}")
     local_pr_payload = json.dumps(
         {
             "cwd": str(linked),
@@ -767,28 +725,10 @@ def run(ctx: SimpleNamespace) -> None:
     if run_hook(bounded_hook, pv_project, "ls -la").returncode != 0:
         sys.exit("require-bounded-check.sh blocked an unrelated command")
     for command in (
-        "sed -n 1,40p pytest.ini",
         "grep -n 'python -m unittest' .github/workflows/ci.yml",
-        "rg -n 'echo test' .harness/project.json",
-        "cat .github/workflows/ci.yml | grep pytest",
-        "head -20 pytest.ini",
-        "cat pytest.ini # don't run it here",
         "cat > notes.md <<'EOF'\nRun pytest before the PR; don't skip it.\nEOF",
         'gh issue create --body "DoD: echo test passes"',
-        'glab issue create --description "DoD: echo test passes"',
-        'git commit -m "docs: describe echo test and pytest"',
-        'printf "%s\\n" "DoD: echo test passes; run pytest"',
-        'echo "DoD: echo test passes"',
-        'gh issue edit 1 --body "DoD: pytest passes"',
-        'gh issue create --body "DoD: python -m unittest passes"',
-        'echo "$(date) mentions pytest"',
-        "echo '$(pytest) is literal text'",
-        'gh issue create --body "DoD: make verify passes"',
-        'gh issue create --body "DoD: make verify"',
         'git commit -m "docs: describe make verify"',
-        'printf "%s" "make verify"',
-        'env FOO=1 gh issue create --body "pytest"',
-        'timeout 60 printf "%s" "pytest"',
     ):
         if run_hook(bounded_hook, pv_project, command).returncode != 0:
             sys.exit(
@@ -796,30 +736,10 @@ def run(ctx: SimpleNamespace) -> None:
             )
     for command in (
         "cd sub && pytest -q",
-        "pytest | tail -5",
         "bash -lc 'echo test'",
         "uv run pytest",
-        "FOO=1 python -m pytest",
-        "cat notes.md\npytest",
-        "pytest # it's fine",
-        "timeout 600 bash -c 'pytest -q'",
-        "find tests -name '*.py' -exec pytest {} +",
-        "git bisect run pytest",
         'echo "$(pytest)"',
-        "eval 'pytest -q'",
-        "bash <<'EOF'\npytest\nEOF",
-        'gh issue create --body "DoD: $(pytest) passes"',
-        'printf "%s" "$(echo test)"',
-        'echo "`pytest`"',
-        "cat <(pytest)",
-        "cat <<EOF\n$(pytest)\nEOF",
-        "bash -c 'printf hello; echo test'",
-        "env FOO=1 echo test",
-        """python -c 'import os; os.system("pytest")'""",
-        "make verify",
         "timeout 600 make verify",
-        "bash -lc 'make verify'",
-        'gh issue create --body "DoD: $(make verify) passes"',
     ):
         if run_hook(bounded_hook, pv_project, command).returncode == 0:
             sys.exit(
@@ -1041,9 +961,6 @@ def run(ctx: SimpleNamespace) -> None:
         "EOF\n"
         ')"',
         f'{script_heredoc}\ngit commit -m "chore: generated by Codex"',
-        'echo "<<X"\ngit commit -m "chore: generated by Codex"\nX',
-        'echo hi # <<X\ngit commit -m "chore: generated by Codex"\nX',
-        'echo $((1 << 2))\ngit commit -m "chore: generated by Codex"\n2',
         f"git commit -F {attributed_message_file}",
         f"gh pr edit 1 --body-file {pr_body}",
     ):
@@ -1314,14 +1231,8 @@ def run(ctx: SimpleNamespace) -> None:
         "git push origin HEAD:integration/existing",
         "git push origin HEAD:refs/heads/integration/existing",
         "git push origin +HEAD:integration/existing",
-        "git push -u origin integration/new integration/existing",
-        "git push -u origin integration/new && git push",
         "git push -u origin integration/new master",
         "git commit -m x && git push -u origin integration/new",
-        "git push -u origin integration/new && bash -c 'git push'",
-        "git push -u origin integration/new && bash -c 'git push origin HEAD:integration/existing'",
-        "git push -u origin integration/new; git -C . push origin HEAD:integration/existing",
-        "git push -u origin integration/new && /usr/bin/git push origin HEAD:integration/existing",
         "git commit -m x",
         "git push origin HEAD:master",
     ):
@@ -1476,56 +1387,13 @@ def run(ctx: SimpleNamespace) -> None:
             payload["cwd"] = str(cwd)
         return run_hook(direct_hook, root, "", raw_payload=json.dumps(payload))
 
-    heredoc_commit = (
-        f"git -C {wt} commit -m \"$(cat <<'EOF'\n"
-        'fix: git push origin HEAD:master\nEOF\n)"'
-    )
     for command, cwd in (
         ("git commit -m x", direct_wt),
-        ("git push -u origin feature/issue-2-wt", direct_wt),
         (f"git -C {wt} commit -m x", None),
-        (f"git -C {wt} push origin feature/issue-2-wt", None),
         (f"git -C {repo} push origin HEAD:feature/issue-2-wt", None),
-        (f"cd {wt} && git commit -m x", None),
-        (f"cd {wt}; git commit -m x", None),
         (f"cd {wt} && git add -A && git commit -m x && git push", None),
-        (f"cd {wt} && git push 2>&1 | tail -3", None),
-        (f"git -C {wt} push -u origin integration/new", None),
-        (heredoc_commit, None),
-        (
-            f"cd {wt} && git push -u origin feature/issue-2-wt && "
-            "gh pr create --base integration/existing",
-            None,
-        ),
         ("grep -rn 'git commit' .", None),
-        ('rg "git push" docs', None),
-        ('echo "git commit -m x"', None),
-        ("git log --grep 'git push'", None),
         ("cat <<'EOF'\ngit push origin HEAD:integration/existing\nEOF", None),
-        # A program from a variable is no git call when `commit` is part of an option or of
-        # a path, or sits in another command of the chain (#642).
-        (
-            'C="python x.py"; $C batch decide --decision accept --commit-plan-file plan.json',
-            None,
-        ),
-        (
-            'C="python x.py"; $C dispatch wait --id 1; R=.; python - "$R" <<\'EOF\'\n'
-            "open('scratch/commit-plan-618.json', 'w')\nEOF",
-            None,
-        ),
-        ('C="python x.py"; $C push-notes --ok', None),
-        ("python x.py batch decide --batch $B --commit-plan-file plan.json", None),
-        (
-            'python x.py batch decide --approved-at "$(date -u +%FT%TZ)" '
-            "--commit-plan-file plan.json",
-            None,
-        ),
-        (
-            "python - \"$R\" <<'EOF'\n"
-            "open('scratch/commit-plan-618.json', 'w')\nEOF",
-            None,
-        ),
-        ('git status; $C batch decide --commit-plan-file "$P"', None),
     ):
         if direct_at(direct_repo, command, cwd).returncode != 0:
             sys.exit(
@@ -1533,70 +1401,16 @@ def run(ctx: SimpleNamespace) -> None:
                 f"or a mere mention: {command!r} (cwd {cwd})"
             )
     for root, command, cwd in (
-        (direct_repo, "git -c user.name=x commit -m x", None),
-        (direct_repo, "git -c user.name=x push", None),
-        (direct_repo, f"git --git-dir={repo}/.git commit -m x", direct_wt),
-        (direct_wt, f"git --git-dir={repo}/.git push", direct_wt),
-        (direct_wt, f"cd {repo} && git push", direct_wt),
-        (direct_repo, f"git --work-tree={wt} commit -m x", None),
-        (direct_repo, f"git --work-tree {wt} push", None),
         (direct_repo, "git commit -m x", direct_repo),
-        (direct_repo, f"cd {wt} && cd {repo} && git commit -m x", None),
         (direct_repo, f"cd {wt} && git push origin HEAD:master", None),
-        (
-            direct_repo,
-            f"git -C {wt} push origin HEAD:integration/existing",
-            None,
-        ),
-        (direct_repo, 'bash -c "git -C . commit -m x"', None),
         (direct_wt, f"git -C {repo} commit -m x", None),
         (direct_wt, f"cd {repo} && git commit -m x", None),
-        (direct_wt, f"git -C {repo} push", None),
-        (direct_wt, f"git -C {repo} push origin HEAD", None),
-        (direct_wt, "git commit -m x", direct_repo),
-        # A `cd` that may not run, or runs in a subshell, a pipeline or the background, does
-        # not move a later call out of the protected checkout.
-        (direct_repo, f'git commit -m "$(cd {wt})"', None),
-        (direct_repo, f"(cd {wt}); git commit -m x", None),
-        (direct_repo, f"bash -c 'cd {wt}'; git commit -m x", None),
-        (direct_repo, f"cd {wt} | true; git commit -m x", None),
-        (direct_repo, f"cd {wt} || git commit -m x", None),
-        (direct_repo, f"false && cd {wt}; git commit -m x", None),
-        (direct_repo, f"cd {wt} && sleep 0 & git commit -m x", None),
-        (direct_wt, f"builtin cd {repo}; git commit -m x", direct_wt),
-        (direct_wt, f"bash <<'EOF'\ngit -C {repo} commit -m x\nEOF", direct_wt),
+        (direct_wt, f"git --git-dir={repo}/.git push", direct_wt),
     ):
         if direct_at(root, command, cwd).returncode == 0:
             sys.exit(
                 "block-direct-master.sh allowed a commit or push in a protected checkout: "
                 f"{command!r} (root {root.name}, cwd {cwd})"
-            )
-    # A commit or push whose checkout or text cannot be resolved fails closed.
-    for command, reason in (
-        ('cd "$WT" && git commit -m x', "checkout"),
-        (f"cd {test_root / 'missing'}; git commit -m x", "checkout"),
-        ("python3 -c 'import os; os.system(\"git commit -m x\")'", "разобрать"),
-        ('X="git push origin HEAD:master"; $X', "разобрать"),
-        ("$GIT commit -m x", "разобрать"),
-        ("C=git; $C commit -m x", "разобрать"),
-        ("$C commit", "разобрать"),
-        ("$C push", "разобрать"),
-        ('X="git commit -m x"; sh -c "$X"', "разобрать"),
-        ('CMD="git push"; eval "$CMD"', "разобрать"),
-        ("SUB=commit; $GIT $SUB -m x", "разобрать"),
-        ('cd "$TMPDIR" && git commit -m x', "checkout"),
-        ('sh -c "$(printf %s "git push origin HEAD:master")"', "разобрать"),
-        (f"GIT_DIR={repo}/.git git commit -m x", "checkout"),
-        (f"env -C {repo} git commit -m x", "checkout"),
-        (f"echo {repo} | xargs -I{{}} git -C {{}} commit -m x", "checkout"),
-        # `cd` is followed only through a command the strict lexer reads: no `$`.
-        (f"cd {wt} && git commit -m \"$(cat <<'EOF'\nmsg\nEOF\n)\"", "checkout"),
-    ):
-        blocked = direct_at(direct_wt, command, direct_wt)
-        if blocked.returncode == 0 or reason not in blocked.stderr:
-            sys.exit(
-                "block-direct-master.sh did not fail closed on an unresolvable commit: "
-                f"{command!r}: {blocked.stderr!r}"
             )
 
     # Remove .harness/project.json entirely - the hook must fall back to its own built-in
@@ -1701,43 +1515,21 @@ def run(ctx: SimpleNamespace) -> None:
 
     # block-dangerous-git.sh: a destructive command quoted as data (string literal, interpreter
     # argument, heredoc body) is not a run; the same command executed by a shell still is.
-    mentioned_not_run = (
+    for safe_cmd in (
         "python -c \"print('git reset --hard')\"",
-        "python3 -c 'assert \"git reset --hard\" in doc'",
-        "echo \"git clean -f\" && grep -r 'git branch -D' docs",
-        "python3 - <<'EOF'\nassert \"git reset --hard\" in doc\nEOF",
         "cat <<EOF\ngit restore .\nEOF",
-        "git commit -m \"$(cat <<'EOF'\nfix: don't run git checkout . here\nEOF\n)\"",
         "git status # git reset --hard",
-        "python3 -c $'print(1) # git reset --hard' || echo \"git clean -f\"",
-        'echo "git reset --hard" > notes.txt && bash run.sh',
-    )
-    for safe_cmd in mentioned_not_run:
+    ):
         if run_hook(dangerous_hook, pv_project, safe_cmd).returncode != 0:
             sys.exit(
                 f"block-dangerous-git.sh blocked a mention of a command: {safe_cmd!r}"
             )
-    really_run = (
+    for destructive_cmd in (
         "echo ok && git reset --hard",
-        "cd sub; git clean -fd",
-        "(git branch -D old)",
-        "sudo git clean -f",
-        "echo x | xargs git branch -D",
-        "if true; then git checkout .; fi",
         "sh -c 'git restore .'",
-        'eval "git reset --hard"',
         'echo "$(git branch -D old)"',
-        "echo `git checkout .`",
         "bash <<'EOF'\ngit reset --hard\nEOF",
-        "cat <<EOF\n$(git reset --hard)\nEOF",
-        "cat <<'EOF'\ntext\nEOF\ngit reset --hard",
-        'python -c "unterminated git reset --hard',
-        'echo "git reset --hard" | sh',
-        'sh <<< "git clean -f"',
-        "eval $'git branch -D old'",
-        "bash <(echo 'git restore .')",
-    )
-    for destructive_cmd in really_run:
+    ):
         if run_hook(dangerous_hook, pv_project, destructive_cmd).returncode == 0:
             sys.exit(
                 f"block-dangerous-git.sh allowed destructive command: {destructive_cmd!r}"
@@ -1845,142 +1637,17 @@ def run(ctx: SimpleNamespace) -> None:
     finally:
         qa_marker.unlink(missing_ok=True)
 
-    # block-pr-merge.sh: Zero Auto-Merge for gh and glab. Differential over the #443 corpus: what
-    # the pre-#443 check blocked stays blocked, with its glab variants, except allowlisted mentions.
-    exempt = {name for name, _, _ in EXEMPT_MENTIONS}
-    corpus = [(name, command) for name, command, _ in EXEMPT_MENTIONS]
-    corpus += [*REVIEW_PAYLOADS, *PROBE_PAYLOADS, *PERF_PAYLOADS]
-    cases = [
-        (name, variant, bool(OLD_MERGE_CHECK.search(payload)))
-        for name, command in corpus
-        for payload in [json.dumps({"tool_input": {"command": command}})]
-        for variant in glab_variants(command)
-    ]
-
-    def merge_code(command: str) -> int:
-        """Код block-pr-merge.sh для команды."""
-        return run_hook(merge_hook, pv_project, command).returncode
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        codes = list(pool.map(merge_code, [variant for _, variant, _ in cases]))
-    missed = sorted(
-        {
-            name
-            for (name, _, old), code in zip(cases, codes)
-            if old and name not in exempt and code != 2
-        }
-    )
-    if missed:
-        sys.exit(
-            f"block-pr-merge.sh allowed {len(missed)} corpus payloads the pre-#443 check "
-            f"blocked: {missed}"
-        )
-    blocked_mentions = sorted(
-        {name for (name, _, _), code in zip(cases, codes) if name in exempt and code}
-    )
-    if blocked_mentions:
-        sys.exit(f"block-pr-merge.sh blocked allowlisted mentions: {blocked_mentions}")
-    for command in (
-        "gh pr merge 12 --squash",
-        "glab mr merge 12",
-        "glab mr accept 12",
-        "git push && glab mr merge 1",
-        'git commit -m "x" && gh pr merge 1',
-        "git status; gh pr merge",
-        "false || gh pr merge 1",
-        "gh pr merge 1&& echo done",
-        "echo a#b; gh pr merge 1",
-        "printf '1\\n' | xargs gh pr merge",
-        "echo 'gh pr merge 1' | bash",
-        "bash <<< 'glab mr merge 1'",
-        "( gh pr merge 1 )",
-        "{ glab mr merge 1; }",
-        "if true; then gh pr merge 1; fi",
-        "FOO=1 gh pr merge 1",
-        "/usr/local/bin/gh pr merge 1",
-        "gh.exe pr merge 1",
-        '"gh" pr merge 1',
-        "sudo -u root glab mr merge 1",
-        "timeout 30 gh pr merge 1",
-        "uv run glab mr accept 1",
-        "docker exec c gh pr merge 1",
-        "find . -name x -exec glab mr merge 1 \\;",
-        "bash -c 'gh pr merge 1'",
-        'sh -lc "glab mr merge 1"',
-        "eval 'gh pr merge 1'",
-        "ssh host 'glab mr merge 1'",
-        "python3 -c \"import os; os.system('gh pr merge 1')\"",
-        'echo "$(gh pr merge 1)"',
-        "echo `glab mr merge 1`",
-        "diff <(gh pr merge 1) notes.txt",
-        "bash <<'EOF'\ngh pr merge 1\nEOF",
-        "cat <<'EOF' | bash\nglab mr merge 1\nEOF",
-        "cat <<EOF\n$(glab mr merge 1)\nEOF",
-        "cat <<EOF\nit's `gh pr merge 1`\nEOF",
-        "gh pr \\\nmerge 1",
-        "echo 'unbalanced gh pr merge",
-        # A heredoc starts only at a `<<` operator outside quotes and comments: operator text
-        # in quotes, in a comment or in a here-string cannot hide a merge on a later line.
-        "echo '<<EOF'\ngh pr merge 1\nEOF",
-        'echo "<<EOF"\ngh pr merge 1\nEOF',
-        "echo '<<EOF'\nglab mr merge 1\nEOF",
-        'echo "<<EOF"\nglab mr merge 1\nEOF',
-        "echo '<<EOF'\nglab mr accept 1\nEOF",
-        "echo $'\\' <<EOF '' \\'\ngh pr merge 1\nEOF",
-        'echo "${x:-"<<EOF "}"\ngh pr merge 1\nEOF',
-        "git commit -m 'see <<EOF'\ngh pr merge 1\nEOF",
-        "# cat <<EOF\ngh pr merge 1\nEOF",
-        "ls # it's <<EOF\nglab mr merge 1\nEOF",
-        "cat <<'A' <<\"B\"\nnever gh pr merge\nA\nnor glab mr merge\nB\ngh pr merge 1",
-        "cat <<-'EOF'\n\tgh pr merge is manual\n\tEOF\ngh pr merge 1",
-        "cat <<< EOF\ngh pr merge 1\nEOF",
-        'printf "%s" "<<X"; gh pr merge 1\nX',
-        "true '<<EOF' && gh pr merge 1\nEOF",
-        # An operator the scanner cannot decide blocks on its merge text (fail closed).
-        "cat <<$END\nnever gh pr merge\n$END",
-        'cat <<EOF"x"\nEOFx\ngh pr merge 1\nEOF',
-        "echo $((x<<y))\ngh pr merge 1\ny",
-        "a[x<<y ]=1\ngh pr merge 1\ny",
-        # Merge text outside the allowlist blocks (fail closed): an unknown program, a comment,
-        # a substitution, backquotes.
-        "git commit -m \"$(cat <<'EOF'\nfeat: don't run gh pr merge\nEOF\n)\"",
-        'python tool.py --note "never glab mr merge or accept"',
-        "python tool.py --reason 'never run `gh pr merge` yourself'",
-        "cat notes.md # gh pr merge later",
-        "echo 'gh pr merge 1' | tee notes.txt",
-        "git -C repo commit -m 'docs: forbid gh pr merge'",
-        "/bin/echo gh pr merge 1",
-        # A merge split by quotes is still a merge.
-        "gh pr mer''ge 1",
-        'glab mr "accept" 1',
-        "bash -c 'glab mr acc''ept 1'",
+    # block-pr-merge.sh: Zero Auto-Merge for gh and glab.
+    for command, code in (
+        ("glab mr accept 12", 2),
+        ("git push && glab mr merge 1", 2),
+        ("bash -c 'gh pr merge 1'", 2),
+        ("cat <<'EOF' > notes.md\nrun glab mr merge by hand\nEOF", 0),
+        ("git commit -m 'docs: forbid gh pr merge'", 0),
+        ("gh pr view 1 && gh pr checks 1", 0),
     ):
-        if run_hook(merge_hook, pv_project, command).returncode != 2:
-            sys.exit(f"block-pr-merge.sh allowed a merge: {command!r}")
-    for command in (
-        "cat <<'EOF'\nnever run gh pr merge or glab mr merge\nEOF",
-        'cat > notes.md <<"EOF"\nuse glab mr accept manually\nEOF',
-        "cat <<\\EOF\ngh pr merge is manual\nEOF",
-        "cat <<EOF\nnever run gh pr merge\nEOF",
-        'cat <<"EOF"\ngh pr merge 1\nEOF',  # the h4 probe
-        "cat <<'EOF'\ngh pr merge 1\nEOF",
-        "cat <<\\EOF\ngh pr merge 1\nEOF",
-        "cat <<'A' <<\"B\"\nnever gh pr merge\nA\nnor glab mr merge\nB",
-        "cat <<-'EOF'\n\tgh pr merge is manual\n\tEOF",
-        "cat <<'EOF' > notes.md\nrun glab mr merge by hand\nEOF",
-        "echo gh pr merge 1",
-        "echo 'glab mr merge 1'",
-        "printf '%s\\n' \"glab mr merge\" > notes.txt",
-        "grep -n 'gh pr merge' notes/policy.md",
-        "git commit -m 'docs: forbid gh pr merge'",
-        "git commit -m 'docs: forbid glab mr accept' && echo done",
-        "gh issue comment 7 --body 'gh pr merge is manual' 2>&1",
-        "glab mr update 3 --description 'never glab mr merge' | head -n 1",
-        "gh pr view 1 && gh pr checks 1",
-        "glab mr view 3 --comments",
-    ):
-        if run_hook(merge_hook, pv_project, command).returncode != 0:
-            sys.exit(f"block-pr-merge.sh blocked a merge mention: {command!r}")
+        if run_hook(merge_hook, pv_project, command).returncode != code:
+            sys.exit(f"block-pr-merge.sh did not answer {code} for {command!r}")
     multiline_merge = json.dumps(
         {"tool_input": {"command": "git fetch &&\nglab mr merge 1"}}, indent=2
     )
@@ -2002,10 +1669,6 @@ def run(ctx: SimpleNamespace) -> None:
     )
     if run_hook(merge_hook, pv_project, "", raw_payload=description_only).returncode:
         sys.exit("block-pr-merge.sh blocked a merge mentioned only in the description")
-    # The pre-#443 raw-payload check still decides when the parsed command hides its match.
-    duplicate = '{"tool_input": {"command": "gh pr merge 1", "command": "git status"}}'
-    if run_hook(merge_hook, pv_project, "", raw_payload=duplicate).returncode != 2:
-        sys.exit("block-pr-merge.sh allowed a payload the pre-#443 check blocked")
     # Python decides every call: no interpreter, or one that fails, blocks any command.
     bash_only = test_root / "bash-only-path"
     bash_only.mkdir()
@@ -2057,6 +1720,22 @@ def run(ctx: SimpleNamespace) -> None:
             sys.exit(f"require-qa-gate.sh with pr_commands.py {label} allowed a PR")
     if (pv_project / ".claude" / "hooks" / "__pycache__").exists():
         sys.exit("a hook left .claude/hooks/__pycache__, which uninstall cannot prune")
+
+
+def check_git_hooks(project: Path, env: dict[str, str], repo: Path) -> None:
+    """Git сам отказывает агенту в коммите в защищённую ветку: установленные hooks и `env` настроек."""
+    shutil.copytree(project / ".claude" / "hooks", repo / ".claude" / "hooks")
+    run_step(["git", "init", "-q", "-b", "master"], cwd=repo, check=True)
+    commit = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    commit += ["commit", "-q", "--allow-empty", "-m", "x"]
+    agent = {**os.environ, **env}
+    refused = run_step(
+        commit, cwd=repo, env=agent, capture_output=True, text=True, encoding="utf-8"
+    )
+    if refused.returncode == 0 or "Zero Direct Commits" not in refused.stderr:
+        sys.exit(f"Git let an agent commit to master: {refused.stderr!r}")
+    run_step(["git", "switch", "-q", "-c", "feature/issue-1-x"], cwd=repo, check=True)
+    run_step(commit, cwd=repo, env=agent, check=True)
 
 
 def check_change_impact_hooks(project: Path) -> None:

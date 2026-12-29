@@ -97,9 +97,10 @@ def test_update_restores_removed_managed_entries_and_keeps_user_hook(
     assert result.returncode == 0, result.stderr
     merged = load(repo)
     restored = handlers(merged, "protect-hook-policy.sh")
-    assert sorted(matcher for _, matcher, _ in restored) == [
-        "Bash",
-        "Write|Edit|MultiEdit|NotebookEdit",
+    assert sorted((event, matcher) for event, matcher, _ in restored) == [
+        ("PostToolUse", "Bash"),
+        ("PreToolUse", "Bash"),
+        ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit"),
     ]
     user_commands = [
         h["command"]
@@ -211,14 +212,26 @@ def test_update_moves_change_impact_hooks_from_the_old_write_edit_group(
         assert edits == ["Write|Edit|MultiEdit|NotebookEdit"], script
 
 
-def test_update_adds_the_auto_gc_env_and_keeps_a_users_git_config_env(
-    repo: Path,
+@pytest.mark.parametrize(
+    "former",
+    [
+        {},
+        {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "gc.auto",
+            "GIT_CONFIG_VALUE_0": "0",
+        },
+    ],
+    ids=["no-env", "former-template"],
+)
+def test_update_adds_the_git_env_and_keeps_a_users_git_config_env(
+    repo: Path, former: dict[str, str]
 ) -> None:
-    """The template's `gc.auto=0` reaches an older settings file, never over the user's (#1189)."""
+    """`gc.auto=0` and `core.hooksPath` reach an older settings file, never over the user's."""
     install(repo)
     assert load(repo)["env"] == template_document()["env"]
     document = load(repo)
-    document["env"] = {"EDITOR": "vim"}
+    document["env"] = {"EDITOR": "vim", **former}
     save(repo, document)
 
     assert harness("update", str(repo)).returncode == 0

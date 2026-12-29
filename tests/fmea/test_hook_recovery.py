@@ -239,8 +239,8 @@ def test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkou
     project: Path,
 ) -> None:
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
-    computed = _command('cd "$WORKTREE" && git commit -m x', project)
-    blocked = _hook(project, "block-direct-master", computed)
+    commit = {"command": "git commit -m x", "workdir": 7}
+    blocked = _hook(project, "block-direct-master", {"tool_input": commit})
     _assert_blocked(
         blocked, "direct-commit-unresolved", FmeaId.HOOK_DIRECT_COMMIT_UNRESOLVED
     )

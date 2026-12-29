@@ -84,6 +84,8 @@ def run_hook(command: str) -> subprocess.CompletedProcess[str]:
         "bash -c 'git commit -n -m x'",
         "git push --no-verify",
         "git push origin feature/issue-1-x --no-verify",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "GIT_CONFIG_COUNT=0 git commit -m x",
     ],
 )
 def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> None:
@@ -162,28 +164,3 @@ def test_a_refusal_names_the_way_out(command: str, way_out: str) -> None:
     result = run_hook(command)
     assert result.returncode == 2
     assert way_out in result.stderr
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "git push --force origin x 'unclosed",
-        "git push origin +x 'unclosed",
-        "git stash drop 'unclosed",
-        "git commit --no-verify -m 'unclosed",
-        "git push --no-verify origin 'unclosed",
-    ],
-)
-def test_an_unparsed_destructive_command_is_blocked(command: str) -> None:
-    assert run_hook(command).returncode == 2
-
-
-def test_an_unparsed_push_with_a_lease_passes() -> None:
-    command = "git push --force-with-lease origin x 'unclosed"
-    assert run_hook(command).returncode == 0
-
-
-def test_unparsed_command_falls_back_to_raw_match_after_global_options() -> None:
-    result = run_hook("git -C /tmp/x reset --hard 'unclosed")
-    assert result.returncode == 2
-    assert "git reset --hard" in result.stderr

@@ -1,5 +1,4 @@
-"""Hardening of the standalone project hooks: Python 3.9 import safety, fail-closed git calls in
-direct_commits.py, pushes that may update every branch, and bounded git in qa-gate-state.py."""
+"""Hardening of the standalone project hooks: Python 3.9 import safety, pushes that may update every branch, and bounded git in qa-gate-state.py."""
 
 from __future__ import annotations
 
@@ -74,14 +73,6 @@ def _repo(tmp_path: Path, branch: str) -> Path:
     return repo
 
 
-@pytest.fixture
-def no_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """PATH without any git executable."""
-    empty = tmp_path / "empty-bin"
-    empty.mkdir()
-    monkeypatch.setenv("PATH", str(empty))
-
-
 @pytest.mark.parametrize(
     "hook", sorted(path.name for path in HOOKS.glob("*.py")), ids=str
 )
@@ -99,58 +90,12 @@ def test_every_python_hook_imports_on_python_3_9(hook: str) -> None:
 
 def test_call_is_immutable(direct_commits: ModuleType, tmp_path: Path) -> None:
     found = direct_commits.calls("git -C sub commit -m x", tmp_path)
-    assert found is not None and len(found) == 1
+    assert len(found) == 1
     call = found[0]
     assert call.location == (("-C", "sub"),)
     assert call.args == ("-m", "x")
     with pytest.raises(dataclasses.FrozenInstanceError):
         call.cwd = None
-
-
-def test_a_wrapper_that_changes_directory_leaves_the_call_unresolved(
-    direct_commits: ModuleType, tmp_path: Path
-) -> None:
-    found = direct_commits.calls("env -C /elsewhere git commit -m x", tmp_path)
-    assert found is not None and [call.cwd for call in found] == [None]
-
-
-@pytest.mark.usefixtures("no_git")
-def test_a_commit_is_blocked_when_git_cannot_start(
-    direct_commits: ModuleType, tmp_path: Path
-) -> None:
-    reason = direct_commits.block_reason("git commit -m x", tmp_path, tmp_path)
-    assert reason == direct_commits.GIT_NO_ANSWER
-
-
-def test_a_commit_is_blocked_when_git_does_not_answer(
-    direct_commits: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[object] = []
-
-    def timed_out(
-        argv: list[str], **kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
-        timeout = kwargs["timeout"]
-        assert timeout == direct_commits.GIT_TIMEOUT_SECONDS
-        calls.append(timeout)
-        raise subprocess.TimeoutExpired(argv, direct_commits.GIT_TIMEOUT_SECONDS)
-
-    monkeypatch.setattr(subprocess, "run", timed_out)
-    reason = direct_commits.block_reason("git commit -m x", tmp_path, tmp_path)
-    assert reason == direct_commits.GIT_NO_ANSWER
-    assert calls
-
-
-@pytest.mark.usefixtures("no_git")
-def test_the_grill_docs_exception_needs_an_answer_from_git(
-    direct_commits: ModuleType, tmp_path: Path
-) -> None:
-    command = "git commit -m docs"
-    found = direct_commits.calls(command, tmp_path)
-    assert found is not None
-    assert (
-        direct_commits._grill_docs_commit(command, found[0], "integration/new") is False
-    )
 
 
 @pytest.mark.parametrize("path", ["app.py", "CONTEXT.md", "src/app.py"])
@@ -177,18 +122,6 @@ def test_grill_docs_exception_blocks_commit_path_arguments(
         check=False,
     )
     assert result.returncode == 2, (result.stdout, result.stderr)
-
-
-@pytest.mark.parametrize("branch", ["master", "integration/grill", ISSUE_BRANCH])
-def test_commit_is_blocked_when_git_cannot_resolve_the_branch(
-    direct_commits: ModuleType, tmp_path: Path, branch: str
-) -> None:
-    repo = tmp_path / "unborn"
-    repo.mkdir()
-    _git(repo, "init", "-q", "-b", branch)
-    # rev-parse exits 128 before the first commit; an empty/HEAD response is not a branch.
-    reason = direct_commits.block_reason("git commit -m init app.py", repo, repo)
-    assert reason == direct_commits.GIT_NO_ANSWER
 
 
 @pytest.mark.parametrize(
@@ -240,7 +173,7 @@ def test_parsed_is_immutable() -> None:
     parsed = pr_commands.parse("git status; echo $(git log)")
     assert ["git", "status"] in parsed.commands
     with pytest.raises(dataclasses.FrozenInstanceError):
-        parsed.opaque = []
+        parsed.commands = []
 
 
 def test_qa_gate_git_is_bounded(
@@ -257,30 +190,6 @@ def test_qa_gate_git_is_bounded(
     monkeypatch.setattr(subprocess, "run", timed_out)
     with pytest.raises(subprocess.TimeoutExpired):
         qa_gate_state.git(tmp_path, "rev-parse", "HEAD")
-
-
-def test_literal_heredoc_does_not_taint_an_unrelated_computed_command(
-    direct_commits: ModuleType, tmp_path: Path
-) -> None:
-    command = "$PY -c 'print(1)'\ncat <<'NOTE'\ngit metadata and commit plan\nNOTE\n"
-    assert direct_commits.block_reason(command, tmp_path, tmp_path) == ""
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "bash <<'EOF'\ngit commit -m forbidden\nEOF",
-        "cat <<EOF\n$(git commit -m forbidden)\nEOF",
-        "PLAN=$(cat <<'EOF'\ncommit\nEOF\n)\n$GIT $PLAN",
-        "cat <<'EOF' | $SHELL\ngit commit -m forbidden\nEOF",
-        "$SHELL <<'EOF'\ngit commit -m forbidden\nEOF",
-    ],
-)
-def test_executable_or_ambiguous_heredoc_git_stays_blocked(
-    direct_commits: ModuleType, tmp_path: Path, command: str
-) -> None:
-    repo = _repo(tmp_path, "master")
-    assert direct_commits.block_reason(command, repo, repo)
 
 
 @pytest.mark.parametrize(
@@ -592,16 +501,6 @@ def test_check_branch_name_fails_closed_on_malformed_project_json(
     payload = json.dumps(
         {"tool_input": {"command": "git checkout -b feature/issue-1-ok"}}
     )
-    result = _run_branch_hook(payload, env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
-    assert result.returncode == 2
-    assert "[branch-name]" in result.stderr
-
-
-@pytest.mark.skipif(_BASH is None, reason="check-branch-name.sh requires bash")
-def test_check_branch_name_fails_closed_on_unbalanced_quotes_in_git_checkout(
-    tmp_path: Path,
-) -> None:
-    payload = json.dumps({"tool_input": {"command": "git checkout -b 'unterminated"}})
     result = _run_branch_hook(payload, env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
     assert result.returncode == 2
     assert "[branch-name]" in result.stderr

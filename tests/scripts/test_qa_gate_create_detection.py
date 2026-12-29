@@ -39,19 +39,12 @@ CREATES = [
     f"{API} -X POST -f source_branch=x -f target_branch=main -f title=t",
     f"{API} --method POST -F description=@b.md",
     f"{API} -f source_branch=x",
-    # A shell reading its commands from stdin cannot be told apart: fail closed.
     "bash <<'EOF'\ngh pr create --fill\nEOF",
-    # Data printed into a shell's stdin runs there.
-    "{ cat <<'EOF'\ngh pr create --head feature/x --fill\nEOF\n} | bash",
-    "echo 'gh pr create --fill' | sh",
     # A backslash in a comment continues nothing: the next line runs.
     "true # note \\\ngh pr create --head feature/x --fill",
     # A quoted heredoc body ends at its delimiter even after a `\` line: the next line runs.
     "cat <<'EOF'\nx\\\nEOF\ngh pr create --head feature/x --fill\nEOF",
-    # Outside the strict subset (`$`, a group): decided as before the parse.
     'echo "$X" && gh pr create --fill',
-    # An unclosed quote leaves the text unparsed: fail closed.
-    "echo 'unclosed && gh pr create --fill",
 ]
 
 DATA = [

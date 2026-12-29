@@ -36,6 +36,7 @@ EXCLUDED_FROM_GATE = frozenset(
         "harness/project/hooks/tracker-issue.py",
         "harness/project/hooks/pr_commands.py",
         "harness/project/hooks/direct_commits.py",
+        "harness/project/hooks/git_hook.py",
         "harness/project/hooks/hook_response.py",
         "harness/project/hooks/protect_hook_policy.py",
     }

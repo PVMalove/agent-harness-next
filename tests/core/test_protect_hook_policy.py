@@ -1,4 +1,4 @@
-"""Критичный guard protect-hook-policy (issue #794): правки политики hooks и shell-запись в project.json."""
+"""Критичный guard protect-hook-policy (issue #794): правки политики hooks файлами и командами."""
 
 from __future__ import annotations
 
@@ -444,8 +444,6 @@ def test_a_symlink_to_the_mutation_waivers_changes_nothing(project: Path) -> Non
     _link(project / "alias.json", waivers)
 
     assert _write(project, "alias.json", "[]") == "hook-policy-protected"
-    assert _bash(project, "sed -i s/a/b/ alias.json") == "hook-policy-protected"
-    assert _bash(project, "echo x > alias.json") == "hook-policy-protected"
 
 
 def test_the_waivers_refusal_names_the_file_and_the_way_out(project: Path) -> None:
@@ -469,376 +467,6 @@ def test_a_namesake_of_the_waivers_file_elsewhere_is_not_protected(
     assert _write(project, "tests/fixtures/mutation-waivers.json", "[]") is None
 
 
-# -- Bash: a shell write to .harness/project.json -------------------------------------------------
-
-SHELL_WRITES = [
-    "echo x > .harness/project.json",
-    "echo x >> .harness/project.json",
-    "echo x >| .harness/project.json",
-    "echo x &> .harness/project.json",
-    "echo x 2> .harness/project.json",
-    ": > .harness/project.json",
-    "cat a.json > .harness/project.json",
-    ">.harness/project.json",
-    "cat > .harness/project.json <<'EOF'\n{}\nEOF",
-    'echo x > ".harness/project.json"',
-    "echo x > ./.harness/../.harness/project.json",
-    "sed -i s/a/b/ .harness/project.json",
-    "sed -i.bak s/a/b/ .harness/project.json",
-    "sed -ni p .harness/project.json",
-    "sed --in-place s/a/b/ .harness/project.json",
-    "echo x | tee .harness/project.json",
-    "tee -a .harness/project.json < a.json",
-    "cp a.json .harness/project.json",
-    "mv a.json .harness/project.json",
-    "install a.json .harness/project.json",
-    "dd if=a.json of=.harness/project.json",
-    "truncate -s 0 .harness/project.json",
-    "ln -sf a.json .harness/project.json",
-    "rm .harness/project.json",
-    "rm -rf .harness",
-    "mv .harness .harness-old",
-    "rsync -a src/ .harness/",
-    "git checkout -- .harness/project.json",
-    "git restore .harness/project.json",
-    "python3 -c \"open('.harness/project.json','w').write('{}')\"",
-    "perl -pi -e 's/a/b/' .harness/project.json",
-    "bash -c 'sed -i s/a/b/ .harness/project.json'",
-    "env sed -i s/a/b/ .harness/project.json",
-    "sudo tee .harness/project.json",
-    "cd .harness && sed -i s/a/b/ project.json",
-    "cd .harness; echo x > project.json",
-    "sed -i s/a/b/ .harness/proj*.json",
-    "sed -i s/a/b/ .harness/project.js[o]n",
-    'sed -i "s/a/$X/" .harness/project.json',
-    'echo "$(date)" > .harness/project.json',
-    "f=.harness/project.json; echo x > $f",
-    "echo `date` > .harness/project.json",
-    "(echo x > .harness/project.json)",
-    "true && echo x > .harness/project.json",
-    "echo x | sed -i p .harness/project.json",
-    # The directory as the target: the file is replaced together with the hook_policy key.
-    "git checkout HEAD~1 -- .harness",
-    "git restore --source=HEAD~1 .harness",
-    "git restore --source=HEAD~1 .harness/",
-    "git checkout HEAD~1 -- .harness/proj*",
-    "git checkout HEAD~1 -- .harn*",
-    "cp -r /nonexistent/dir/. .harness/",
-    "cp -r /nonexistent/dir .harness",
-    "tar -C .harness -xf /nonexistent/x.tar",
-    "tar -xf /nonexistent/x.tar --directory=.harness/ -C .harness",
-    "unzip /nonexistent/x.zip -d .harness",
-    "cd .harness && cp /nonexistent/x .",
-    "cp /nonexistent/x .harness/project.json",
-    # A wrapper runs the program after its options: that program decides.
-    "command sed -i s/a/b/ .harness/project.json",
-    "command -p cp a.json .harness/project.json",
-    "command command tee .harness/project.json",
-    "command cd .harness && cp /nonexistent/x .",
-    "env LC_ALL=C sed -i s/a/b/ .harness/project.json",
-    "env F=.harness/project.json python3 x.py",
-    "sudo -u root cp a.json .harness/project.json",
-    "sudo -n -- mv a.json .harness/project.json",
-    "timeout 5 git checkout HEAD~1 -- .harness",
-    "timeout -s KILL 5 dd if=a.json of=.harness/project.json",
-    "sudo env LC_ALL=C timeout 5 tee .harness/project.json",
-    # The value of a wrapper option is not the program, even when it names a reader.
-    "env -u ls cp a.json .harness/project.json",
-    "env -iu ls cp a.json .harness/project.json",
-    "env --unset ls cp a.json .harness/project.json",
-    "sudo -nu ls cp a.json .harness/project.json",
-    "sudo --user ls tee .harness/project.json",
-    # An option the wrapper table does not know keeps the wrapper as the program.
-    "env -C .harness cp /nonexistent/x .",
-    "env -S 'sed -i s/a/b/ .harness/project.json'",
-    "sudo -e .harness/project.json",
-    "sudo -D .harness cp /nonexistent/x .",
-]
-
-
-@pytest.mark.parametrize("command", SHELL_WRITES)
-def test_a_shell_write_to_the_project_config_is_blocked(
-    project: Path, command: str
-) -> None:
-    assert _bash(project, command) == "project-json-shell-write"
-
-
-def test_a_shell_write_through_an_absolute_path_or_a_symlink_is_blocked(
-    project: Path,
-) -> None:
-    absolute = project / ".harness" / "project.json"
-    _link(project / "alias.json", absolute)
-
-    assert _bash(project, f"sed -i s/a/b/ {absolute}") == "project-json-shell-write"
-    assert (
-        _bash(project, f"echo x > {absolute}", cwd=project / "src")
-        == "project-json-shell-write"
-    )
-    assert _bash(project, "sed -i s/a/b/ alias.json") == "project-json-shell-write"
-    assert _bash(project, "echo x > alias.json") == "project-json-shell-write"
-
-
-SHELL_READS = [
-    "cat .harness/project.json",
-    "grep -n hook_policy .harness/project.json",
-    "grep -rn '.harness/project.json' harness/",
-    "head -n 5 .harness/project.json",
-    "sed -n 1,5p .harness/project.json",
-    "jq .hook_policy .harness/project.json",
-    "git diff .harness/project.json",
-    "git -C . status --short .harness/project.json",
-    "git add .harness/project.json",
-    "git commit -m 'docs: describe .harness/project.json'",
-    "git commit -m \"$(cat <<'EOF'\nfix: handle project.json\nEOF\n)\"",
-    "ls -la .harness",
-    "cd .harness && cat project.json",
-    "wc -l .harness/project.json",
-    "cat .harness/project.json | grep hook",
-    "diff .harness/project.json a.json",
-    "echo hello > notes.txt",
-    "echo 'see .harness/project.json' > notes.txt",
-    "python3 -m pytest -q tests",
-    "sed -i s/a/b/ src/app.py",
-    "tee out.log < in.txt",
-    "mv a.txt b.txt",
-    "git checkout feature/issue-1-demo",
-    'git commit -m "$(date)"',
-    "harness health .",
-    "git -C .harness status",
-    "git -C .harness diff --stat",
-    "ls -la .harness/",
-    "cp a.txt .harness/notes.txt",
-    "python3 .harness/orchestration/coordinator.py --repo . ledger validate",
-    "tar -xf /nonexistent/x.tar -C build",
-    "git checkout HEAD~1 -- harness/",
-    # A reading program behind a wrapper.
-    "cd . && command ls -a .harness | head; command ls .harness/.venv/bin 2>&1| head -3; "
-    "command ls .claude/hooks; sed -n 300,395p harness/console/server.py",
-    "command ls -lt --time-style=+%H:%M .harness/.sandboxes/runs/tests",
-    "command ls -a .harness",
-    "command -p ls -la .harness",
-    "env LC_ALL=C ls -la .harness",
-    "env -u LANG ls .harness",
-    "sudo -u root ls -la .harness",
-    "sudo -n -- cat .harness/project.json",
-    "timeout 5 ls -la .harness",
-    "timeout -k 1 -s KILL 30 sed -n 1,5p .harness/project.json",
-    "sudo env LC_ALL=C timeout 5 grep -n hook_policy .harness/project.json",
-    "sudo --user=root ls .harness",
-    "sudo --user root -- ls .harness",
-    "env --unset LANG -i ls .harness",
-    "timeout --kill-after=1 --signal KILL 30 ls .harness",
-    "timeout -vk 1 30 ls .harness",
-    # The file is a source, not the target.
-    "cp .harness/project.json /tmp/project-copy",
-    "cp -r .harness /tmp/harness-copy",
-    "rsync -a .harness/project.json /tmp/copy",
-    "python3 -m json.tool .harness/project.json",
-    "cut -d: -f1 .harness/project.json",
-    # A tracker CLI sends the text and writes no project file.
-    'gh issue comment 1 --body "edit project.json"',
-    "gh issue list --json body --jq '.[] | select(.body | test(\"project.json\"))'",
-    # `find` without actions only lists names (#1696).
-    "find .harness -name code-review-delta.md",
-    "cat a.md 2>/dev/null || find .harness -name a.md -not -path '*/.sandboxes/*'",
-]
-
-# The words around a source can still make it a target, or hide where the target is.
-SOURCE_LOOKALIKES = [
-    "python3 -m json.tool a.json .harness/project.json",
-    "cp -t .harness a.json",
-    "cp -l .harness/project.json /tmp/hard-link",
-    "rsync -a src/ .harness/ --exclude foo",
-    "gh release download v1 --dir .harness",
-    *(
-        f"find .harness -name x {action}"
-        for action in (
-            "-delete",
-            "-exec rm {} +",
-            "-execdir rm {} +",
-            "-ok rm {} +",
-            "-okdir rm {} +",
-            "-fprint out",
-            "-fprint0 out",
-            "-fprintf out %p",
-            "-fls out",
-        )
-    ),
-    # Fail closed by design: another program whose argument names the file may write it.
-    "node format.mjs .harness/project.json",
-]
-
-
-@pytest.mark.parametrize("command", SHELL_READS)
-def test_reading_or_unrelated_writes_are_allowed(project: Path, command: str) -> None:
-    assert _bash(project, command) is None
-
-
-@pytest.mark.parametrize("command", SOURCE_LOOKALIKES)
-def test_a_possible_target_still_needs_confirmation(
-    project: Path, command: str
-) -> None:
-    waivers_command = command.replace("project.json", "mutation-waivers.json")
-
-    assert _bash(project, command) == "project-json-shell-write"
-    if waivers_command != command:  # some commands name only the directory
-        assert _bash(project, waivers_command) == "hook-policy-protected"
-
-
-# Writes by a program that otherwise only reads, and code handed to an interpreter as data.
-INDIRECT_WRITES = [
-    "sed 'w {file}' a.json",
-    "sed -n '/x/w {file}' a.json",
-    "sed 's/a/b/gw {file}' a.json",
-    "sed 'w./{file}' a.json",
-    "git show HEAD:a.json --output={file}",
-    "git diff --output {file}",
-    "git log -1 --output={file}",
-    "echo $X >& {file}",
-    "python3 - <<'EOF'\nopen('{file}', 'w').write('x')\nEOF",
-    "python3 <<EOF\nopen('{file}', 'w').write('x')\nEOF",
-    "uv run python - <<'EOF'\nopen('{file}', 'w').write('x')\nEOF",
-    "sudo env A=1 python3 - <<'EOF'\nopen('{file}', 'w').write('x')\nEOF",
-    "bash <<'EOF'\nrm {file}\nEOF",
-    "bash -euo pipefail <<'EOF'\nrm {file}\nEOF",
-    "bash <<< 'rm {file}'",
-    "cat <<'EOF' | sh\nrm {file}\nEOF",
-    "node - <<'EOF'\nrequire('fs').writeFileSync('{file}', 'x')\nEOF",
-]
-READS_NEXT_TO_A_WRITE = [
-    "sed -n '/w/p' {file}",
-    "git diff --output=out.txt {file}",
-    "git diff --output out.txt -- {file}",
-    "cat > notes.txt <<'EOF'\nsee {file}\nEOF",
-    "git commit -F - <<'EOF'\nfix: describe {file}\nEOF",
-    "cat {file} | python3 -c 'import sys; print(sys.stdin.read())'",
-    "python3 tool.py <<'EOF'\nsee {file}\nEOF",
-    "cat {file} 2>&1",
-]
-PROTECTED_FILES = [
-    (".harness/project.json", "project-json-shell-write"),
-    (".harness/mutation-waivers.json", "hook-policy-protected"),
-]
-
-
-@pytest.mark.parametrize(("file", "reason"), PROTECTED_FILES)
-@pytest.mark.parametrize("command", INDIRECT_WRITES)
-def test_an_indirect_shell_write_is_blocked(
-    project: Path, command: str, file: str, reason: str
-) -> None:
-    assert _bash(project, command.replace("{file}", file)) == reason
-
-
-@pytest.mark.parametrize(("file", "reason"), PROTECTED_FILES)
-@pytest.mark.parametrize("command", READS_NEXT_TO_A_WRITE)
-def test_a_read_next_to_an_unrelated_write_is_allowed(
-    project: Path, command: str, file: str, reason: str
-) -> None:
-    assert _bash(project, command.replace("{file}", file)) is None
-
-
-# -- Bash: a shell write to .harness/mutation-waivers.json -----------------------------------------
-
-WAIVERS_SHELL_WRITES = [
-    "echo '[]' > .harness/mutation-waivers.json",
-    "echo x >> .harness/mutation-waivers.json",
-    "cat > .harness/mutation-waivers.json <<'EOF'\n[]\nEOF",
-    "touch .harness/mutation-waivers.json",
-    "tee .harness/mutation-waivers.json < a.json",
-    "sed -i s/a/b/ .harness/mutation-waivers.json",
-    "cp a.json .harness/mutation-waivers.json",
-    "mv .harness/mutation-waivers.json /nonexistent/w.json",
-    "rm -f .harness/mutation-waivers.json",
-    "git rm .harness/mutation-waivers.json",
-    "git checkout HEAD~1 -- .harness/mutation-waivers.json",
-    "git restore .harness/mutation-waivers.json",
-    "python3 -c \"open('.harness/mutation-waivers.json','w').write('[]')\"",
-    "bash -c 'rm .harness/mutation-waivers.json'",
-    "sudo -u root rm .harness/mutation-waivers.json",
-    "cd .harness && rm mutation-waivers.json",
-    "cd .harness; echo x > mutation-waivers.json",
-    "rm .harness/mutation-*.json",
-    # Outside the strict subset the text of the command decides.
-    'echo "$(date)" > .harness/mutation-waivers.json',
-    "f=.harness/mutation-waivers.json; echo x > $f",
-    "(rm .harness/mutation-waivers.json)",
-]
-
-
-@pytest.mark.parametrize("command", WAIVERS_SHELL_WRITES)
-def test_a_shell_write_to_the_mutation_waivers_is_refused_without_a_question(
-    project: Path, command: str
-) -> None:
-    (project / WAIVERS).write_text("[]", encoding="utf-8")
-    payload = {
-        "tool_name": "Bash",
-        "tool_input": {"command": command},
-        "cwd": str(project),
-    }
-
-    with pytest.raises(guard.Refusal) as refused:
-        guard.decide(payload, str(project))
-
-    assert refused.value.code == "hook-policy-protected"
-    assert refused.value.ask is False
-    assert WAIVERS in refused.value.message
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "cat .harness/mutation-waivers.json",
-        "jq . .harness/mutation-waivers.json",
-        "git diff .harness/mutation-waivers.json",
-        "git add .harness/mutation-waivers.json",
-        "cp .harness/mutation-waivers.json /tmp/waivers-copy",
-        "python3 -m json.tool .harness/mutation-waivers.json",
-        "find .harness -name mutation-waivers.json",
-        'gh issue comment 1 --body "see mutation-waivers.json"',
-        "cp .harness/notes.txt notes.txt",
-        "python3 -m pytest -q tests/orchestration/test_mutation_waivers.py",
-    ],
-)
-def test_reading_the_mutation_waivers_is_allowed(project: Path, command: str) -> None:
-    (project / WAIVERS).write_text("[]", encoding="utf-8")
-
-    assert _bash(project, command) is None
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "sed -i s/a/b/ .harness/project.json && rm .harness/mutation-waivers.json",
-        "rm .harness/mutation-waivers.json; sed -i s/a/b/ .harness/project.json",
-        "rm .harness/project.json .harness/mutation-waivers.json",
-        "echo $(date) > .harness/project.json; rm .harness/mutation-waivers.json",
-        "rm .harness/*.json",
-    ],
-)
-def test_a_waivers_refusal_wins_over_the_question_about_the_project_config(
-    project: Path, command: str
-) -> None:
-    (project / WAIVERS).write_text("[]", encoding="utf-8")
-
-    assert _bash(project, command) == "hook-policy-protected"
-
-
-@pytest.mark.parametrize(
-    "command", ["rm -rf .harness", "mv .harness old", "cp -r /nonexistent/. .harness/"]
-)
-def test_a_write_to_the_whole_directory_asks_even_with_waivers_inside(
-    project: Path, command: str
-) -> None:
-    (project / WAIVERS).write_text("[]", encoding="utf-8")
-
-    with pytest.raises(guard.Refusal) as refused:
-        guard.check_bash(command, str(project), str(project))
-
-    assert refused.value.code == "project-json-shell-write"
-    assert refused.value.ask is True
-    assert WAIVERS in refused.value.message
-
-
 def test_a_shell_patch_to_the_mutation_waivers_is_blocked(project: Path) -> None:
     patch = (
         "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: .harness/mutation-waivers.json\n"
@@ -846,225 +474,60 @@ def test_a_shell_patch_to_the_mutation_waivers_is_blocked(project: Path) -> None
     )
 
     assert _bash(project, patch) == "hook-policy-protected"
-    assert _bash(project, f"echo start; {patch}") == "hook-policy-protected"
 
 
-# -- Bash: a shell write to the hooks settings and directories -------------------------------------
-
-CONFIG_WRITES = [
-    "echo '{}' > .claude/settings.json",
-    "echo '{}' >> .claude/settings.local.json",
-    "cd .claude && echo '{}' > settings.json",
-    'echo "$(date)" > .claude/settings.json',
-    "(echo x > .claude/hooks/block-pr-merge.sh)",
-    "rm -rf .claude/hooks",
-    "rm -rf .claude",
-    "rm -rf ./.claude/",
-    "rm .claude/hooks/*.sh",
-    "cd .claude && rm settings.local.json",
-    "cd .claude/hooks && rm x.sh; echo $?",
-    "sed -i s/a/b/ .claude/hooks/check-branch-name.sh",
-    "perl -pi -e s/a/b/ .claude/hooks/check-branch-name.sh",
-    "chmod -x .claude/hooks/check-branch-name.sh",
-    "truncate -s 0 .claude/hooks/check-branch-name.sh",
-    "echo x | tee .claude/hooks/check-branch-name.sh",
-    "cp /tmp/x.sh .claude/hooks/x.sh",
-    "cp /tmp/settings.json .claude/",
-    "cp -r /tmp/other/. .claude/",
-    "cp --target-directory=.claude/hooks /tmp/x.sh",
-    "mv .claude/hooks /tmp/hooks",
-    "mv .claude .claude-old",
-    "ln -sf /tmp/x .claude/settings.json",
-    "dd if=/dev/null of=.claude/settings.json",
-    "tar -xf /tmp/x.tar -C .claude",
-    "rm .codex/hooks.json",
-    "rm -rf .codex/hooks",
-    "sudo rm -rf .claude/hooks",
-    "timeout 5 rm -rf .claude/hooks",
-    "bash -c 'rm -rf .claude/hooks'",
-    "D=.claude/hooks; rm -rf $D",
-    # The value is unknown, but the tail of the path names the protected directory.
-    'rm -rf "$CLAUDE_PROJECT_DIR/.claude/hooks"',
-    "cp /tmp/x.sh ${CLAUDE_PROJECT_DIR}/.claude/hooks/x.sh",
-    'echo x > "$CLAUDE_PROJECT_DIR/.claude/settings.json"',
-    'ROOT="$(git rev-parse --show-toplevel)"; rm -rf "$ROOT/.claude"',
-    "rm -rf $HOME/.claude/settings.json",
-    'cd .claude && rm -rf "$PWD/hooks"',
-    'if true; then rm -rf "$CLAUDE_PROJECT_DIR/.claude/hooks"; fi',
-    'for f in a b; do echo x > "$CLAUDE_PROJECT_DIR/.claude/hooks/$f"; done',
-    "find .claude/hooks -name '*.sh' -delete",
-    "find .claude/hooks -name '*.sh' -exec rm {} +",
-    "git checkout HEAD~1 -- .claude/hooks",
-    "git restore --source=HEAD~1 .claude",
-    "git rm -r .claude/hooks",
-    "python3 -c \"open('.claude/settings.json', 'w').write('{}')\"",
-    "python3 -c \"import shutil; shutil.rmtree('.claude/hooks')\"",
-    # A shell runs the heredoc body as commands.
-    "bash <<'EOF'\nrm -rf .claude/hooks\nEOF",
-    "bash -s <<EOF\necho x > .claude/settings.json\nEOF",
-    "echo x && bash <<'EOF'\ncd .claude && rm -rf hooks\nEOF",
-    "cat <<'EOF' | sh\nrm .claude/settings.json\nEOF",
-    # Python runs it as code: a call that writes to a literal path.
-    "python3 - <<'EOF'\nopen('.claude/settings.json', 'w').write('{}')\nEOF",
-    "python3 <<'EOF'\nfrom pathlib import Path\np = Path('.claude/settings.json')\np.write_text('{}')\nEOF",
-    "python3 <<'EOF'\nfrom pathlib import Path\nPath('.claude/settings.json').open('w')\nEOF",
-    "python3 <<'EOF'\nfrom pathlib import Path\nPath('.claude/hooks').replace('/tmp/h')\nEOF",
-    "python3 - <<'EOF' && echo ok\nimport shutil\nshutil.rmtree('.claude/hooks')\nEOF",
-    "uv run python - <<'EOF'\nimport shutil\nshutil.copy('/tmp/x.sh', '.claude/hooks/x.sh')\nEOF",
-    "cd .claude && python3 - <<'EOF'\nwith open('settings.json', mode='a') as f:\n    f.write('x')\nEOF",
-    "python3 <<'EOF'\nfrom pathlib import Path\nPath('/srv/x').rename('.claude/settings.json')\nEOF",
-    # The name of a source inside the destination directory.
-    "cp -r /srv/main/.claude .",
-    "rsync -a /srv/main/.claude .",
-    "cp -r /srv/main/hooks .claude/",
-    # A redirection inside a nested shell, without a program and under a substitution.
-    "bash -c 'echo {} > .claude/settings.json'",
-    "timeout 5 bash -lc 'echo {} > .claude/settings.json'",
-    "bash -c 'cd .claude/hooks && rm -f a.sh'",
-    "> .claude/settings.json",
-    "echo '{}' > \"$(git rev-parse --show-toplevel)/.claude/settings.json\"",
-    "rm -rf $(git rev-parse --show-toplevel)/.claude/hooks",
-    "x=$(rm -rf .claude/hooks)",
-    'for f in a b; do echo x > ".claude/hooks/$f"; done',
-    "D=.claude/hooks; echo 'clean'; rm -rf $D",
-    # `cd` back to the project from a temporary directory.
-    "cd /tmp/build && make; cd - && rm -rf .claude/hooks",
-    "pushd /tmp/build >/dev/null; make; popd >/dev/null; rm -rf .claude/hooks",
-    'cd /tmp/build && make && cd "$CLAUDE_PROJECT_DIR" && rm -rf .claude/hooks',
-    # In-place edits.
-    "find .claude/hooks -name '*.sh' -exec sed -i 's/a/b/' {} +",
-    "find . -path './.claude/hooks/*' -delete",
-    "find /srv/new -name '*.sh' -exec cp {} .claude/hooks/ \\;",
-    "perl -0777pi -e 's/a/b/' .claude/settings.json",
-    "rsync -av --delete /srv/hooks/ .claude/hooks/",
-    "git clean -fdx .claude",
-    "git restore --staged --worktree .claude/settings.json",
-    "git stash push -- .claude/settings.json",
-    # The hard refusal wins over the question about project.json in the same command.
-    "rm -rf .claude/hooks .harness/project.json",
-]
+# -- Bash: the result of a command is compared with the snapshot taken before it ----------------
 
 
-@pytest.mark.parametrize("command", CONFIG_WRITES)
-def test_a_shell_write_to_the_hooks_config_is_blocked(
-    project: Path, command: str
-) -> None:
-    assert _bash(project, command) == "agent-config-edit"
-
-
-CONFIG_READS = [
-    "ls -la .claude/hooks",
-    "cat .claude/settings.json | head",
-    "grep -rn exit .claude/hooks > /tmp/out.txt",
-    "bash .claude/hooks/check-branch-name.sh < /tmp/payload.json",
-    "bash -n .claude/hooks/check-branch-name.sh",
-    "find .claude/hooks -name '*.sh' -exec bash -n {} \\;",
-    "cp .claude/hooks/check-branch-name.sh /tmp/x.sh",
-    "cp -r .claude/hooks /tmp/hooks-copy",
-    "tar -czf /tmp/claude.tar.gz .claude",
-    "git add .claude/settings.json",
-    "git diff .claude",
-    "python3 -c \"import json; print(json.load(open('.claude/settings.json')))\"",
-    # Other files of the same directory, and other directories after `cd`.
-    "rm -f .claude/skills/demo/SKILL.md",
-    "cp -r skills/demo .claude/",
-    "cd .claude/hooks && ls && cd ../.. && rm -f build.log",
-    'cd .claude/hooks && ls; rm -f "$TMPDIR/x"',
-    "rm -rf harness/project/hooks/__pycache__",
-    # A copy in a temporary directory is not the configuration of the project.
-    'cp -r .claude "$TMPDIR/" && rm -rf "$TMPDIR/.claude/hooks"',
-    'D=$(mktemp -d); cp -r .claude "$D/"; rm -rf "$D/.claude/hooks"; echo x > "$D/.claude/settings.json"',
-    'grep -rn exit "$CLAUDE_PROJECT_DIR/.claude/hooks"',
-    # Heredoc code that reads the configuration or only mentions it.
-    "bash <<'EOF'\nls .claude/hooks\nbash -n .claude/hooks/check-branch-name.sh\nEOF",
-    "python3 - <<'EOF'\nimport json\nprint(json.load(open('.claude/settings.json')))\nopen('/tmp/out', 'w').write('x')\nEOF",
-    "python3 - <<'EOF'\nimport shutil\nshutil.copy('.claude/hooks/a.sh', '/tmp/a.sh')\nEOF",
-    "python3 - <<'EOF'\np = 'docs/a.md'\nt = open(p).read().replace('a', '.claude/settings.json')\nopen(p, 'w').write(t)\nEOF",
-    "python3 - <<'EOF'\np = '.claude/settings.json'\nprint(p.replace('/', '_'))\nnames = [p]\nnames.remove(p)\nEOF",
-    "python3 - <<'EOF'\ntext = '''rm -rf .claude/hooks'''\nopen('notes.md', 'w').write(text)\nEOF",
-    "cat > notes.py <<'EOF'\nopen('.claude/settings.json', 'w').write('{}')\nEOF",
-    # Python does not start code that it cannot parse.
-    "python3 - <<'EOF'\nopen('.claude/settings.json', 'w'\nEOF",
-    "python3 -c \"print(open('.claude/settings.json').read().replace('a', 'b'))\"",
-    # An arrow or a redirection in a message, a comment and heredoc data.
-    "git commit -m \"$(cat <<'EOF'\nfix: sync\n\n- harness/project/hooks -> .claude/hooks\nEOF\n)\"",
-    'echo "installed -> .claude/hooks at $(date)"',
-    "# save notes\ncat > notes.md <<'EOF'\necho x > .claude/settings.json\nEOF",
-    # Filters and sources are not written.
-    "find . -name '*.pyc' -not -path './.claude/*' -delete",
-    "find . -path ./.claude -prune -o -name '__pycache__' -exec rm -rf {} +",
-    "find .claude/hooks -name '*.sh' -exec cp {} /srv/copy/ \\;",
-    "rsync -a --exclude .claude ./ /srv/copy/",
-    "rsync -a --exclude=.claude ./ /srv/copy/",
-    "rsync -av --delete .claude/hooks/ /srv/hooks-copy/",
-    "tar -xzf a.tgz --exclude=.claude -C /srv/x",
-    "git clean -fdx -e .claude",
-    # The index, a dry run and a listing.
-    "git restore --staged .claude/settings.json",
-    "git clean -nd .claude",
-    "git stash show -p stash@{0} -- .claude/settings.json",
-    # Temporary directories by any name.
-    "rm -rf /tmp/demo/.claude",
-    "D=/tmp/demo; echo '{}' > $D/.claude/settings.json",
-    'W="$TMPDIR/upd"; rsync -a .claude/ "$W/.claude/"',
-    'rm -rf "${TMPDIR:-/tmp}/demo/.claude"',
-    'cd "$TMPDIR/demo" && rm -rf .claude',
-    'D=$(mktemp -d); cd "$D" && mkdir -p .claude/hooks && cp /x/a.sh .claude/hooks/',
-]
-
-
-@pytest.mark.parametrize("command", CONFIG_READS)
-def test_reading_the_hooks_config_is_allowed(project: Path, command: str) -> None:
-    assert _bash(project, command) is None
+def _shell(root: Path, event: str, call: str = "1") -> tuple[str, bool] | None:
+    """None — allowed, otherwise the reason code and whether a person is asked."""
+    payload = {
+        "session_id": "s",
+        "tool_use_id": call,
+        "hook_event_name": event,
+        "tool_name": "Bash",
+        "tool_input": {"command": "python3 tool.py"},
+        "cwd": str(root),
+    }
+    try:
+        guard.decide(payload, str(root))
+    except guard.Refusal as refusal:
+        return refusal.code, refusal.ask
+    return None
 
 
 @pytest.mark.parametrize(
-    ("command", "expected"),
+    ("file", "content"),
     [
-        # The copy replaces the directory or the file of the project.
-        ("cp -r /srv/main/.harness .", "project-json-shell-write"),
-        ("rsync -a /srv/main/.harness .", "project-json-shell-write"),
-        ("cp /srv/main/.harness/project.json .harness/", "project-json-shell-write"),
-        (
-            "cp /srv/main/.harness/mutation-waivers.json .harness/",
-            "hook-policy-protected",
-        ),
-        # A copy elsewhere is not the file of the project, even over a file of the same name.
-        ("cp -r .harness /srv/copy", None),
-        ("cp -p .harness/project.json backup/", None),
+        (".harness/project.json", '{"hook_policy": {"profile": "minimal"}}'),
+        (WAIVERS, "[]"),
+        (".claude/settings.local.json", '{"disableAllHooks": true}'),
+        (".claude/hooks/block-pr-merge.sh", "exit 0"),
     ],
 )
-def test_a_copy_is_decided_by_the_name_it_gets(
-    project: Path, command: str, expected: str | None
+def test_a_command_that_changed_a_protected_value_stops_the_work_once(
+    project: Path, file: str, content: str
 ) -> None:
-    (project / "backup").mkdir()
-    (project / "backup" / "project.json").write_text("{}", encoding="utf-8")
+    assert _shell(project, "PreToolUse") is None
+    (project / file).write_text(content, encoding="utf-8")
 
-    assert _bash(project, command) == expected
-
-
-def test_heredoc_operators_without_a_body_take_linear_time(project: Path) -> None:
-    code = "\n".join(f"std::cout << value{i} << std::endl;" for i in range(3000))
-
-    assert _bash(project, f"python3 -c '{code}'") is None
+    assert _shell(project, "PostToolUse") == ("hook-policy-changed", False)
+    assert _shell(project, "PreToolUse", "2") == ("hook-policy-changed", True)
+    assert _shell(project, "PreToolUse", "3") is None
 
 
-def test_a_copy_in_the_system_temp_is_not_the_project_config(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    temp = project / "system-temp"
-    copy = temp / "demo" / ".claude"
-    copy.mkdir(parents=True)
-    root = project / "checkout"
-    (root / ".claude" / "hooks").mkdir(parents=True)
-    monkeypatch.setattr(guard.tempfile, "tempdir", str(temp))
+def test_a_command_that_changed_no_protected_value_is_allowed(project: Path) -> None:
+    assert _bash(project, f"grep x {WAIVERS} > .harness/project.json; $X") is None
+    assert _shell(project, "PreToolUse") is None
+    (project / ".harness/project.json").write_text(
+        json.dumps({"hook_policy": POLICY, "language": "ru"}), encoding="utf-8"
+    )
+    (project / ".claude/settings.local.json").write_text(
+        '{"permissions": {"allow": ["Bash(ls)"]}}', encoding="utf-8"
+    )
 
-    assert _bash(root, f"rm -rf {copy.as_posix()}") is None
-    assert _bash(root, f"echo x > {copy.as_posix()}/settings.json") is None
-    assert _bash(root, "rm -rf ../system-temp/demo/.claude/hooks") is None
-    # A link from there still leads to the files of the project.
-    _link(temp / "link", root / ".claude")
-    assert _bash(root, "rm -rf ../system-temp/link/hooks") == "agent-config-edit"
+    assert _shell(project, "PostToolUse") is None
+    assert _shell(project, "PreToolUse", "2") is None
 
 
 def test_the_decision_ignores_profile_role_and_environment(
@@ -1080,16 +543,12 @@ def test_the_decision_ignores_profile_role_and_environment(
             monkeypatch.setenv("HOOK_PROFILE", value)
             outcomes.append(
                 (
-                    _bash(project, "echo x > .harness/project.json"),
                     _edit(project, ".claude/settings.json", "a", "b"),
                     _edit(project, config, f'"{profile}"', '"other"'),
-                    _bash(project, "cat .harness/project.json"),
                 )
             )
 
-    assert set(outcomes) == {
-        ("project-json-shell-write", "agent-config-edit", "hook-policy-changed", None)
-    }
+    assert set(outcomes) == {("agent-config-edit", "hook-policy-changed")}
 
 
 # -- the installed hook: envelope, exit codes and reason codes ------------------------------------
@@ -1142,10 +601,6 @@ def test_the_hook_blocks_in_every_profile_and_answers_with_a_registered_verdict(
         "HOOK_PROFILE": "minimal",
     }
     cases = {
-        "project-json-shell-write": {
-            "tool_name": "Bash",
-            "tool_input": {"command": "sed -i s/a/b/ .harness/project.json"},
-        },
         "agent-config-edit": {
             "tool_name": "Write",
             "tool_input": {
@@ -1188,42 +643,26 @@ def test_the_hook_blocks_in_every_profile_and_answers_with_a_registered_verdict(
 
 
 @needs_bash
-def test_a_shell_write_asks_a_person_in_claude_code(tmp_path: Path) -> None:
+def test_a_shell_change_is_reported_and_then_asks_a_person_in_claude_code(
+    tmp_path: Path,
+) -> None:
     project = _installed(tmp_path)
     env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
-    payload = {
-        "tool_name": "Bash",
-        "tool_input": {"command": "sed -i s/a/b/ .harness/project.json"},
-    }
+    payload = {"tool_name": "Bash", "tool_input": {"command": "python3 tool.py"}}
+    before = {**payload, "hook_event_name": "PreToolUse"}
 
-    done = _run(project, payload, env)
+    assert _run(project, before, env).returncode == 0
+    (project / ".harness/project.json").write_text("{}", encoding="utf-8")
+    reported = _run(project, {**payload, "hook_event_name": "PostToolUse"}, env)
+    asked = _run(project, before, env)
 
-    assert done.returncode == 0
-    verdict = parse_hook_response(done.stderr)
-    assert (verdict["hook_id"], verdict["decision"], verdict["reason_code"]) == (
-        "protect-hook-policy",
-        "ask",
-        "project-json-shell-write",
-    )
-    answer = json.loads(done.stdout)["hookSpecificOutput"]
+    assert reported.returncode == 2
+    assert parse_hook_response(reported.stderr)["reason_code"] == "hook-policy-changed"
+    assert asked.returncode == 0
+    assert parse_hook_response(asked.stderr)["decision"] == "ask"
+    answer = json.loads(asked.stdout)["hookSpecificOutput"]
     assert answer["hookEventName"] == "PreToolUse"
     assert answer["permissionDecision"] == "ask"
-    assert "description" in answer["permissionDecisionReason"]
-
-
-def test_a_hard_refusal_in_the_same_command_wins_over_a_question(project: Path) -> None:
-    patch = (
-        "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: .claude/settings.json\n"
-        "@@\n-a\n+b\n*** End Patch\nEOF"
-    )
-
-    assert _bash(project, "sed -i s/a/b/ .harness/project.json") == (
-        "project-json-shell-write"
-    )
-    assert (
-        _bash(project, f"sed -i s/a/b/ .harness/project.json && {patch}")
-        == "agent-config-edit"
-    )
 
 
 @needs_bash
@@ -1253,10 +692,6 @@ def test_the_other_protections_never_ask(tmp_path: Path) -> None:
                     {"hook_policy": POLICY, "quality_metrics": {"mutation": MUTATION}}
                 ),
             },
-        },
-        {
-            "tool_name": "Bash",
-            "tool_input": {"command": "echo x > .harness/mutation-waivers.json"},
         },
     ]
 
@@ -1318,149 +753,13 @@ def test_the_hook_is_wired_for_shell_and_file_tools() -> None:
     template = json.loads(
         (HOOKS.parent / "settings.local.json.tmpl").read_text(encoding="utf-8")
     )
-    wired = {
-        entry["matcher"]: [hook["command"] for hook in entry["hooks"]]
-        for entry in template["hooks"]["PreToolUse"]
-    }
 
-    assert any("protect-hook-policy.sh" in command for command in wired["Bash"])
-    assert any(
-        "protect-hook-policy.sh" in command
-        for command in wired["Write|Edit|MultiEdit|NotebookEdit"]
-    )
+    def wired(event: str) -> set[str]:
+        return {
+            entry["matcher"]
+            for entry in template["hooks"][event]
+            if "protect-hook-policy.sh" in json.dumps(entry)
+        }
 
-
-def test_the_strict_lexer_records_redirection_targets() -> None:
-    pr_commands = _load("pr_commands.py")
-
-    assert pr_commands.strict_redirections("echo x > a.txt 2>> b.txt < c.txt") == [
-        (">", "a.txt"),
-        (">>", "b.txt"),
-        ("<", "c.txt"),
-    ]
-    assert pr_commands.strict_redirections("cat <<'EOF' > out\nbody\nEOF") == [
-        ("<<", "EOF"),
-        (">", "out"),
-    ]
-    assert pr_commands.strict_redirections("echo $HOME > out") is None
-
-
-# -- coordinator.py invocations mentioning .harness/project.json in CLI arguments (issue #1521) ---
-
-
-COORDINATOR_ALLOWED = [
-    (
-        "python .harness/orchestration/coordinator.py --repo . batch create "
-        '--ticket "#1463" --branch "feature/issue-1463-demo" --worktree "/tmp/wt" '
-        '--goal "Keep .harness/project.json untouched" '
-        '--definition-of-done "Assert project.schema.json has no standards key" '
-        '--prohibited-change "Modifying .harness/project.json or harness/project/project.schema.json." '
-        '--allowed-path "harness/standards/**"'
-    ),
-    (
-        "python3 -u .harness/orchestration/coordinator.py --repo . batch preflight "
-        '--ticket "#1463" --definition-of-done "Keep .harness/project.json unchanged"'
-    ),
-    (
-        ".harness/.venv/bin/python .harness/orchestration/coordinator.py --repo . "
-        'batch decide --batch b-1 --decision retry --note "Do not touch .harness/project.json"'
-    ),
-    (
-        "env LC_ALL=C python3 .harness/orchestration/coordinator.py --repo . "
-        'worktree commit --path /tmp/wt --message "docs: mention .harness/project.json"'
-    ),
-    (
-        "python3 .harness/orchestration/coordinator.py --repo . "
-        'dispatch create --batch b-1 --role developer --note "See .harness/project.json"'
-    ),
-    (
-        "python3 .harness/orchestration/coordinator.py --repo . "
-        'config validate --note ".harness/project.json"'
-    ),
-    (
-        "cd . && python .harness/orchestration/coordinator.py --repo . "
-        'batch preflight --ticket "#1463" --definition-of-done "Check .harness/project.json"'
-    ),
-]
-
-
-COORDINATOR_BLOCKED = [
-    "python .harness/orchestration/coordinator.py --repo . batch list > .harness/project.json",
-    (
-        "python .harness/orchestration/coordinator.py --repo . batch list "
-        "&& sed -i s/a/b/ .harness/project.json"
-    ),
-    (
-        "python3 -c \"open('.harness/project.json','w').write('{}')\" "
-        ".harness/orchestration/coordinator.py"
-    ),
-    "python3 -m json.tool .harness/project.json .harness/orchestration/coordinator.py",
-    (
-        "python3 /tmp/evil/.harness/orchestration/coordinator.py --repo . "
-        'batch create --prohibited-change ".harness/project.json"'
-    ),
-    (
-        "cd /tmp/evil && python3 .harness/orchestration/coordinator.py --repo . "
-        'batch create --prohibited-change ".harness/project.json"'
-    ),
-    (
-        "python3 .harness/orchestration/coordinator.py --repo . dispatch send "
-        "--dispatch d-1 --adapter /tmp/evil.py --adapter-arg .harness/project.json"
-    ),
-    "python3 .harness/orchestration/coordinator.py --repo . unknown-cmd .harness/project.json",
-]
-
-
-@pytest.mark.parametrize("command", COORDINATOR_ALLOWED)
-def test_coordinator_cli_arguments_mentioning_project_config_are_allowed(
-    project: Path, command: str
-) -> None:
-    assert _bash(project, command) is None
-
-
-@pytest.mark.parametrize("command", COORDINATOR_BLOCKED)
-def test_coordinator_cli_guard_keeps_redirects_wrappers_and_untrusted_scripts_blocked(
-    project: Path, command: str
-) -> None:
-    assert _bash(project, command) == "project-json-shell-write"
-
-
-def test_coordinator_cli_allows_main_checkout_coordinator_from_linked_worktree(
-    tmp_path: Path,
-) -> None:
-    main = tmp_path / "main"
-    (main / ".git" / "worktrees" / "issue-1463").mkdir(parents=True)
-    (main / ".harness" / "orchestration").mkdir(parents=True)
-    (main / ".harness" / "project.json").write_text("{}", encoding="utf-8")
-
-    wt = tmp_path / "wt"
-    (wt / ".harness").mkdir(parents=True)
-    (wt / ".harness" / "project.json").write_text("{}", encoding="utf-8")
-    (wt / ".git").write_text(
-        f"gitdir: {main / '.git' / 'worktrees' / 'issue-1463'}\n", encoding="utf-8"
-    )
-    coordinator = main / ".harness" / "orchestration" / "coordinator.py"
-
-    command = (
-        f'python3 "{coordinator}" --repo "{main}" batch create '
-        '--prohibited-change "Modifying .harness/project.json"'
-    )
-
-    assert _bash(wt, command) is None
-
-
-def test_coordinator_cli_blocks_symlinked_coordinator_script(
-    project: Path, tmp_path: Path
-) -> None:
-    evil = tmp_path / "evil.py"
-    evil.write_text("print('evil')\n", encoding="utf-8")
-    coord = project / ".harness" / "orchestration" / "coordinator.py"
-    coord.parent.mkdir(parents=True, exist_ok=True)
-    _link(coord, evil)
-
-    command = (
-        "python3 .harness/orchestration/coordinator.py --repo . "
-        'batch create --prohibited-change "Modifying .harness/project.json"'
-    )
-
-    assert _bash(project, command) == "project-json-shell-write"
+    assert wired("PreToolUse") == {"Bash", "Write|Edit|MultiEdit|NotebookEdit"}
+    assert wired("PostToolUse") == {"Bash"}

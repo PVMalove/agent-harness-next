@@ -895,10 +895,10 @@ def test_every_managed_event_hook_runs_through_the_envelope(hook_id: str) -> Non
     assert script_envelope_id(text) == hook_id
 
 
-def test_a_shell_write_refusal_becomes_ask_only_where_the_runtime_understands_it(
+def test_a_policy_change_becomes_ask_only_where_the_runtime_understands_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stderr = "[project-json-shell-write] protect-hook-policy: confirm by hand"
+    stderr = "[hook-policy-changed] protect-hook-policy: confirm by hand"
 
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", "/work/project")
     asked = hook_response.decide("protect-hook-policy", "strict", 3, stderr)
@@ -907,11 +907,11 @@ def test_a_shell_write_refusal_becomes_ask_only_where_the_runtime_understands_it
 
     assert (asked["decision"], asked["reason_code"]) == (
         "ask",
-        "project-json-shell-write",
+        "hook-policy-changed",
     )
     assert (elsewhere["decision"], elsewhere["reason_code"]) == (
         "block",
-        "project-json-shell-write",
+        "hook-policy-changed",
     )
 
 
@@ -924,7 +924,7 @@ def test_exit_code_three_asks_only_for_a_registered_reason(
         "protect-hook-policy", "strict", 3, "[agent-config-edit] x"
     )
     other_hook = hook_response.decide(
-        "block-pr-merge", "strict", 3, "[project-json-shell-write] x"
+        "block-pr-merge", "strict", 3, "[hook-policy-changed] x"
     )
 
     assert unregistered["decision"] == other_hook["decision"] == "block"
