@@ -846,7 +846,8 @@ _Avoid_: память проекта (`harness memory`), поиск по ста�
 **Фаза мутационного QA** (`mutation-qa`):
 Самостоятельная runner-owned read-only фаза конвейера после функционального QA (`qa → mutation-qa → publish`)
 с собственным immutable brief, бюджетом и gate в Release Gate; проверяет силу тестов на точках
-ветвления изменённых production-файлов (ADR 0054).
+ветвления изменённых production-файлов по политике, которую `batch create` заморозил в batch, и
+исполняется командой `qa run` (ADR 0054).
 _Avoid_: мутация внутри роли `qa`, LLM-воркер мутаций.
 
 **Отчёт мутационного анализа** (`mutation-report.v1`):

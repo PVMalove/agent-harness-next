@@ -557,6 +557,7 @@ def build_parser(
             "developer",
             "code-review",
             "qa",
+            "mutation-qa",
             "publish",
             "verification",
             "resolve-conflict",

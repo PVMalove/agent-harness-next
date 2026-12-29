@@ -252,3 +252,47 @@ def test_the_policy_equals_the_mutation_core() -> None:
         if isinstance(expected, tuple):
             expected = list(expected)
         assert mutation_policy.DEFAULTS[name] == expected, name
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        {},
+        {"quality_metrics": {}},
+        {"quality_metrics": {"mutation": {}}},
+        {"quality_metrics": {"mutation": {"mode": "off", "min_score": 0.2}}},
+    ],
+)
+def test_no_effective_policy_exists_while_the_phase_is_off(project: JsonObject) -> None:
+    assert mutation_policy.effective_policy(project) is None
+
+
+def test_the_effective_policy_fills_every_default_and_shares_nothing_with_it() -> None:
+    policy = mutation_policy.effective_policy(
+        {
+            "quality_metrics": {
+                "mutation": {
+                    "mode": "advisory",
+                    "min_score": 0.5,
+                    "hardening": {"diff_guard": False},
+                }
+            }
+        }
+    )
+
+    assert policy is not None
+    assert policy == {
+        **mutation_policy.DEFAULTS,
+        "mode": "advisory",
+        "min_score": 0.5,
+        "hardening": {**mutation_policy.DEFAULTS["hardening"], "diff_guard": False},
+    }
+    policy["categories"].clear()
+    assert mutation_policy.DEFAULTS["categories"] == list(mutation_policy.CATEGORIES)
+
+
+def test_an_invalid_policy_is_refused_with_its_problems() -> None:
+    with pytest.raises(ValueError, match="min_score must be a number between 0 and 1"):
+        mutation_policy.effective_policy(
+            {"quality_metrics": {"mutation": {"mode": "blocking", "min_score": 7}}}
+        )

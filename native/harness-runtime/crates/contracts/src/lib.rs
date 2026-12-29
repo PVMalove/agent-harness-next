@@ -24,5 +24,5 @@ pub use stage_evidence::{
 };
 pub use vocabulary::{
     ErrorCode, ExecutionState, FailureDomain, MutationHardeningMode, MutationOutcome,
-    OperationState, QaEvidenceVerdict, QaEvidenceViolation,
+    MutationReason, OperationState, QaEvidenceVerdict, QaEvidenceViolation,
 };

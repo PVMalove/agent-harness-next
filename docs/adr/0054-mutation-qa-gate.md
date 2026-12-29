@@ -31,6 +31,16 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
 - `mutation-qa` запускается только после принятого зелёного `qa` на том же `candidate_sha`, в
   изолированном clean-room checkout/контейнере; мутации никогда не попадают в candidate worktree,
   коммит или PR.
+- **Исполнение (#1641):** фазу выполняет та же QA lane командой `qa run --dispatch <id>`: очередь,
+  lease, откат сбоя и приём отчёта у неё общие с `qa`, а сам прогон живёт в
+  `harness/orchestration/mutation_lane.py`. Движок работает в процессе coordinator на хосте, а тесты
+  запускает интерпретатор проекта из одноразового checkout. Поэтому `batch create` с включённой
+  политикой отклоняет `operations.mutation_qa.worker_image`, `resources` и контейнер
+  `access_policy.operations.qa`: перенести код кандидата из контейнера на хост молча нельзя.
+- Адаптер `stryker-net` фаза пока не запускает: изменённые C#-файлы попадают в `scope.excluded`
+  отчёта с причиной `unsupported-language`.
+- Публикация требует принятого `mutation-qa` на том же `candidate_sha`. Этот гейт держит
+  coordinator; запись пары Release Gate в Rust он не меняет.
 
 ### 2. Плагинный реестр адаптеров `MutationAdapter` (Python и C#)
 
@@ -96,7 +106,12 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
 
 - **Baseline и сопоставимость:** перед первым мутантом `mutation-qa` выполняет контрольный
   baseline-прогон выбранных тестов в том же clean-room checkout (замер `baseline_ms`). Падение
-  baseline немедленно завершает фазу с исходом `blocked` (`baseline-flaky`). Сравнение `score`
+  baseline немедленно завершает фазу с исходом `blocked` (`baseline-flaky`). Остальные исходы без
+  оценки называет словарь `mutation.reason`: `preparation-failed` и `tool-failure` дают `blocked` в
+  любом режиме, `partial` и `no-decided-mutants` — только при `blocking`, а при `advisory`
+  завершают фазу с записью в `risks`; `no-mutants-in-scope` завершает фазу без оценки. Ни один из
+  них не расходует `developer-retry`, а повторы на одном candidate ограничивает
+  `operations.mutation_qa.max_infrastructure_retries`. Сравнение `score`
   до/после допустимо только при совпадении `comparison_fingerprint` (production-код, `tool`,
   `tool_version`, операторы, выборка и `environment_fingerprint`).
 - **Кэш по fingerprint:** локальный кэш в `.harness/.sandboxes/cache/mutation/` (ключ включает код,
@@ -144,7 +159,7 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
   `verification_plan.selection = "changed-files"` и опциональное поле стадии
   `mutation_report: FileRef` (ссылка на `mutation-report.v1` в `qa-artifacts/`). В
   `system_fields.v1.json` регистрируются роль и gate `mutation-qa`, `carried_item.source = "mutation-finding"`
-  и словари `mutation.outcome` и `mutation.hardening_mode`. Вид стадии `mutation` разрешён только в
+  и словари `mutation.outcome`, `mutation.reason` и `mutation.hardening_mode`. Вид стадии `mutation` разрешён только в
   плане самой фазы: `verification_plan_policy` обычного QA его отклоняет. В Rust
   `qa_evidence.rs` запись пары Release Gate расширяется до contract v3 (с обратной совместимостью v1/v2) полем `mutation_gate: off|advisory|blocking`: при
   `blocking` `qa.evidence.verify` требует принятый `mutation-qa` на том же `candidate_sha` с

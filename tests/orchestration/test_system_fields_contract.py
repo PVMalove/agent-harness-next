@@ -23,6 +23,7 @@ from harness.orchestration import (
     contract,
     coordinator,
     extensions,
+    mutation_phase,
     operation_access,
     operational_guards,
     operational_hold,
@@ -155,6 +156,7 @@ V1_FIELDS = frozenset(
         "verification_plan.selection",
         "verification_plan.stage_kind",
         "mutation.outcome",
+        "mutation.reason",
         "mutation.hardening_mode",
         "hook.id",
         "hook.profile",
@@ -857,6 +859,7 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
         "VERIFICATION_STAGE_KINDS": constants.VERIFICATION_STAGE_KINDS
     },
     "mutation.outcome": {"mutation.model.OUTCOMES": mutation_model.OUTCOMES},
+    "mutation.reason": {"mutation_phase.REASONS": mutation_phase.REASONS},
     "mutation.hardening_mode": {
         "mutation.model.HARDENING_MODES": mutation_model.HARDENING_MODES
     },

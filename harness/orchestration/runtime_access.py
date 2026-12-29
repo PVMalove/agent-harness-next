@@ -21,7 +21,12 @@ from harness.storage import storage_root
 
 from . import container_executor, extensions
 from .contract import ENVIRONMENT_NAME, access_policy_problems, role_access_authored
-from .core.constants import ACCESS_OPERATIONS, ACCESS_RESOURCES, CONTAINER_ENGINES
+from .core.constants import (
+    ACCESS_OPERATIONS,
+    ACCESS_RESOURCES,
+    CONTAINER_ENGINES,
+    RUNNER_OWNED_ROLES,
+)
 from .core.utils import JsonObject
 
 # Local Git plumbing only; a slow disk or a huge repository is the worst expected case.
@@ -331,7 +336,7 @@ def validate_binding(brief: Mapping[str, object]) -> None:
         # the clean-room checkout, Git metadata and shared storage: the role boundary never binds it.
         if checkout[0] not in plan["requirements"] or (
             brief.get("access") == "read-only"
-            and brief.get("role") != "qa"
+            and brief.get("role") not in RUNNER_OWNED_ROLES
             and any(
                 item["resource"] in ("checkout", "git_common", "shared_storage")
                 and item["access"] == "write"
@@ -351,7 +356,7 @@ def dispatch_operation(role: str, purpose: str) -> str | None:
     """
     if purpose == "publish":
         return "publish"
-    return "qa" if role == "qa" else None
+    return "qa" if role in RUNNER_OWNED_ROLES else None
 
 
 def _legacy_plan() -> JsonObject:

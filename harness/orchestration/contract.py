@@ -30,6 +30,7 @@ from .core.constants import (
     DEFAULT_CONTINUATION_POLICY,
     DEFAULT_EXECUTION_POLICY,
     DEFAULT_PREFLIGHT_POLICY,
+    MUTATION_QA_ROLE,
     DEFAULT_RETRY_POLICY,
     EXPECTED_FILES_SOURCE,
     MAX_LEASE_TTL_SECONDS,
@@ -408,6 +409,17 @@ def expected_diff_plan(plan: object) -> bool:
     return isinstance(source, dict) and source.get("kind") == EXPECTED_FILES_SOURCE
 
 
+def mutation_plan_commands(plan: object) -> list[str] | None:
+    """The one ``verification_commands`` entry of a mutation-qa brief: the runner operation its
+    plan names, such as ``mutation-qa python-ast``; ``None`` for any other plan."""
+    if not isinstance(plan, dict) or plan.get("role") != MUTATION_QA_ROLE:
+        return None
+    stages = plan.get("stages")
+    if not isinstance(stages, list):
+        return None
+    return [shlex.join(stage["argv"]) for stage in stages]
+
+
 def ticket_diff_plan_commands(plan: object) -> list[str] | None:
     """The ``verification_commands`` a ticket-diff or ticket-impact plan derives, or ``None`` for
     any other plan.
@@ -665,6 +677,9 @@ def resolve_assignment(
             remedy=f"add a non-empty required_capabilities list to the {role_name!r} role manifest",
         )
     plan = assignments.get(role_name)
+    if plan is None and role_name == MUTATION_QA_ROLE:
+        # No model runs the phase, so a project needs no separate assignment for it.
+        plan = assignments.get("qa")
     if not isinstance(plan, dict):
         raise ContractError(
             f"role {role_name!r} has no assignment plan",
@@ -983,6 +998,9 @@ def role_verification_commands(
     fallback = source.get("verification_commands")
     if purpose != "work":
         return fallback
+    if role == MUTATION_QA_ROLE:
+        # The command names an operation of the runner; only the plan of a brief derives it.
+        return []
     if role in NO_GATE_WORK_ROLES:
         return []
     if role in {"developer", "rebaser"}:
@@ -1039,6 +1057,10 @@ def accepted_verification_commands(
     (``ticket_diff_plan_commands``), в том числе brief первого developer с планом по ожидаемому
     diff (#1292).
     """
+    if role == MUTATION_QA_ROLE and purpose == "work":
+        # Never the full QA gate: the phase runs exactly the stage of its own plan.
+        planned = mutation_plan_commands(brief.get("verification_plan") if brief else None)
+        return [] if planned is None else [planned]
     accepted = [role_verification_commands(source, role, purpose)]
     if purpose != "work" or role not in FOCUSED_GATE_WORK_ROLES | NO_GATE_WORK_ROLES:
         gate = qa_gate_commands(source)

@@ -2,7 +2,9 @@
 
 The harness process never imports `coverage` or `pytest`: they run as subprocesses of the project
 interpreter (`sys.executable` by default), so the harness keeps no runtime dependency (ADR 0054).
-Each run copies the workspace into a temporary clean room; the candidate worktree never changes.
+Without an `AdapterRuntime` each run copies the workspace into a temporary directory; with one the
+workspace is already a disposable checkout, and mutants apply in place. The candidate worktree
+never changes.
 """
 
 from __future__ import annotations
@@ -13,11 +15,13 @@ import json
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import cast
 
@@ -26,8 +30,9 @@ from .model import (
     MutantCandidate,
     MutantResult,
     MutationBaselineError,
+    MutationToolError,
 )
-from .registry import ExecutionLimits, ExecutionResult
+from .registry import AdapterRuntime, ExecutionLimits, ExecutionResult
 
 TOOL = "python-ast"
 # Raise the version whenever the operator set changes: it enters the comparison fingerprint.
@@ -58,8 +63,14 @@ _ENV_DROPPED_PREFIXES = ("COVERAGE_", "COV_CORE_", "PYTEST_XDIST_")
 _ENV_DROPPED = ("PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST")
 # The test phases `pytest-cov` appends to a context after the last `|`.
 _CONTEXT_PHASES = frozenset({"run", "setup", "teardown"})
-# The tail of a failed baseline kept in the error message.
-_BASELINE_TAIL = 2000
+# The tail of a failed run kept in the error message.
+_OUTPUT_TAIL = 2000
+_REQUIRED_MODULES = "pytest, pytest_cov, coverage"
+_PROBE = f"import platform, {_REQUIRED_MODULES}"
+# The exit codes of pytest that say the run itself broke, and the one of an empty selection.
+_PYTEST_TOOL_CODES = (3, 4)
+_PYTEST_NO_TESTS = 5
+_VERSION_SECONDS = 60
 
 
 def _byte_offsets(source: bytes) -> list[int]:
@@ -229,16 +240,28 @@ def _symbols(tree: ast.Module) -> Iterator[tuple[str, ast.AST]]:
                 stack.append((prefix, child))
 
 
-def _child_env(pycache: Path) -> dict[str, str]:
-    """A copy of the environment without coverage or pytest state of a parent run."""
+def _child_env(scratch: Path) -> dict[str, str]:
+    """A copy of the environment without coverage or pytest state of a parent run, with every
+    temporary file directed to ``scratch``."""
     env = {
         key: value
         for key, value in os.environ.items()
         if key not in _ENV_DROPPED and not key.startswith(_ENV_DROPPED_PREFIXES)
     }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["PYTHONPYCACHEPREFIX"] = str(pycache)
+    env["PYTHONPYCACHEPREFIX"] = str(scratch / "pycache")
+    env["COVERAGE_FILE"] = str(scratch / ".coverage")
+    temporary = scratch / "tmp"
+    temporary.mkdir(parents=True, exist_ok=True)
+    env.update(dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(temporary)))
+    # A tool that runs Git in the temporary directory must not find a repository above it.
+    ceilings = (env.get("GIT_CEILING_DIRECTORIES", ""), str(temporary))
+    env["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(part for part in ceilings if part)
     return env
+
+
+def _tail(run: subprocess.CompletedProcess[bytes]) -> str:
+    return (run.stdout + run.stderr).decode("utf-8", "replace")[-_OUTPUT_TAIL:]
 
 
 def _contexts(coverage_json: Path, root: Path) -> dict[str, dict[str, list[str]]]:
@@ -287,12 +310,39 @@ class PythonAstAdapter:
     name: str = TOOL
     suffixes: tuple[str, ...] = (".py",)
 
-    def __init__(self, python: str | None = None) -> None:
-        self._python = python or sys.executable
+    def __init__(self, runtime: AdapterRuntime | None = None) -> None:
+        self._runtime = runtime
+        self._python = str(runtime.python) if runtime else sys.executable
 
     def identity(self) -> AdapterIdentity:
-        """`python-ast` with its version and the Python runtime."""
-        return AdapterIdentity(TOOL, TOOL_VERSION, "python", platform.python_version())
+        """`python-ast` with its version and the Python that runs the tests."""
+        version = platform.python_version()
+        if self._runtime is not None:
+            version = self._python_version()
+        return AdapterIdentity(TOOL, TOOL_VERSION, "python", version)
+
+    def _python_version(self) -> str:
+        code = "import platform; print(platform.python_version())"
+        try:
+            run = subprocess.run(
+                [self._python, "-c", code],
+                capture_output=True,
+                timeout=_VERSION_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise self._unusable(str(exc)) from exc
+        version = run.stdout.decode("utf-8", "replace").strip()
+        if run.returncode != 0 or not version:
+            raise self._unusable(_tail(run))
+        return version
+
+    def _unusable(self, detail: str) -> MutationToolError:
+        return MutationToolError(
+            f"the project interpreter cannot run mutation tests: {detail}",
+            remedy="install pytest, pytest-cov and coverage in the project interpreter "
+            "(.harness/.venv of the checkout), then run the phase again",
+        )
 
     def operator_ids(self) -> tuple[str, ...]:
         """Every operator of this tool version."""
@@ -344,7 +394,18 @@ class PythonAstAdapter:
         limits: ExecutionLimits,
         tests: Sequence[str],
     ) -> ExecutionResult:
-        """Run the baseline with coverage contexts, then each covered mutant on its tests."""
+        """Run the baseline with coverage contexts, then each covered mutant on its tests.
+
+        A baseline that runs into the stage timeout executes no mutant: every one is returned in
+        `not_executed`.
+
+        Raises:
+            MutationBaselineError: The tests fail without a mutant.
+            MutationToolError: The interpreter, `pytest` or `coverage` cannot run.
+        """
+        if self._runtime is not None:
+            self._runtime.scratch.mkdir(parents=True, exist_ok=True)
+            return self._execute(self._runtime.scratch, workspace, mutants, limits, tests)
         clean = Path(tempfile.mkdtemp(prefix="harness-mutation-"))
         try:
             root = clean / "work"
@@ -361,69 +422,106 @@ class PythonAstAdapter:
     def _run(
         self, argv: list[str], root: Path, env: Mapping[str, str], timeout: float
     ) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(
-            [self._python, *argv],
-            cwd=root,
-            env=dict(env),
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-        )
+        """Run the project interpreter; a timeout stops the whole process group, so a test worker
+        never outlives its run and writes into the next mutant."""
+        command = [self._python, *argv]
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=root,
+                env=dict(env),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=sys.platform != "win32",
+            )
+        except OSError as exc:
+            raise self._unusable(str(exc)) from exc
+        with process:
+            try:
+                stdout, stderr = process.communicate(timeout=max(timeout, 0.0))
+            except BaseException:
+                if sys.platform != "win32":
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                process.kill()
+                raise
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
     def _baseline(
-        self, clean: Path, root: Path, env: Mapping[str, str], limits: ExecutionLimits,
+        self,
+        scratch: Path,
+        root: Path,
+        env: Mapping[str, str],
+        limits: ExecutionLimits,
         tests: Sequence[str],
+        deadline: float,
     ) -> tuple[float, dict[str, dict[str, list[str]]]]:
-        started = time.monotonic()
+        """The slowest of the repeated baseline runs and the test contexts of the last one."""
+        probe = self._run(["-c", _PROBE], root, env, deadline - time.monotonic())
+        if probe.returncode != 0:
+            raise self._unusable(_tail(probe))
+        # The project may demand a minimum coverage; the selected tests alone must not fail on it.
         argv = [
             "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(root),
-            "--cov=.", "--cov-context=test", "--cov-report=", *tests,
+            "--cov=.", "--cov-context=test", "--cov-report=", "--cov-fail-under=0", *tests,
         ]
-        try:
-            baseline = self._run(argv, root, env, limits.stage_timeout_seconds)
-        except subprocess.TimeoutExpired as exc:
-            raise MutationBaselineError(
-                "the unmutated test run exceeded the stage timeout",
-                remedy="raise stage_timeout_seconds or narrow the tests of the mutation run",
-            ) from exc
-        if baseline.returncode != 0:
-            tail = (baseline.stdout + baseline.stderr).decode("utf-8", "replace")
-            raise MutationBaselineError(
-                f"the unmutated test run failed with exit code {baseline.returncode}: "
-                f"{tail[-_BASELINE_TAIL:]}",
-                remedy="make the tests pass without mutants before a mutation run",
-            )
-        elapsed = time.monotonic() - started
-        report = clean / "cov.json"
+        elapsed = 0.0
+        for _ in range(limits.baseline_runs):
+            started = time.monotonic()
+            baseline = self._run(argv, root, env, deadline - started)
+            elapsed = max(elapsed, time.monotonic() - started)
+            if baseline.returncode == _PYTEST_NO_TESTS:
+                return elapsed, {}
+            if baseline.returncode in _PYTEST_TOOL_CODES:
+                raise MutationToolError(
+                    f"pytest could not run the unmutated tests (exit code {baseline.returncode}): "
+                    f"{_tail(baseline)}",
+                    remedy="fix the pytest configuration or the selected tests, then run the "
+                    "phase again",
+                )
+            if baseline.returncode != 0:
+                raise MutationBaselineError(
+                    f"the unmutated test run failed with exit code {baseline.returncode}: "
+                    f"{_tail(baseline)}",
+                    remedy="make the tests pass without mutants before a mutation run",
+                )
+        report = scratch / "cov.json"
         exported = self._run(
-            ["-m", "coverage", "json", "--show-contexts", "-o", str(report), "-q"],
+            [
+                "-m", "coverage", "json", "--show-contexts", "--fail-under=0",
+                "-o", str(report), "-q",
+            ],
             root,
             env,
-            limits.stage_timeout_seconds,
+            deadline - time.monotonic(),
         )
         if exported.returncode != 0 or not report.is_file():
-            raise MutationBaselineError(
-                "coverage json produced no test contexts",
-                remedy="install pytest-cov and coverage in the project interpreter",
+            raise MutationToolError(
+                f"coverage json produced no test contexts: {_tail(exported)}",
+                remedy="install compatible pytest-cov and coverage in the project interpreter",
             )
         return elapsed, _contexts(report, root)
 
     def _execute(
         self,
-        clean: Path,
+        scratch: Path,
         root: Path,
         mutants: Sequence[MutantCandidate],
         limits: ExecutionLimits,
         tests: Sequence[str],
     ) -> ExecutionResult:
-        started = time.monotonic()
-        env = _child_env(clean / "pycache")
-        elapsed, contexts = self._baseline(clean, root, env, limits, tests)
+        deadline = time.monotonic() + limits.stage_timeout_seconds
+        env = _child_env(scratch)
+        try:
+            elapsed, contexts = self._baseline(scratch, root, env, limits, tests, deadline)
+        except subprocess.TimeoutExpired:
+            return ExecutionResult((), tuple(mutant.fingerprint for mutant in mutants))
         timeout = min(limits.cap, max(limits.per_mutant_min, limits.multiplier * elapsed))
         results: list[MutantResult] = []
         not_executed: list[str] = []
         for mutant in mutants:
-            if time.monotonic() - started >= limits.stage_timeout_seconds:
+            if time.monotonic() >= deadline:
                 not_executed.append(mutant.fingerprint)
                 continue
             covering = _covering_tests(contexts, mutant)

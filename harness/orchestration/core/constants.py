@@ -352,12 +352,19 @@ NEXT_ACTION_DISPATCH_ROLE = {
     "verification": "verification",
     "code-review": "code-review",
     "qa": "qa",
+    # ADR 0054, section 1: only a batch that froze a mutation policy takes this action.
+    "mutation-qa": "mutation-qa",
     "publish": "developer",
     # Issue #534: a textual integration conflict is handed to the conflict-resolver writer.
     "resolve-conflict": "conflict-resolver",
     # Issue #1010: a moved integration base is carried by the narrow rebaser writer (ADR 0034).
     "rebase": "rebaser",
 }
+# The mutation phase after an accepted qa (ADR 0054, section 1): its role and its next action.
+MUTATION_QA_ROLE = "mutation-qa"
+# Roles the coordinator's own lane executes with ``qa run``: no worker session receives one, and
+# no report of one is submitted by hand.
+RUNNER_OWNED_ROLES = ("qa", MUTATION_QA_ROLE)
 SPECIALIST_WRITER_ROLES = ("database-migrations", "messaging-integration")
 BATCH_WRITER_ROLES = ("developer", *SPECIALIST_WRITER_ROLES)
 # Role classes, all derived from the writer roles above so that a new writer joins every class
@@ -680,7 +687,22 @@ REPORT_OPTIONAL_FIELDS = {
     "prohibited_changes",
     "checked_items",
     "qa_artifact",
+    "mutation",
 }
+# The facts of a mutation-qa report (ADR 0054): only ``qa run`` writes them.
+MUTATION_REPORT_FIELDS = frozenset(
+    {
+        "mode",
+        "policy_sha256",
+        "tool",
+        "reason",
+        "completeness",
+        "result",
+        "score",
+        "min_score",
+        "report",
+    }
+)
 REPORT_CHECK_REQUIRED_FIELDS = frozenset({"command", "result", "evidence"})
 REPORT_CHECK_OPTIONAL_FIELDS = frozenset({"duration_seconds", "not_run_reason"})
 REVIEW_FINDING_REQUIRED_FIELDS = frozenset({"severity", "summary", "evidence"})

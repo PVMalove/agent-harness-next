@@ -16,6 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from harness.orchestration.core.constants import (
+    MUTATION_QA_ROLE,
     RISK_ASSESSED_ROLES,
     SPECIALIST_WRITER_ROLES,
     batch_writer_role,
@@ -178,6 +179,8 @@ def _run_policy_chain(
         if (
             retry_policy
             and retry_policy["enabled"]
+            # The mutation phase repeats only by a decision, within its own budget (ADR 0054).
+            and state["dispatch"]["role"] != MUTATION_QA_ROLE
             and (
                 state["report"].get("outcome") == "blocked"
                 or prior_decision.get("approved_by") == "policy:infrastructure-retry"

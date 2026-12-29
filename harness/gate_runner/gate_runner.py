@@ -503,8 +503,13 @@ def parse_evidence_trailer(lines: list[str]) -> tuple[str, str] | None:
 
 def _stream_ref(files: dict[str, str], directory: str, kind: str, text: str) -> FileRef:
     """Register one output stream under its content address and reference it."""
+    return _stored_ref(files, directory, f"{kind}.txt", text)
+
+
+def _stored_ref(files: dict[str, str], directory: str, suffix: str, text: str) -> FileRef:
+    """Register one text file under its content address and reference it."""
     sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    name = f"{sha256}.{kind}.txt"
+    name = f"{sha256}.{suffix}"
     relative = f"{directory}/{name}" if directory else name
     files[relative] = text
     return FileRef(relative, sha256)
@@ -537,6 +542,7 @@ def build_stage_evidence(
     directory: str = QA_ARTIFACTS_DIRECTORY,
     kinds: Mapping[str, str] | None = None,
     selections: Mapping[str, str] | None = None,
+    mutation_reports: Mapping[str, str] | None = None,
 ) -> EvidenceBundle:
     """The ``stage-evidence.v1`` document of a run, in execution order.
 
@@ -544,6 +550,8 @@ def build_stage_evidence(
     never reached, which is ``not_run`` whatever the reason. Output streams are stored apart, each
     under its own sha256. ``kinds`` and ``selections`` name a stage's kind and test selection by
     stage id; a stage they do not name is a ``custom`` command with the ``full`` selection.
+    ``mutation_reports`` holds the ``mutation-report.v1`` text of a mutation stage by stage id; the
+    report is stored under its own sha256 beside the streams (ADR 0054).
     """
     files: dict[str, str] = {}
     stages: list[StageEvidence] = []
@@ -579,6 +587,11 @@ def build_stage_evidence(
                 if item is not None and failed
                 else (),
                 nodeids=plan.nodeids if plan else None,
+                mutation_report=_stored_ref(
+                    files, directory, "mutation-report.json", mutation_reports[stage_id]
+                )
+                if mutation_reports and stage_id in mutation_reports
+                else None,
             )
         )
     stages.extend(_unselected_stage(context, stage) for stage in context.unselected)

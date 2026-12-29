@@ -16,6 +16,7 @@ from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 BOUNDARIES: dict[str, tuple[JsonObject, list[str]]] = {
     "qa": ({"role": "qa", "purpose": "verification"}, ["qa", "run", "--dispatch", "d"]),
+    "mutation-qa": ({"role": "mutation-qa", "purpose": "work"}, ["qa", "run", "--dispatch", "d"]),
     "publish": (
         {"role": "developer", "purpose": "publish"},
         ["dispatch", "publish", "--dispatch", "d"],

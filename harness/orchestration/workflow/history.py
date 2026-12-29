@@ -28,6 +28,7 @@ from harness.token_estimator import (
     TOKEN_ESTIMATOR_VERSION,
 )
 from harness.orchestration import (
+    mutation_phase,
     operational_guards,
 )
 from harness.orchestration.contract import (
@@ -68,6 +69,7 @@ from harness.orchestration.core.constants import (
     LEGACY_CONTEXT_PACKAGE_FIELDS_NO_TOKENS,
     LEGACY_PLAN_FIELDS,
     LIVE_DISPATCH_STATES,
+    MUTATION_QA_ROLE,
     PLAN_FIELDS,
     POLICY_BRIEF_FIELDS,
     PRE_APPROVAL_LEGACY_PLAN_FIELDS,
@@ -921,6 +923,34 @@ def _accepted_qa_for_candidate(
     )
 
 
+def require_mutation_qa(root: Path, batch: JsonObject, candidate: str) -> None:
+    """Refuse a publish without the accepted ``mutation-qa`` of exactly ``candidate`` (ADR 0054).
+
+    A batch that froze no mutation policy has no such phase. An advisory phase also counts after a
+    conditional accept: its mode never stops the ticket.
+    """
+    if mutation_phase.POLICY_FIELD not in batch:
+        return
+    advisory = mutation_phase.is_advisory(batch)
+    for entry in reversed(active_dispatches(batch)):
+        if entry.get("role") != MUTATION_QA_ROLE or entry.get("state") != "reported":
+            continue
+        decision = entry.get("decision", {}).get("decision")
+        if decision != "accept" and not (advisory and decision == "accept-conditional"):
+            continue
+        dispatch = _load_dispatch(root, entry["dispatch_id"])
+        if dispatch.get("candidate_commit") != candidate:
+            continue
+        report = _pending_report(root, batch, entry)
+        if report.get("outcome") == "completed" or decision == "accept-conditional":
+            return
+    raise CoordinatorError(
+        f"publish requires an accepted {MUTATION_QA_ROLE} of the candidate commit {candidate}",
+        remedy=f"dispatch {MUTATION_QA_ROLE} for this candidate after its accepted qa, run it with "
+        "'qa run' and accept its report",
+    )
+
+
 def _settled(entry: JsonObject) -> bool:
     """A dispatch is settled once nothing further can happen to it.
 
@@ -1236,6 +1266,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         "writer_role",
         # ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
         "bugfix",
+        # ADR 0054, section 5: absent on both means that the mutation phase is off.
+        *mutation_phase.POLICY_FIELDS,
     ):
         if (field in batch) != (field in plan):
             raise CoordinatorError(
@@ -1249,10 +1281,21 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         or batch.get("writer_role") != plan.get("writer_role")
         or batch_writer_role(batch) not in BATCH_WRITER_ROLES
         or batch.get("bugfix") != plan.get("bugfix")
+        or any(
+            batch.get(field) != plan.get(field)
+            for field in mutation_phase.POLICY_FIELDS
+        )
         or (batch.get("kind") == "bugfix") != (plan.get("kind") == "bugfix")
     ):
         raise CoordinatorError(
             "batch record does not match its immutable plan",
+            remedy="the batch record diverged from its immutable plan -- "
+            + INTERNAL_INVARIANT_REMEDY,
+        )
+    policy_problem = mutation_phase.policy_problem(batch)
+    if policy_problem is not None:
+        raise CoordinatorError(
+            f"batch {policy_problem}",
             remedy="the batch record diverged from its immutable plan -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
@@ -1617,6 +1660,8 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         # The pinned role skill profile and its digest (issue #1316), only for a role with a profile.
         "skill_profile",
         "skill_profile_sha256",
+        # The frozen mutation policy and its digest (ADR 0054), only for a mutation-qa brief.
+        *mutation_phase.POLICY_FIELDS,
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",
