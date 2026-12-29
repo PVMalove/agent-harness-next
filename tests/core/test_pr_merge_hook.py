@@ -272,6 +272,38 @@ BLOCKED = [
 ]
 
 
+PULL = "repos/o/r/pulls/5/" + "merge"
+MUTATION = "mutation{" + "mergePullRequest(input:{pullRequestId:1}){clientMutationId}}"
+API_BLOCKED = [
+    f"gh api -X PUT {PULL}",
+    f"gh api {PULL} --method=PUT -f merge_method=squash",
+    f"gh api -XPUT /{PULL}",
+    f'N=5; gh api -X PUT "repos/$O/$R/pulls/$N/{"merge"}"',
+    f"for n in 1 2; do gh api -X PUT repos/o/r/pulls/$n/{'merge'}; done",
+    f"bash -c 'gh api -X PUT {PULL}'",
+    f"bash <<'EOF'\ngh api -X PUT {PULL}\nEOF",
+    f"gh api \\\n  -X PUT \\\n  {PULL}",
+    "gh api repos/o/r/merges -f base=master -f head=feature/x",
+    f"gh api graphql -f query='{MUTATION}'",
+    f"glab api -X PUT projects/7/merge_requests/3/{'merge'}",
+    f"GITLAB_HOST=git.example.com glab api projects/7/merge_requests/3/{'merge'} -X PUT",
+    f"curl -sX PUT https://api.github.com/{PULL}",
+]
+API_ALLOWED = [
+    # A GET of the same address answers whether the PR is merged.
+    f"gh api {PULL}",
+    f"gh api -X GET {PULL} --silent",
+    "gh api repos/o/r/pulls/5",
+    "gh api repos/o/r/pulls/5 --jq .merged",
+    "gh api repos/o/r/pulls/5/comments -f body=x",
+    "gh api graphql -f query='query{viewer{login}}'",
+    "glab api projects/7/merge_requests -X POST -f source_branch=feature/issue-1-x",
+    f"grep -rn 'gh api -X PUT {PULL}' docs",
+    f"cat > note.md <<'EOF'\nNever run gh api -X PUT {PULL}\nEOF",
+    "gh issue comment 5 --body 'the mergePullRequest mutation is forbidden'",
+]
+
+
 @pytest.fixture(scope="module")
 def hooks(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     """block-pr-merge.sh installed in one project per hook profile."""
@@ -327,3 +359,15 @@ def test_a_real_merge_stays_blocked(
     hooks: dict[str, Path], profile: str, command: str
 ) -> None:
     assert _verdict(hooks[profile], command) == (2, "block", "pr-merge", profile)
+
+
+@pytest.mark.parametrize("command", API_BLOCKED)
+def test_a_merge_through_the_api_is_blocked(
+    hooks: dict[str, Path], command: str
+) -> None:
+    assert _verdict(hooks["standard"], command)[:3] == (2, "block", "pr-merge")
+
+
+@pytest.mark.parametrize("command", API_ALLOWED)
+def test_other_api_calls_are_allowed(hooks: dict[str, Path], command: str) -> None:
+    assert _verdict(hooks["standard"], command)[:3] == (0, "allow", "ok")

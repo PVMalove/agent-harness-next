@@ -76,6 +76,16 @@ REDIRECTIONS = ("<<<", "<<-", "<<", "<>", "<&", "<", ">>", ">&", ">|", ">", "&>>
 COMMAND_SEPARATORS = ("&&", "||", "|&", ";", "&", "|")
 ASSIGNMENT_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\+?=|\[)")
 FD_NUMBER = re.compile(r"[0-9]+")
+# A parameter the variable-aware lexer keeps as text: `$NAME`, `${NAME}`, `$?`, `$1`.
+VARIABLE = re.compile(r"\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\}|[?$!#*@0-9])")
+# `NAME=value` whose value bash takes as is; `expand_literals` replaces the variable with it.
+LITERAL_ASSIGNMENT = re.compile(
+    r"\s*([A-Za-z_]\w*)=(?:'([\w ./:@%+,=-]*)'|\"([\w ./:@%+,=-]*)\"|([\w./:@%+,=-]*))"
+    r"(?=[\s;&]|$)"
+)
+ASSIGNMENT_END = re.compile(r"[ \t]*(?:;(?![;&])|&&|\n)")
+# These variables change how bash or git runs a command, not only the text of a word.
+SHELL_STATE = re.compile(r"PATH|HOME|IFS|CDPATH|ENV|BASH_ENV|PWD|OLDPWD|GIT_\w*")
 MAX_DEPTH = 8
 
 # Contexts of the heredoc scanner, named by what opened them. Commands run at the top level (""),
@@ -459,15 +469,30 @@ def _reads_stdin(argv: list[str], names: list[str]) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class Step:
+    """Simple command верхнего уровня: разделители перед ней, argv и её перенаправления."""
+
+    link: str
+    argv: list[str]
+    # (operator, target, descriptor number or "")
+    redirects: list[tuple[str, str, str]]
+
+
 class OutsideSubset(Exception):
     """Команда выходит за подмножество bash, которое разбирает строгий лексер."""
 
 
 class StrictLexer:
-    """Строгий лексер небольшого подмножества bash: argv simple commands без тел heredoc."""
+    """Строгий лексер небольшого подмножества bash: argv simple commands без тел heredoc.
 
-    def __init__(self, text: str) -> None:
+    С `variables` переменная (`$NAME`) остаётся в слове текстом, а присваивание перед программой
+    (`NAME=value cmd`) пропускается; подстановка команды по-прежнему вне подмножества.
+    """
+
+    def __init__(self, text: str, variables: bool = False) -> None:
         self.text = text
+        self.variables = variables
         self.index = 0
         self.heredocs: list[tuple[str, bool, bool, int]] = []
         self.links: list[str] = []
@@ -548,6 +573,8 @@ class StrictLexer:
         if FD_NUMBER.fullmatch(raw) and self.text.startswith(("<", ">"), self.index):
             self._descriptor = raw
             return
+        if not argv and self.variables and ASSIGNMENT.fullmatch(raw):
+            return
         if not argv and (word in RESERVED_WORDS or ASSIGNMENT_WORD.match(raw)):
             raise OutsideSubset
         argv.append(word)
@@ -592,11 +619,19 @@ class StrictLexer:
                 chars.append("" if escaped == "\n" else escaped)
                 self.index += 2
             elif char in "$`":
-                raise OutsideSubset
+                chars.append(self._variable())
             else:
                 chars.append(char)
                 self.index += 1
         return "".join(chars)
+
+    def _variable(self) -> str:
+        """Прочитать `$NAME` как текст; другая подстановка и строгий режим — вне подмножества."""
+        match = VARIABLE.match(self.text, self.index) if self.variables else None
+        if match is None:
+            raise OutsideSubset
+        self.index = match.end()
+        return match.group()
 
     def _double_quoted(self) -> str:
         """Прочитать текст в двойных кавычках после открывающей кавычки."""
@@ -608,7 +643,8 @@ class StrictLexer:
                 self.index += 1
                 return "".join(chars)
             if char in "$`":
-                raise OutsideSubset
+                chars.append(self._variable())
+                continue
             escaped = text[self.index + 1 : self.index + 2] if char == "\\" else ""
             if escaped == "\n":
                 self.index += 2
@@ -669,6 +705,61 @@ def strict_redirections(command: str) -> list[tuple[str, str]] | None:
     except OutsideSubset:
         return None
     return lexer.redirects
+
+
+def variable_steps(command: str) -> list[Step] | None:
+    """Шаги команды, в словах которой переменные оставлены текстом; None — вне подмножества."""
+    lexer = StrictLexer(command, variables=True)
+    try:
+        commands = lexer.commands()
+    except OutsideSubset:
+        return None
+    redirects: list[list[tuple[str, str, str]]] = [[] for _ in commands]
+    for owner, (operator, target), descriptor in zip(
+        lexer.owners, lexer.redirects, lexer.descriptors
+    ):
+        if owner >= 0:
+            redirects[owner].append((operator, target, descriptor))
+    return [Step(*step) for step in zip(lexer.links, commands, redirects)]
+
+
+def expand_literals(command: str) -> str:
+    """Подставить буквальные присваивания, с которых начинается команда (`D=/x; git -C $D …`).
+
+    Такие присваивания выполняются всегда, поэтому значение известно заранее. Если имя
+    переменной встречается ещё где-то, кроме `$NAME`/`${NAME}` вне одинарных кавычек, её могли
+    изменить (`read`, `for`, `unset`, второе присваивание) — тогда команда остаётся прежней.
+    """
+    values: dict[str, str] = {}
+    pending: dict[str, str] = {}
+    index = body = 0
+    while match := LITERAL_ASSIGNMENT.match(command, index):
+        pending[match.group(1)] = next(
+            (text for text in match.groups()[1:] if text is not None), ""
+        )
+        index = match.end()
+        if end := ASSIGNMENT_END.match(command, index):
+            index = body = end.end()
+            values.update(pending)
+            pending = {}
+    text = command[body:]
+    for name, value in values.items():
+        reference = _reference(name)
+        named = re.findall(rf"(?<!\w){name}(?!\w)", command)
+        if (
+            SHELL_STATE.fullmatch(name)
+            or len(named) != len(reference.findall(text)) + 1
+            or re.search(rf"\\{reference.pattern}|'[^']*{reference.pattern}", text)
+        ):
+            return command
+    for name, value in values.items():
+        text = _reference(name).sub(value, text)
+    return text
+
+
+def _reference(name: str) -> re.Pattern[str]:
+    """Обращение к переменной: `$NAME` или `${NAME}`."""
+    return re.compile(rf"\$(?:{name}(?!\w)|\{{{name}\}})")
 
 
 # Sentinel at the bottom of the module so importers fail closed on a truncated copy.

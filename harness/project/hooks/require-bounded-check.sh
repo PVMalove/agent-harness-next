@@ -3,8 +3,10 @@
 # qa_gate_commands (.harness/project.json), or a full-suite pytest/unittest invocation with no
 # node-id/specific test — unless it already goes through the bounded-output wrapper
 # (skills/first-party/engineering/qa-gate/scripts/test_summary.py), which redacts and truncates output
-# instead of dumping a raw multi-thousand-line run into the transcript. A point run of a single test
-# (a pytest node-id containing "::", or a fully-qualified unittest test path) is never blocked.
+# instead of dumping a raw multi-thousand-line run into the transcript. A run whose output the command
+# itself bounds (`| tail`, `| head`, `| grep`, `| wc`, or stdout redirected to a file) is allowed, and
+# so is a point run: pytest with test files (`*.py`) or node-ids ("::") and no directory, a
+# fully-qualified unittest test path, `--version`/`--help`.
 # The shared shell parser keeps argv boundaries: literal text arguments, comments and inert
 # heredoc bodies do not fire; executable substitutions and nested shell commands still do.
 # Absent .harness/project.json this hook is inactive, so it never fires on an unharnessed project.
@@ -25,10 +27,11 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
-printf '%s' "$INPUT" | PROJECT_JSON="$PROJECT_JSON" HOOK_DIR="$SCRIPT_DIR" "$PY" -c '
+printf '%s' "$INPUT" | PROJECT_JSON="$PROJECT_JSON" HOOK_DIR="$SCRIPT_DIR" "$PY" -I -X utf8 -c '
 import json
 import os
 import re
+import shlex
 import sys
 
 # Share the shell parser with the other project hooks; do not write runtime bytecode.
@@ -39,11 +42,67 @@ if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
     raise ImportError("pr_commands.py is truncated")
 
 PYTHON = re.compile(r"python[0-9.]*")
-PYTEST = re.compile(r"(?<![A-Za-z0-9_])pytest(?![A-Za-z0-9_])")
+# In interpreter code: a run (`pytest.main`, a `pytest` argument), not `import pytest`.
+PYTEST = re.compile(
+    r"(?<![A-Za-z0-9_.])(?<!import )(?<!from )pytest(?:\.main(?![A-Za-z0-9_])|(?![A-Za-z0-9_.]))"
+)
 UNITTEST = re.compile(r"(?<![A-Za-z0-9_])python[0-9.]*\s+-m\s+unittest(?![A-Za-z0-9_])")
 UNITTEST_TEST = re.compile(
     r"unittest\s+[A-Za-z0-9_.]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+"
 )
+
+# Programs that leave a bounded part of their input when they end or continue a pipeline.
+LIMITERS = {"egrep", "fgrep", "grep", "head", "rg", "tail", "wc"}
+# Every line passes: `tail -n +1`, `grep -v`.
+UNLIMITED = {
+    "tail": re.compile(r"(?:-[nc]|--(?:lines|bytes)=)?\+.*"),
+    "grep": re.compile(r"-[A-Za-z]*v[A-Za-z]*|--invert-match"),
+}
+STDOUT_REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+# pytest options whose value is the next word and may look like a test path.
+VALUE_OPTIONS = {
+    "--deselect", "--ignore", "--ignore-glob", "--config-file", "-c", "-k", "-m", "-o", "-p", "-W",
+}
+INFORMATION = {"--help", "--version", "-V", "-h"}
+
+
+def limits(argv):
+    name = pr_commands.program(argv[0])
+    every = UNLIMITED.get("tail" if name == "tail" else "grep")
+    return name in LIMITERS and not any(every.fullmatch(word) for word in argv[1:])
+
+
+def bounded(steps, index):
+    """The command itself bounds the output of a step: a limiter follows it or stdout is a file."""
+    for position in range(index, len(steps)):
+        step = steps[position]
+        if position > index:
+            if step.link.strip() not in ("|", "|&"):
+                return False
+            if limits(step.argv):
+                return True
+        if any(
+            operator in STDOUT_REDIRECTS
+            and descriptor in ("", "1")
+            and (target == "/dev/null" or not target.startswith("/dev/"))
+            for operator, target, descriptor in step.redirects
+        ):
+            return True
+    return False
+
+
+def point_run(args, cwd):
+    """pytest gets only named test files or node-ids, or prints information instead of running."""
+    if INFORMATION & set(args):
+        return True
+    targets = [
+        arg
+        for before, arg in zip(["", *args], args)
+        if before not in VALUE_OPTIONS and not arg.startswith("-")
+    ]
+    return any(arg.endswith(".py") or "::" in arg for arg in targets) and not any(
+        os.path.isdir(os.path.join(cwd, arg)) for arg in targets
+    )
 
 
 def candidates(argv):
@@ -60,9 +119,13 @@ def candidates(argv):
 
 
 try:
-    command = json.load(sys.stdin)["tool_input"]["command"]
+    payload = json.load(sys.stdin)
+    command = payload["tool_input"]["command"]
 except (json.JSONDecodeError, KeyError, TypeError):
     raise SystemExit(0)
+cwd = payload.get("cwd")
+if not isinstance(cwd, str) or not cwd:
+    cwd = os.path.dirname(os.path.dirname(os.environ["PROJECT_JSON"]))
 if not isinstance(command, str) or "test_summary.py" in command:
     raise SystemExit(0)
 try:
@@ -72,6 +135,16 @@ except (OSError, ValueError, AttributeError):
     gates = []
 
 parsed = pr_commands.parse(command)
+steps = pr_commands.variable_steps(command)
+# A shell that reads its commands from stdin runs a heredoc body, which the steps do not hold.
+if steps is not None and not parsed.stdin_shells:
+    parsed = pr_commands.parse(
+        "\n".join(
+            shlex.join(step.argv)
+            for index, step in enumerate(steps)
+            if not bounded(steps, index)
+        )
+    )
 runnable = [part for argv in parsed.commands for part in candidates(argv)]
 for gate in gates:
     parts = pr_commands.parse(gate).commands if isinstance(gate, str) else []
@@ -89,7 +162,7 @@ for argv in runnable:
     pytest = argv[0] == "pytest" or (
         PYTHON.fullmatch(argv[0]) and argv[1:3] == ["-m", "pytest"]
     )
-    if pytest and "::" not in text:
+    if pytest and not point_run(argv[1 if argv[0] == "pytest" else 3 :], cwd):
         raise SystemExit(2)
     if (
         PYTHON.fullmatch(argv[0])
@@ -113,7 +186,7 @@ fi
 if [ "$STATUS" -eq 2 ]; then
   echo "[unbounded-check] Заблокировано: полносьютный тестовый/quality-gate прогон без bounded-враппера раздувает историю dispatch-сессии. Оберни вызов:" >&2
   echo "  python .harness/skills/qa-gate/scripts/test_summary.py -- bash -lc '<исходная команда>'" >&2
-  echo "(PowerShell-эквивалент — .harness/skills/qa-gate/SKILL.md). Точечный прогон одного теста (node-id с '::', либо полный dotted-путь unittest) не блокируется." >&2
+  echo "(PowerShell-эквивалент — .harness/skills/qa-gate/SKILL.md). Не блокируются: вывод, который ограничивает сама команда ('| tail -20', '> файл'), и точечный прогон — pytest с файлами тестов или node-id '::' без каталогов, полный dotted-путь unittest." >&2
   exit 2
 fi
 

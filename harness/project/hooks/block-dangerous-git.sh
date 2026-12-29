@@ -318,7 +318,7 @@ if isinstance(command, str) and command:
                 break
 PY_EOF
 
-PATTERN="$(printf '%s' "$INPUT" | "$PY" -c "$CHECK")"
+PATTERN="$(printf '%s' "$INPUT" | "$PY" -I -X utf8 -c "$CHECK")"
 if [ -n "$PATTERN" ]; then
   REMEDY="такие операции требуют явного запроса пользователя."
   PREFIX=""

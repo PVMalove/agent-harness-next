@@ -45,14 +45,17 @@ if TYPE_CHECKING:
         WORD_EDGE as WORD_EDGE,
         OutsideSubset as OutsideSubset,
         Parsed as Parsed,
+        Step as Step,
         StrictLexer as StrictLexer,
         computed_analysis_text as computed_analysis_text,
+        expand_literals as expand_literals,
         parse as parse,
         positions as positions,
         program as program,
         strict_commands as strict_commands,
         strict_redirections as strict_redirections,
         strict_steps as strict_steps,
+        variable_steps as variable_steps,
     )
 elif __package__:
     from .shell_parser import (
@@ -80,14 +83,17 @@ elif __package__:
         WORD_EDGE as WORD_EDGE,
         OutsideSubset as OutsideSubset,
         Parsed as Parsed,
+        Step as Step,
         StrictLexer as StrictLexer,
         computed_analysis_text as computed_analysis_text,
+        expand_literals as expand_literals,
         parse as parse,
         positions as positions,
         program as program,
         strict_commands as strict_commands,
         strict_redirections as strict_redirections,
         strict_steps as strict_steps,
+        variable_steps as variable_steps,
     )
 else:
     sys.dont_write_bytecode = True
@@ -119,14 +125,17 @@ else:
         WORD_EDGE as WORD_EDGE,
         OutsideSubset as OutsideSubset,
         Parsed as Parsed,
+        Step as Step,
         StrictLexer as StrictLexer,
         computed_analysis_text as computed_analysis_text,
+        expand_literals as expand_literals,
         parse as parse,
         positions as positions,
         program as program,
         strict_commands as strict_commands,
         strict_redirections as strict_redirections,
         strict_steps as strict_steps,
+        variable_steps as variable_steps,
     )
 
 if _SHELL_PARSER_COMPLETE is not True:
@@ -134,6 +143,23 @@ if _SHELL_PARSER_COMPLETE is not True:
 
 # No word boundaries: a strict superset of the substring the hook matched before #443.
 MERGE_FLOOR = re.compile(r"gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept)")
+# The same merge through the API: the endpoint of a PR/MR or of a branch merge, and the mutations.
+API_CLIENTS = frozenset({"curl", "gh", "glab", "wget"})
+API_ENDPOINT_TEXT = (
+    r"(?:/(?:pulls|merge_requests)/[^/\s?]+/merge|\brepos/[^/\s]+/[^/\s]+/merges)\b"
+)
+API_MUTATION_TEXT = (
+    r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch"
+    r"|mergeRequestAccept)\b"
+)
+API_MERGE_PATH = re.compile(rf"\S*{API_ENDPOINT_TEXT}/?(?:[?#]\S*)?")
+API_MERGE_MUTATION = re.compile(API_MUTATION_TEXT)
+API_MERGE_TEXT = re.compile(
+    rf"\b(?:curl|gh|glab|wget)\b[^\n]*(?:{API_ENDPOINT_TEXT}|{API_MUTATION_TEXT})"
+)
+API_METHOD = re.compile(r"(?:-[A-Za-z]*X|--method|--request)(?:=?(?P<value>.*))")
+# A request body: without an explicit method the clients then send a POST.
+API_BODY = re.compile(r"(?:-[fFd]|--(?:raw-)?field|--input|--data).*")
 # The hook's check before #443, on the raw payload: whatever it blocked stays blocked.
 LEGACY_MERGE = re.compile(r'"command"\s*:\s*"[^"]*gh pr merge')
 # Exempt from the merge floor: programs that only print, count or search their text...
@@ -522,13 +548,53 @@ def _merge_outside_data(command: str) -> bool:
     )
 
 
+def _reads_only(args: list[str]) -> bool:
+    """Только ли читает вызов API: метод `GET`/`HEAD` или ни метода, ни тела запроса."""
+    methods = []
+    for index, arg in enumerate(args):
+        found = API_METHOD.fullmatch(arg)
+        if found:
+            following = args[index + 1] if index + 1 < len(args) else ""
+            methods.append(found["value"] or following)
+    if not methods:
+        return not any(map(API_BODY.fullmatch, args))
+    return all(method.upper() in ("GET", "HEAD") for method in methods)
+
+
+def _api_merge(command: str) -> bool:
+    """Сливает ли команда PR/MR или ветку вызовом API: `PUT …/pulls/5/merge`, `…/merges`,
+    GraphQL-мутация. Чтение `GET …/pulls/5/merge` (слит ли PR) слиянием не считается."""
+    if not API_MERGE_TEXT.search(command.replace("\\\n", " ")):
+        return False
+    parsed = parse(command)
+    for argv in parsed.commands:
+        for start in positions(argv):
+            args = argv[start + 1 :]
+            if program(argv[start]) not in API_CLIENTS:
+                continue
+            if any(arg.rstrip("/").endswith("graphql") for arg in args) and any(
+                map(API_MERGE_MUTATION.search, args)
+            ):
+                return True
+            if any(map(API_MERGE_PATH.fullmatch, args)) and not _reads_only(args):
+                return True
+    unread = [text for text in parsed.opaque if text not in parsed.code]
+    if parsed.stdin_shells:
+        unread.append(command)
+    return any(
+        API_MERGE_TEXT.search(text) and not _reads_only(text.split()) for text in unread
+    )
+
+
 def merge_blocked(command: str) -> bool:
-    """Запретить ли команду: merge-текст вне полностью инертной команды и вне данных heredoc
-    (`_merge_outside_data`) или merge по словам.
+    """Запретить ли команду: слияние через API (`_api_merge`), merge-текст вне полностью
+    инертной команды и вне данных heredoc (`_merge_outside_data`) или merge по словам.
 
     Слова берутся у строгого лексера, а если он команду не принял — у shlex; так ловится
     merge, разбитый кавычками, которого нет в тексте команды.
     """
+    if _api_merge(command):
+        return True
     if _merge_floor(command):
         return not fully_inert(command) and _merge_outside_data(command)
     commands = strict_commands(command)

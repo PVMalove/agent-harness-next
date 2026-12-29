@@ -497,13 +497,43 @@ SHELL_READS = [
     "env --unset LANG -i ls .harness",
     "timeout --kill-after=1 --signal KILL 30 ls .harness",
     "timeout -vk 1 30 ls .harness",
+    # The file is a source, not the target.
+    "cp .harness/project.json /tmp/project-copy",
+    "cp -r .harness /tmp/harness-copy",
+    "rsync -a .harness/project.json /tmp/copy",
+    "python3 -m json.tool .harness/project.json",
+    "cut -d: -f1 .harness/project.json",
+    # A tracker CLI sends the text and writes no project file.
+    'gh issue comment 1 --body "edit project.json"',
+    "gh issue list --json body --jq '.[] | select(.body | test(\"project.json\"))'",
+    # `find` without actions only lists names (#1696).
+    "find .harness -name code-review-delta.md",
+    "cat a.md 2>/dev/null || find .harness -name a.md -not -path '*/.sandboxes/*'",
 ]
 
-# Fail closed by design: any non-reading program whose argument names the file is refused, so a
-# note that merely mentions it goes through --body-file or a reading tool instead.
-NAMED_WITHOUT_WRITE = [
-    'gh issue comment 1 --body "edit project.json"',
-    "python3 -m json.tool .harness/project.json",
+# The words around a source can still make it a target, or hide where the target is.
+SOURCE_LOOKALIKES = [
+    "python3 -m json.tool a.json .harness/project.json",
+    "cp -t .harness a.json",
+    "cp -l .harness/project.json /tmp/hard-link",
+    "rsync -a src/ .harness/ --exclude foo",
+    "gh release download v1 --dir .harness",
+    *(
+        f"find .harness -name x {action}"
+        for action in (
+            "-delete",
+            "-exec rm {} +",
+            "-execdir rm {} +",
+            "-ok rm {} +",
+            "-okdir rm {} +",
+            "-fprint out",
+            "-fprint0 out",
+            "-fprintf out %p",
+            "-fls out",
+        )
+    ),
+    # Fail closed by design: another program whose argument names the file may write it.
+    "node format.mjs .harness/project.json",
 ]
 
 
@@ -512,11 +542,122 @@ def test_reading_or_unrelated_writes_are_allowed(project: Path, command: str) ->
     assert _bash(project, command) is None
 
 
-@pytest.mark.parametrize("command", NAMED_WITHOUT_WRITE)
-def test_naming_the_file_without_a_write_fails_closed(
+@pytest.mark.parametrize("command", SOURCE_LOOKALIKES)
+def test_a_possible_target_still_needs_confirmation(
     project: Path, command: str
 ) -> None:
     assert _bash(project, command) == "project-json-shell-write"
+
+
+# -- Bash: a shell write to the hooks settings and directories -------------------------------------
+
+CONFIG_WRITES = [
+    "echo '{}' > .claude/settings.json",
+    "echo '{}' >> .claude/settings.local.json",
+    "cd .claude && echo '{}' > settings.json",
+    'echo "$(date)" > .claude/settings.json',
+    "(echo x > .claude/hooks/block-pr-merge.sh)",
+    "rm -rf .claude/hooks",
+    "rm -rf .claude",
+    "rm -rf ./.claude/",
+    "rm .claude/hooks/*.sh",
+    "cd .claude && rm settings.local.json",
+    "cd .claude/hooks && rm x.sh; echo $?",
+    "sed -i s/a/b/ .claude/hooks/check-branch-name.sh",
+    "perl -pi -e s/a/b/ .claude/hooks/check-branch-name.sh",
+    "chmod -x .claude/hooks/check-branch-name.sh",
+    "truncate -s 0 .claude/hooks/check-branch-name.sh",
+    "echo x | tee .claude/hooks/check-branch-name.sh",
+    "cp /tmp/x.sh .claude/hooks/x.sh",
+    "cp /tmp/settings.json .claude/",
+    "cp -r /tmp/other/. .claude/",
+    "cp --target-directory=.claude/hooks /tmp/x.sh",
+    "mv .claude/hooks /tmp/hooks",
+    "mv .claude .claude-old",
+    "ln -sf /tmp/x .claude/settings.json",
+    "dd if=/dev/null of=.claude/settings.json",
+    "tar -xf /tmp/x.tar -C .claude",
+    "rm .codex/hooks.json",
+    "rm -rf .codex/hooks",
+    "sudo rm -rf .claude/hooks",
+    "timeout 5 rm -rf .claude/hooks",
+    "bash -c 'rm -rf .claude/hooks'",
+    "D=.claude/hooks; rm -rf $D",
+    # The value is unknown, but the tail of the path names the protected directory.
+    'rm -rf "$CLAUDE_PROJECT_DIR/.claude/hooks"',
+    "cp /tmp/x.sh ${CLAUDE_PROJECT_DIR}/.claude/hooks/x.sh",
+    'echo x > "$CLAUDE_PROJECT_DIR/.claude/settings.json"',
+    'ROOT="$(git rev-parse --show-toplevel)"; rm -rf "$ROOT/.claude"',
+    "rm -rf $HOME/.claude/settings.json",
+    'cd .claude && rm -rf "$PWD/hooks"',
+    'if true; then rm -rf "$CLAUDE_PROJECT_DIR/.claude/hooks"; fi',
+    'for f in a b; do echo x > "$CLAUDE_PROJECT_DIR/.claude/hooks/$f"; done',
+    "find .claude/hooks -name '*.sh' -delete",
+    "find .claude/hooks -name '*.sh' -exec rm {} +",
+    "git checkout HEAD~1 -- .claude/hooks",
+    "git restore --source=HEAD~1 .claude",
+    "git rm -r .claude/hooks",
+    "python3 -c \"open('.claude/settings.json', 'w').write('{}')\"",
+    "python3 -c \"import shutil; shutil.rmtree('.claude/hooks')\"",
+    # The hard refusal wins over the question about project.json in the same command.
+    "rm -rf .claude/hooks .harness/project.json",
+]
+
+
+@pytest.mark.parametrize("command", CONFIG_WRITES)
+def test_a_shell_write_to_the_hooks_config_is_blocked(
+    project: Path, command: str
+) -> None:
+    assert _bash(project, command) == "agent-config-edit"
+
+
+CONFIG_READS = [
+    "ls -la .claude/hooks",
+    "cat .claude/settings.json | head",
+    "grep -rn exit .claude/hooks > /tmp/out.txt",
+    "bash .claude/hooks/check-branch-name.sh < /tmp/payload.json",
+    "bash -n .claude/hooks/check-branch-name.sh",
+    "find .claude/hooks -name '*.sh' -exec bash -n {} \\;",
+    "cp .claude/hooks/check-branch-name.sh /tmp/x.sh",
+    "cp -r .claude/hooks /tmp/hooks-copy",
+    "tar -czf /tmp/claude.tar.gz .claude",
+    "git add .claude/settings.json",
+    "git diff .claude",
+    "python3 -c \"import json; print(json.load(open('.claude/settings.json')))\"",
+    # Other files of the same directory, and other directories after `cd`.
+    "rm -f .claude/skills/demo/SKILL.md",
+    "cp -r skills/demo .claude/",
+    "cd .claude/hooks && ls && cd ../.. && rm -f build.log",
+    'cd .claude/hooks && ls; rm -f "$TMPDIR/x"',
+    "rm -rf harness/project/hooks/__pycache__",
+    # A copy in a temporary directory is not the configuration of the project.
+    'cp -r .claude "$TMPDIR/" && rm -rf "$TMPDIR/.claude/hooks"',
+    'D=$(mktemp -d); cp -r .claude "$D/"; rm -rf "$D/.claude/hooks"; echo x > "$D/.claude/settings.json"',
+    'grep -rn exit "$CLAUDE_PROJECT_DIR/.claude/hooks"',
+]
+
+
+@pytest.mark.parametrize("command", CONFIG_READS)
+def test_reading_the_hooks_config_is_allowed(project: Path, command: str) -> None:
+    assert _bash(project, command) is None
+
+
+def test_a_copy_in_the_system_temp_is_not_the_project_config(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temp = project / "system-temp"
+    copy = temp / "demo" / ".claude"
+    copy.mkdir(parents=True)
+    root = project / "checkout"
+    (root / ".claude" / "hooks").mkdir(parents=True)
+    monkeypatch.setattr(guard.tempfile, "tempdir", str(temp))
+
+    assert _bash(root, f"rm -rf {copy.as_posix()}") is None
+    assert _bash(root, f"echo x > {copy.as_posix()}/settings.json") is None
+    assert _bash(root, "rm -rf ../system-temp/demo/.claude/hooks") is None
+    # A link from there still leads to the files of the project.
+    _link(temp / "link", root / ".claude")
+    assert _bash(root, "rm -rf ../system-temp/link/hooks") == "agent-config-edit"
 
 
 def test_the_decision_ignores_profile_role_and_environment(

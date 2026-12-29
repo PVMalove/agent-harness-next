@@ -15,10 +15,18 @@ runtime это понимает, и в блок в остальных случа
   неё совпадает; JSON, который не разбирается до или после правки, и правка, результат которой
   нельзя вычислить, — блок.
 
-Bash: любая запись в `.harness/project.json` — блок. Записью считается перенаправление в этот файл
+Bash, настройки и каталоги hooks: блок, если `.claude/settings*.json`, `.codex/hooks.json`,
+`.claude/hooks`, `.codex/hooks` или весь каталог `.claude`/`.codex` меняет перенаправление, программа
+из `CONFIG_WRITERS`, подкоманда git из `GIT_CONFIG_WRITES`, `sed -i` или `find` с `-delete` либо с
+запуском такой программы, а также если код `python -c`/`perl -e` называет их и пишет файлы. Чтение,
+запуск hook и копирование из этих каталогов разрешены. Путь под переменной (`$ROOT/.claude/hooks`)
+защищён по хвосту; копия в системном temp вне проекта — нет.
+
+Bash, `.harness/project.json`: любая запись — блок. Записью считается перенаправление в этот файл
 (цели перенаправлений записывает строгий лексер `pr_commands`) и упоминание файла аргументом любой
-программы, кроме читающих (`cat`, `grep`, `sed` без `-i`, безопасных подкоманд git и т. п.): `tee`,
-`cp`, `mv`, `dd of=`, `sed -i`, `git checkout --`, код интерпретатора. За обёрткой `command`, `env`,
+программы, кроме читающих (`cat`, `grep`, `sed` без `-i`, `find` без действий, `gh`, `glab`,
+безопасных подкоманд git и т. п.; источник `cp` тоже только читается): `tee`, `cp` в файл, `mv`,
+`dd of=`, `sed -i`, `git checkout --`, код интерпретатора. За обёрткой `command`, `env`,
 `sudo`, `timeout` решает запущенная ею программа; обёртка с опцией не из `WRAPPERS` — пишущая
 программа. Слово, указывающее на каталог `.harness`, для пишущей программы тоже упоминание:
 `git checkout <ref> -- .harness`, `git restore --source=<ref> .harness`,
@@ -28,7 +36,7 @@ hook_policy. Команда вне строгого подмножества р�
 
 Пути сравниваются после `realpath` по хвосту (`.harness/project.json`), поэтому symlink на защищённый
 файл и другой checkout или worktree решение не меняют. Остаточные ограничения: запись через скрипт в
-файле, косвенность через переменные и программы, которых в команде нет.
+файле или в heredoc интерпретатора, косвенность через переменные и программы, которых в команде нет.
 """
 
 from __future__ import annotations
@@ -39,7 +47,9 @@ import importlib
 import json
 import os
 import re
+import shlex
 import sys
+import tempfile
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Sequence, Tuple
@@ -69,7 +79,10 @@ READERS = frozenset(
         "basename",
         "cat",
         "cd",
+        "cksum",
         "cmp",
+        "comm",
+        "cut",
         "diff",
         "dirname",
         "echo",
@@ -83,6 +96,9 @@ READERS = frozenset(
         "ls",
         "md5sum",
         "more",
+        "nl",
+        "od",
+        "paste",
         "popd",
         "printf",
         "pushd",
@@ -190,6 +206,61 @@ WRAPPERS = {
         operands=1,
     ),
 }
+# `find` actions that change files or start a program; without them it only lists names.
+FIND_ACTIONS = frozenset(
+    {
+        "-delete",
+        "-exec",
+        "-execdir",
+        "-fls",
+        "-fprint",
+        "-fprint0",
+        "-fprintf",
+        "-ok",
+        "-okdir",
+    }
+)
+# Tracker CLIs send the named text; only these subcommands write files of the working directory.
+TRACKER_CLIS = frozenset({"gh", "glab"})
+TRACKER_WRITES = frozenset({"clone", "download"})
+# Programs that read their sources and write the last word, and the options that keep it so.
+COPIERS = frozenset({"cp", "install", "rsync"})
+COPY_OPTION = re.compile(r"-[aDfhHLnpPrRTuvxz]+|--(?:archive|force|recursive|verbose)")
+# Programs that change the files named in their arguments.
+CONFIG_WRITERS = COPIERS | {
+    "chmod",
+    "chown",
+    "dd",
+    "ln",
+    "mv",
+    "patch",
+    "rm",
+    "rmdir",
+    "shred",
+    "tar",
+    "tee",
+    "touch",
+    "truncate",
+    "unlink",
+    "unzip",
+}
+TAR_EXTRACT = re.compile(r"-?[A-Za-z]*x[A-Za-z]*|--extract|--get")
+GIT_CONFIG_WRITES = frozenset({"checkout", "clean", "mv", "restore", "rm", "stash"})
+CONFIG_DIRS = frozenset({".claude", ".codex"})
+CONFIG_TEXT = (
+    r"(?:\.claude[\\/]+(?:settings[\w.-]*\.json|hooks\b)|\.codex[\\/]+hooks\b)"
+)
+CONFIG_IN_CODE = re.compile(CONFIG_TEXT, re.IGNORECASE)
+CODE_WRITE = re.compile(
+    r"""["'][wax]b?\+?["']|write|unlink|remove|rmtree|rename|replace|chmod|copy|move|dump\("""
+)
+RAW_CONFIG_REDIRECT = re.compile(
+    rf">[>|]?\s*[\"']?([^\s;&|<>\"']*{CONFIG_TEXT})", re.IGNORECASE
+)
+LEADING_VARIABLE = re.compile(r"\$(?=\{?(\w+))(?:\{\w+\}|\w+)")
+# Directories a command creates for itself: `D=$(mktemp -d)`.
+MKTEMP_VARIABLE = re.compile(r"\b(\w+)=[\"']?(?:\$\(|`)\s*mktemp\b")
+TEMP_VARIABLES = ("TMPDIR", "TMP", "TEMP")
 SED_IN_PLACE = re.compile(r"-[A-Za-z]*i.*|--in-place(?:=.*)?")
 GLOB_CHARACTERS = re.compile(r"[*?\[]")
 PROJECT_NAME = re.compile(r"project\.json", re.IGNORECASE)
@@ -570,11 +641,37 @@ def _writes(argv: Sequence[str], step_cwds: Sequence[str] = (), root: str = "") 
         return False
     if name == "sed":
         return any(SED_IN_PLACE.fullmatch(word) for word in argv[1:])
+    if name == "find":
+        return not FIND_ACTIONS.isdisjoint(argv)
+    if name in TRACKER_CLIS:
+        return not TRACKER_WRITES.isdisjoint(argv)
     if name == "git":
         return _git_subcommand(argv) not in GIT_READ | {None}
     if root and _is_safe_coordinator(argv, step_cwds, root):
         return False
     return True
+
+
+def _sources(argv: Sequence[str]) -> Sequence[str]:
+    """Слова, которые программа только читает: источники `cp a b` и файл `python -m json.tool a`.
+
+    Источник известен, только если опции из `COPY_OPTION` стоят перед путями: с `cp -t <каталог>`,
+    `cp -l` или `rsync <пути> --exclude <шаблон>` целью остаётся каждое слово.
+    """
+    argv = _unwrapped(argv)
+    name = pr_commands.program(argv[0]) if argv else ""
+    if PYTHON_NAME.fullmatch(name) and list(argv[1:3]) == ["-m", "json.tool"]:
+        files = [word for word in argv[3:] if not word.startswith("-")]
+        return files if len(files) == 1 else []
+    if name not in COPIERS:
+        return []
+    index = 1
+    while index < len(argv) and COPY_OPTION.fullmatch(argv[index]):
+        index += 1
+    paths = argv[index:]
+    if any(word.startswith("-") for word in paths):
+        return []
+    return [word for word in paths[:-1] if word != paths[-1]]
 
 
 def _mentions(word: str, bases: Sequence[str]) -> bool:
@@ -599,6 +696,123 @@ def _bases(argvs: Sequence[Sequence[str]], cwd: str, root: str) -> List[str]:
         if len(argv) > 1 and pr_commands.program(argv[0]) in ("cd", "pushd"):
             bases.append(os.path.join(cwd, argv[1]))
     return list(dict.fromkeys(bases))
+
+
+def _changes_named_files(argv: Sequence[str]) -> bool:
+    """Меняет ли программа файлы из своих аргументов — для настроек и каталогов hooks."""
+    argv = _unwrapped(argv)
+    if not argv:
+        return False
+    name = pr_commands.program(argv[0])
+    if name == "git":
+        return _git_subcommand(argv) in GIT_CONFIG_WRITES
+    if name == "find":
+        return "-delete" in argv or any(
+            action in FIND_ACTIONS and pr_commands.program(word) in CONFIG_WRITERS
+            for action, word in zip(argv, argv[1:])
+        )
+    if name in ("sed", "perl", "ruby"):
+        return any(SED_IN_PLACE.fullmatch(word) for word in argv[1:])
+    if name == "tar":
+        return any(TAR_EXTRACT.fullmatch(word) for word in argv[1:])
+    return name in CONFIG_WRITERS
+
+
+def _changed_words(argv: Sequence[str]) -> List[str]:
+    """Слова команды, по которым она может изменить файлы: без источников копирования."""
+    sources = _sources(argv)
+    words = [word for word in argv[1:] if word not in sources]
+    inner = _unwrapped(argv)
+    paths = [word for word in inner[1:] if not word.startswith("-")]
+    if (
+        pr_commands.program(inner[0]) in COPIERS | {"mv"}
+        and len(paths) > 1
+        and os.path.basename(paths[-1].rstrip("/")).casefold() in CONFIG_DIRS
+        and not any(path.endswith(("/", "/.")) for path in paths[:-1])
+    ):
+        # `cp settings.json .claude/` changes the file inside the directory, not all of it.
+        words = [word for word in words if word != paths[-1]]
+        words += [os.path.join(paths[-1], os.path.basename(p)) for p in paths[:-1]]
+    return words
+
+
+def _temporary(path: str, root: str) -> bool:
+    """Лежит ли путь в системном temp вне проекта: там копия, а не настройки проекта."""
+    real, top = os.path.realpath(path), os.path.realpath(root) + os.sep
+    temp = os.path.realpath(tempfile.gettempdir()) + os.sep
+    return real.startswith(temp) and not (real + os.sep).startswith(top)
+
+
+def _config_path(
+    word: str, bases: Sequence[str], root: str, temp_names: Sequence[str]
+) -> Optional[str]:
+    """Путь к настройкам или каталогу hooks, который называет слово; None — другой путь.
+
+    Каталог `.claude` или `.codex` целиком тоже цель: вместе с ним меняются настройки и hooks.
+    Значение переменной неизвестно, поэтому `$ROOT/.claude/hooks` защищает хвост пути; путь под
+    переменной с временным каталогом (`temp_names`) — не цель.
+    """
+    variable = LEADING_VARIABLE.match(word)
+    if variable and variable.group(1) in temp_names:
+        return None
+    if variable and variable.group(1) == "PWD":
+        word = "." + word[variable.end() :]
+    name = word[len("of=") :] if word.startswith("of=") else word
+    if word.startswith("-"):
+        # An option is a path only with an attached value: `--target-directory=.claude`.
+        if not any(directory in word for directory in CONFIG_DIRS):
+            return None
+        name = word.partition("=")[2] or word[2:]
+    for candidate in (os.path.join(base, name) for base in bases):
+        hits = glob.glob(candidate) if GLOB_CHARACTERS.search(name) else []
+        for hit in [candidate, *hits]:
+            for path in (os.path.normpath(hit), os.path.realpath(hit)):
+                if (
+                    classify(path) == CONFIG
+                    or os.path.basename(path).casefold() in CONFIG_DIRS
+                ) and not _temporary(path, root):
+                    return path
+    return None
+
+
+def check_bash_config(command: str, cwd: str, root: str) -> None:
+    """Shell-запись в настройки и каталоги hooks — отказ: их меняет только человек."""
+    parsed = pr_commands.parse(command)
+    for code in parsed.code:
+        named = CONFIG_IN_CODE.search(code)
+        if named and CODE_WRITE.search(code):
+            raise _config_refusal(named.group())
+    temp_names = [*TEMP_VARIABLES, *MKTEMP_VARIABLE.findall(command)]
+    # (argv, directories its relative words are read from)
+    checked: List[Tuple[Sequence[str], Sequence[str]]] = []
+    steps = pr_commands.variable_steps(command)
+    if steps is None:
+        bases = _bases(parsed.commands, cwd, root)
+        for target in RAW_CONFIG_REDIRECT.findall(command):
+            path = _config_path(target, bases, root, temp_names)
+            if path is not None:
+                raise _config_refusal(path)
+        checked += [(argv, bases) for argv in parsed.commands]
+    else:
+        current = cwd
+        for step in steps:
+            for operator, target, _ in step.redirects:
+                path = _config_path(target, [current], root, temp_names)
+                if operator in WRITE_REDIRECTS and path is not None:
+                    raise _config_refusal(path)
+            # The step itself and the commands it runs: `bash -c 'rm -rf .claude/hooks'`.
+            nested = pr_commands.parse(shlex.join(step.argv)).commands
+            checked += [(argv, [current]) for argv in nested]
+            moved = _unwrapped(step.argv)
+            if len(moved) > 1 and pr_commands.program(moved[0]) in ("cd", "pushd"):
+                current = os.path.join(current, moved[1])
+    for argv, places in checked:
+        if not _changes_named_files(argv):
+            continue
+        for word in _changed_words(argv):
+            path = _config_path(word, places, root, temp_names)
+            if path is not None:
+                raise _config_refusal(path)
 
 
 def check_bash(command: str, cwd: str, root: str) -> None:
@@ -633,8 +847,9 @@ def check_bash(command: str, cwd: str, root: str) -> None:
     for argv in argvs:
         unwrapped = _unwrapped(argv)
         step_cwds: Sequence[str] = (current_cwd,) if current_cwd is not None else bases
+        sources = _sources(argv)
         if _writes(argv, step_cwds, root) and any(
-            _mentions(word, bases) for word in argv[1:]
+            _mentions(word, bases) for word in argv[1:] if word not in sources
         ):
             raise refusal
         if current_cwd is not None and unwrapped:
@@ -795,7 +1010,8 @@ def decide(payload: object, root: str) -> None:
         return
     command = tool_input.get("command")
     if isinstance(command, str):
-        # A refusal a person may lift never hides a hard one: the patch check runs first.
+        # A refusal a person may lift never hides a hard one: the hard checks run as well.
+        check_bash_config(pr_commands.expand_literals(command), cwd, root)
         asked: Optional[Refusal] = None
         try:
             check_bash(command, cwd, root)

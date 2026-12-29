@@ -68,7 +68,7 @@ done
 SELECTOR="$REPO/.harness/health/test_author.py"
 [ -f "$SELECTOR" ] && [ ! -L "$SELECTOR" ] || disabled selector_unavailable
 SELECTION="$("$PY" -I -B "$SELECTOR" check --repo "$REPO" "${CONTEXT_ARGS[@]}" 2>/dev/null || true)"
-SELECTION_REASON="$(printf '%s' "$SELECTION" | "$PY" -c '
+SELECTION_REASON="$(printf '%s' "$SELECTION" | "$PY" -I -X utf8 -c '
 import json, sys
 try:
     value = json.load(sys.stdin)
@@ -109,7 +109,7 @@ fi
 # checkout counts, and so does an entry for the repository's main checkout when that checkout
 # lists this one among its linked worktrees: a worktree of a trusted repository is trusted.  Trust
 # given only to a parent directory does not count (ADR 0033).
-TRUSTED_PROJECT="$("$PY" -c '
+TRUSTED_PROJECT="$("$PY" -I -X utf8 -c '
 import json
 import os
 import subprocess
@@ -176,7 +176,7 @@ RUNNER="$REPO/.claude/hooks/run-test.sh"
 # Print "ok" for {"status":"ok"}, the reason of a {"status":<$1>} answer when it is one of the
 # remaining arguments, and "invalid" for anything else read from stdin.
 answer_reason() {
-  "$PY" -c '
+  "$PY" -I -X utf8 -c '
 import json
 import sys
 
