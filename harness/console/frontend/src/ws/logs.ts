@@ -1,6 +1,7 @@
 /* Structured log stream helpers for `logs.subscribe`, `logs.pause` and `logs.resume`.
    Pure data parsing, client-side filtering, ANSI-free copy text, stage strip projection
    (explicitly returning `known: false` when no stage events exist) and Saga tree grouping. */
+import { shortDispatch } from "../dispatchId";
 import type { LogEntryPayload, LogsControlReply } from "./protocol.gen";
 
 export type { LogEntryPayload };
@@ -130,6 +131,8 @@ export interface StageStrip {
 
 export interface SagaNode {
   sagaId: string;
+  /** The operational contour of the Saga (`qa_run`, `ticket_batch`), when its events name it. */
+  contour: string | null;
   count: number;
   status: StageStatus;
   batchId: string | null;
@@ -158,6 +161,19 @@ const isLogSource = (value: unknown): value is LogSource =>
 
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_ESCAPE, "");
+}
+
+const DIGEST = /[0-9a-f]{20,}/gi;
+
+/** An id for a narrow column: a dispatch UUID as the other screens word it, a long digest by its
+    ends (`aabbccdd…9a43`). A readable id is kept. */
+export const shortId = (id: string): string =>
+  shortDispatch(stripAnsi(id)).replace(DIGEST, (digest) => `${digest.slice(0, 8)}…${digest.slice(-4)}`);
+
+/** A logger name by its owner and its last two parts: `console…api.websocket`. */
+export function shortSource(source: string): string {
+  const parts = stripAnsi(source).replace(/^harness\./, "").split(".");
+  return parts.length > 3 ? `${parts[0]}…${parts.slice(-2).join(".")}` : parts.join(".");
 }
 
 export function normalizeRoleKey(role: string | null): string | null {
@@ -388,14 +404,50 @@ export function filterLogs(entries: readonly LogEntryPayload[], filter: LogFilte
   });
 }
 
+/** How many entries are at least as severe as `level`: the rows its filter leaves. */
+export const countAtLeast = (entries: readonly LogEntryPayload[], level: LogLevel): number =>
+  entries.filter((entry) => LEVEL_RANK[entry.level] >= LEVEL_RANK[level]).length;
+
+/** The console and runtime sources arrive in turns; the list reads them on one time axis. */
+export const orderLogs = (entries: readonly LogEntryPayload[]): LogEntryPayload[] =>
+  [...entries].sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : a.seq - b.seq));
+
+/** Runtime events carry a dispatch or a correlation id but no batch. The ledger knows the batch and
+    the ticket of a dispatch, and events with one correlation id belong to one dispatch. */
+export function attributeBatches(
+  entries: readonly LogEntryPayload[],
+  stages: readonly { dispatch_id: string; batch_id: string; ticket: string }[],
+): LogEntryPayload[] {
+  const byDispatch = new Map(stages.map((stage) => [stage.dispatch_id, stage]));
+  const byCorrelation = new Map<string, (typeof stages)[number]>();
+  for (const entry of entries) {
+    const stage = entry.dispatch_id ? byDispatch.get(entry.dispatch_id) : undefined;
+    if (stage && entry.correlation_id) byCorrelation.set(entry.correlation_id, stage);
+  }
+  return entries.map((entry) => {
+    if (entry.batch_id) return entry;
+    const stage =
+      (entry.dispatch_id ? byDispatch.get(entry.dispatch_id) : undefined) ??
+      (entry.correlation_id ? byCorrelation.get(entry.correlation_id) : undefined);
+    return stage ? { ...entry, batch_id: stage.batch_id, ticket: entry.ticket ?? stage.ticket } : entry;
+  });
+}
+
 function matchesScope(entry: LogEntryPayload, scope?: LogScope): boolean {
   if (scope?.batchId && entry.batch_id !== scope.batchId) return false;
   if (scope?.sagaId && entry.saga_id !== scope.sagaId) return false;
   return true;
 }
 
-function stageName(entry: LogEntryPayload): string | null {
-  if (entry.step_id && entry.step_id.trim()) return stripAnsi(entry.step_id.trim());
+/** The short name of the step an entry belongs to: `build_bundle`, not `<saga id>:qa:build_bundle`. */
+export function stageName(entry: LogEntryPayload): string | null {
+  const name = entry.properties.step_name;
+  if (typeof name === "string" && name.trim()) return stripAnsi(name.trim());
+  const step = entry.step_id?.trim();
+  if (step) {
+    const prefix = `${entry.saga_id ?? ""}:`;
+    return stripAnsi(prefix.length > 1 && step.startsWith(prefix) ? step.slice(prefix.length) : step);
+  }
   for (const key of ["stage", "stage_name", "phase"] as const) {
     const raw = entry.properties[key];
     if (typeof raw === "string" && raw.trim()) return stripAnsi(raw.trim());
@@ -403,7 +455,23 @@ function stageName(entry: LogEntryPayload): string | null {
   return null;
 }
 
+/** The Saga events of harness-runtime (native/harness-runtime/crates/state/src/saga.rs). A step
+    that is only pending has not run, so its status stays unknown. */
+const SAGA_EVENT_STATUS: Readonly<Record<string, StageStatus>> = {
+  "saga.step_started": "running",
+  "saga.step_running": "running",
+  "saga.step_retry_forward": "running",
+  "saga.step_completed": "ok",
+  "saga.pivot_completed": "ok",
+  "saga.step_failed": "error",
+  "saga.compensation_started": "warn",
+  "saga.compensation_completed": "warn",
+};
+
 function deriveStatus(entry: LogEntryPayload): StageStatus {
+  const event = entry.properties.event;
+  const known = typeof event === "string" ? SAGA_EVENT_STATUS[event] : undefined;
+  if (known) return known;
   for (const key of ["status", "outcome", "state"] as const) {
     const raw = entry.properties[key];
     if (typeof raw === "string") {
@@ -423,64 +491,70 @@ function worstStatus(current: StageStatus, next: StageStatus): StageStatus {
   return STATUS_RANK[next] > STATUS_RANK[current] ? next : current;
 }
 
+/** The current status of each step: its last event that says one. `entries` are in time order. */
+class StepStatuses {
+  private readonly steps = new Map<string, StageStatus>();
+
+  add(entry: LogEntryPayload, status: StageStatus): void {
+    const step = `${entry.saga_id ?? ""}\n${entry.step_id ?? stageName(entry) ?? ""}`;
+    if (status !== "unknown" || !this.steps.has(step)) this.steps.set(step, status);
+  }
+
+  worst(): StageStatus {
+    return [...this.steps.values()].reduce(worstStatus, "unknown");
+  }
+}
+
 export function buildStageStrip(entries: readonly LogEntryPayload[], scope?: LogScope): StageStrip {
-  const buckets = new Map<string, StageItem>();
+  const buckets = new Map<string, { item: StageItem; steps: StepStatuses }>();
   for (const entry of entries) {
     if (!matchesScope(entry, scope)) continue;
     const stage = stageName(entry);
     if (!stage) continue;
-    const status = deriveStatus(entry);
-    const existing = buckets.get(stage);
-    if (!existing) {
-      buckets.set(stage, {
-        stage,
-        status,
-        count: 1,
-        lastTimestamp: entry.timestamp || null,
-      });
-    } else {
-      existing.status = worstStatus(existing.status, status);
-      existing.count += 1;
-      if (entry.timestamp) existing.lastTimestamp = entry.timestamp;
+    let bucket = buckets.get(stage);
+    if (!bucket) {
+      bucket = { item: { stage, status: "unknown", count: 0, lastTimestamp: null }, steps: new StepStatuses() };
+      buckets.set(stage, bucket);
     }
+    bucket.steps.add(entry, deriveStatus(entry));
+    bucket.item.count += 1;
+    if (entry.timestamp) bucket.item.lastTimestamp = entry.timestamp;
   }
   if (buckets.size === 0) {
     return { known: false, stages: [], reason: "no_stage_events" };
   }
-  return { known: true, stages: [...buckets.values()], reason: null };
+  const stages = [...buckets.values()].map(({ item, steps }) => ({ ...item, status: steps.worst() }));
+  return { known: true, stages, reason: null };
 }
 
+/** The Sagas of the buffer, the latest first. */
 export function buildSagaTree(entries: readonly LogEntryPayload[], scope?: LogScope): SagaNode[] {
-  const grouped = new Map<string, SagaNode>();
+  const grouped = new Map<string, { node: SagaNode; steps: StepStatuses }>();
   for (const entry of entries) {
     if (!matchesScope(entry, scope)) continue;
     if (!entry.saga_id || !entry.saga_id.trim()) continue;
     const sagaId = stripAnsi(entry.saga_id.trim());
-    const status = deriveStatus(entry);
-    const existing = grouped.get(sagaId);
-    if (!existing) {
-      grouped.set(sagaId, {
-        sagaId,
-        count: 1,
-        status,
-        batchId: entry.batch_id,
-        epicId: entry.epic_id,
-        ticket: entry.ticket,
-        lastTimestamp: entry.timestamp || null,
-        steps: entry.step_id ? [stripAnsi(entry.step_id)] : [],
-      });
-    } else {
-      existing.count += 1;
-      existing.status = worstStatus(existing.status, status);
-      if (entry.timestamp) existing.lastTimestamp = entry.timestamp;
-      if (entry.step_id) {
-        const cleanStep = stripAnsi(entry.step_id);
-        if (!existing.steps.includes(cleanStep)) existing.steps.push(cleanStep);
-      }
-      if (!existing.batchId && entry.batch_id) existing.batchId = entry.batch_id;
-      if (!existing.epicId && entry.epic_id) existing.epicId = entry.epic_id;
-      if (!existing.ticket && entry.ticket) existing.ticket = entry.ticket;
+    let group = grouped.get(sagaId);
+    if (!group) {
+      group = {
+        node: { sagaId, contour: null, count: 0, status: "unknown", batchId: null, epicId: null, ticket: null, lastTimestamp: null, steps: [] },
+        steps: new StepStatuses(),
+      };
+      grouped.set(sagaId, group);
     }
+    const { node, steps } = group;
+    steps.add(entry, deriveStatus(entry));
+    node.count += 1;
+    if (entry.timestamp) node.lastTimestamp = entry.timestamp;
+    const stage = stageName(entry);
+    if (stage && !node.steps.includes(stage)) node.steps.push(stage);
+    const contour = entry.properties.contour;
+    if (typeof contour === "string") node.contour ??= stripAnsi(contour);
+    node.batchId ??= entry.batch_id;
+    node.epicId ??= entry.epic_id;
+    node.ticket ??= entry.ticket;
   }
-  return [...grouped.values()].sort((a, b) => a.sagaId.localeCompare(b.sagaId));
+  return [...grouped.values()]
+    .map(({ node, steps }) => ({ ...node, status: steps.worst() }))
+    .sort((a, b) => (b.lastTimestamp ?? "").localeCompare(a.lastTimestamp ?? "") || a.sagaId.localeCompare(b.sagaId));
 }

@@ -126,6 +126,19 @@ def test_flows_uses_the_default_flow(repo: Path) -> None:
     assert set(report["stages"]) == {"developer", "review"}
 
 
+def test_flows_uses_builtin_backend_as_the_default(repo: Path) -> None:
+    _write(repo, {**_config(), "default_flow": "builtin-backend"})
+    result = harness("flows", str(repo))
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert (report["source"], report["flow"], report["selected_by"], report["start"]) == (
+        "builtin",
+        "builtin-backend",
+        "default",
+        "architect",
+    )
+
+
 def test_flows_prefers_an_explicit_flow_over_the_default(repo: Path) -> None:
     _write(repo, _config())
     result = harness("flows", str(repo), "--flow", "quick")

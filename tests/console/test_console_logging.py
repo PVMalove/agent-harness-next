@@ -8,6 +8,7 @@ import logging
 import os
 import sqlite3
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -428,6 +429,116 @@ def test_runtime_telemetry_reads_clef_and_sqlite_and_skips_symlinks(
             sym_source.close()
         assert sym_batch.status == "available"
         assert sym_batch.events == ()
+
+
+def _write_runtime_sinks(
+    runtime_dir: Path, *, clef: Sequence[int], sqlite_rows: Sequence[int]
+) -> None:
+    """Write event ``n`` the way harness-runtime does: the same record in every enabled sink."""
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    if clef:
+        with (runtime_dir / "runtime-20261229.clef.jsonl").open(
+            "a", encoding="utf-8"
+        ) as stream:
+            for n in clef:
+                record = {
+                    "@t": f"2026-12-29T09:43:20.{n:06d}Z",
+                    "@m": "saga step completed",
+                    "@l": "Debug",
+                    "SourceContext": "harness.runtime.saga.step",
+                    "saga_id": "saga-1",
+                    "step_id": f"saga-1:step-{n}",
+                    "event": "saga.step_completed",
+                }
+                stream.write(json.dumps(record) + "\n")
+    if sqlite_rows:
+        with sqlite3.connect(runtime_dir / "telemetry.sqlite3") as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS telemetry_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    level TEXT NOT NULL,
+                    source_context TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    saga_id TEXT,
+                    step_id TEXT,
+                    properties_json TEXT
+                )
+                """
+            )
+            conn.executemany(
+                "INSERT INTO telemetry_logs (timestamp, level, source_context, message,"
+                " saga_id, step_id, properties_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        f"2026-12-29T09:43:20.{n:06d}Z",
+                        "Debug",
+                        "harness.runtime.saga.step",
+                        "saga step completed",
+                        "saga-1",
+                        f"saga-1:step-{n}",
+                        json.dumps({"event": "saga.step_completed"}),
+                    )
+                    for n in sqlite_rows
+                ],
+            )
+
+
+def _drain_runtime(
+    source: FileAndSqliteRuntimeTelemetrySource, *, cursor: str | None = None
+) -> tuple[list[str | None], str | None]:
+    steps: list[str | None] = []
+    while True:
+        batch = source.read_new(cursor, limit=3)
+        steps.extend(event.step_id for event in batch.events)
+        if batch.cursor == cursor:
+            return steps, cursor
+        cursor = batch.cursor
+
+
+@pytest.mark.parametrize(
+    ("clef", "sqlite_rows", "expected"),
+    [
+        (range(10), range(10), range(10)),
+        (range(10), (), range(10)),
+        ((), range(10), range(10)),
+        # Each sink keeps its own retention: an event left in one of them is still shown.
+        (range(8), range(2, 10), range(10)),
+    ],
+    ids=["both-sinks", "file-only", "sqlite-only", "different-retention"],
+)
+def test_runtime_telemetry_shows_each_event_once(
+    tmp_path: Path,
+    clef: Sequence[int],
+    sqlite_rows: Sequence[int],
+    expected: Sequence[int],
+) -> None:
+    _write_runtime_sinks(
+        tmp_path / RUNTIME_LOGS_SUBDIR, clef=clef, sqlite_rows=sqlite_rows
+    )
+    source = FileAndSqliteRuntimeTelemetrySource(tmp_path)
+    try:
+        steps, _ = _drain_runtime(source)
+    finally:
+        source.close()
+    assert sorted(steps, key=str) == [f"saga-1:step-{n}" for n in expected]
+
+
+def test_runtime_telemetry_pairs_sinks_that_are_written_between_polls(
+    tmp_path: Path,
+) -> None:
+    runtime_dir = tmp_path / RUNTIME_LOGS_SUBDIR
+    source = FileAndSqliteRuntimeTelemetrySource(tmp_path)
+    try:
+        _write_runtime_sinks(runtime_dir, clef=(1,), sqlite_rows=())
+        first, cursor = _drain_runtime(source)
+        _write_runtime_sinks(runtime_dir, clef=(2,), sqlite_rows=(1, 2))
+        second, _ = _drain_runtime(source, cursor=cursor)
+    finally:
+        source.close()
+    assert first == ["saga-1:step-1"]
+    assert second == ["saga-1:step-2"]
 
 
 def test_console_server_accepts_custom_logging_configurator(tmp_path: Path) -> None:

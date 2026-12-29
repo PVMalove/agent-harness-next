@@ -14,7 +14,7 @@
     },
     "default_flow": {
       "$ref": "#/definitions/name",
-      "description": "Flow used when no flow is requested explicitly; must name a flow."
+      "description": "Flow used when no flow is requested explicitly; must name a flow in flows or the reserved built-in flow builtin-backend."
     },
     "resources": {
       "type": "object",
