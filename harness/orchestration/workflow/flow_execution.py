@@ -2185,8 +2185,12 @@ def assess_retry_safety(
         if isinstance(config, Mapping)
         else 2
     )
+    stage = stages.get(stage_id) if isinstance(stage_id, str) else None
+    follows_edge = report_outcome == "completed" or _sends_failed_mutation_back(
+        stage, role_name, rep
+    )
     if _stage_retry_count(state, stage_id) >= max_infra and not (
-        report_outcome == "completed" and isinstance(stage_id, str)
+        follows_edge and isinstance(stage_id, str)
     ):
         return deny(
             "max-infrastructure-retries",
@@ -2224,10 +2228,10 @@ def assess_retry_safety(
             evidence={"snapshot_commit": snap, "head": actual_head},
         )
 
-    # Safe 2: Explicit graph transition on['changes_requested'] on clean completed report.
-    if report_outcome == "completed" and isinstance(stage_id, str) and stage_id in stages:
-        stage_def = stages[stage_id]
-        raw_on = stage_def.get("on") if isinstance(stage_def, Mapping) else None
+    # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report or a
+    # failed mutation-qa.
+    if follows_edge and isinstance(stage_id, str) and stage_id in stages:
+        raw_on = stage.get("on") if isinstance(stage, Mapping) else None
         on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}
         next_target = on_map.get("changes_requested")
         if isinstance(next_target, str) and next_target in stages:

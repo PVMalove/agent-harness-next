@@ -18,7 +18,7 @@ import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from harness.fmea.ids import FmeaId
 from harness.orchestration.mutation_phase import checks_are_settled
@@ -100,6 +100,9 @@ from harness.orchestration.workflow.toolchain_heuristics import (
     is_pytest_usage_error_row,
     qa_environment_remedy,
 )
+
+if TYPE_CHECKING:
+    from harness.orchestration.workflow.flow_execution import RetrySafetyVerdict
 
 # An attention reason is a stop of the closed list: the automatic path never resolves attention.
 ATTENTION_STOPS = {
@@ -1166,6 +1169,19 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
     )
 
 
+def flow_retry_stop(verdict: RetrySafetyVerdict, dispatch: JsonObject, report: JsonObject) -> Stop:
+    """The stop of a flow stage whose automatic retry ``assess_retry_safety`` refused."""
+    evidence: JsonObject = {
+        "dispatch_id": dispatch["dispatch_id"],
+        "verdict": verdict.to_dict(),
+    }
+    if verdict.reason == "max-visits-exhausted":
+        return Stop("budget-exhausted", "flow.max_visits", evidence)
+    if verdict.ambiguous_external_action or report.get("outcome") != "blocked":
+        return Stop("no-automatic-route", "flow.retry-unsafe", evidence)
+    return Stop("no-automatic-route", "flow.blocked", evidence)
+
+
 def finish(
     routing: JsonObject | None,
     refusal: CoordinatorError | None,
@@ -1753,21 +1769,7 @@ def resolve(
             config=config,
         )
         if not retry_verdict.safe:
-            stop_reason = (
-                "flow.retry-unsafe"
-                if retry_verdict.ambiguous_external_action or report.get("outcome") != "blocked"
-                else "flow.blocked"
-            )
-            return Resolution(
-                stop=Stop(
-                    "no-automatic-route",
-                    stop_reason,
-                    {
-                        "dispatch_id": dispatch["dispatch_id"],
-                        "verdict": retry_verdict.to_dict(),
-                    },
-                )
-            )
+            return Resolution(stop=flow_retry_stop(retry_verdict, dispatch, report))
         return Resolution(fields=fields, choice=choice)
     refusal: CoordinatorError | None = None
     routing: JsonObject | None = None

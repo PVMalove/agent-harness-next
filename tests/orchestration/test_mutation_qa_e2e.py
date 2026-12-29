@@ -18,7 +18,7 @@ from harness.orchestration import coordinator, operational_guards
 from harness.orchestration.core import git_utils
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.mutation import MutationReport, parse
-from harness.orchestration.workflow import decisions, flow_execution
+from harness.orchestration.workflow import decisions
 from tests.orchestration._coordinator_harness import CoordinatorRetryRoutingBase, _git
 
 CORE = "def within(x, limit):\n    return x <= limit\n"
@@ -158,6 +158,53 @@ class FlowPipeline(Pipeline):
         self._decide(self.batch_id, "accept")
 
 
+class AutoFlowPipeline(FlowPipeline):
+    """The same flow under ``approval_policy: auto``.
+
+    The policy accepts a clean report, assesses its risk and creates the next dispatch by itself, so
+    the steps of the manual pipeline take what is already there.
+    """
+
+    max_developer_retries = 2
+
+    def _batch_plan(self) -> JsonObject:
+        self._patch_config(
+            **self.AUTO_POLICY,
+            retry_policy={"max_developer_retries": self.max_developer_retries},
+        )
+        return super()._batch_plan()
+
+    def _last_dispatch(self, batch_id: str) -> JsonObject:
+        dispatches = self._batch_record(batch_id)["dispatches"]
+        return dispatches[-1] if dispatches else {}
+
+    def _dispatch(
+        self,
+        batch_id: str,
+        role: str,
+        *,
+        purpose: str = "work",
+        candidate: str | None = None,
+        digest: str | None = None,
+    ) -> JsonObject:
+        last = self._last_dispatch(batch_id)
+        if last.get("role") != role or last.get("state") == "reported":
+            return super()._dispatch(
+                batch_id, role, purpose=purpose, candidate=candidate, digest=digest
+            )
+        path = self._records() / "dispatches" / f"{last['dispatch_id']}.json"
+        return {"brief": coordinator._read_object(path, "dispatch")}
+
+    def _decide(self, batch_id: str, decision: str, **extra: object) -> JsonObject:
+        assert decision == "accept"
+        if self._last_dispatch(batch_id).get("state") == "reported":
+            return self._auto_decide()
+        return {}
+
+    def _assess(self, batch_id: str, candidate: str, changed: list[str]) -> None:
+        assert self._batch_record(batch_id)["risk_assessments"][-1]["candidate_commit"] == candidate
+
+
 @pytest.fixture
 def pipeline() -> Iterator[Pipeline]:
     value = Pipeline()
@@ -176,6 +223,17 @@ def flow() -> Iterator[FlowPipeline]:
         yield value
     finally:
         value.tearDown()
+
+
+@pytest.fixture
+def auto_flow() -> Iterator[AutoFlowPipeline]:
+    value = AutoFlowPipeline()
+    value.setUp()
+    try:
+        yield value
+    finally:
+        value.tearDown()
+        value.doCleanups()
 
 
 @pytest.mark.parametrize("mode", ["advisory", "blocking"])
@@ -315,13 +373,8 @@ def test_builtin_backend_sends_a_red_phase_back_to_the_developer(flow: FlowPipel
     flow.tests = WEAK
     flow.policy(mode="blocking")
     rejected = flow.through_qa()
-    brief, report = flow.run_lane("mutation-qa", rejected)
+    _, report = flow.run_lane("mutation-qa", rejected)
     assert report["outcome"] == "failed"
-    # The automatic policy leaves this return to a human.
-    batch = flow._batch_record(flow.batch_id)
-    assert not flow_execution.assess_retry_safety(
-        flow.repo, flow.state_dir, batch, brief, report=report
-    ).safe
 
     flow._decide(flow.batch_id, "retry")
 
@@ -337,6 +390,55 @@ def test_builtin_backend_sends_a_red_phase_back_to_the_developer(flow: FlowPipel
     flow._decide(flow.batch_id, "accept")
     flow.publish(candidate)
     assert flow.flow_state()["completed_candidate_commit"] == candidate
+
+
+def test_builtin_backend_auto_policy_returns_a_red_phase_to_the_developer(
+    auto_flow: AutoFlowPipeline,
+) -> None:
+    auto_flow.tests = WEAK
+    auto_flow.policy(mode="blocking")
+    candidate = auto_flow.through_qa()
+    _, report = auto_flow.run_lane("mutation-qa", candidate)
+    assert report["outcome"] == "failed"
+
+    auto_flow._auto_decide()
+
+    batch = auto_flow._batch_record(auto_flow.batch_id)
+    state = batch["flow_state"]
+    assert batch["coordinator_decisions"][-1]["decision"] == "retry"
+    assert (state["current_stage"], state["visits"]["developer"]) == ("developer", 2)
+    assert not batch.get("auto_stop")
+
+
+def test_builtin_backend_auto_policy_stops_a_red_phase_without_developer_visits(
+    auto_flow: AutoFlowPipeline,
+) -> None:
+    auto_flow.max_developer_retries = 0
+    auto_flow.tests = WEAK
+    auto_flow.policy(mode="blocking")
+    auto_flow.run_lane("mutation-qa", auto_flow.through_qa())
+
+    stop = auto_flow._auto_decide()["stop"]
+
+    assert (stop["category"], stop["reason"]) == ("budget-exhausted", "flow.max_visits")
+    assert stop["evidence"]["verdict"]["reason"] == "max-visits-exhausted"
+    state = auto_flow.flow_state()
+    assert (state["current_stage"], state["visits"]["developer"]) == ("mutation-qa", 1)
+
+
+def test_builtin_backend_auto_policy_stops_a_phase_without_a_verdict(
+    auto_flow: AutoFlowPipeline,
+) -> None:
+    auto_flow.tests = FAILING
+    auto_flow.policy(mode="blocking")
+    _, report = auto_flow.run_lane("mutation-qa", auto_flow.through_qa())
+    assert report["outcome"] == "blocked"
+
+    stop = auto_flow._auto_decide()["stop"]
+
+    assert stop["category"] == "no-automatic-route"
+    state = auto_flow.flow_state()
+    assert (state["current_stage"], state["visits"]["developer"]) == ("mutation-qa", 1)
 
 
 def test_builtin_backend_limits_the_repeats_of_the_phase_on_one_candidate(

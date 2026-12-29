@@ -2049,17 +2049,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         root,
                         config,
                         batch,
-                        auto_policy.Stop(
-                            "no-automatic-route",
-                            "flow.retry-unsafe"
-                            if verdict.ambiguous_external_action
-                            or report.get("outcome") != "blocked"
-                            else "flow.blocked",
-                            {
-                                "dispatch_id": dispatch["dispatch_id"],
-                                "verdict": verdict.to_dict(),
-                            },
-                        ),
+                        auto_policy.flow_retry_stop(verdict, dispatch, report),
                         detected_by="batch auto-decide",
                     )
                 raise CoordinatorError(
