@@ -3336,11 +3336,17 @@ EN.update(
             "Select a log entry to inspect properties and exception."
         ),
         "Быстрый фильтр уровня": "Quick level filter",
-        "Фильтры полей и уровней": "Field and level filters",
+        "Фильтры полей": "Field filters",
+        "{level} и важнее": "{level} and above",
+        "предупреждение": "warning",
+        "Не удалось скопировать": "Copy failed",
+        "Выберите Saga или batch, чтобы увидеть этапы.": (
+            "Select a Saga or a batch to see its stages."
+        ),
+        "К новым событиям": "To the newest events",
         "Убрать фильтр {label}": "Remove filter {label}",
         "Поток на паузе — новые события буферизуются": (
             "Stream paused — new events are buffered"
         ),
-        "Живой поток событий (logs.subscribe)": "Live event stream (logs.subscribe)",
     }
 )

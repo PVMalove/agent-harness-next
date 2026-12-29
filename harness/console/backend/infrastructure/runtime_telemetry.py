@@ -1,6 +1,9 @@
 """Read-only incremental reader for ``harness-runtime`` telemetry under
 ``.harness/.sandboxes/logs/runtime/`` (CLEF/JSONL files and/or dedicated
 ``telemetry.sqlite3`` with table ``telemetry_logs``). Never reads ``audit``.
+
+The runtime writes every event to each enabled sink (ADR 0055), so with both sinks on the same
+event arrives twice; ``_SinkPairing`` lets only the first copy through.
 """
 
 from __future__ import annotations
@@ -11,7 +14,9 @@ import os
 import sqlite3
 import stat
 import sys
+from collections import OrderedDict
 from pathlib import Path
+from typing import Literal
 
 from ..application.ports import RuntimeTelemetryBatch
 from ..domain.logs import (
@@ -28,7 +33,54 @@ _SQLITE_NAME = "telemetry.sqlite3"
 _ENRICH_SET = frozenset(ENRICH_FIELDS)
 _CLEF_META = frozenset({"@t", "@m", "@mt", "@l", "SourceContext", "Source"})
 
+# Copies that wait for their pair. The sinks advance together, so the queue is long only when one
+# sink keeps much older events than the other; past the cap the oldest wait is given up.
+_MAX_UNPAIRED = 10_000
+
+_Sink = Literal["file", "sqlite"]
+_EventKey = tuple[str, str, str, str | None, str | None]
+
 _logger = logging.getLogger(__name__)
+
+
+class _SinkPairing:
+    """Matches the two copies of one event across the file and SQLite sinks.
+
+    A copy is dropped only against an unmatched copy of the *other* sink: identical events that
+    one sink holds twice are two events and both stay.
+    """
+
+    def __init__(self) -> None:
+        self._unpaired: dict[_Sink, OrderedDict[_EventKey, int]] = {
+            "file": OrderedDict(),
+            "sqlite": OrderedDict(),
+        }
+
+    def admit(self, sink: _Sink, events: list[LogEvent]) -> list[LogEvent]:
+        """Return the events of ``sink`` whose other copy was not admitted before."""
+        own = self._unpaired[sink]
+        other = self._unpaired["sqlite" if sink == "file" else "file"]
+        admitted: list[LogEvent] = []
+        for event in events:
+            key = (
+                event.timestamp,
+                event.source_context,
+                event.message,
+                event.correlation_id,
+                event.step_id,
+            )
+            waiting = other.get(key, 0)
+            if waiting:
+                if waiting == 1:
+                    del other[key]
+                else:
+                    other[key] = waiting - 1
+                continue
+            own[key] = own.get(key, 0) + 1
+            admitted.append(event)
+        while len(own) > _MAX_UNPAIRED:
+            own.popitem(last=False)
+        return admitted
 
 
 def _parse_cursor(cursor: str | None) -> tuple[dict[str, int], int]:
@@ -137,6 +189,7 @@ class FileAndSqliteRuntimeTelemetrySource:
     def __init__(self, repo: Path) -> None:
         self._dir = repo / RUNTIME_LOGS_SUBDIR
         self._warned_parse = False
+        self._pairing = _SinkPairing()
 
     def read_new(
         self, cursor: str | None = None, *, limit: int = 200
@@ -182,6 +235,8 @@ class FileAndSqliteRuntimeTelemetrySource:
                 cursor=cursor,
             )
 
+        if cursor is None:
+            self._pairing = _SinkPairing()
         file_offsets, sqlite_id = _parse_cursor(cursor)
         next_offsets = dict(file_offsets)
         collected: list[LogEvent] = []
@@ -211,15 +266,16 @@ class FileAndSqliteRuntimeTelemetrySource:
                 path, file_offsets.get(path.name, 0), remaining
             )
             next_offsets[path.name] = new_offset
-            collected.extend(read_events)
+            collected.extend(self._pairing.admit("file", read_events))
             remaining -= len(read_events)
 
+        # Each sink has its own limit: both advance together and pair up within one read.
         next_sqlite_id = sqlite_id
-        if remaining > 0 and db_path.exists() and _is_safe_file(db_path):
+        if db_path.exists() and _is_safe_file(db_path):
             sql_events, next_sqlite_id = self._read_sqlite(
-                db_path, sqlite_id, remaining
+                db_path, sqlite_id, max(1, limit)
             )
-            collected.extend(sql_events)
+            collected.extend(self._pairing.admit("sqlite", sql_events))
 
         return RuntimeTelemetryBatch(
             status="available",
