@@ -795,6 +795,54 @@ def test_select_flow_builtin_backend_with_project_flows_file(tmp_path: Path) -> 
     assert selected.flow["start"] == "architect"
 
 
+def _builtin_default() -> JsonObject:
+    return {**_valid(), "default_flow": "builtin-backend"}
+
+
+def test_validate_config_accepts_builtin_backend_as_the_default() -> None:
+    assert flows.validate_config(_builtin_default(), ROLES) == []
+
+
+def test_select_flow_uses_builtin_backend_as_the_default(tmp_path: Path) -> None:
+    _install_backend_roles(tmp_path)
+    _write(tmp_path, _builtin_default())
+
+    default = flows.select_flow(tmp_path, None)
+    explicit = flows.select_flow(tmp_path, "builtin-backend")
+    assert default is not None and explicit is not None
+    assert (default.name, default.selected_by, default.source) == (
+        "builtin-backend",
+        "default",
+        "builtin",
+    )
+    assert explicit.selected_by == "explicit"
+    assert default.flow == explicit.flow
+
+    project = flows.select_flow(tmp_path, "standard")
+    assert project is not None
+    assert (project.name, project.selected_by, project.source) == ("standard", "explicit", "file")
+
+
+def test_builtin_default_does_not_bypass_the_file_validation(tmp_path: Path) -> None:
+    _install_backend_roles(tmp_path)
+    _write(tmp_path, {**_builtin_default(), "version": 2})
+    with pytest.raises(flows.FlowConfigError, match="version: unsupported version 2"):
+        flows.select_flow(tmp_path, None)
+
+
+def test_check_reports_the_roles_the_builtin_default_misses(tmp_path: Path) -> None:
+    _write(tmp_path, _builtin_default())
+    problems = flows.check(tmp_path)
+    assert problems is not None and problems.count(flows.NO_ROLES_PROBLEM) == 1
+
+    _install_roles(tmp_path)
+    problems = flows.check(tmp_path)
+    assert problems == ["flows.builtin-backend.stages.qa.role: unknown role 'qa'"]
+
+    (tmp_path / ".harness/orchestration/roles/qa.md").write_text("# role\n", encoding="utf-8")
+    assert flows.check(tmp_path) == []
+
+
 def _write_role(path: Path, body: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")

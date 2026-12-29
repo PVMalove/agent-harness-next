@@ -272,69 +272,11 @@ def pin_flow_contract(
         return None
     flow_source: str | None = None
     with resource_snapshots.store_lock(repo):
-        if requested_flow is not None and builtin_flows.is_builtin_flow_name(
-            requested_flow
-        ):
-            retry_policy = config.get("retry_policy")
-            raw_retries = (
-                retry_policy.get("max_developer_retries")
-                if isinstance(retry_policy, dict)
-                else None
-            )
-            max_dev_retries = (
-                raw_retries
-                if isinstance(raw_retries, int)
-                and not isinstance(raw_retries, bool)
-                and raw_retries >= 0
-                else builtin_flows.DEFAULT_MAX_DEVELOPER_RETRIES
-            )
-            selected_flow = builtin_flows.get_builtin_flow(
-                requested_flow,
-                writer_role=writer_role,
-                max_developer_retries=max_dev_retries,
-            )
-            disk_role_set, role_deps, role_problems = role_inventory(repo)
-            problems = list(role_problems)
-            if not disk_role_set:
-                problems.append(flows.NO_ROLES_PROBLEM)
-            problems.extend(
-                flows._validate_flow(
-                    requested_flow,
-                    selected_flow,
-                    disk_role_set,
-                    frozenset(),
-                    role_dependencies=role_deps,
-                )
-            )
-            if problems:
-                raise CoordinatorError(
-                    f"cannot select built-in flow '{requested_flow}':\n  - "
-                    + "\n  - ".join(problems),
-                    remedy="install backend-orchestration and the required built-in role manifests",
-                )
-            flow_name = requested_flow
-            selected_by = "explicit"
-            flow_source = "builtin"
-            flows_sha256 = builtin_flows.canonical_builtin_flow_sha256(
-                flow_name, selected_flow
-            )
-            stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
-            start = str(selected_flow["start"])
-            roles = _pin_roles(repo, stages)
-            non_builtin = sorted(
-                name
-                for name, entry in roles.items()
-                if entry.get("source") != "builtin"
-            )
-            if non_builtin:
-                raise CoordinatorError(
-                    f"built-in flow '{requested_flow}' requires built-in role manifests "
-                    f"(non-builtin: {', '.join(non_builtin)})",
-                    remedy="remove overriding project role manifests for built-in roles",
-                )
-            pinned_profiles: dict[str, JsonObject] = {}
-            pinned_resources: dict[str, JsonObject] = {}
-        else:
+        config_data: JsonObject | None = None
+        builtin_flow = (
+            requested_flow if builtin_flows.is_builtin_flow_name(requested_flow) else None
+        )
+        if builtin_flow is None:
             config_data, problems = flows.load_config(repo)
             if config_data is None and not problems:
                 if requested_flow is None:
@@ -356,6 +298,65 @@ def pin_flow_contract(
                     "invalid .harness/flows.json:\n  - " + "\n  - ".join(problems),
                     remedy=flows.REMEDY,
                 )
+            # The built-in graph is not described in the file, so it never comes from `flows`.
+            if requested_flow is None:
+                builtin_flow = flows.builtin_default(config_data)
+        if builtin_flow is not None:
+            retry_policy = config.get("retry_policy")
+            raw_retries = (
+                retry_policy.get("max_developer_retries")
+                if isinstance(retry_policy, dict)
+                else None
+            )
+            max_dev_retries = (
+                raw_retries
+                if isinstance(raw_retries, int)
+                and not isinstance(raw_retries, bool)
+                and raw_retries >= 0
+                else builtin_flows.DEFAULT_MAX_DEVELOPER_RETRIES
+            )
+            selected_flow = builtin_flows.get_builtin_flow(
+                builtin_flow,
+                writer_role=writer_role,
+                max_developer_retries=max_dev_retries,
+            )
+            disk_role_set, role_deps, role_problems = role_inventory(repo)
+            problems = [
+                *role_problems,
+                *flows._builtin_flow_problems(
+                    builtin_flow, selected_flow, disk_role_set, role_deps
+                ),
+            ]
+            if problems:
+                raise CoordinatorError(
+                    f"cannot select built-in flow '{builtin_flow}':\n  - "
+                    + "\n  - ".join(problems),
+                    remedy="install backend-orchestration and the required built-in role manifests",
+                )
+            flow_name = builtin_flow
+            selected_by = "explicit" if requested_flow is not None else "default"
+            flow_source = "builtin"
+            flows_sha256 = builtin_flows.canonical_builtin_flow_sha256(
+                flow_name, selected_flow
+            )
+            stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
+            start = str(selected_flow["start"])
+            roles = _pin_roles(repo, stages)
+            non_builtin = sorted(
+                name
+                for name, entry in roles.items()
+                if entry.get("source") != "builtin"
+            )
+            if non_builtin:
+                raise CoordinatorError(
+                    f"built-in flow '{builtin_flow}' requires built-in role manifests "
+                    f"(non-builtin: {', '.join(non_builtin)})",
+                    remedy="remove overriding project role manifests for built-in roles",
+                )
+            pinned_profiles: dict[str, JsonObject] = {}
+            pinned_resources: dict[str, JsonObject] = {}
+        else:
+            assert config_data is not None
             flows_sha256 = hashlib.sha256(
                 profile_lock.canonical_json(config_data)
             ).hexdigest()
