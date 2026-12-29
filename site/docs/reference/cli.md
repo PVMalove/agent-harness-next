@@ -15,14 +15,21 @@
 | `registry` | Пересобирает реестр скиллов проекта | да |
 | `lock-project-skills` | Фиксирует хеши скиллов, которыми владеет сам проект | да |
 | `fmea show` | Печатает запись [каталога FMEA](../concepts/fmea.md) по `title` или GUID из `.harness/fmea.db` клона harness; `<repo>` не принимает | нет |
+| `standards index/search/eval/validate/lock-local/verify-local/rag-install/rag-runtime-install` | [Библиотека инженерных стандартов](../guides/standards-library.md): индекс, поиск, проверка каталога, локальные стандарты и установка векторного поиска | `index`, `lock-local`, `verify-local`, `rag-install`: да; `rag-runtime-install`: в Python, которым запущен harness; `search`, `eval`, `validate`: нет |
 | `memory build/search/rebuild/sync/eval` | Локальный индекс памяти и указатели на разрешённые источники | `build`, `rebuild`, `sync`: да; `search`, `eval`: нет |
 | `parsers status/install` | Парсеры графа проекта: состояние bundle и установка языков | `install`: да; `status`: нет |
 | `health` | Диагностика установки и окружения | только с `--fix` |
 | `context-budget` | Оценка стартового контекста по runtime и профилям | нет |
 | `flows` | Проверяет `.harness/flows.json` и печатает выбранный flow; `--flow` важнее `default_flow` | нет |
+| `workflow-overlays` | Проверяет `workflow_overlays` в `.harness/orchestration.json` и печатает итоговые слоты; `--manifest` подставляет набор из файла JSON или YAML | только с `--manifest` и `--apply` |
+| `catalogs` | Печатает источники каталогов проекта, их режим доступа и пресеты; `--source` оставляет один источник | нет |
+| `presets` | Показывает, какие файлы конфигурации изменит пресет команды; источник — файл `--manifest` или запись каталога `--catalog` с `--entry` | только с `--apply` |
+| `runtime-events` | Записывает события из `.harness/runtime-events.json` в файлы hooks выбранных runtime и не трогает чужие записи; `--list-adapters` печатает поддерживаемые runtime | да; с `--list-adapters` нет |
+| `mcp` | Запускает через stdio MCP-сервер с инструментами только для чтения: скиллы, установленные артефакты, Repo Map, Context Package и принятый результат QA | нет |
 | `ticket-status` | Переносит тикет спеки в колонку доски: заменяет его метку `status::*` на GitHub, GitLab или в локальном трекере, если переход разрешён | только для локального трекера `.scratch/` |
 | `list` | Список установленных скиллов | нет |
-| `cleanup` | План и удаление одноразовых данных `.harness` и брошенных ресурсов контейнеров | только с `--apply` |
+| `inventory` | Показывает происхождение и состояние скиллов, hooks, шаблонов и discovery-ссылок; `--json` печатает машиночитаемый отчёт | нет |
+| `cleanup` | План и удаление одноразовых данных `.harness` и брошенных ресурсов контейнеров | только с `--apply`; `--mode hard` требует ещё `--confirm HARD` |
 | `worktree-remove` | Удаляет управляемый worktree, сохраняя ветку | да |
 | `branch-delete` | Удаляет локальную ветку слитого тикета: ветка соответствует `branch_pattern`, не извлечена ни в одном worktree, а её вершина достижима из `refs/remotes/origin/*` или совпадает с head слитого PR/MR; при отказе называет невыполненное условие | да |
 | `worktree-venv` | Связывает `.harness/.venv` worktree задачи с venv основного checkout, если `uv.lock` и `pyproject.toml` совпадают | да |
@@ -30,7 +37,7 @@
 | `worktree-profile` | Даёт worktree отдельные управляемые ссылки ресурсов профиля из `.harness/flows.json` (`--profile`), возвращает полный набор (`--reset`) или завершает прерванное переключение (`--recover`) | да, в worktree |
 | `resource-snapshots` | Показывает неизменяемые снимки ресурсов профилей worktree и тех, кто их удерживает; `--prune` удаляет снимки, которые никто не удерживает | только с `--prune` |
 | `self-update` | Переводит клон harness, из которого запущен CLI, на последний коммит ветки `origin` (`--ref`, по умолчанию `origin/HEAD`); `<repo>` не принимает | да, в клоне harness |
-| `uninstall` | План и полное удаление harness из проекта | только с `--apply` |
+| `uninstall` | План и полное удаление harness из проекта; изменённые файлы сохраняет в `.harness-uninstall-backup/` | только с `--apply --confirm UNINSTALL` |
 | `console` | Интерактивная консоль: TUI; с `--web` поднимает сервер | через выбранные команды |
 | `console-server` | Запускает сервер консоли без интерактивной оболочки | нет |
 
@@ -48,10 +55,16 @@
 | Код выхода | `0` чисто, `1` есть расхождение | `0` при успехе, иначе ошибка |
 | Локальные правки | показывает как расхождение и не трогает | без флага отказывается; `--force-managed-files` перезаписывает снимок, `--force` перезаписывает снимок и seed-файлы |
 
+[Руководство по обновлению](../guides/update.md) описывает порядок обновления и флаги перезаписи.
+
 Capability задаёт состав снимка. Сборки: `project-foundation`, `mattpocock-suite`,
 `engineering-suite`, `backend-orchestration`. Без `--capability` ставится `project-foundation`.
 `engineering-suite` расширяет `mattpocock-suite`, а `backend-orchestration` расширяет
 `engineering-suite`.
+
+Стандарты подключаются дополнительно: `standards-core` ставит общие правила и скилл `standards`,
+`standards-python` и `standards-csharp` расширяют его правилами языка. Флаг `--capability` можно
+повторять, поэтому стандарты ставятся вместе с выбранной сборкой.
 
 ## Конфигурация `.harness/project.json`
 

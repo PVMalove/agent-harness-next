@@ -1,0 +1,17 @@
+--8<-- [start:begin]
+Follow repository instructions. Read current files before asking: project instructions,
+.harness/project.json, .harness/orchestration.json and installed schema/examples if present.
+Inspect git status and available read-only harness health diagnostics; distinguish missing,
+skipped and failed checks. Do not assume a new directory already has a harness installed.
+Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
+one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
+Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
+Never request, read, print or store credential values or authentication-file contents.
+--8<-- [end:begin]
+--8<-- [start:finish]
+Before any durable change, show the exact proposed diff or command and its effects, then wait
+for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
+After approved changes, run harness health and, if orchestration is installed, config validate
+--canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
+credentials/trust, migrate state or send workers without separate explicit authorization.
+--8<-- [end:finish]

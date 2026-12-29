@@ -213,14 +213,7 @@ Activation refusal instead leaves ordinary TDD without new blocker/ledger state.
 ??? quote ah-skill-text "Agent prompt: short test-author route"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Read the test-author guide and current test_paths/test_runner/test_author. Ask which explicit
     runtime/model/effort the short route should use; no defaults or runtime substitution.
@@ -228,24 +221,13 @@ Activation refusal instead leaves ordinary TDD without new blocker/ledger state.
     preflight for diagnostics only after explaining the temporary isolation probe. Do not run an
     author/test to configure it; ordinary TDD remains available when protection is unavailable.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: full test-author route"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Read the approved developer brief in its worker checkout. Inherit resolved_runtime/model/effort,
     never the short profile or later live orchestration settings. Confirm worker-local installation,
@@ -254,24 +236,13 @@ Activation refusal instead leaves ordinary TDD without new blocker/ledger state.
     approved tools. Keep no model and no effort override. Use preflight with the brief in
     the correct checkout; refusal leaves ordinary TDD, not an unprotected or substituted author.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: live test-author verification"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Explain static hooks.test_author health/preflight versus actual scoped-hook execution.
     In the harness source, make test-author-probe needs login and spends quota. Ask explicitly
@@ -279,9 +250,5 @@ Activation refusal instead leaves ordinary TDD without new blocker/ledger state.
     Inspect sanitized test-author-probe reports only, never transcripts or credentials. Missing usage
     is null; a limit is not spent quota. If live execution is not authorized, report it unverified.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```

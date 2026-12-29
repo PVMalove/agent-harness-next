@@ -7,6 +7,7 @@ and publishes the issue branch. Opening a PR needs separate confirmation; a pers
 
 - **You have a bug or a small ticket.** Run `/triage` to clarify requirements, blockers and execution mode.
   For an `afk` ticket labeled `pipeline::fast`, use [/fast-implement](fast-implement.md).
+  If the cause of the bug has to be proved first, take the [separate route](#bug).
 - **You have an idea or unclear requirements.** Start with [/grilling](../skills/grilling.md).
   In an existing repository, [/grill-with-docs](../skills/grill-with-docs.md) also records decisions.
 - **The work is large and the route is uncertain.** [/wayfinder](../skills/wayfinder.md) helps work through
@@ -71,6 +72,21 @@ chooses the route. A ready task receives
   </div>
   <iframe class="ah-diagram-frame" data-theme-sync src="../../assets/diagrams/ticket-status.html" title="The state label of a ticket" loading="lazy"></iframe>
 </figure>
+
+## Fixing a bug {#bug}
+
+[/fix-bug](../skills/fix-bug.md) takes a bug through a separate bugfix batch, because its cause has to
+be proved first. The command works only in a project with `backend-orchestration`; without it, use
+`/fast-implement`. If the cause is still unclear, start with
+[/diagnosing-bugs](../skills/diagnosing-bugs.md): it builds a red feedback loop and finds the cause
+before any code change.
+
+1. **Red test.** The `diagnostician` role writes a test that reproduces the bug. The test must fail on
+   base: a test that is green on base is rejected.
+2. **Cause.** The developer starts only after the `confirm-cause` decision. The `auto` policy takes it
+   itself when the cause matches the ticket's RCA; a hotfix always waits for a human.
+3. **Fix.** The developer fixes the code, the `changelog` stage adds a `patch`/`Fixed` fragment, then
+   review, QA and publish follow.
 
 ## Context for roles {#discovery}
 

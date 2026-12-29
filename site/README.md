@@ -8,4 +8,5 @@ make docs-serve   # локальный предпросмотр
 make docs-build   # строгая сборка
 ```
 
-Публикация — `.github/workflows/pages.yml` через GitHub Actions Pages. Версия на сайте — `2.0`.
+Публикация — `.github/workflows/pages.yml` через GitHub Actions Pages. Версию сайта
+подставляет при сборке `site/hooks/version.py` из `harness/VERSION`.

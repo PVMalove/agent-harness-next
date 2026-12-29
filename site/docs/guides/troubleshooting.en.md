@@ -6,6 +6,8 @@ shows what exactly is not configured and often prints the fix command itself.
 
 ## Installation and update
 
+The [update guide](update.md) describes the update order and the overwrite flags.
+
 | Message (fragment) | Cause | What to do |
 | --- | --- | --- |
 | `harness requires Python 3.12+` | The Python version is below the supported one | Update Python: the CLI and the installer do not run on older versions |

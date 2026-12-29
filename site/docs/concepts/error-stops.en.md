@@ -72,8 +72,9 @@ other confirmation rule holds:
 ## How error stops become rarer
 
 Every RCA ends with a proposed FMEA entry with a "do X and retry" scenario. The entry enters the
-catalog together with an automated recovery test, and the error then prints a `FMEA:` line. The
-next time, the same failure is handled by step 1 of the order above and no longer stops the agent.
+catalog together with an automated recovery test. After a [harness update](../guides/update.md) in the
+project, the error prints a `FMEA:` line, so the next time the same failure is handled by step 1 of
+the order above and no longer stops the agent.
 
 ## Next
 

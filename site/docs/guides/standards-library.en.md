@@ -9,7 +9,7 @@ The engineering standards library gives the `architect`, `developer`, and `code-
 3. **Local hybrid RAG** — `harness/standards/rag.py` combines **FTS5** full-text search with local vector embeddings (ONNX, default `intfloat/multilingual-e5-small`, dimension `384`, `CPUExecutionProvider`). Model artifacts are SHA-256 pinned in `harness/standards/rag_lock.json` and downloaded only into the local cache.
 4. **Role integration**:
    - `architect` applies standards when designing interfaces and choosing patterns;
-   - `developer` receives relevant rules inside the task context;
+   - `developer` receives relevant rules in the task's Context Package;
    - `code-review` checks changes along the **Standards** axis independently of **Spec**.
 
 ## CLI Commands

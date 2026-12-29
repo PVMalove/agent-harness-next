@@ -8,7 +8,7 @@ hide:
 
 <div class="ah-hero">
   <div class="ah-hero-head">
-    <span class="ah-eyebrow"><i></i> Agent Harness Next · 2.0</span>
+    <span class="ah-eyebrow"><i></i> Agent Harness Next · {{ harness_version }}</span>
     <h1>A harness for coding agents</h1>
   </div>
   <div class="ah-hero-copy">

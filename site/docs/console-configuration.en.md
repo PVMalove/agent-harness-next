@@ -61,7 +61,8 @@ refused and the version conflict text appears next to the feature.
 ## Updating Harness
 
 Open "Update Harness" (`2`) and inspect the version, drift and diff of each changed file.
-Choose a mode before confirming the command.
+Choose a mode before confirming the command. The [guide](guides/update.md) describes the whole update,
+including the harness clone and the runtime.
 
 | Mode | What it changes |
 | --- | --- |
