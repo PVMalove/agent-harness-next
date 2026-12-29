@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
-from harness.orchestration import mutation_phase, runtime_access, verification_plan
+from harness.orchestration import (
+    acceptance_commands,
+    mutation_phase,
+    runtime_access,
+    verification_plan,
+)
 from harness.orchestration.contract import (
     ContractError,
     accepted_verification_commands,
@@ -166,6 +171,15 @@ def _validate_shape_and_sections(
         raise CoordinatorError(
             "dispatch verification_plan is malformed: " + "; ".join(problems),
             remedy="the dispatch record's verification_plan is malformed -- "
+            + INTERNAL_INVARIANT_REMEDY,
+        )
+    if (
+        acceptance_commands.FIELD in dispatch
+        and dispatch[acceptance_commands.FIELD] != batch.get(acceptance_commands.FIELD)
+    ):
+        raise CoordinatorError(
+            "dispatch acceptance_commands do not match its batch",
+            remedy="the dispatch record's acceptance_commands diverged from its batch -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
     mutation_problem = mutation_phase.brief_problem(dispatch, batch)

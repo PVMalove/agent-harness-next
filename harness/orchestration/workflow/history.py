@@ -28,6 +28,7 @@ from harness.token_estimator import (
     TOKEN_ESTIMATOR_VERSION,
 )
 from harness.orchestration import (
+    acceptance_commands,
     mutation_phase,
     operational_guards,
 )
@@ -1326,6 +1327,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         "bugfix",
         # ADR 0054, section 5: absent on both means that the mutation phase is off.
         *mutation_phase.POLICY_FIELDS,
+        # The commands of acceptance criteria that QA runs (#1715); absent when there are none.
+        acceptance_commands.FIELD,
     ):
         if (field in batch) != (field in plan):
             raise CoordinatorError(
@@ -1342,6 +1345,7 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         or batch.get("writer_role") != plan.get("writer_role")
         or batch_writer_role(batch) not in BATCH_WRITER_ROLES
         or batch.get("bugfix") != plan.get("bugfix")
+        or batch.get(acceptance_commands.FIELD) != plan.get(acceptance_commands.FIELD)
         or any(
             batch.get(field) != plan.get(field)
             for field in mutation_phase.POLICY_FIELDS
@@ -1716,6 +1720,8 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         # The verification plan (ADR 0023), present only for a batch whose configuration carried
         # `verification_plan_policy`.
         "verification_plan",
+        # The acceptance commands QA runs (#1715), only for a batch whose criteria name one.
+        acceptance_commands.FIELD,
         # The pinned hook policy (issue #794) of every new brief.
         "hook_policy_sha256",
         # The pinned role skill profile and its digest (issue #1316), only for a role with a profile.

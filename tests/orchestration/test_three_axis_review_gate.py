@@ -391,6 +391,42 @@ def test_review_gate_clean_approves_without_aggregate_score(tmp_path: Path) -> N
     assert flow_state["completed_candidate_commit"] == commit
 
 
+@pytest.mark.parametrize(("planned", "outcome"), [(True, "approved"), (False, "changes_requested")])
+def test_review_gate_leaves_an_acceptance_command_to_qa(
+    tmp_path: Path, planned: bool, outcome: str
+) -> None:
+    """Issue #1715: the QA stage runs the command, so the missing run asks for no change."""
+    repo, commit = _init_repo(tmp_path)
+    batch = _seed_batch(repo, commit)
+    if planned:
+        batch["acceptance_commands"] = [{"dod_item": 1, "command": "make verify"}]
+    store: dict[str, JsonObject] = {}
+    for number, axis in enumerate(("standards", "spec", "unslop"), start=1):
+        _record_axis_report(
+            store,
+            batch,
+            stage_id=f"rev_{axis}",
+            role=f"review-{axis}",
+            axis=axis,
+            commit=commit,
+            dispatch_id=f"dispatch-11730000-0000-0000-0000-00000000000{number}",
+        )
+        if axis == "spec":
+            report = store[f"dispatch-11730000-0000-0000-0000-00000000000{number}"]
+            row = cast(JsonObject, report["review_axis"])["criteria"][0]
+            row.update(status="unverified", unverified_reason="environment")
+            evidence = cast(JsonObject, batch["flow_state"])["delivery_evidence"][-1]
+            evidence["report_sha256"] = hashlib.sha256(
+                _canonical(report).encode("utf-8")
+            ).hexdigest()
+
+    verdict = three_axis_review.evaluate_review_gate(
+        repo, tmp_path, batch, report_loader=_loader(store)
+    )
+
+    assert verdict["outcome"] == outcome, verdict
+
+
 def test_review_gate_combines_findings_and_routes_unslop_profile(tmp_path: Path) -> None:
     repo, commit = _init_repo(tmp_path)
     batch = _seed_batch(repo, commit, include_unslop_route=True)

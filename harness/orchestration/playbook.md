@@ -1486,8 +1486,9 @@ It must contain, at minimum:
   stage's `environment_fingerprint`. A QA plan is always `full`, except under the `ticket_diff_selection`
   policy flag (off by default, frozen with the policy), which a batch whose `integration_ref` starts with
   `integration/` turns into a plan of exactly the tests of its own `base..candidate` diff (selection
-  `ticket-diff`, a `ticket_diff` section, one `custom` cargo stage per Rust test target; never widened
-  to `full`; ADR 0023, section 7). Under that flag a first developer, which has no diff yet, gets the
+  `ticket-diff`, a `ticket_diff` section, one `custom` cargo stage per Rust test target, one last stage
+  per acceptance command of the batch that no other stage runs; never widened to `full`; ADR 0023,
+  section 7). Under that flag a first developer, which has no diff yet, gets the
   same kind of plan over `base..snapshot_commit` plus the batch's `scope_preflight.expected_files`,
   each counted as modified, and the plan records them as `diff_source` (issue #1292); a batch
   without expected files keeps the fixed developer commands. A ticket-diff plan derives the brief's
@@ -1572,6 +1573,11 @@ The recorded relay binds author dispatch/role, sender, reason, source path/hash 
 it does not alter worker JSON. Missing file, model/worktree attestation or invalid report remains
 a blocker. The coordinator never creates those facts on the worker's behalf. QA still uses its
 clean-room report boundary. No new developer run or developer retry is spent solely to deliver a file.
+
+The relay works only while the dispatch is live. If the runtime has already recorded the worker's
+exit without a report, the dispatch is `blocked`, and `report submit --relayed-by` answers
+`completion report requires a dispatched role`. Do not repeat the relay. Show the human
+`batch rewind --to <writer role> --preserved-commit <sha>`, which keeps the finished commits.
 
 Read the submit result before advancing: `completion` means the report is already recorded and
 needs `report complete`; a pending `auto` policy decision needs `batch auto-decide`. Submit can
@@ -1951,7 +1957,8 @@ dispatch or report, or changes Git:
   selects the diff tests, and CI runs the light job `verify-light`. The PR of the integration branch
   into `master` needs a pair that requires `full`: the full CI that `integration collect-ci`
   accepts, or the fallback local full QA (`integration local-qa`). A `-light` check never confirms a
-  `full` pair (`collect-ci` answers `light_check`). A failed full run before `master` is fixed by
+  `full` pair, nor a pair of a batch with `acceptance_commands`, because the light job does not run
+  those commands (`collect-ci` answers `light_check`). A failed full run before `master` is fixed by
   ordinary fix tickets whose base is the integration branch; the coordinator does not patch the
   integration branch directly, and no fix ticket is created automatically.
 

@@ -1852,8 +1852,8 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         "a review blocker requires a new developer retry",
                         remedy="start a new developer retry dispatch to address the review blocker, or abandon (with --reason) this batch",
                     )
-            elif warned or gap or deferred_environment_criteria(report):
-                deferred_env = bool(deferred_environment_criteria(report))
+            elif warned or gap or deferred_environment_criteria(report, dispatch):
+                deferred_env = bool(deferred_environment_criteria(report, dispatch))
                 if args.decision == "accept" and warned:
                     raise CoordinatorError(
                         "a review warning requires override-warning or retry",

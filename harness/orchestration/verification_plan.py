@@ -11,11 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import shlex
 import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+from harness.fmea.ids import FmeaId
 from harness.repo_map.backend import ParserBackend
 from harness.repo_map.change_impact import (
     UNKNOWN_AMBIGUOUS_IMPORT,
@@ -251,6 +253,33 @@ def _cargo_stage(
     }
 
 
+def _acceptance_stage(
+    command: str, index: int, *, timeout_seconds: object, fingerprint: str
+) -> JsonObject:
+    """A ``custom`` stage that runs one project command an acceptance criterion names (#1715)."""
+    return {
+        "stage_id": f"acceptance-command-{index}",
+        "kind": "custom",
+        "argv": shlex.split(command),
+        "timeout_seconds": timeout_seconds,
+        "selection": "full",
+        "nodeids": [],
+        "environment_fingerprint": fingerprint,
+    }
+
+
+def without_own_stage(
+    commands: Sequence[str], stages: Sequence[Mapping[str, object]]
+) -> list[str]:
+    """The commands that no whole-run stage of ``stages`` already runs."""
+    running = {
+        shlex.join(cast(Sequence[str], stage["argv"]))
+        for stage in stages
+        if stage["selection"] == "full"
+    }
+    return [command for command in commands if command not in running]
+
+
 def scoped_section(plan: Mapping[str, object]) -> Mapping[str, object] | None:
     """The ``ticket_diff`` or ``ticket_impact`` section of a scoped plan; ``None`` for others."""
     section = plan.get("ticket_diff", plan.get("ticket_impact"))
@@ -308,12 +337,28 @@ def _uncovered_diff_tests(plan: Mapping[str, object]) -> list[str]:
     return python + cargo
 
 
-def require_covered(plan: Mapping[str, object]) -> None:
+def require_covered(
+    plan: Mapping[str, object], acceptance_commands: Sequence[str] = ()
+) -> None:
     """Отказать ``impact_not_covered``, если план не выбирает связанный тест ImpactSet.
 
     Это машинная проверка dispatch propose и create для code-review и qa; текст отчёта роли её
     не заменяет.
     """
+    planned = cast(Sequence[str], plan.get("acceptance_commands") or ())
+    unplanned = [
+        command
+        for command in without_own_stage(
+            acceptance_commands, cast(Sequence[Mapping[str, object]], plan["stages"])
+        )
+        if command not in planned
+    ]
+    if unplanned and scoped_section(plan) is not None:
+        raise CoordinatorError(
+            "the QA verification plan has no stage for the acceptance command(s): "
+            + ", ".join(unplanned),
+            fmea=FmeaId.ACCEPTANCE_CRITERION_WITHOUT_STAGE,
+        )
     missing = uncovered_tests(plan)
     if missing and scoped_section(plan) is not None:
         raise CoordinatorError(
@@ -343,6 +388,7 @@ def build_plan(
     runtime_images: Mapping[str, str | None] | None = None,
     integration_ref: str | None = None,
     qa_scope: str | None = None,
+    acceptance_commands: Sequence[str] = (),
 ) -> JsonObject:
     """План проверки роли для diff ``base..candidate`` по замороженной ``policy``.
 
@@ -360,6 +406,10 @@ def build_plan(
     план выбирает ``ticket-impact`` (раздел ``ticket_impact``) — тесты diff тикета и
     ``related_tests`` ChangeImpact. Любая причина ``unknown``, ``qa_scope == "full"`` или пустой
     выбор расширяют его до обычного плана QA, где все стадии ``full``.
+
+    ``acceptance_commands`` — команды проекта, которые называют критерии приёмки тикета (#1715).
+    План QA с выбором ``ticket-diff`` или ``ticket-impact`` запускает каждую отдельной последней
+    стадией; обычный план QA их не получает: полный gate проекта уже содержит эти команды.
     """
     if role not in PLAN_ROLES:
         raise CoordinatorError(
@@ -393,6 +443,7 @@ def build_plan(
                 fingerprint=fingerprint,
                 section="ticket_impact",
                 label=TICKET_IMPACT,
+                acceptance_commands=acceptance_commands,
             )
     elif ticket_diff_active(policy, integration_ref):
         return _ticket_diff_plan(
@@ -403,6 +454,7 @@ def build_plan(
             candidate=candidate,
             role=role,
             fingerprint=fingerprint,
+            acceptance_commands=acceptance_commands if role == "qa" else (),
         )
     widen = role == "qa" or bool(impact.unknown)
     return {
@@ -517,8 +569,11 @@ def _ticket_diff_plan(
     fingerprint: str,
     section: str = "ticket_diff",
     label: str = TICKET_DIFF,
+    acceptance_commands: Sequence[str] = (),
 ) -> JsonObject:
-    """The plan of a scoped selection: the template stages, then one cargo stage per target.
+    """The plan of a scoped selection: the template stages, one cargo stage per target, then one
+    stage per acceptance command that no other stage runs, last because it is the longest and QA
+    stops on a failure.
 
     ``section`` and ``label`` name the selection: ``ticket_diff``/``ticket-diff`` for the ticket's
     own diff, ``ticket_impact``/``ticket-impact`` for a bugfix QA. A pytest stage that selects no
@@ -542,6 +597,16 @@ def _ticket_diff_plan(
         )
         for target in selection.cargo_targets
     ]
+    acceptance_commands = without_own_stage(acceptance_commands, stages)
+    stages += [
+        _acceptance_stage(
+            command,
+            index,
+            timeout_seconds=max(cast(int, item["timeout_seconds"]) for item in templates),
+            fingerprint=fingerprint,
+        )
+        for index, command in enumerate(acceptance_commands, start=1)
+    ]
     plan: JsonObject = {
         "base_sha": base,
         "candidate_sha": candidate,
@@ -557,6 +622,8 @@ def _ticket_diff_plan(
         },
         "stages": stages,
     }
+    if acceptance_commands:
+        plan["acceptance_commands"] = list(acceptance_commands)
     not_run = [
         {"stage_id": stage["stage_id"], "reason": NO_TESTS_IN_DIFF}
         for stage in stages

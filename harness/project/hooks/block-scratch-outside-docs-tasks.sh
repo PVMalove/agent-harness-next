@@ -13,7 +13,7 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
-FILE_PATH="$(printf '%s' "$INPUT" | "$PY" -c '
+FILE_PATH="$(printf '%s' "$INPUT" | "$PY" -I -X utf8 -c '
 import json
 import os
 import re

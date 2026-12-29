@@ -43,6 +43,7 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         )
         locked_requirements = {
             f"{item['name']}{item['specifier']}"
+            + (f"; {item['marker']}" if "marker" in item else "")
             for item in harness_package["metadata"]["requires-dev"]["dev"]
         }
         self.assertEqual(requirements, locked_requirements)

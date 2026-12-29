@@ -147,7 +147,7 @@ def test_a_handler_that_only_reraises_yields_no_reraise_mutant(tmp_path: Path) -
 def test_the_registry_gives_new_instances_and_refuses_unknown_and_repeated_names() -> None:
     assert adapter_for("python-ast") is not adapter_for("python-ast")
     with pytest.raises(MutationError) as unknown:
-        adapter_for("mutmut")
+        adapter_for("absent")
     assert "python-ast" in unknown.value.remedy
     with pytest.raises(MutationError):
         register_adapter("python-ast", lambda _: adapter_for("python-ast"))

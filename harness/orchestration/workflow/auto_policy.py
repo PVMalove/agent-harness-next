@@ -333,7 +333,7 @@ def accept_obstacles(
             and recommendation != ReviewRecommendation.ACCEPT
         ):
             obstacles.append("the review recommendation is not accept")
-        if deferred_environment_criteria(report):
+        if deferred_environment_criteria(report, dispatch):
             obstacles.append(DEFERRED_EVIDENCE_OBSTACLE)
     if isinstance(review, dict) and any(
         isinstance(review.get(axis), dict)
@@ -930,7 +930,7 @@ def deferred_evidence_stop(
         or review.get("recommendation") != ReviewRecommendation.ACCEPT
     ):
         return None
-    deferred = deferred_environment_criteria(report)
+    deferred = deferred_environment_criteria(report, dispatch)
     if not deferred:
         return None
     if (
@@ -971,7 +971,12 @@ def deferred_evidence_stop(
         return None
     ranks = AUTO_RETRY_SEVERITY_RANKS
     threshold = ranks[auto_retry_min_severity]
-    deferred_texts = [str(row["criterion"]) for row in deferred]
+    # A finding about a criterion that QA still verifies is no reason for a retry either (#1715).
+    deferred_texts = [
+        str(row["criterion"])
+        for row in cast(list[JsonObject], rows)
+        if row["status"] != "met"
+    ]
     for finding in standards.get("findings", []):
         if not isinstance(finding, dict):
             continue

@@ -206,7 +206,9 @@ QA. It is needed on `fallback` with the reason `unsupported_tracker`, `not_confi
 `inconclusive_check`, or `light_check`. In this case nothing is written. The `light_check` reason
 means that `ci_required_checks` contains a check whose name ends in `-light` (the `verify-light` job
 for PRs to `integration/**`), while the pair requires full QA: the saved pair selection is not
-`ticket-diff`, there is no pair record, it uses the old contract, or it is damaged. Such a check does
+`ticket-diff`, there is no pair record, it uses the old contract, or it is damaged, or an acceptance
+criterion of the ticket names a project command (`acceptance_commands` of the batch), which the light
+check does not run. Such a check does
 not confirm the pair, so a full local QA or full CI is required. CI unavailability counts neither as a
 code finding nor as a success. A completed `failure` on a confirmed pair is recorded as
 `collector-failed`. A CI linked manually through `link-evidence` stays `unverified` and does not close the verification of

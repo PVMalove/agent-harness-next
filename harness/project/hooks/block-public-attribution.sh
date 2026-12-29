@@ -15,7 +15,7 @@ fi
 # the actual command text, not unrelated payload fields (cwd, transcript_path, session_id, ...),
 # which always contain this repo's own name ("claude-agent-harness") and would otherwise
 # self-trigger FORBIDDEN on every single invocation regardless of the command being run.
-COMMAND="$(printf '%s' "$INPUT" | "$PY" -c '
+COMMAND="$(printf '%s' "$INPUT" | "$PY" -I -X utf8 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -43,7 +43,7 @@ printf '%s\n' "$COMMAND" | grep -qiE 'git[[:space:]]+(commit|push)|(gh|glab)[[:s
 # is checked only through the argument that holds its operator, as in -m "$(cat <<'EOF' ...)".
 # Prints 1 when the command pushes or creates/edits a PR/MR, so unpushed messages need a check.
 check_command_metadata() {
-  printf '%s' "$COMMAND" | FORBIDDEN="$FORBIDDEN" TRACKER_ATTRIBUTION="$TRACKER_ATTRIBUTION" "$PY" -c '
+  printf '%s' "$COMMAND" | FORBIDDEN="$FORBIDDEN" TRACKER_ATTRIBUTION="$TRACKER_ATTRIBUTION" "$PY" -I -X utf8 -c '
 import os
 import re
 import shlex
@@ -345,7 +345,7 @@ PUBLISHES="$(check_command_metadata)" || exit 2
 
 if [ "$PUBLISHES" = 1 ]; then
   LOCAL_MESSAGES="$(git -C "${CLAUDE_PROJECT_DIR:-.}" log --format=%B --no-merges HEAD --not --remotes 2>/dev/null)"
-  if printf '%s\n' "$LOCAL_MESSAGES" | FORBIDDEN="$FORBIDDEN" "$PY" -c '
+  if printf '%s\n' "$LOCAL_MESSAGES" | FORBIDDEN="$FORBIDDEN" "$PY" -I -X utf8 -c '
 import os, re, sys
 sys.exit(0 if re.search(os.environ["FORBIDDEN"], sys.stdin.read(), re.IGNORECASE) else 1)
 '; then

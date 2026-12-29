@@ -121,6 +121,7 @@ DEVELOPER_REFERENCES = {
     "developer-retry": "`developer-retry`",
     "developer-carried-items": "`carried_items`",
     "developer-rerun-failed-tests": "`scripts/verify.py`",
+    "developer-acceptance-commands": "`acceptance_commands`",
 }
 
 
