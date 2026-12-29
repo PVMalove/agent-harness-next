@@ -232,6 +232,9 @@ or to `halt` (the flow stops):
 - If `blocked` has no transition, the flow keeps the reason and waits for a human decision. Any other
   outcome without a transition stops the flow.
 - Every stage on a cycle needs `max_visits` from 1 to 100. The flow stops when the limit is used up.
+- A stage outside a cycle needs `max_visits` only if you want to return to it with `batch rewind`: every
+  rewind spends a visit, and without `max_visits` a stage has one. The flow goes through the stages after
+  the rewind target again. The evidence of the stages before it stays valid.
 - Every stage must be reachable from `start`.
 
 !!! warning "You choose the checks of your own flow"
