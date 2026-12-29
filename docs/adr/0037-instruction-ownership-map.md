@@ -380,8 +380,8 @@ Helpers без собственного события: `harness/project/hooks/h
 `harness/project/hooks/runtime_autostart.py`.
 
 Git-hooks сессии Claude Code подключает `core.hooksPath` из `env` настроек: файлы
-`harness/project/hooks/pre-commit`, `pre-push` и остальные без суффикса вызывают
-`harness/project/hooks/git_hook.py` (правило `git-workflow.md` §1: без коммитов в base).
+`harness/project/hooks/pre-commit`, `pre-push`, `reference-transaction` и остальные без суффикса
+вызывают `harness/project/hooks/git_hook.py` (правило `git-workflow.md` §1: без коммитов в base).
 
 Проверки вне hooks:
 

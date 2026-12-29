@@ -13,12 +13,12 @@ The hook's responsibility is to stop the AI agent from completing the lifecycle 
 
 `pr_commands.py` makes the decision: it parses the command and looks at the programs that the command starts.
 
-- **A run is blocked** for `gh pr merge`, `glab mr merge`, and `glab mr accept`, also in a chain, after `sudo`, `env`, or `timeout`, inside `bash -c`, `eval`, `$(…)`, and in a heredoc that a shell executes.
+- **A run is blocked** for `gh pr merge`, `glab mr merge`, and `glab mr accept`, also in a chain, after `sudo`, `env`, or `timeout`, inside `bash -c`, `eval`, `$(…)`, in text that a shell executes (a heredoc, `echo … | sh`), and through a variable with a literal value (`G=gh; $G …`).
 - **A merge through the API is blocked.** This is a `gh api`, `glab api`, `curl`, or `wget` call that merges a PR/MR or a branch: `PUT …/pulls/<n>/merge`, `PUT …/merge_requests/<n>/merge`, `POST repos/<owner>/<repo>/merges`, and the GraphQL mutations `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`, `mergeRequestAccept`. A read of the same address is allowed: `gh api repos/o/r/pulls/5/merge` only tells whether the PR is merged.
 - **Text is not blocked.** The same words in an argument of `grep` or `echo`, in a commit message, in the text of a comment, and in a heredoc that goes to a file or to Python are data.
 - The hook checks a payload without a string command by its raw text. Without Python, and with a partial copy of `pr_commands.py`, it blocks any command.
 
-**Boundary.** The hook stops an explicit command of the agent. It passes a command that it cannot parse, and a merge from a script, through a variable, or through an alias. The server gives the final ban: branch rules of GitHub or GitLab that require the approval of a person. The owner of the repository turns them on.
+**Boundary.** The hook stops an explicit command of the agent. It passes a command that it cannot parse, and a merge from a script, through a computed variable, or through an alias. The server gives the final ban: branch rules of GitHub or GitLab that require the approval of a person. The owner of the repository turns them on.
 ## 3. Contracts
 - **Input (Input/Brief):** The JSON payload of the Bash tool call through standard input (`stdin`); the decision is made from the field `tool_input.command`.
 - **Output (Output/Report):**
