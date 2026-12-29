@@ -144,7 +144,7 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
     """Добавить в `out` simple commands текста `text`."""
     if depth > MAX_DEPTH:
         return
-    source, scripts, expanded = _split_heredocs(text.replace("\\\n", ""))
+    source, scripts, expanded = _split_heredocs(text)
     for script in scripts:
         _parse(script, out, depth + 1)
     for body in expanded:
@@ -189,8 +189,8 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
 
 
 def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
-    """Текст без операторов и тел heredoc, тела-скрипты и тела с подстановками; пусто, если тела
-    нельзя отличить от команд."""
+    """Текст без операторов и тел heredoc и без переносов строки `\\`, тела-скрипты и тела с
+    подстановками; пусто, если тела нельзя отличить от команд."""
     kept: list[str] = []
     scripts: list[str] = []
     expanded: list[str] = []
@@ -216,7 +216,11 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
                 start = used
                 while used < len(lines):
                     row = lines[used].lstrip("\t") if strip_tabs else lines[used]
-                    if row == delimiter:
+                    # In an unquoted body a line after `\` continues the previous one.
+                    joined = (
+                        not literal and used > start and lines[used - 1][-1:] == "\\"
+                    )
+                    if row == delimiter and not joined:
                         break
                     used += 1
                 body = "\n".join(lines[start:used])
@@ -238,6 +242,9 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
                 step = 2
         elif char == "\\":
             step = 2
+            if text[index + 1 : index + 2] == "\n":
+                index += step
+                continue
         elif top and char == CLOSERS[top]:
             if top == "((" and text[index + 1 : index + 2] != ")":
                 return undecided

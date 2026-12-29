@@ -448,9 +448,13 @@ def _answer(call: Call, *args: str) -> str:
     return "" if result is None or result.returncode else result.stdout.strip()
 
 
-def _switched_to(call: Call, switches: list[Call]) -> str:
-    """Ветка, на которую команда переключила checkout вызова до него; "" — осталась на своей."""
-    for switch in reversed(switches):
+def _switched_to(call: Call, switches: list[Call], base_branch: str) -> str:
+    """Ветка, на которую команда переключила checkout вызова до него; "" — осталась или вернулась
+    на ветку, с которой команда начала."""
+    # `-` goes back to the branch before the last switch; None — the one before this command.
+    current: str | None = ""
+    previous: str | None = None
+    for switch in switches:
         same = (switch.cwd, switch.location) == (call.cwd, call.location)
         if not same and switch.cwd is not None:
             top = ("rev-parse", "--show-toplevel")
@@ -458,16 +462,27 @@ def _switched_to(call: Call, switches: list[Call]) -> str:
         if not same:
             continue
         branch = _switch_target(switch.action, switch.args)
-        if any(arg.startswith(SWITCHES[switch.action]) for arg in switch.args):
-            return branch
         if branch in ("-", "@{-1}"):
-            return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
-        # `git checkout <file>` names no branch and leaves the checkout on its own one.
-        known = _answer(
-            call, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+            current, previous = previous, current
+        elif _names_branch(call, switch, branch, base_branch):
+            current, previous = branch, current
+    if current is None:
+        return _answer(call, "rev-parse", "--abbrev-ref", "@{-1}")
+    return current
+
+
+def _names_branch(call: Call, switch: Call, name: str, base_branch: str) -> bool:
+    """Имя в `git checkout|switch <имя>` — ветка, а не файл. Защищённая ветка может быть только на
+    remote: git создаст локальную при переключении."""
+    return (
+        any(
+            arg.startswith((*SWITCHES[switch.action], "-t", "--track"))
+            for arg in switch.args
         )
-        return branch if known or _dynamic(branch) else ""
-    return ""
+        or _dynamic(name)
+        or is_protected(name, base_branch)
+        or bool(_answer(call, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"))
+    )
 
 
 def _temp_dirs() -> set[Path]:
@@ -507,7 +522,7 @@ def block_reason(command: str, start: Path, project: Path) -> str:
                 return reason
             if _explicit_destinations(call):
                 continue
-        branch = _switched_to(call, switches) or _answer(
+        branch = _switched_to(call, switches, base_branch) or _answer(
             call, "symbolic-ref", "--quiet", "--short", "HEAD"
         )
         if (

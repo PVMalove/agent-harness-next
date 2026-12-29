@@ -457,7 +457,7 @@ def test_the_waivers_refusal_names_the_file_and_the_way_out(project: Path) -> No
         guard.decide(payload, str(project))
 
     assert WAIVERS in refused.value.message
-    assert "--body-file" in refused.value.message
+    assert "передай обоснование человеку" in refused.value.message
     assert refused.value.ask is False
 
 
