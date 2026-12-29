@@ -31,7 +31,7 @@
 
 | Hook | Событие | Назначение |
 | --- | --- | --- |
-| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов) | Защита политики hooks: ключ `hook_policy`, настройки и каталоги hooks. |
+| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов) | Защита политики hooks и мутационного QA: ключи `hook_policy` и `quality_metrics.mutation`, файл `.harness/mutation-waivers.json`, настройки и каталоги hooks. |
 | [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Черновики задач пишутся только в `docs/tasks/` внутри проекта. |
 | [impact-first-touch](impact-first-touch.md) | `PreToolUse(Write/Edit)` | Предупреждение о первом касании рискованного пути в операции. |
 | [sensitive-path-recheck](sensitive-path-recheck.md) | `PreToolUse(Write/Edit)`, профиль `strict` | Предупреждение о каждой новой правке чувствительного пути. |

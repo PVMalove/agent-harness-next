@@ -1,8 +1,9 @@
 #!/bin/bash
 # PreToolUse(Bash|Write|Edit|MultiEdit|NotebookEdit): critical guard of the hook policy. It blocks, in
-# every profile, an agent change of hook_policy in .harness/project.json, of .claude/settings*.json,
-# .codex/hooks.json and the hook directories, and asks a person before any shell write to
-# .harness/project.json (exit code 3, turned into an "ask" verdict by hook_response.py).
+# every profile, an agent change of hook_policy or quality_metrics.mutation in .harness/project.json,
+# of .harness/mutation-waivers.json, .claude/settings*.json, .codex/hooks.json and the hook
+# directories, and asks a person before any shell write to .harness/project.json (exit code 3, turned
+# into an "ask" verdict by hook_response.py).
 # protect_hook_policy.py decides every call; only its exit 0 with the word `allow` lets the action
 # run, so a missing interpreter, any other status or a partial copy of the helper blocks (fail closed).
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
