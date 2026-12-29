@@ -4,7 +4,8 @@
 # mattpocock-suite capability). Deliberately does NOT block `git push` outright, unlike upstream —
 # .harness/instructions/git-workflow.md requires pushing issue branches; push-to-base/integration is already
 # covered by block-direct-master.sh. Only an unconditional overwrite (`--force`, `-f`, `+refspec`) is
-# blocked: `--force-with-lease` refuses to erase commits that the agent has not seen.
+# blocked: `--force-with-lease` refuses to erase commits that the agent has not seen. `--no-verify` of
+# commit and push is blocked too: it skips the Git hooks of the project.
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
 # JSON verdict and the exit code of the hook policy. Without Python or the helpers the script below
 # decides alone.
@@ -37,9 +38,16 @@ RAW_PATTERNS = {
     "git push --force": r"\bgit\b.*\bpush\b.*\s(--force(?![\w-])|-[a-np-zA-Z0-9]*f|\+\S)",
     "git stash drop": r"\bgit\b.*\bstash\s+drop\b",
     "git stash clear": r"\bgit\b.*\bstash\s+clear\b",
+    "git commit --no-verify": r"\bgit\b.*\bcommit\b.*\s--no-veri",
+    "git push --no-verify": r"\bgit\b.*\bpush\b.*\s--no-veri",
 }
 # A short option cluster of `git push` with `f`; `-o` takes the rest of the word as its value.
 PUSH_FORCE = re.compile(r"-[a-np-zA-Z0-9]*f")
+# `--no-verify` and the abbreviations git accepts; `-n` means it for `commit`, a dry run for `push`.
+NO_VERIFY = re.compile(r"--no-verif?y?")
+COMMIT_NO_VERIFY = re.compile(r"-[aeiopqsvz]*n")
+# `git commit` options that take the next word as their value: a message is not an option.
+COMMIT_VALUE = re.compile(r"-[aeiopqsvz]*[CFcmt]|--(?:author|date|file|message|trailer)")
 # Global options of `git` that take the next word as their value (`git --help`).
 VALUE_OPTIONS = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
@@ -72,6 +80,22 @@ def short_flags(arguments):
     return letters
 
 
+def skips_hooks(subcommand, arguments):
+    """Whether `git commit` or `git push` runs without the Git hooks of the project."""
+    commit = subcommand == "commit"
+    value = False
+    for word in arguments:
+        if value:
+            value = False
+        elif word == "--":
+            break
+        elif NO_VERIFY.fullmatch(word) or commit and COMMIT_NO_VERIFY.match(word):
+            return True
+        else:
+            value = commit and bool(COMMIT_VALUE.fullmatch(word))
+    return False
+
+
 def destructive(subcommand, arguments):
     """The pattern a git subcommand with these arguments matches, or None."""
     flags = short_flags(arguments)
@@ -97,6 +121,8 @@ def destructive(subcommand, arguments):
         return "git push --force"
     if subcommand == "stash" and arguments[:1] in (["drop"], ["clear"]):
         return "git stash " + arguments[0]
+    if subcommand in ("commit", "push") and skips_hooks(subcommand, arguments):
+        return "git " + subcommand + " --no-verify"
     return None
 
 
@@ -341,6 +367,8 @@ if [ -n "$PATTERN" ]; then
     REMEDY="безусловная перезапись стирает чужие коммиты в удалённой ветке. Свою issue-ветку перезаписывает 'git push --force-with-lease': он откажет, если в ней появились новые коммиты."
   elif [ "$PATTERN" = "git stash drop" ] || [ "$PATTERN" = "git stash clear" ]; then
     REMEDY="стек stash общий для всех worktree, и удалить можно чужую работу. Верни изменения командой 'git stash apply <запись>', а саму запись оставь: её удаляет пользователь."
+  elif [ "$PATTERN" = "git commit --no-verify" ] || [ "$PATTERN" = "git push --no-verify" ]; then
+    REMEDY="команда пропускает Git-hooks проекта. Повтори её без --no-verify, а если Git-hook откажет, устрани причину отказа."
   fi
   echo "${PREFIX}Заблокировано: команда матчит деструктивный паттерн '$PATTERN' — $REMEDY" >&2
   exit 2

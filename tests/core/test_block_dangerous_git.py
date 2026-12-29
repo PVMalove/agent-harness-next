@@ -74,6 +74,16 @@ def run_hook(command: str) -> subprocess.CompletedProcess[str]:
         "git stash drop stash@{1}",
         "git -C /tmp/x stash clear",
         "git stash list && git stash clear",
+        # A commit or push without the Git hooks of the project.
+        "git commit --no-verify -m x",
+        "git commit -m x --no-verify",
+        "git commit --no-verif -m x",
+        "git commit -n -m x",
+        "git commit -anm x",
+        "git add a && git -C /tmp/x commit -m x -n",
+        "bash -c 'git commit -n -m x'",
+        "git push --no-verify",
+        "git push origin feature/issue-1-x --no-verify",
     ],
 )
 def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> None:
@@ -112,6 +122,19 @@ def test_blocks_a_destructive_command_behind_any_global_option(command: str) -> 
         "git stash pop",
         "git commit -m 'docs: why git push --force and git stash drop are blocked'",
         "cat > notes.md <<'EOF'\ngit push --force\ngit stash clear\nEOF",
+        # `-n` of a push is a dry run; `n` in a value of another commit option is not `-n`.
+        "git push -n origin feature/issue-1-x",
+        "git push --dry-run",
+        "git commit -m '-n --no-verify'",
+        "git commit -m --no-verify",
+        "git commit -mn",
+        "git commit -uno -m x",
+        "git commit -Fnotes.txt",
+        "git commit -m x -- -n",
+        "git commit --amend --no-edit",
+        "git commit -F msg.txt | head -n 5",
+        "git log -n 5",
+        "git merge --no-ff feature/issue-1-x",
     ],
 )
 def test_passes_a_safe_form(command: str) -> None:
@@ -131,11 +154,11 @@ def test_branch_delete_refusal_names_the_harness_command() -> None:
         ("git push --force origin feature/issue-1-x", "git push --force-with-lease"),
         ("git stash drop", "git stash apply"),
         ("git stash clear", "git stash apply"),
+        ("git commit --no-verify -m x", "без --no-verify"),
+        ("git push --no-verify", "без --no-verify"),
     ],
 )
-def test_a_force_push_and_a_stash_removal_name_the_way_out(
-    command: str, way_out: str
-) -> None:
+def test_a_refusal_names_the_way_out(command: str, way_out: str) -> None:
     result = run_hook(command)
     assert result.returncode == 2
     assert way_out in result.stderr
@@ -147,9 +170,11 @@ def test_a_force_push_and_a_stash_removal_name_the_way_out(
         "git push --force origin x 'unclosed",
         "git push origin +x 'unclosed",
         "git stash drop 'unclosed",
+        "git commit --no-verify -m 'unclosed",
+        "git push --no-verify origin 'unclosed",
     ],
 )
-def test_an_unparsed_force_push_or_stash_removal_is_blocked(command: str) -> None:
+def test_an_unparsed_destructive_command_is_blocked(command: str) -> None:
     assert run_hook(command).returncode == 2
 
 
