@@ -7,6 +7,7 @@ import copy
 import json
 import shutil
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -1243,7 +1244,7 @@ def test_a_flow_batch_freezes_the_mutation_policy_beside_its_contract(
         )
 
 
-def test_a_refused_mutation_policy_releases_the_flow_pins(
+def test_a_refused_mutation_policy_stops_the_batch_before_the_flow_is_pinned(
     flow_repo: tuple[Path, Path],
 ) -> None:
     repo, wt = flow_repo
@@ -1255,12 +1256,12 @@ def test_a_refused_mutation_policy_releases_the_flow_pins(
             "freeze_policy",
             side_effect=CoordinatorError("broken policy", remedy="fix it"),
         ),
+        mock.patch.object(flow_execution, "pin_flow_contract") as pin,
         pytest.raises(CoordinatorError, match="broken policy"),
     ):
         batch_workflow.create_batch(_create_batch_args(repo, wt))
 
-    refs = repo / ".harness/.sandboxes/resource-snapshots/refs"
-    assert not refs.is_dir() or not list(refs.iterdir())
+    pin.assert_not_called()
 
 
 def _role_stage(role: str, purpose: str | None = None, **on: str) -> JsonObject:
@@ -1282,7 +1283,12 @@ def _publishing_flow(repo: Path, mode: str | None, stages: JsonObject) -> None:
     _mutation_flow(repo, mode)
     _copy_role(repo, "qa")
     flows = json.loads((repo / ".harness/flows.json").read_text(encoding="utf-8"))
-    flows["flows"]["dev_review"] = {"start": "implement", "stages": stages}
+    # The profile gives the batch a snapshot to pin, so a refusal can prove that it pinned none.
+    implement = {**cast(JsonObject, stages["implement"]), "profile": "dev"}
+    flows["flows"]["dev_review"] = {
+        "start": "implement",
+        "stages": {**stages, "implement": implement},
+    }
     _write_json(repo / ".harness/flows.json", flows)
 
 
