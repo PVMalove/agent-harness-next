@@ -66,9 +66,31 @@ _GUARDED_FLOW: JsonObject = {
         ),
         pytest.param(
             "dev",
-            {"mutate": _stage("mutation-qa", completed="note"), "note": _stage("qa", completed="ship")},
+            {
+                "mutate": _stage("mutation-qa", completed="note"),
+                "note": _stage("code-review", completed="ship"),
+            },
             [],
             id="read-only-stage-after-the-guard",
+        ),
+        pytest.param(
+            "dev",
+            {"mutate": _stage("mutation-qa", completed="ship", failed="ship")},
+            ["ship"],
+            id="failed-guard",
+        ),
+        pytest.param(
+            "dev",
+            {
+                "mutate": _stage("mutation-qa", completed="ship", changes_requested="waive"),
+                "waive": {
+                    "kind": "gate",
+                    "gate": "human-approval",
+                    "on": {"approved": "ship", "rejected": "dev"},
+                },
+            },
+            ["ship"],
+            id="red-guard-waived-by-a-human",
         ),
     ],
 )

@@ -272,11 +272,11 @@ def _require_mutation_gate(
     unguarded = flows.unguarded_publish_stages(start, stages, MUTATION_QA_ROLE, write_roles)
     if unguarded:
         raise CoordinatorError(
-            f"flow '{flow_name}' reaches publish stage {', '.join(map(repr, unguarded))} without a "
-            f"{MUTATION_QA_ROLE} stage, and the project mutation policy requires that phase",
+            f"flow '{flow_name}' reaches publish stage {', '.join(map(repr, unguarded))} without an "
+            f"accepted {MUTATION_QA_ROLE}, and the project mutation policy requires that phase",
             remedy=f"in .harness/flows.json put a {MUTATION_QA_ROLE} stage on every path from a "
-            "write stage to publish, or set quality_metrics.mutation.mode to off in "
-            ".harness/project.json",
+            "write stage to publish and let only its 'completed' transition lead there, or set "
+            "quality_metrics.mutation.mode to off in .harness/project.json",
         )
 
 

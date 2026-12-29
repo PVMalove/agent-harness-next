@@ -362,10 +362,11 @@ def unguarded_publish_stages(
     guard_role: str,
     write_roles: AbstractSet[str],
 ) -> list[str]:
-    """Стадии `purpose: publish`, до которых кандидат доходит в обход роли `guard_role`.
+    """Стадии `purpose: publish`, до которых кандидат доходит без принятого отчёта роли `guard_role`.
 
     Новый кандидат появляется в начале flow и на каждой стадии роли с записью, поэтому обход идёт
-    от них и останавливается на стадиях `guard_role`: проверка прежнего кандидата новый не покрывает.
+    от них: проверка прежнего кандидата новый не покрывает. Переход `completed` стадии `guard_role`
+    обход не продолжает, потому что только он означает принятый отчёт.
     """
     published = {
         stage_id for stage_id, stage in stages.items() if stage.get("purpose") == "publish"
@@ -376,8 +377,12 @@ def unguarded_publish_stages(
     edges: dict[str, list[str]] = {}
     for stage_id, stage in stages.items():
         transitions = stage.get("on")
-        if stage_id not in guards and isinstance(transitions, Mapping):
-            edges[stage_id] = [str(target) for target in transitions.values()]
+        if isinstance(transitions, Mapping):
+            edges[stage_id] = [
+                str(target)
+                for outcome, target in transitions.items()
+                if stage_id not in guards or outcome != "completed"
+            ]
     sources = {start} | {
         stage_id
         for stage_id, stage in stages.items()
