@@ -1568,6 +1568,7 @@
         "agent-config-edit": "An agent edit of the hook settings files or hook directories was refused.",
         "branch-name": "A branch name outside the project convention was refused.",
         "worktree-branch-name": "A worktree name outside the project convention was refused.",
+        "hook-check-crashed": "The hook could not check the command because its Python code failed; the command was refused.",
         "unbounded-check": "An unbounded full test or quality-gate run was refused.",
         "scratch-location": "Task artifacts or pull request text outside their folders were refused.",
         "pr-body-location": "A pull request or comment body outside .harness/.sandboxes/pr_body/, or a pr_body file without a pr-body, pr-comment or issue-comment name, was refused.",

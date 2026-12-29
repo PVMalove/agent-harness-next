@@ -663,7 +663,10 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
             try:
                 require_accepted_verification_commands(
                     checks,
-                    config,
+                    {
+                        **config,
+                        acceptance_commands.FIELD: acceptance_commands.pairs(batch),
+                    },
                     args.role,
                     args.purpose,
                     allowed_paths=cast(list[str] | None, batch.get("allowed_paths")),

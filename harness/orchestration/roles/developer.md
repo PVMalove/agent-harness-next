@@ -50,8 +50,7 @@ Read a file from `references/` next to this manifest only when its condition hol
   empty. Closing each item in `carried_item_closure`.
 - `references/developer-rerun-failed-tests.md`: a check failed and the project has
   `scripts/verify.py`. Rerunning only the failed tests.
-- `references/developer-acceptance-commands.md`: the brief has `acceptance_commands`. Only QA runs
-  these commands.
+- `references/developer-acceptance-commands.md`: the brief has `acceptance_commands`.
 
 ## Blocked commit
 
@@ -77,17 +76,18 @@ The completion report's `commit_map` is mandatory for a developer brief with a `
 It holds `{commit_sha, plan_entry_id}` pairs that cover every commit after `snapshot_commit` (after
 the rebase target for a rebase). In an initial or rebase report it is a relation: a commit that
 closes several entries gets one pair per entry, and an entry closed by several commits gets one pair
-per commit. When the mapping is not one-to-one (a merged commit, a split entry, or an unclosed
+per commit. When the mapping is not one-to-one (merged commit, split or unclosed
 entry), add `dod_coverage` with exactly one record per Definition of Done item,
-`{"dod_item": <n>, "commits": [<sha>, ...]}` or `{"dod_item": <n>, "not_covered": "<reason>"}`
+`{"dod_item": <n>, "commits": [<sha>, ...]}` or `{"dod_item": <n>, "not_covered": "<reason>"}`,
 and a `divergence_justification` stating what was merged, split or added and why. A `commits`
 record must name at least one commit that `commit_map` maps to a plan entry whose `covers` lists that
 item, or `report submit` refuses it; when the mapped work does not complete the item, record it as
 `not_covered` with a reason instead. With a one-to-one mapping, omit `divergence_justification`.
 A developer-retry report maps each new commit to exactly one distinct plan entry and carries neither
 field. A `not_covered` item is never accepted as clean.
-For initial work, including startup recovery, the map covers every commit after the batch base. For
-`developer-retry`, only commits after `snapshot_commit`.
+For initial work, including startup recovery, the map covers every commit after the batch base: the
+startup SHA can already include unfinished progress. For `developer-retry`, map only commits after
+`snapshot_commit`.
 The first developer of a superseding batch (`batch create --supersedes`) starts at the abandoned
 batch's last accepted candidate as its `snapshot_commit`: an initial brief maps the inherited
 commits after the batch base too, and a developer-retry brief with a non-null

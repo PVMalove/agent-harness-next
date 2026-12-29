@@ -673,10 +673,20 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
             record["next_action"] = next_action
     if getattr(args, "writer_role", None) is not None:
         record["writer_role"] = writer_role
-    # Only when a criterion names a project command: any other batch keeps its shape (#1715).
+    # Only when a criterion names a project command: any other batch keeps its shape (#1715). A flow
+    # without a QA stage has nobody else to run the command, so its roles keep their lists.
     acceptance = acceptance_commands.find(dod, _verification_commands(config))
-    if acceptance:
+    if acceptance and (pinned_flow is None or flow_execution.has_role_stage(record, "qa")):
         record[acceptance_commands.FIELD] = acceptance
+        for field, role_commands in (
+            ("developer_verification_commands", developer_commands),
+            ("review_verification_commands", review_commands),
+        ):
+            record[field] = acceptance_commands.leave_to_qa(
+                role_commands,
+                _verification_commands(config),
+                acceptance_commands.commands(record),
+            )
     if planned_bugfix is not None:
         record.update(bugfix.bugfix_fields(planned_bugfix[1]))
     # Frozen like the command lists, and only when configured: a legacy batch keeps its shape.
@@ -729,7 +739,7 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
                         **({"writer_role": writer_role} if "writer_role" in record else {}),
                         **(
                             {acceptance_commands.FIELD: record[acceptance_commands.FIELD]}
-                            if acceptance
+                            if acceptance_commands.FIELD in record
                             else {}
                         ),
                         # ADR 0052, section 1: the kind and the bugfix object are immutable.

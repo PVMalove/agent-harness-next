@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import cast
 
+from harness.orchestration import acceptance_commands
 from harness.orchestration.core.constants import (
     AXIS_BY_ROLE,
     FORBIDDEN_AGGREGATE_SCORE_KEYS,
@@ -683,6 +684,9 @@ def evaluate_review_gate(
                 is_env_unverified = (
                     c_status == "unverified" and row.get("unverified_reason") == "environment"
                 )
+                if is_env_unverified and criterion_text in acceptance_commands.criteria(batch):
+                    # The QA stage of the flow runs the command of this criterion (#1715).
+                    continue
                 axis_actionable = True
                 if is_env_unverified:
                     has_warning_or_retry = True

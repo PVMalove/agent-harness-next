@@ -20,12 +20,17 @@ from harness.orchestration.core.utils import JsonObject
 FIELD = "acceptance_commands"
 # What follows a command name when the text names another, narrower command: an option, a variable
 # assignment, a path, a node id or a file. ``dotnet test --filter Orders`` is not ``dotnet test``.
-_ARGUMENT = r"\s+(?:-+[\w]|--(?=\s)|\w+=|[^\s`'\",;]*(?:/|::)|[^\s`'\",;]+\.\w)"
+# A slash also joins alternatives in prose (``and/or``, ``Linux/macOS``), so a word with one is a path
+# only when it starts like a path or its first part is a lower-case name other than ``and``.
+_ARGUMENT = (
+    r"\s+(?:-+[\w]|--(?=\s)|\w+=|[^\s`'\",;(]*::|[./~\\][^\s`'\",;(]*/|(?!and/)[a-z][\w.-]*/"
+    r"|[^\s`'\",;(]+\.\w)"
+)
 
 
 def _pattern(command: str) -> re.Pattern[str]:
     words = r"\s+".join(re.escape(word) for word in command.split())
-    return re.compile(rf"(?<![\w./-]){words}(?![\w/:=-]|\.\w)(?!{_ARGUMENT})")
+    return re.compile(rf"(?<![\w./-]){words}(?![\w/=-]|[:.]\w)(?!{_ARGUMENT})")
 
 
 def find(
@@ -48,6 +53,20 @@ def find(
 def pairs(record: Mapping[str, object]) -> list[JsonObject]:
     """The frozen pairs of a batch or a brief; none for one without the field."""
     return cast(list[JsonObject], record.get(FIELD) or [])
+
+
+def leave_to_qa(
+    role_commands: Sequence[str], gate: Sequence[str], acceptance: Iterable[str]
+) -> list[str]:
+    """The command list of a role other than QA.
+
+    A list that holds the whole project ``gate`` is no focused choice of the project, so the
+    acceptance commands leave it: QA runs them. A focused list keeps what the project put there.
+    """
+    if not set(gate) <= set(role_commands):
+        return list(role_commands)
+    planned = set(acceptance)
+    return [command for command in role_commands if command not in planned]
 
 
 def commands(record: Mapping[str, object]) -> list[str]:

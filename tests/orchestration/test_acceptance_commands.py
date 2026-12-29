@@ -9,11 +9,21 @@ from unittest import mock
 
 import pytest
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration import acceptance_commands, coordinator, verification_plan
-from harness.orchestration.contract import ticket_diff_plan_commands
+from harness.orchestration.contract import (
+    role_verification_commands,
+    ticket_diff_plan_commands,
+)
 from harness.orchestration.core.report_evidence import deferred_environment_criteria
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
-from harness.orchestration.workflow import commit_plan
+from harness.orchestration.workflow import (
+    auto_policy,
+    auto_report,
+    commit_plan,
+    dispatch,
+    flow_execution,
+)
 from tests.orchestration import runtime_store_support as support
 from tests.orchestration import test_ci_collect as ci_collect
 from tests.orchestration import test_integration_local_qa as local_qa_tests
@@ -35,6 +45,10 @@ MIXED_PAIR = [{"dod_item": 1, "command": "make verify"}]
         ("`dotnet test` /src stays unchanged", "dotnet test"),
         ("make verify - on every platform", "make verify"),
         ("`npm run build && npm test` passes", "npm run build && npm test"),
+        ("make verify: exit code 0", "make verify"),
+        ("make verify and/or make lint pass", "make verify"),
+        ("make verify (tests/foo included) passes", "make verify"),
+        ("make verify Linux/macOS", "make verify"),
     ],
 )
 def test_a_criterion_that_names_the_project_command_is_paired(
@@ -51,6 +65,8 @@ def test_a_criterion_that_names_the_project_command_is_paired(
         ("`dotnet test --filter Orders` passes", "dotnet test"),
         ("`npm test -- --ci` passes", "npm test"),
         ("`pytest tests/orders` passes", "pytest"),
+        ("`pytest ./Orders/unit` passes", "pytest"),
+        ("`make verify:fast` passes", "make verify"),
         ("`pytest test_a.py::test_b` passes", "pytest"),
         ("`make verify FAST=1` passes", "make verify"),
         ("make verify-light passes", "make verify"),
@@ -125,6 +141,7 @@ class AcceptanceCommandDispatchTests(_AcceptanceFixture):
         self.assertEqual(qa["verification_commands"], ["make verify"])
 
     def test_a_config_edit_after_batch_create_does_not_drop_the_command(self) -> None:
+        """The QA plan of the frozen batch still ends with the command of the ticket."""
         self._configure(self._on())
         batch_id, candidate = self._assessed_candidate_with_test()
         path = self.fx.repo / ".harness" / "orchestration.json"
@@ -132,21 +149,19 @@ class AcceptanceCommandDispatchTests(_AcceptanceFixture):
         config["verification_commands"] = ["make other"]
         path.write_text(json.dumps(config), encoding="utf-8")
 
-        self.assertEqual(
-            acceptance_commands.commands(self.fx._batch_record(batch_id)),
-            ["make verify"],
+        plan = dispatch._verification_plan(
+            self.fx.repo,
+            self.fx._batch_record(batch_id),
+            "qa",
+            "work",
+            None,
+            candidate,
+            candidate,
         )
-        self.assertTrue(candidate)
 
-    def test_a_qa_plan_without_the_stage_is_refused(self) -> None:
-        with self.assertRaisesRegex(CoordinatorError, "no stage .* make verify"):
-            verification_plan.require_covered(
-                {
-                    "ticket_diff": {"python_tests": [], "cargo_targets": []},
-                    "stages": [],
-                },
-                ["make verify"],
-            )
+        commands = ticket_diff_plan_commands(plan)
+        assert commands is not None
+        self.assertEqual(commands[-1], "make verify")
 
     def test_preflight_shows_the_pairs_before_the_batch_exists(self) -> None:
         self._configure(self._on())
@@ -159,6 +174,108 @@ class AcceptanceCommandDispatchTests(_AcceptanceFixture):
 
         self.assertEqual(shown["acceptance_commands"], PAIR)
         self.assertEqual(without["acceptance_commands"], [])
+
+
+class NoFocusedListTests(_AcceptanceFixture):
+    """A project that gives the developer and the review no list of their own (#1715)."""
+
+    gate = ["make lint", "make verify"]
+
+    def _configure_gate(self) -> None:
+        self._configure(None)
+        path = self.fx.repo / ".harness" / "orchestration.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        del config["developer_verification_commands"]
+        del config["review_verification_commands"]
+        config["verification_commands"] = self.gate
+        path.write_text(json.dumps(config), encoding="utf-8")
+
+    def test_only_qa_gets_the_command(self) -> None:
+        self._configure_gate()
+
+        briefs = self._briefs()
+
+        for name in ("first", "retry", "clean_review"):
+            with self.subTest(brief=name):
+                self.assertEqual(briefs[name]["verification_commands"], ["make lint"])
+        self.assertEqual(briefs["qa"]["verification_commands"], self.gate)
+
+
+class OnlyGateCommandTests(NoFocusedListTests):
+    """The whole gate is the acceptance command, so the other roles have no approved check."""
+
+    gate = ["make verify"]
+
+    def test_only_qa_gets_the_command(self) -> None:
+        self._configure_gate()
+
+        briefs = self._briefs()
+
+        for name in ("first", "retry", "clean_review"):
+            with self.subTest(brief=name):
+                self.assertEqual(briefs[name]["verification_commands"], [])
+        self.assertEqual(briefs["qa"]["verification_commands"], self.gate)
+
+
+class CommandOfAnotherStageTests(_AcceptanceFixture):
+    definition_of_done = ["`make lint` and `make verify` pass."]
+
+    def test_qa_runs_a_command_of_a_policy_stage_once(self) -> None:
+        self._configure(self._on())
+        path = self.fx.repo / ".harness" / "orchestration.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["verification_commands"] = ["make lint", "make verify"]
+        path.write_text(json.dumps(config), encoding="utf-8")
+
+        briefs = self._briefs("test_y", "z")
+
+        self.assertEqual(
+            briefs["qa"]["verification_commands"],
+            ["make lint", "python -m pytest -q services/test_y.py", "make verify"],
+        )
+        # The project put lint into the plan of the developer, so the developer keeps it.
+        self.assertIn("make lint", briefs["retry"]["verification_commands"])
+
+
+def test_a_specialist_writer_leaves_the_command_to_qa_too() -> None:
+    """A writer without a list of its own takes the project gate, also from the configuration."""
+    source: JsonObject = {
+        "verification_commands": ["make lint", "make verify"],
+        "acceptance_commands": PAIR,
+    }
+
+    for role in ("developer", "database-migrations", "frontend-developer", "review-spec"):
+        assert role_verification_commands(source, role, "work") == ["make lint"]
+    assert role_verification_commands(source, "qa", "work") == ["make lint", "make verify"]
+
+
+def test_a_focused_list_keeps_what_the_project_put_there() -> None:
+    source: JsonObject = {
+        "verification_commands": ["make lint", "make verify"],
+        "developer_verification_commands": ["make verify"],
+        "acceptance_commands": PAIR,
+    }
+
+    assert role_verification_commands(source, "developer", "work") == ["make verify"]
+
+
+@pytest.mark.fmea
+def test_a_qa_plan_without_the_stage_is_refused_and_a_new_plan_recovers() -> None:
+    plan: JsonObject = {
+        "ticket_diff": {"python_tests": [], "cargo_targets": []},
+        "stages": [],
+    }
+    with pytest.raises(CoordinatorError, match="no stage .* make verify") as caught:
+        verification_plan.require_covered(plan, ["make verify"])
+    assert caught.value.fmea == FmeaId.ACCEPTANCE_CRITERION_WITHOUT_STAGE
+
+    stage = verification_plan._acceptance_stage(
+        "make verify", 1, timeout_seconds=60, fingerprint="f"
+    )
+    verification_plan.require_covered(
+        {**plan, "stages": [stage], "acceptance_commands": ["make verify"]},
+        ["make verify"],
+    )
 
 
 class PlainBatchTests(_AcceptanceFixture):
@@ -295,3 +412,85 @@ def test_review_defers_only_the_criteria_qa_does_not_run() -> None:
 
     assert [row["criterion"] for row in deferred] == [DOD[0]]
     assert len(deferred_environment_criteria(report, {"definition_of_done": DOD})) == 2
+
+
+@pytest.mark.parametrize("threshold", ["info", "warning"])
+def test_a_finding_about_a_criterion_of_qa_does_not_hide_the_stop_of_another_one(
+    threshold: str,
+) -> None:
+    none = {"status": "none", "details": ""}
+    report: JsonObject = {
+        "outcome": "completed",
+        "blockers": none,
+        "checks_run": [],
+        "review": {
+            "recommendation": "accept",
+            "standards": {"severity": "clean", "findings": [], "blockers": none},
+            "spec": {
+                "severity": "clean",
+                "blockers": none,
+                "findings": [
+                    {"severity": "info", "summary": f"Proof later: {text}", "evidence": "x"}
+                    for text in DOD
+                ],
+                "criteria": [
+                    {
+                        "criterion": text,
+                        "status": "unverified",
+                        "unverified_reason": "environment",
+                        "evidence": "x",
+                    }
+                    for text in DOD
+                ],
+            },
+        },
+    }
+
+    stop = auto_policy.deferred_evidence_stop(
+        "code-review",
+        report,
+        {"definition_of_done": DOD, "acceptance_commands": PAIR},
+        scope_warnings=[],
+        block_bypass=False,
+        auto_retry_min_severity=threshold,
+    )
+
+    assert stop is not None and stop.reason == "review-deferred-evidence"
+    assert [row["criterion"] for row in stop.evidence["deferred_criteria"]] == [DOD[0]]
+
+
+@pytest.mark.parametrize(("result", "verified"), [("pass", {2}), ("fail", set())])
+def test_the_final_report_counts_an_item_that_qa_verified(
+    result: str, verified: set[int]
+) -> None:
+    accepted = {"decision": "accept"}
+    rows: list[auto_report.Row] = [
+        (
+            {"role": "developer", "decision": accepted},
+            {},
+            {"dod_coverage": [{"dod_item": 2, "qa_command": "make verify"}]},
+        ),
+        (
+            {"role": "qa", "decision": accepted},
+            {},
+            {"checks_run": [{"command": "make verify", "result": result}]},
+        ),
+    ]
+
+    with mock.patch.object(auto_report, "_decided", return_value="accept"):
+        assert auto_report._qa_verified(rows) == verified
+
+
+def test_a_flow_names_the_roles_of_its_stages() -> None:
+    """A flow without a QA stage gets no acceptance commands: nobody else would run them."""
+    batch: JsonObject = {
+        "flow_contract": {
+            "stages": {
+                "build": {"kind": "role", "role": "developer"},
+                "gate": {"kind": "gate", "gate": "review-gate"},
+            }
+        }
+    }
+
+    assert flow_execution.has_role_stage(batch, "developer")
+    assert not flow_execution.has_role_stage(batch, "qa")

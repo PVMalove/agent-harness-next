@@ -25,7 +25,8 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
-printf '%s' "$INPUT" | PROJECT_JSON="$PROJECT_JSON" HOOK_DIR="$SCRIPT_DIR" "$PY" -I -c '
+# The verdict takes its reason from the first characters of stderr, so a traceback comes after it.
+CRASH="$(printf '%s' "$INPUT" | PROJECT_JSON="$PROJECT_JSON" HOOK_DIR="$SCRIPT_DIR" "$PY" -I -X utf8 -c '
 import json
 import os
 import re
@@ -104,10 +105,11 @@ for text in parsed.opaque:
         raise SystemExit(2)
     if UNITTEST.search(text) and not UNITTEST_TEST.search(text):
         raise SystemExit(2)
-'
+' 2>&1 >/dev/null)"
 STATUS=$?
 if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 2 ]; then
-  echo "Невозможно проверить ограниченный прогон: ошибка Python или общего shell-парсера pr_commands.py." >&2
+  echo "[hook-check-crashed] Невозможно проверить ограниченный прогон: ошибка Python или общего shell-парсера pr_commands.py." >&2
+  printf '%s\n' "$CRASH" >&2
   exit 2
 fi
 if [ "$STATUS" -eq 2 ]; then

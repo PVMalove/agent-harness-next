@@ -27,6 +27,12 @@ Return a single-axis report in `report["review_axis"]` with:
 - `risks` and `blockers`: `{"status": "none" | "present", "details": "..."}`
 - optional `recommendation`: `accept | retry`
 
+The brief's optional `acceptance_commands` lists the commands of `definition_of_done` items that QA
+runs after this review. Do not run a command that is absent from the brief's `verification_commands`.
+When the rest of such an item is met, return it as `unverified` with `unverified_reason:
+environment` and name the QA stage in `evidence`; the review gate does not count it as a warning.
+When any other part of the item is not met, return it as `missing`.
+
 Do not emit aggregate score fields (`score`, `aggregate_score`, `overall_score`, `total_score`,
 `combined_severity`). Report `commit_sha` as `not applicable — read-only role` and `changed_files`
 as `[]`.

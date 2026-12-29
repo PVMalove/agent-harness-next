@@ -64,8 +64,8 @@ human `override-warning` instead of spending a developer-retry. Delta reviews us
 scope and inherited evidence.
 
 The brief's optional `acceptance_commands` lists the commands of acceptance criteria that QA runs
-after this review, as `{"dod_item": <n>, "command": "<command>"}`. Do not run them. When the rest of
-such a criterion is met, return it as `unverified` with `unverified_reason: "environment"` and an
+after this review, as `{"dod_item": <n>, "command": "<command>"}`. Do not run a command that is
+absent from the brief's `verification_commands`. When the rest of such a criterion is met, return it as `unverified` with `unverified_reason: "environment"` and an
 `info` finding that names the QA stage as the place of the proof; the coordinator then continues to
 QA without a stop. When any other part of the criterion is not met, return it as `missing`.
 

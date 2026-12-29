@@ -171,6 +171,7 @@ EXTRA_REASONS: Dict[str, Tuple[str, ...]] = {
     "block-public-attribution": ("public-metadata-file-unreadable",),
     "block-direct-master": ("direct-commit-unresolved",),
     "block-dangerous-git": ("branch-force-delete",),
+    "require-bounded-check": ("hook-check-crashed",),
 }
 PROFILES = ("minimal", "standard", "strict")
 DEFAULT_PROFILE = "standard"
