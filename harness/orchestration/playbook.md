@@ -276,6 +276,10 @@ selected native access mode needs actual runtime-access proof; health and checko
 not supply it. See the project guide for the smoke procedure, the verified native support row and
 the remaining unverified runtime matrix.
 
+A blocked `mutation-qa` report has a retry budget of its own (see "Mutation phase"): the policy above
+never applies to it, and its repeats count neither there nor in the attention reason
+`infrastructure-retry-repeated`.
+
 `block-bypass` means a read-only role (code-review, qa or verification) worked around a hook or tool
 block instead of stopping with `tooling_blocker`. Only an approver names it, and none of that report
 is evidence: its findings, failed checks and outcome do not route the retry, and only a moved
@@ -744,7 +748,8 @@ capacity, rate-limit or service error after `thread/start` is a classified failu
 The probe writes nothing to the ledger, starts no worker and never replaces the worker's model
 self-report.
 
-`rewind --to architect|developer|code-review|qa|publish` selects a reached gate. `verification`
+`rewind --to architect|developer|code-review|qa|publish` selects a reached gate. `mutation-qa` needs
+a batch that froze a mutation policy; `verification`
 requires an active registered candidate; `resolve-conflict` requires a resolver boundary. It cannot
 skip forward or reopen completed/abandoned work. Before the first accepted gate, it preserves the
 initial `batch approve` requirement. Superseded dispatches, candidate registrations, risk, review
@@ -1253,7 +1258,8 @@ starts at the diagnostician's commit.
 After `developer`, the bugfix stages run in a fixed order (#1542): `developer` → `code-review` →
 `changelog` → `qa` → `publish`. An accepted writer work report moves the stage to `code-review`, an
 accepted code review to `changelog`, and an accepted QA to `publish`; a decision that routes to
-`developer-retry` rewinds the stage to `developer` with the decision's approver and note. The stage
+`developer-retry` rewinds the stage to `developer` with the decision's approver and note. A
+`mutation-qa` phase has no bugfix stage of its own: it runs at the stage `publish`. The stage
 gates each dispatch: a writer `work` dispatch needs `developer`, `code-review` needs `code-review`,
 `qa` needs `qa` and the writer `publish` needs `publish`. So the code review is never skipped, and QA
 never runs before the changelog fragment. At the stage `changelog` the coordinator runs
@@ -1656,6 +1662,9 @@ The report must include:
   `unverified` or `open` item is a carried gap: the report is never clean, no policy accepts it, plain
   `accept` is refused, and only `override-warning` with a note other than `none` (recorded as
   `carried_items_gap`) or `retry` decides it. An `open` item is `code` evidence for the retry route;
+- for a mutation-qa report: `mutation`, written only by `qa run` (see "Mutation phase"): `mode`,
+  `policy_sha256`, `tool`, `reason`, `completeness`, `result`, `score`, `min_score` and `report`, the
+  path and sha256 of the stored `mutation-report.v1`;
 - for a qa report of a project that declares `qa_preparation`: `qa_stages`, written only by `qa run`
   and never by hand: `stages` (one `{stage, command, result, exit_code}` per executed command, with
   `diagnostics` on a failed one; `stage` is `preparation`, `environment-probe`, `project-file-check`
@@ -1767,6 +1776,48 @@ Parallelism is allowed only for independent work that the coordinator has approv
 Before dispatch, the coordinator records the active batches against the budget, the writer, and the
 quality gate lane position. After each handoff, the incoming role receives the prior completion report as
 evidence but still receives its own immutable brief.
+
+## Mutation phase
+
+`batch create` freezes `quality_metrics.mutation` of `.harness/project.json` into the batch and its
+plan (`mutation_policy`, `mutation_policy_sha256`) when its `mode` is `advisory` or `blocking`. A
+later edit of `project.json` changes nothing for that batch. With `mode: off` the batch has no such
+fields and no such phase, and nobody approves anything more.
+
+In a batch with the policy an accepted `qa` sets `next_action: mutation-qa` instead of `publish`:
+
+1. `dispatch propose` and `dispatch create` with `--role mutation-qa --candidate-commit <sha>`. The
+   transition binds `mutation_policy_sha256`; the candidate must have an accepted `qa`.
+2. `qa run --dispatch <id>`. The QA lane runs `qa_preparation` and then the mutation engine in a
+   disposable checkout of the candidate. No worker takes the dispatch and `report submit` refuses it.
+3. `batch decide`. An accepted report sets `next_action: publish`. `dispatch create` and
+   `dispatch publish` refuse a publish without the accepted phase of exactly that candidate.
+
+`qa log --dispatch <id>` shows the log. Its stage evidence names the `mutation-report.v1` artifact.
+The report field `mutation` holds the frozen mode, the score and `reason`. The reason and the mode
+give the outcome:
+
+| `mutation.reason` | `blocking` | `advisory` | Failure domain of the retry |
+| --- | --- | --- | --- |
+| `null`, the score is at least `min_score` | `completed` | `completed` | — |
+| `null`, the score is below `min_score` | `failed`; the retry is a `developer-retry` | `completed` with risks | `code_test` |
+| `no-mutants-in-scope` | `completed` | `completed` | — |
+| `partial` | `blocked` | `completed` with risks | `timeout` |
+| `no-decided-mutants` | `blocked` | `completed` with risks | `tooling` |
+| `baseline-flaky` | `blocked` | `blocked` | `infrastructure` |
+| `tool-failure` | `blocked` | `blocked` | `tooling` |
+| `preparation-failed` | `blocked` | `blocked` | `environment_preparation` |
+
+The retry of a `blocked` report is a `same-candidate-rerun` with `verification-infrastructure`; it
+spends no developer retry. `operations.mutation_qa.max_infrastructure_retries` (default 2), pinned
+in the dispatch, limits these repeats for one candidate: beyond it `batch decide --decision retry`
+refuses and `batch auto-decide` stops. `accept-conditional` closes its condition at once under
+`advisory`; under `blocking` the condition holds the publish until `batch rewind --to mutation-qa`
+and an accepted run of the phase.
+
+The phase runs on the host and mutates Python only. `batch create` refuses an active mode when the
+Python tool has no adapter, or when `operations.mutation_qa.worker_image`, `resources` or
+`access_policy.operations.qa.container` asks for a container.
 
 ## Integration accounting
 
