@@ -291,6 +291,15 @@ determines the transition:
 | `block` | `blocked` |
 | `fail` | `failed` |
 
+The exception is a red QA, that is, a report of the `qa` role with the `failed` outcome. If the stage
+has a `changes_requested` transition, `retry` follows it, and in `builtin-backend` the work returns to
+the developer. If you pass `--reason-category block-bypass`, the report is no evidence and QA is repeated.
+
+Under `approval_policy: auto` the coordinator returns a red QA itself until `max_visits` of the target
+stage is exhausted. It stops and waits for a human if the log of the failed check points to an
+environment failure, or if QA found a defect in the project files during preparation, before the code
+checks.
+
 At a `human-approval` stage the flow waits for a human under every `approval_policy`:
 
 ```bash

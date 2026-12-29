@@ -290,6 +290,14 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 | `block` | `blocked` |
 | `fail` | `failed` |
 
+Исключение — красный QA, то есть отчёт роли `qa` с исходом `failed`. Если у стадии есть переход
+`changes_requested`, `retry` идёт по нему, и в `builtin-backend` работа возвращается разработчику. Если
+вы указали `--reason-category block-bypass`, отчёт не считается доказательством и QA повторяется.
+
+При `approval_policy: auto` coordinator сам возвращает красный QA, пока не исчерпан `max_visits` целевой
+стадии. Он останавливается и ждёт человека, если журнал упавшей проверки указывает на сбой окружения или
+если QA нашёл дефект файлов проекта ещё при подготовке, до проверок кода.
+
 На стадии `human-approval` flow ждёт человека при любой `approval_policy`:
 
 ```bash
