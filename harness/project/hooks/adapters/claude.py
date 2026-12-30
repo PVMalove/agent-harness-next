@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Dict, Mapping, Sequence
 
-from .base import MODIFY, SHELL, SKILL, WORKTREE, Adapter, Tool
+from .base import MCP, MODIFY, POWERSHELL, SHELL, SKILL, WORKTREE, Adapter, Tool
 
 COORDINATOR = "Bash(python .harness/orchestration/coordinator.py --repo * "
 
@@ -25,15 +25,31 @@ class Claude(Adapter):
     }
     tools = (
         Tool("Bash", "Bash", SHELL),
+        Tool("PowerShell", "Bash", SHELL, dialect=POWERSHELL),
+        Tool("Monitor", "Bash", SHELL),
         Tool("Write", "Write", MODIFY),
         Tool("Edit", "Edit", MODIFY),
         Tool("MultiEdit", "MultiEdit", MODIFY),
         Tool("NotebookEdit", "NotebookEdit", MODIFY),
         Tool("EnterWorktree", "EnterWorktree", WORKTREE),
         Tool("Skill", "Skill", SKILL),
+        Tool("mcp__.*", "mcp", MCP),
     )
-    launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"'
+    blocks_on_failure = True
+    launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh" {}'
     project_variables = ("CLAUDE_PROJECT_DIR",)
+
+    def canonical(self, payload: Dict[str, object]) -> Dict[str, object]:
+        found = dict(payload)
+        call = found.get("tool_input")
+        if (
+            found.get("tool_name") == "Monitor"
+            and isinstance(call, dict)
+            and "ws" in call
+        ):
+            # Monitor слушает WebSocket и команды не запускает.
+            found["tool_input"] = {"command": "", **call}
+        return found
 
     def asks(self, env: Mapping[str, str]) -> bool:
         return bool(env.get("CLAUDE_PROJECT_DIR"))

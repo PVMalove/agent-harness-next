@@ -192,7 +192,7 @@ def _edited(
         content = tool_input.get("content")
         if not isinstance(content, str):
             raise unknown
-        return content
+        return (text or "") + content if tool_input.get("append") else content
     if tool == "Edit":
         edits: object = [tool_input]
     elif tool == "MultiEdit":

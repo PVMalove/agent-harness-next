@@ -28,8 +28,14 @@ GIT_VALUE_OPTIONS = frozenset(
 )
 # Options of a shell that take the next word as their value.
 SHELL_VALUE_OPTIONS = frozenset({"-O", "+O", "-o", "+o", "--init-file", "--rcfile"})
+# These run the text they get from a pipe: `'…' | iex`.
+PIPE_EVALUATORS = frozenset({"iex", "invoke-expression"})
 # Any word after one of these may be a command string it runs (`bash -c`, `eval`, `ssh host`).
-EVALUATORS = SHELLS | {"eval", "runuser", "script", "ssh", "su", "watch"}
+EVALUATORS = (
+    SHELLS
+    | PIPE_EVALUATORS
+    | {"cmd", "eval", "powershell", "pwsh", "runuser", "script", "ssh", "su", "watch"}
+)
 # Their arguments are text they print or read, never a program they start.
 PRINTERS = frozenset(
     {
@@ -47,6 +53,9 @@ PRINTERS = frozenset(
         "sed",
         "tail",
         "wc",
+        "select-string",
+        "write-host",
+        "write-output",
     }
 )
 KEYWORDS = frozenset(
@@ -142,9 +151,10 @@ class Parsed:
 
 
 def program(word: str) -> str:
-    """Имя программы из слова команды: без каталога и суффикса `.exe`."""
-    name = re.split(r"[\\/]", word)[-1]
-    return name[:-4] if name.lower().endswith(".exe") else name
+    """Имя программы из слова команды: без каталога и расширения Windows, в нижнем регистре —
+    Windows и macOS запускают `GIT` так же, как `git`."""
+    name = re.split(r"[\\/]", word)[-1].lower()
+    return name[:-4] if name.endswith((".exe", ".cmd", ".bat")) else name
 
 
 def positions(argv: list[str]) -> range:
@@ -171,7 +181,7 @@ def runs(command: str) -> Parsed:
         printed = [
             word
             for argv in parsed.commands
-            if program(argv[0]) in ("echo", "printf")
+            if program(argv[0]) in ("echo", "printf", "write-output")
             for word in argv[1:]
         ]
         for text in [*parsed.here_strings, *printed]:
@@ -519,6 +529,8 @@ def _scripts(argv: list[str], names: list[str]) -> int:
 
 def _reads_stdin(argv: list[str], names: list[str]) -> bool:
     """Оболочка без `-c`, у которой нет файла-скрипта или есть `-s`, читает команды из stdin."""
+    if names[-1] in PIPE_EVALUATORS:
+        return True
     flags_only, has_c, has_s = True, False, False
     for word, name in zip(reversed(argv), reversed(names)):
         if name in SHELLS and not has_c and (flags_only or has_s):

@@ -343,6 +343,100 @@ def validate_external_brief(brief: Brief, repo: Path) -> Path:
     return staging
 
 
+GUARD_RELATIVE = ".claude/hooks/guard.py"
+# Longer than the watchdog of the core, which answers for a rule that hangs.
+GUARD_TIMEOUT_SECONDS = 70
+
+
+def project_guard(repo: Path, worktree: Path) -> Path:
+    """The hook core that checks this worker (ADR 0059): the one of the main checkout, which the
+    worker cannot write. A container holds only the worker's own checkout."""
+    for root in (repo, worktree):
+        path = root / GUARD_RELATIVE
+        if path.is_file():
+            return path
+    raise ValueError(
+        f"project hooks are not installed: {GUARD_RELATIVE} is missing; "
+        "run `harness update <repo>`, then repeat the launch; a container also needs a worktree "
+        "from `coordinator.py worktree create`, which copies the hooks"
+    )
+
+
+def run_guard(
+    guard: Path, runtime: str, argument: str, worktree: Path, event: object = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the core for one event of `runtime`, or `--settings` for its hook settings."""
+    return subprocess.run(
+        [sys.executable, "-I", "-X", "utf8", str(guard), runtime, argument],
+        cwd=worktree,
+        # A coordinator started from an AI session exports the main checkout here.
+        env={
+            **os.environ,
+            "CLAUDE_PROJECT_DIR": str(worktree),
+            "GEMINI_PROJECT_DIR": str(worktree),
+            "HARNESS_PROJECT_DIR": str(worktree),
+        },
+        input="" if event is None else json.dumps(event),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GUARD_TIMEOUT_SECONDS,
+        check=False,
+    )
+
+
+def brings_hooks(worktree: Path, settings: str, runtime: str) -> bool:
+    """Whether the checkout itself starts the project hooks of `runtime` before a tool call."""
+    try:
+        text = (worktree / settings).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return f" {runtime} PreToolUse" in text and (worktree / GUARD_RELATIVE).is_file()
+
+
+def hook_settings(guard: Path, runtime: str, worktree: Path) -> dict[str, object]:
+    """The settings of `runtime` that start the core of `guard` whatever the checkout holds; their
+    hook table is under `hooks`."""
+    done = run_guard(guard, runtime, "--settings", worktree)
+    try:
+        settings = json.loads(done.stdout)
+    except ValueError:
+        settings = None
+    if (
+        not isinstance(settings, dict)
+        or not isinstance(settings.get("hooks"), dict)
+        or not settings["hooks"]
+    ):
+        raise ValueError(
+            f"project hooks printed no settings (exit code {done.returncode}); "
+            "run `harness update <repo>`, then repeat the launch"
+        )
+    return settings
+
+
+def hook_refusal(
+    guard: Path, runtime: str, events: list[dict[str, object]], worktree: Path
+) -> str:
+    """Why the project hooks refuse the tool call, or an empty string.
+
+    An ACP session runs no project hooks (ADR 0050), so the adapter asks the core itself before it
+    grants a permission. An answer that is no decision is a refusal."""
+    for event in events:
+        try:
+            done = run_guard(guard, runtime, "PreToolUse", worktree, event)
+            answer = json.loads(done.stdout or "{}")
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return f"project hooks gave no decision: {type(exc).__name__}"
+        denied = isinstance(answer, dict) and answer.get("decision") == "deny"
+        if denied or done.returncode != 0:
+            reason = str(answer.get("reason") or "") if denied else done.stderr
+            return reason.strip().split("\n{", 1)[0] or (
+                f"project hooks failed with exit code {done.returncode}"
+            )
+    return ""
+
+
 def log_path(brief: Brief) -> Path:
     """The worker's stdout+stderr log; console observation reads it by the same rule."""
     return (

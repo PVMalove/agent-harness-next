@@ -42,7 +42,19 @@ UNITTEST_TEST = re.compile(
     r"unittest\s+[A-Za-z0-9_.]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+"
 )
 # Программы, которые оставляют от своего ввода ограниченную часть.
-LIMITERS = frozenset({"egrep", "fgrep", "grep", "head", "rg", "tail", "wc"})
+LIMITERS = frozenset(
+    {"egrep", "fgrep", "grep", "head", "rg", "tail", "wc"}
+    # Они же в PowerShell; `Out-File` и `Set-Content` пишут вывод в файл.
+    | {
+        "measure-object",
+        "out-file",
+        "out-null",
+        "select",
+        "select-object",
+        "select-string",
+    }
+    | {"set-content"}
+)
 # С этими аргументами проходит каждая строка: `tail -n +1`, `grep -v`.
 UNLIMITED = {
     "tail": re.compile(r"(?:-[nc]|--(?:lines|bytes)=)?\+.*"),

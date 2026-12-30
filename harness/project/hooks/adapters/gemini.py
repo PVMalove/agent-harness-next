@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Dict, Mapping, Sequence
 
-from .base import MODIFY, SHELL, SKILL, Adapter, Answer, Decision, Tool
+from .base import MCP, MODIFY, POWERSHELL, SHELL, SKILL, Adapter, Answer, Decision, Tool
 
 
 class Gemini(Adapter):
@@ -24,13 +24,26 @@ class Gemini(Adapter):
     )
     events = {"PreToolUse": "BeforeTool", "Stop": "AfterAgent"}
     tools = (
-        Tool("run_shell_command", "Bash", SHELL),
+        Tool("run_shell_command", "Bash", SHELL, (("workdir", "dir_path"),)),
         Tool("write_file", "Write", MODIFY),
         Tool("replace", "Edit", MODIFY),
         Tool("activate_skill", "Skill", SKILL, (("skill", "name"),)),
+        Tool("mcp_.*", "mcp", MCP),
     )
+    timeout_unit = 1000
+    on_failure = " || exit 2"
+    windows_dialect = POWERSHELL
     # Ради совместимости Gemini CLI задаёт обе переменные.
     project_variables = ("GEMINI_PROJECT_DIR", "CLAUDE_PROJECT_DIR")
+
+    def mcp_call(
+        self, native: str, payload: Mapping[str, object], fields: Dict[str, object]
+    ) -> Dict[str, object]:
+        """`mcp_<сервер>_<инструмент>` не делится однозначно: имена называет `mcp_context`."""
+        context = payload.get("mcp_context")
+        named = context.get("tool_name") if isinstance(context, dict) else None
+        tool = named if isinstance(named, str) else native.partition("_")[2]
+        return {"tool": tool, "arguments": fields}
 
     def answer(self, name: str, decision: Decision) -> Answer:
         found = super().answer(name, decision)

@@ -13,8 +13,8 @@
 документов прожарки в ещё не опубликованную `integration/*`.
 
 Вызовы находит разбор `pr_commands.parse`. Checkout вызова — каталог запуска (`cd` раньше в команде,
-иначе `workdir` вызова `exec_command`, иначе `cwd` из payload, иначе `CLAUDE_PROJECT_DIR`) вместе с
-опциями git `-C`, `--git-dir`, `--work-tree`, `--bare`: ветку спрашивает git с теми же опциями.
+иначе `cwd` события, иначе `CLAUDE_PROJECT_DIR`) вместе с опциями git `-C`, `--git-dir`,
+`--work-tree`, `--bare`: ветку спрашивает git с теми же опциями.
 `git checkout|switch <ветка>` раньше в команде меняет ветку, в которую попадёт commit/push. Команду,
 которую разбор не понял, и вызов, checkout или ветку которого не определить, hook пропускает.
 Коммит во временном репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой
@@ -566,27 +566,10 @@ def project_base_branch(project: Path) -> str | None:
     return branch if isinstance(branch, str) else ""
 
 
-def command_start(event: Event) -> Path | None:
-    """Каталог запуска команды: `exec_command.workdir`, иначе `cwd` события.
-
-    `exec_command` второго runtime может выполнить команду не в `cwd` события, поэтому явный
-    `workdir` важнее. Относительный `workdir` разрешается от `cwd`; пустой — как отсутствующий.
-    None — `workdir` есть, но он не строка: фактический checkout неизвестен.
-    """
-    tool_input = event.payload.get("tool_input")
-    workdir = tool_input.get("workdir") if isinstance(tool_input, dict) else None
-    base = Path(event.text("cwd"))
-    if workdir is None or workdir == "":
-        return base
-    if not isinstance(workdir, str):
-        return None
-    path = Path(workdir)
-    return path if path.is_absolute() else base / path
-
-
 def check(event: Event) -> Finding | None:
     """Правило hook-а: commit и push не идут в защищённую ветку."""
-    start = command_start(event)
-    if start is None:
+    fields = event.payload.get("tool_input")
+    if isinstance(fields, dict) and fields.get("workdir") is not None:
+        # Каталог-строку адаптер уже перенёс в `cwd`; остался тот, который нельзя прочитать.
         return Finding(UNRESOLVED, "direct-commit-unresolved")
-    return refusal(event.field("command"), start, Path(event.project))
+    return refusal(event.field("command"), Path(event.text("cwd")), Path(event.project))

@@ -12,13 +12,18 @@ Plugins 1.1 (`shell`, `file.modify`, …) и ещё два своих: `worktree
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 SHELL = "shell"
 MODIFY = "file.modify"
+MCP = "mcp"
 WORKTREE = "worktree"
 SKILL = "skill"
+POWERSHELL = "powershell"
+WINDOWS = sys.platform == "win32"
 # События, на которых действие ещё можно остановить.
 BLOCKING_EVENTS = ("PreToolUse",)
 # Поля инструмента, без которых правила не могут его проверить: хотя бы одно из них — строка.
@@ -36,12 +41,14 @@ class Tool(NamedTuple):
     """Инструмент ИИ в общем виде.
 
     `native` — имя в настройках и событиях ИИ (регулярное выражение), `name` — имя для правил,
-    `fields` — откуда берутся поля: пары (поле для правил, поле ИИ)."""
+    `fields` — откуда берутся поля: пары (поле для правил, поле ИИ). `dialect` — язык команды, если
+    это не Bash."""
 
     native: str
     name: str
     profile: str
     fields: Tuple[Tuple[str, str], ...] = ()
+    dialect: str = ""
 
 
 class Event(NamedTuple):
@@ -55,6 +62,9 @@ class Event(NamedTuple):
     # Каталог проекта, который назвал ИИ, и проект, чьи hooks работают.
     project: str
     root: str
+    dialect: str = ""
+    # Действие выполняет сервер MCP: путь в нём может быть путём на другой машине.
+    remote: bool = False
 
     def field(self, name: str) -> str:
         """Строковое поле инструмента; "" — его нет."""
@@ -88,6 +98,20 @@ class Answer(NamedTuple):
     code: int = 0
 
 
+def acting(
+    payload: Mapping[str, object], tool: str, fields: Mapping[str, object]
+) -> Dict[str, object]:
+    """Данные события с действием `fields` инструмента `tool`.
+
+    Каталог, который команда назвала сама (`workdir`), становится каталогом события: правила читают
+    только `cwd`."""
+    given, cwd = dict(fields), payload["cwd"]
+    if isinstance(given.get("workdir"), str):
+        where = str(given.pop("workdir"))
+        cwd = os.path.join(str(cwd), where) if where else cwd
+    return {**payload, "cwd": cwd, "tool_name": tool, "tool_input": given}
+
+
 def to_json(document: Mapping[str, object]) -> bytes:
     return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -106,16 +130,33 @@ class Adapter:
     # Событие правил -> событие ИИ. Инструменты перечислены в порядке настроек.
     events: Mapping[str, str] = {}
     tools: Tuple[Tool, ...] = ()
-    # Сколько секунд ИИ ждёт hook. Зависшее правило отвечает запретом раньше.
+    # Сколько секунд ИИ ждёт hook и в каких единицах это пишется в настройках. Зависшее правило
+    # отвечает запретом раньше.
     timeout_seconds = 60
+    timeout_unit = 1
+    # Hook, который не запустился, должен запретить действие. ИИ либо понимает `onFailure: "block"`,
+    # либо получает отказ от самой команды запуска: `on_failure` дописывается к ней.
+    blocks_on_failure = False
+    on_failure = ""
+    # Язык команд оболочки этого ИИ в Windows.
+    windows_dialect = ""
     # Раздел настроек с hooks и события, записи которых лежат в нём без групп с `matcher`.
     hooks_key = "hooks"
     flat_events: Tuple[str, ...] = ()
-    # Команда запуска. `json` в конце: этот ИИ понимает отказ только из JSON в stdout.
-    launcher = 'cd "$(git rev-parse --show-toplevel)" && bash ".claude/hooks/guard.sh"'
+    # Команда запуска; `{}` — место аргументов, `{failure}` — место `on_failure`. ИИ отдаёт её sh,
+    # PowerShell или cmd.exe: внутренних двойных кавычек в ней нет, поэтому все трое понимают её
+    # одинаково. Worktree, в котором hooks не установлены, проверяют hooks основного checkout.
+    launcher = (
+        'bash -c "cd ./$(git rev-parse --show-cdup) && if [ -d .claude/hooks ]; '
+        "then bash .claude/hooks/guard.sh {}; "
+        "else bash $(git rev-parse --git-common-dir)/../.claude/hooks/guard.sh {}; "
+        'fi{failure}"'
+    )
+    # Этот ИИ понимает отказ только из JSON в stdout: последний аргумент команды — `json`.
     refuses_in_json = False
-    # Переменные окружения с каталогом проекта в порядке доверия.
-    project_variables: Tuple[str, ...] = ()
+    # Переменные окружения с каталогом проекта в порядке доверия. ИИ, который своей не задаёт,
+    # получает её от worker-а.
+    project_variables: Tuple[str, ...] = ("HARNESS_PROJECT_DIR",)
 
     # --- событие -> общий вид ---
 
@@ -137,7 +178,7 @@ class Adapter:
         )
         if not isinstance(payload.get("cwd"), str) or not payload["cwd"]:
             payload["cwd"] = project
-        tool = profile = ""
+        tool = profile = dialect = ""
         if name in ("PreToolUse", "PostToolUse"):
             native = payload.get("tool_name")
             if not isinstance(native, str) or not native:
@@ -145,10 +186,14 @@ class Adapter:
             tool = native
             found = self.tool(native)
             if found is not None:
-                tool, profile = found.name, found.profile
-                payload["tool_name"] = tool
-                payload["tool_input"] = self._tool_input(found, payload)
-        return Event(self.runtime, name, tool, profile, payload, project, root)
+                fields = self._tool_input(found, payload)
+                if found.profile == MCP:
+                    fields = self.mcp_call(native, payload, fields)
+                tool, profile, dialect = found.name, found.profile, found.dialect
+                if profile == SHELL and WINDOWS:
+                    dialect = dialect or self.windows_dialect
+                payload = acting(payload, tool, fields)
+        return Event(self.runtime, name, tool, profile, payload, project, root, dialect)
 
     def canonical(self, payload: Dict[str, object]) -> Dict[str, object]:
         """Данные события под именами Claude Code."""
@@ -157,6 +202,22 @@ class Adapter:
     def tool(self, native: str) -> Optional[Tool]:
         """Инструмент по имени ИИ; None — правил для него нет."""
         return next((t for t in self.tools if re.fullmatch(t.native, native)), None)
+
+    def tools_for(self, name: str, profiles: Sequence[str]) -> Tuple[Tool, ...]:
+        """Инструменты события, которые выполняют такие действия. Сервер MCP может всё, что может
+        оболочка и правка файлов, поэтому до выполнения его вызов нужен тем же правилам."""
+        remote = name in BLOCKING_EVENTS and {SHELL, MODIFY} & set(profiles)
+        return tuple(
+            tool
+            for tool in self.tools
+            if tool.profile in profiles or (tool.profile == MCP and remote)
+        )
+
+    def mcp_call(
+        self, native: str, payload: Mapping[str, object], fields: Dict[str, object]
+    ) -> Dict[str, object]:
+        """Имя инструмента сервера MCP без имени сервера (`tool`) и его данные (`arguments`)."""
+        return {"tool": native.split("__", 2)[-1], "arguments": fields}
 
     @staticmethod
     def _tool_input(tool: Tool, payload: Mapping[str, object]) -> Dict[str, object]:
@@ -214,16 +275,26 @@ class Adapter:
 
     # --- настройки ИИ ---
 
-    def matcher(self, profiles: Sequence[str]) -> str:
-        """Какие инструменты отдавать hook-у: регулярное выражение для настроек."""
-        return "|".join(t.native for t in self.tools if t.profile in profiles)
+    def matcher(self, name: str, profiles: Sequence[str]) -> str:
+        """Какие инструменты отдавать hook-у: регулярное выражение для настроек; "" — таких нет.
+
+        ИИ ищет совпадение в любой части имени, поэтому выражение закреплено с обеих сторон."""
+        natives = "|".join(tool.native for tool in self.tools_for(name, profiles))
+        return f"^({natives})$" if natives else ""
 
     def handler(self, name: str) -> Dict[str, object]:
         """Запись одного hook в настройках."""
-        parts = [self.launcher, self.runtime, name]
-        if self.refuses_in_json:
-            parts.append("json")
-        return {"type": "command", "command": " ".join(parts)}
+        arguments = f"{self.runtime} {name}" + " json" * self.refuses_in_json
+        blocking = name in BLOCKING_EVENTS
+        command = self.launcher.replace("{failure}", self.on_failure * blocking)
+        handler: Dict[str, object] = {
+            "type": "command",
+            "command": command.replace("{}", arguments),
+            "timeout": self.timeout_seconds * self.timeout_unit,
+        }
+        if self.blocks_on_failure and blocking:
+            handler["onFailure"] = "block"
+        return handler
 
     def bindings(self, wanted: Mapping[str, Sequence[str]]) -> Dict[str, List[object]]:
         """События ИИ с hook-ом; `wanted` — событие правил и профили действий, которые они
@@ -232,7 +303,7 @@ class Adapter:
         for name, native in self.events.items():
             if name not in wanted:
                 continue
-            matcher = self.matcher(wanted[name])
+            matcher = self.matcher(name, wanted[name])
             if wanted[name] and not matcher:
                 continue
             if native in self.flat_events:

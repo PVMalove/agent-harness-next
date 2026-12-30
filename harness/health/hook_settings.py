@@ -94,7 +94,7 @@ _SCRIPT_PATH = re.compile(
 )
 # Вызов единого входа: `guard.sh <ИИ> <событие>`.
 _GUARD_CALL = re.compile(
-    r"\.claude/hooks/guard\.sh[\"']?\s+([a-z0-9_-]+)\s+([A-Za-z]+)(?=\s|$)"
+    r"\.claude/hooks/guard\.sh[\"']?\s+([a-z0-9_-]+)\s+([A-Za-z]+)(?=[\s;\"']|$)"
 )
 
 Triple = tuple[str, str, JsonObject]
@@ -365,7 +365,7 @@ def delivered(rule: Rule, adapter: Adapter) -> dict[str, tuple[str, ...]]:
     У события без инструмента кортеж пуст. Событий, которых у ИИ нет, в словаре нет."""
     found: dict[str, tuple[str, ...]] = {}
     for name, profiles in rule.on.items() if _applies(rule, adapter) else ():
-        tools = tuple(t.native for t in adapter.tools if t.profile in profiles)
+        tools = tuple(tool.native for tool in adapter.tools_for(name, profiles))
         if name in adapter.events and (tools or not profiles):
             found[name] = tools
     return found

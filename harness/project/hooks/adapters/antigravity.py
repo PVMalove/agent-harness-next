@@ -6,9 +6,19 @@
 
 from __future__ import annotations
 
-from typing import Dict
+from typing import Dict, Mapping
 
-from .base import MODIFY, SHELL, Adapter, Answer, Decision, Tool, to_json
+from .base import (
+    MCP,
+    MODIFY,
+    POWERSHELL,
+    SHELL,
+    Adapter,
+    Answer,
+    Decision,
+    Tool,
+    to_json,
+)
 
 
 class Antigravity(Adapter):
@@ -22,14 +32,41 @@ class Antigravity(Adapter):
     )
     events = {"PreToolUse": "PreToolUse", "Stop": "Stop"}
     tools = (
-        Tool("run_command", "Bash", SHELL, (("command", "CommandLine"),)),
-        Tool("write_file", "Write", MODIFY, (("file_path", "Path"),)),
-        Tool("edit_file", "Edit", MODIFY, (("file_path", "Path"),)),
+        Tool(
+            "run_command",
+            "Bash",
+            SHELL,
+            (("command", "CommandLine"), ("workdir", "Cwd")),
+        ),
+        Tool(
+            "write_file",
+            "Write",
+            MODIFY,
+            (("file_path", "Path"), ("content", "Content"), ("append", "Append")),
+        ),
+        Tool(
+            "edit_file",
+            "Edit",
+            MODIFY,
+            (
+                ("file_path", "Path"),
+                ("old_string", "Target"),
+                ("new_string", "Replacement"),
+            ),
+        ),
+        Tool("call_mcp_tool", "mcp", MCP),
+        Tool("mcp_.*", "mcp", MCP),
     )
+    windows_dialect = POWERSHELL
     hooks_key = "agent-harness-guards"
     timeout_seconds = 30
     flat_events = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")
     refuses_in_json = True
+    # `\042` — кавычка JSON для printf: двойных кавычек внутри команды быть не должно.
+    on_failure = (
+        r" || printf '{\042decision\042:\042deny\042,"
+        r"\042reason\042:\042hooks did not start: run harness update\042}'"
+    )
 
     def canonical(self, payload: Dict[str, object]) -> Dict[str, object]:
         found = dict(payload)
@@ -43,6 +80,17 @@ class Antigravity(Adapter):
         if isinstance(folders, list) and folders:
             found.setdefault("cwd", folders[0])
         return found
+
+    def mcp_call(
+        self, native: str, payload: Mapping[str, object], fields: Dict[str, object]
+    ) -> Dict[str, object]:
+        """Общий `call_mcp_tool` называет инструмент в данных, отдельный — в своём имени."""
+        if native == "call_mcp_tool":
+            return {
+                "tool": str(fields.get("ToolName")),
+                "arguments": fields.get("Arguments"),
+            }
+        return {"tool": native.partition("_")[2], "arguments": fields}
 
     def answer(self, name: str, decision: Decision) -> Answer:
         refused = decision.action == "block"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .base import MODIFY, SHELL, Adapter, Tool
+from .base import MCP, MODIFY, POWERSHELL, SHELL, Adapter, Tool
 
 
 class Codex(Adapter):
@@ -23,7 +23,10 @@ class Codex(Adapter):
         Tool("apply_patch", "apply_patch", MODIFY),
         Tool("Write", "Write", MODIFY),
         Tool("Edit", "Edit", MODIFY),
+        Tool("mcp__.*", "mcp", MCP),
     )
+    blocks_on_failure = True
+    windows_dialect = POWERSHELL
 
 
 ADAPTER = Codex()

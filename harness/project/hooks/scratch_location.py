@@ -174,7 +174,7 @@ def _problem(path: str, event: Event) -> Optional[Finding]:
     real = (project / path).resolve()
     session = event.text("session_id")
     if real != project and project not in real.parents:
-        return _outside(real, project, session)
+        return None if event.remote else _outside(real, project, session)
     return _inside(real.relative_to(_checkout(real, project)), session)
 
 

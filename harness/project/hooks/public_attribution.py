@@ -27,10 +27,12 @@ from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Sequence, Tu
 if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
+    from harness.project.hooks.shell_parser import program
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     from guard_rules import Finding
+    from shell_parser import program  # sibling in the installed hooks directory
 
 FORBIDDEN = re.compile(
     r"(?<![a-z0-9])co-authored[- ]by\s*:\s*(?:claude(?:\s+code)?|openai|chatgpt|copilot|gemini|codex"
@@ -41,17 +43,20 @@ FORBIDDEN = re.compile(
     r"|(?<![a-z0-9.-])(claude\.ai|chatgpt\.com|chat\.openai\.com)/",
     re.IGNORECASE,
 )
+# После имени программы может стоять расширение Windows и закрывающая кавычка её пути.
+_END = r"(?:\.exe)?['\"]?\s+"
 PR_COMMAND = (
-    r"(?:gh\s+pr|glab\s+mr)\s+(?:create|new|edit|update)"
-    r"|glab\s+api\b[^\n]*/merge_requests(?![/\w-])"
+    rf"(?:gh{_END}pr|glab{_END}mr)\s+(?:create|new|edit|update)"
+    rf"|glab{_END}api\b[^\n]*/merge_requests(?![/\w-])"
 )
 # Команды, которые публикуют текст или коммиты; вторая — те, что отправляют коммиты.
 PUBLISHES = re.compile(
-    rf"git\s+(?:commit|push)|(?:gh|glab)\s+(?:issue|pr|mr)\s+(?:create|new|edit|update|comment|note)"
-    rf"|glab\s+api|{PR_COMMAND}",
+    rf"git{_END}(?:commit|push)"
+    rf"|(?:gh|glab){_END}(?:issue|pr|mr)\s+(?:create|new|edit|update|comment|note)"
+    rf"|glab{_END}api|{PR_COMMAND}",
     re.IGNORECASE,
 )
-SENDS_COMMITS = re.compile(rf"git\s+push|{PR_COMMAND}", re.IGNORECASE)
+SENDS_COMMITS = re.compile(rf"git{_END}push|{PR_COMMAND}", re.IGNORECASE)
 GIT_TIMEOUT_SECONDS = 20
 
 NOT_CHECKED = "Невозможно проверить публичные Git-метаданные: "
@@ -318,7 +323,7 @@ def _check_command(command: str, cwd: str) -> bool:
     if not PUBLISHES.search(shell):
         return False
     words = _words(shell)
-    programs = [re.split(r"[\\/]", word)[-1] for word in words]
+    programs = [program(word) for word in words]
     for spec, message, flags in PUBLICATIONS:
         *start, verbs = spec.split()
         for verb in verbs.split("|"):

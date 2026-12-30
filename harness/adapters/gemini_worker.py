@@ -28,6 +28,7 @@ import collections
 import json
 import os
 import queue
+import re
 import shlex
 import shutil
 import subprocess
@@ -88,6 +89,9 @@ HARNESS_TO_GEMINI_TOOLS: dict[str, tuple[str, ...]] = {
     "NotebookEdit": ("replace", "write_file"),
 }
 
+# What follows the directory in the text of a shell call: the description, the background mark.
+SHELL_DETAILS = re.compile(r"(?: \(.*\))?(?: \[background\])?", re.DOTALL)
+
 ALL_KNOWN_GEMINI_TOOLS: tuple[str, ...] = (
     "read_file",
     "list_directory",
@@ -128,6 +132,8 @@ class Job(TypedDict):
     prompt: str
     brief: Brief
     worktree: str
+    # The hook core of the project that checks every permission request.
+    guard: str
     # The `state.json` of the role's skill session, restored when the worker exits.
     skill_session: NotRequired[str]
 
@@ -177,6 +183,8 @@ def build_policy_toml(brief: Brief) -> str:
     Tools outside ``brief["allowed_tools"]`` get ``decision = "deny"`` at priority 900 so Gemini
     CLI excludes them from the tool registry. Permitted write and shell tools get
     ``decision = "ask_user"`` at priority 800 so ``session/request_permission`` intercepts them.
+    Gemini CLI runs the commands it calls safe (``cat``, ``git status``) without a request unless
+    the rule has an ``argsPattern``, so the shell rule has one that matches every command.
     For read-only roles, ``write_file`` and ``replace`` get ``ask_user`` so the adapter's
     permission filter can allow writes strictly to ``report_staging_path`` and deny all others.
     """
@@ -208,6 +216,8 @@ def build_policy_toml(brief: Brief) -> str:
                 f"priority = {priority}",
             ]
         )
+        if tool_name in GEMINI_SHELL_TOOLS and decision == "ask_user":
+            lines.append('argsPattern = "command"')
     return "\n".join(lines) + "\n"
 
 
@@ -337,12 +347,50 @@ def _extract_tool_paths(tool_call: dict[str, object]) -> list[str]:
     return paths
 
 
-def _extract_shell_command(tool_call: dict[str, object]) -> str | None:
-    """Extract shell command strictly from structured rawInput.command (never display title)."""
+def _shell_input(tool_call: dict[str, object], worktree: Path) -> dict[str, object]:
+    """The arguments of a shell call; empty when the request does not state them.
+
+    ``gemini --acp`` sends no ``rawInput``: the title is the command itself, and the text next to it
+    starts with the directory, ``[in <dir_path>]`` or ``[current working directory <cwd>]``. A title
+    without that text is only a label and is never trusted. When a description with brackets leaves
+    several readings of the directory, the one that exists is meant."""
     raw_input = tool_call.get("rawInput")
-    if isinstance(raw_input, dict) and isinstance(cmd := raw_input.get("command"), str):
-        return cmd
-    return None
+    if isinstance(raw_input, dict) and isinstance(raw_input.get("command"), str):
+        return dict(raw_input)
+    title = tool_call.get("title")
+    details = _extract_update_text(tool_call.get("content"))
+    if not isinstance(title, str):
+        return {}
+    if details.startswith("[current working directory "):
+        return {"command": title}
+    opening = "[in "
+    folders = [
+        details[len(opening) : end]
+        for end, char in enumerate(details)
+        if char == "]" and SHELL_DETAILS.fullmatch(details, end + 1)
+    ]
+    if len(folders) > 1:
+        folders = [folder for folder in folders if (worktree / folder).is_dir()]
+    if not details.startswith(opening) or len(folders) != 1:
+        return {}
+    return {"command": title, "dir_path": folders[0]}
+
+
+def _edit_inputs(tool_call: dict[str, object], tool_name: str) -> list[dict[str, object]]:
+    """The arguments of a write, one per target file; its text is in the diff of the request."""
+    content = tool_call.get("content")
+    items = content if isinstance(content, list) else []
+    diffs = {item.get("path"): item for item in items if isinstance(item, dict)}
+    texts = {"old_string": "oldText", "new_string": "newText"}
+    if tool_name == "write_file":
+        texts = {"content": "newText"}
+    inputs: list[dict[str, object]] = []
+    for path in dict.fromkeys(_extract_tool_paths(tool_call)):
+        diff = diffs.get(path, {})
+        given = {name: diff.get(key) for name, key in texts.items()}
+        known = {name: text for name, text in given.items() if isinstance(text, str)}
+        inputs.append({"file_path": path, **known})
+    return inputs
 
 
 def _is_exact_staging_path(candidate: str, staging: Path, worktree: Path) -> bool:
@@ -366,6 +414,17 @@ def _is_exact_staging_path(candidate: str, staging: Path, worktree: Path) -> boo
     if resolved_path != resolved_staging:
         return False
     return path.name == staging.name
+
+
+def _writes_only_report(
+    tool_call: dict[str, object], brief: Brief, worktree: Path
+) -> bool:
+    """Whether the brief itself names the only file the call writes: the staged report."""
+    staging = Path(brief["report_staging_path"])
+    paths = _extract_tool_paths(tool_call)
+    return bool(paths) and all(
+        _is_exact_staging_path(path, staging, worktree) for path in paths
+    )
 
 
 def _select_permission_option(
@@ -395,14 +454,39 @@ def _select_permission_option(
     return {"outcome": {"outcome": "selected", "optionId": chosen}}
 
 
+def hook_events(
+    tool_call: dict[str, object], tool_name: str, brief: Brief, worktree: Path
+) -> list[dict[str, object]]:
+    """The tool call as the ``BeforeTool`` events of Gemini CLI, one per target file."""
+    raw = tool_call.get("rawInput")
+    fields: dict[str, object] = dict(raw) if isinstance(raw, dict) else {}
+    inputs = [fields]
+    if tool_name in GEMINI_SHELL_TOOLS:
+        inputs = [_shell_input(tool_call, worktree)]
+    elif tool_name in GEMINI_WRITE_TOOLS and "file_path" not in fields:
+        inputs = _edit_inputs(tool_call, tool_name) or inputs
+    return [
+        {
+            "session_id": brief["dispatch_id"],
+            "cwd": str(worktree),
+            "hook_event_name": "BeforeTool",
+            "tool_name": tool_name,
+            "tool_input": item,
+        }
+        for item in inputs
+    ]
+
+
 def evaluate_permission(
     params: dict[str, object],
     brief: Brief,
     worktree: Path,
+    guard: Path,
     *,
     probe_command: str | None = None,
 ) -> tuple[bool, str, str]:
-    """Deterministically decide a ``session/request_permission`` callback.
+    """Deterministically decide a ``session/request_permission`` callback: the brief decides which
+    tools the role has, the project hooks decide what they may do.
 
     Returns ``(allow, tool_name, sanitized_reason)``.
     """
@@ -420,8 +504,7 @@ def evaluate_permission(
                 tool_name,
                 f"probe turn denied non-shell tool {tool_name!r}",
             )
-        cmd = _extract_shell_command(tool_call)
-        if cmd != probe_command:
+        if _shell_input(tool_call, worktree).get("command") != probe_command:
             return (
                 False,
                 tool_name,
@@ -454,7 +537,11 @@ def evaluate_permission(
             tool_name,
             f"tool {tool_name!r} is not in brief allowed_tools",
         )
-    return True, tool_name, "tool allowed by brief"
+    if tool_name in GEMINI_WRITE_TOOLS and _writes_only_report(tool_call, brief, worktree):
+        return True, tool_name, "report staging write allowed"
+    events = hook_events(tool_call, tool_name, brief, worktree)
+    refusal = worker_common.hook_refusal(guard, "gemini", events, worktree)
+    return not refusal, tool_name, refusal or "allowed by the brief and the project hooks"
 
 
 def _extract_update_text(content: object) -> str:
@@ -674,6 +761,7 @@ def _run_probe_turn(
     session_id: str,
     brief: Brief,
     worktree: Path,
+    guard: Path,
     probe_command: str,
 ) -> None:
     """Run ``worker_write_probe.py`` inside the live ACP session before the task prompt."""
@@ -689,7 +777,7 @@ def _run_probe_turn(
             probe_refusal.append("invalid permission request during probe")
             return {"outcome": {"outcome": "selected", "optionId": "cancel"}}
         allow, _tool_name, reason = evaluate_permission(
-            params, brief, worktree, probe_command=probe_command
+            params, brief, worktree, guard, probe_command=probe_command
         )
         if not allow:
             probe_refusal.append(reason)
@@ -820,7 +908,8 @@ def serve_turn(
             ):
                 raise ValueError(f"native session/new cwd mismatch: {returned_cwd!r}")
 
-        _run_probe_turn(client, session_id, brief, worktree, job["probe"])
+        guard = Path(job["guard"])
+        _run_probe_turn(client, session_id, brief, worktree, guard, job["probe"])
 
         evidence = {
             "source": "session/new",
@@ -857,7 +946,9 @@ def serve_turn(
                 if emit is not None:
                     emit({"kind": "permission", "text": reason})
                 return {"outcome": {"outcome": "selected", "optionId": "cancel"}}
-            allow, tool_name, reason = evaluate_permission(params, brief, worktree)
+            allow, tool_name, reason = evaluate_permission(
+                params, brief, worktree, guard
+            )
             if not allow:
                 safe_reason = worker_write_probe.safe_detail(reason)
                 if emit is not None:
@@ -1080,6 +1171,7 @@ def start(args: argparse.Namespace) -> int:
         "prompt": prompt,
         "brief": brief,
         "worktree": str(worktree),
+        "guard": str(worker_common.project_guard(repo, worktree)),
     }
     worker_write_probe.prepare_directories(directories)
     with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):

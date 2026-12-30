@@ -39,11 +39,14 @@ if TYPE_CHECKING:
     from harness.project.hooks import adapters, guard_rules, hook_fmea
     from harness.project.hooks.adapters.base import (
         BLOCKING_EVENTS,
+        MCP,
+        POWERSHELL,
         Adapter,
         Answer,
         Decision,
         Event,
         PayloadError,
+        acting,
     )
     from harness.project.hooks.guard_rules import Finding, Rule
 else:
@@ -53,7 +56,15 @@ else:
     import adapters
     import guard_rules
     import hook_fmea
-    from adapters.base import BLOCKING_EVENTS, Answer, Decision, PayloadError
+    from adapters.base import (
+        BLOCKING_EVENTS,
+        MCP,
+        POWERSHELL,
+        Answer,
+        Decision,
+        PayloadError,
+        acting,
+    )
 
 ROOT = Path(__file__).resolve().parents[2]
 DECISIONS = ("allow", "warn", "ask", "block")
@@ -133,6 +144,32 @@ def read_profile(root: Path) -> str:
     if "hook_policy" not in data:
         return DEFAULT_PROFILE
     return _policy_profile(data["hook_policy"])
+
+
+# --- действие на языке правил ---
+
+
+def general(event: Event) -> Event:
+    """Событие, которое понимают правила: команда PowerShell — в записи Bash, вызов MCP —
+    равнозначным действием. Вызов, действия которого правила не проверяют, остаётся как есть."""
+    fields = event.payload.get("tool_input")
+    if not isinstance(fields, dict):
+        return event
+    if event.profile == MCP:
+        translate = importlib.import_module("mcp_calls").action
+        found = translate(str(fields["tool"]), fields["arguments"])
+        if found is None:
+            return event
+        payload = acting(event.payload, found.tool, found.tool_input)
+        return event._replace(
+            tool=found.tool, profile=found.profile, payload=payload, remote=True
+        )
+    if event.dialect == POWERSHELL:
+        command = importlib.import_module("powershell").to_posix(event.field("command"))
+        return event._replace(
+            payload={**event.payload, "tool_input": {**fields, "command": command}}
+        )
+    return event
 
 
 # --- правила ---
@@ -393,8 +430,7 @@ def _write(answer: Answer) -> None:
 def _project(root: Path) -> str:
     """Каталог проекта, если ИИ не назвал его сам: `guard.sh` запускают из корня checkout."""
     here = os.getcwd()
-    known = os.path.isdir(os.path.join(here, ".claude", "hooks"))
-    return here if known else str(root)
+    return here if os.path.exists(os.path.join(here, ".git")) else str(root)
 
 
 def handle(
@@ -409,7 +445,7 @@ def handle(
     profile = read_profile(root)
     tool = ""
     try:
-        event = adapter.event(name, raw, env, str(root), _project(root))
+        event = general(adapter.event(name, raw, env, str(root), _project(root)))
         tool = event.tool if event.profile else ""
         verdicts = evaluate(event, profile, adapter.asks(env), progress)
     except PayloadError as error:
@@ -438,12 +474,21 @@ def late(adapter: Adapter, name: str, progress: Progress) -> Answer:
 
 
 def main(argv: List[str]) -> int:
-    """`guard.py <ИИ> <событие>`: код возврата — по протоколу ИИ."""
+    """`guard.py <ИИ> <событие>`: код возврата — по протоколу ИИ. `guard.py <ИИ> --settings`
+    печатает настройки hooks этого ИИ."""
     if len(argv) < 2 or argv[0] not in adapters.names():
         known = ", ".join(adapters.names())
         print(f"guard.py: ожидается <ИИ> <событие>; ИИ: {known}", file=sys.stderr)
         return 2
     adapter, name = adapters.get(argv[0]), argv[1]
+    if name == "--settings":
+        # Worker передаёт hooks параметрами сессии: они работают из этого каталога, что бы ни лежало
+        # в checkout-е, где сидит ИИ.
+        hooks = Path(__file__).resolve().parent
+        adapter.launcher = f'bash "{(hooks / "guard.sh").as_posix()}" {{}}'
+        settings = adapter.settings(guard_rules.wanted(argv[0]), hooks.as_posix())
+        print(json.dumps(settings, ensure_ascii=False))
+        return 0
     progress = Progress()
     # Отвечает тот, кто первым взял замок: ядро или сторож.
     answering = threading.Lock()

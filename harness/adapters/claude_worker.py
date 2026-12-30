@@ -54,6 +54,7 @@ elif __name__ == "__main__":
 else:
     from harness.adapters import modern_web_guidance, skill_session, worker_common, worker_write_probe
 
+SETTINGS = ".claude/settings.local.json"
 STARTUP_CHECK_SECONDS = 3
 WRITE_PROBE_TIMEOUT_SECONDS = 45
 STDERR_TAIL_LINES = 40
@@ -337,7 +338,20 @@ def resolve_claude(binary: str) -> str:
     )
 
 
-def worker_command(brief: Brief, binary: str = "claude") -> list[str]:
+def session_settings(repo: Path, worktree: Path) -> dict[str, object]:
+    """The project hooks for a worktree that does not bring them itself: Claude Code would work
+    there without a single check."""
+    if worker_common.brings_hooks(worktree, SETTINGS, "claude"):
+        return {}
+    guard = worker_common.project_guard(repo, worktree)
+    settings = worker_common.hook_settings(guard, "claude", worktree)
+    # `permissions` stay out: the brief alone decides what the role may run.
+    return {key: settings[key] for key in ("attribution", "env", "hooks")}
+
+
+def worker_command(
+    brief: Brief, binary: str = "claude", settings: dict[str, object] | None = None
+) -> list[str]:
     """Run both turns over one native connection without session persistence."""
     command = [
         binary,
@@ -362,6 +376,8 @@ def worker_command(brief: Brief, binary: str = "claude") -> list[str]:
         command += ["--add-dir", str(runner_root(brief))]
     if effort:
         command += ["--effort", effort]
+    if settings:
+        command += ["--settings", json.dumps(settings)]
     return command
 
 
@@ -657,7 +673,7 @@ def start(args: argparse.Namespace) -> int:
     binary = resolve_claude(args.claude_bin)
     directories = check_directories(brief)
     job: WorkerJob = {
-        "command": worker_command(brief, binary),
+        "command": worker_command(brief, binary, session_settings(repo, worktree)),
         "probe": native_write_probe(brief, worktree, directories),
         "prompt": prompt,
         "timeout_seconds": timeout_seconds,

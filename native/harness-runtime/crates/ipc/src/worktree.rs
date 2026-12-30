@@ -398,6 +398,13 @@ fn refused(message: String, remedy: &str) -> ErrorBody {
 /// because it is gitignored: the paths a worker in the new worktree needs for its hooks, rules,
 /// agents (the test author among them) and the project harness (issue #1331).
 const SEEDED_CLAUDE: [&str; 5] = ["hooks", "agents", "rules", "skills", "settings.local.json"];
+/// The settings through which the other AI runtimes start the project hooks: a runtime that finds
+/// no such file in the worktree works there without them.
+const SEEDED_HOOK_SETTINGS: [&str; 3] = [
+    ".agents/hooks.json",
+    ".codex/hooks.json",
+    ".gemini/settings.json",
+];
 /// The entries of `.harness` that are state, caches or backups of the main checkout, never runtime.
 const NOT_SEEDED_HARNESS: [&str; 3] = [".venv", ".sandboxes", "__pycache__"];
 /// The subdirectories of `.harness/orchestration` that hold the ledger of the main checkout.
@@ -974,6 +981,7 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
         .map(|name| format!(".claude/{name}"))
         .collect();
     entries.push(".agents".to_owned());
+    entries.extend(SEEDED_HOOK_SETTINGS.map(str::to_owned));
     if let Ok(listing) = fs::read_dir(&harness) {
         for entry in listing.flatten() {
             // A name that is not UTF-8 is no installed runtime and cannot be asked of Git.
@@ -2081,7 +2089,8 @@ mod tests {
         let repo = Scratch::new("seed");
         fs::write(
             repo.root.join(".gitignore"),
-            ".claude/hooks/\n.claude/agents/\n.claude/skills\n.claude/settings.local.json\n.harness/\n",
+            ".claude/hooks/\n.claude/agents/\n.claude/skills\n.claude/settings.local.json\n.harness/\n\
+             .codex/\n.agents/hooks.json\n",
         )
         .unwrap();
         git_in(&repo.root, &["add", ".gitignore"]);
@@ -2094,6 +2103,9 @@ mod tests {
         write(".claude/hooks/test-author-preflight.sh", "#!/bin/bash\n");
         write(".claude/agents/test-author.md", "agent\n");
         write(".claude/settings.local.json", "{}\n");
+        write(".codex/hooks.json", "{}\n");
+        write(".codex/log/session.jsonl", "{}\n");
+        write(".agents/hooks.json", "{}\n");
         write(".harness/project.json", "{\"test_runner\": \"pytest\"}\n");
         write(".harness/health/test_author.py", "print()\n");
         write(".harness/orchestration/roles/developer.md", "role\n");
@@ -2103,6 +2115,7 @@ mod tests {
         write(".harness/project.json.pre-2-0", "{}\n");
         // Not ignored: a file the worktree commit would stage, never runtime state.
         write(".claude/rules/r.md", "rule\n");
+        write(".gemini/settings.json", "{}\n");
         #[cfg(unix)]
         std::os::unix::fs::symlink("../.harness/skills", repo.root.join(".claude/skills")).unwrap();
         let path = repo.managed("issue-1");
@@ -2113,6 +2126,8 @@ mod tests {
             ".claude/hooks/test-author-preflight.sh",
             ".claude/agents/test-author.md",
             ".claude/settings.local.json",
+            ".codex/hooks.json",
+            ".agents/hooks.json",
             ".harness/project.json",
             ".harness/health/test_author.py",
             ".harness/orchestration/roles/developer.md",
@@ -2125,6 +2140,8 @@ mod tests {
             ".harness/.venv",
             ".harness/project.json.pre-2-0",
             ".claude/rules",
+            ".codex/log",
+            ".gemini",
         ] {
             assert!(
                 path.join(kept_out).symlink_metadata().is_err(),
