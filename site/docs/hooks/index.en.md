@@ -3,9 +3,9 @@
 A catalog of the hook scripts of Harness Next: what each hook intercepts, what the contract of the input and the output is, and where the source lives.
 Every managed hook answers with a single JSON verdict ([hook-response](hook-response.md)) and obeys the policy profile
 of the project; the profile does not turn critical guards off. A person can
-[lift once](../concepts/hooks.md#when-you-need-the-stopped-action) a refusal of `block-dangerous-git`,
-`block-public-attribution`, `check-branch-name`, `check-worktree-branch-name`, `require-qa-gate`,
-`block-scratch-outside-docs-tasks`, and `require-bounded-check`.
+[allow a stopped action once](../concepts/hooks.md#when-you-need-the-stopped-action). Only the refusals of
+`block-direct-master`, `block-pr-merge`, `protect-hook-policy` (except the list of MCP servers), and the
+refusal of `protect-secrets` to send a secret are final.
 
 ## Git and branches
 
@@ -17,6 +17,14 @@ of the project; the profile does not turn critical guards off. A person can
 | [block-public-attribution](block-public-attribution.md) | `PreToolUse(Bash)` | Blocking of AI attribution in public Git metadata. |
 | [check-branch-name](check-branch-name.md) | `PreToolUse(Bash)` | Check of the name of a new branch and of the existence of the related issue (Issue First). |
 | [check-worktree-branch-name](check-worktree-branch-name.md) | `PreToolUse(EnterWorktree)` | The same for a branch created together with a worktree. |
+
+## Files, secrets, and environment
+
+| Hook | Event | Purpose |
+| --- | --- | --- |
+| [protect-files](protect-files.md) | `PreToolUse(Bash)` | A command does not change files outside the project and does not delete the checkout, `.git`, or a worktree of another task. |
+| [protect-secrets](protect-secrets.md) | `PreToolUse` (Bash, the file, read, and page tools, MCP) | Keys do not get into the conversation, do not leave for the network, and are not lost. |
+| [block-dangerous-commands](block-dangerous-commands.md) | `PreToolUse(Bash)`, MCP | A stop for commands that Git cannot undo: the system, code from the network, publication, infrastructure, databases, an AI without limits. |
 
 ## QA and checks
 
@@ -34,7 +42,7 @@ of the project; the profile does not turn critical guards off. A person can
 
 | Hook | Event | Purpose |
 | --- | --- | --- |
-| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash and the file tools), `PostToolUse(Bash)` | Protection of the hooks and mutation QA policies: the `hook_policy` and `quality_metrics.mutation` keys, the `.harness/mutation-waivers.json` file, the hooks settings, and directories. |
+| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash and the file tools), `PostToolUse(Bash)` | Protection of the settings and hooks of every AI, the Git hooks, the list of MCP servers, the `hook_policy` and `quality_metrics.mutation` keys, and the `.harness/mutation-waivers.json` file. |
 | [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Task drafts are written only to `docs/tasks/` inside the project. |
 | [impact-first-touch](impact-first-touch.md) | `PreToolUse(Write/Edit)` | A warning about the first touch of a risky path in an operation. |
 | [sensitive-path-recheck](sensitive-path-recheck.md) | `PreToolUse(Write/Edit)`, `strict` profile | A warning about every new edit of a sensitive path. |

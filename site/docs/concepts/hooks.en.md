@@ -7,8 +7,13 @@ tool returns a refusal before the command runs.
 ## Why
 
 **Forbidding dangerous operations.** A direct commit or push to a protected branch, a pull request merge, a
-destructive history operation — all of these lead to a state that one command cannot roll back. A hook checks the command before
-it runs and refuses.
+destructive history operation — all of these lead to a state that one command cannot roll back. Git cannot restore files
+outside the project, a database, the cloud, or a released package at all. A hook checks the command before it runs and
+refuses.
+
+**Protecting secrets.** A key that the agent has read stays in the conversation and the logs. A hook does not show the
+values of keys to the model and does not let them leave for the network, but it does not get in the way of work with the
+settings themselves: `grep PORT .env` passes, `cat .env` does not.
 
 **Protecting the process.** Publishing a PR without a passed QA makes the check worthless: the PR looks ready, but
 in fact it was not verified. A hook does not let you open a PR until the quality run for the current tree passes.
@@ -51,7 +56,7 @@ operation, for example `git reset --hard`, a person allows it once:
   terminal.
 
 The permission lasts 10 minutes and covers only this action. It cannot merge a PR, push a commit to a
-protected branch, or change the hooks: a person does that themselves.
+protected branch, change the hooks, or send a secret: a person does that themselves.
 
 ## Policy as a contract
 

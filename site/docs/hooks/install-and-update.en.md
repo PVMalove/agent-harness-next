@@ -68,7 +68,7 @@ A repeated `harness update` with no changes in the project does not change a sin
 
 ```text
 hooks merge: .claude/settings.local.json: added=0 replaced=0 current=<N> retired=0 user=<M> conflicts=0
-hooks check: .claude/settings.local.json: critical wired 9/9
+hooks check: .claude/settings.local.json: critical wired 12/12
 ```
 
 - `hooks merge` — the result of the merge. The counters count "event and script" units: `added` added, `replaced` replaced with the template ones, `current` already matched the template, `retired` — the removed entries of the old scripts, `user` — the user entries, `conflicts` — the changed managed entries. On installation from the template the line has the form `installed from template`.
@@ -96,6 +96,7 @@ The adapter of the AI builds the settings file from the rule table; there are no
 
 - **Edits by patch.** Codex sends an edit as `apply_patch`. The rules read every path of the patch, including both sides of a rename, and answer once for the whole patch. Critical rules refuse a patch that cannot be parsed.
 - **MCP and PowerShell.** The settings hand MCP calls to the hook too: `mcp__*` in Claude Code and Codex, `mcp_*` in Gemini CLI, `call_mcp_tool` and `mcp_*` in Antigravity. For Claude Code they also name the tools `PowerShell` and `Monitor`.
+- **Reads and pages.** For [protect-secrets](protect-secrets.md), the hook gets reads and searches of files and opened pages: `Read`, `Grep`, `WebFetch`, and `WebSearch` in Claude Code, `read_file`, `read_many_files`, `grep_search`, `web_fetch`, and `google_web_search` in Gemini CLI, `read_file` and `search_web` in Antigravity. Codex reads files with shell commands and does not hand its web search to hooks.
 - **Settings in a worktree.** `worktree create` copies the hook settings of every AI into the new worktree when Git ignores them. The hooks of the main checkout check a worktree created by another command, as long as it has the settings file.
 - **What the other AIs lack.** `runtime-autostart` and `mark-qa-gate-passed` work only in Claude Code. The event after a command also comes after a failure in the other AIs, so a QA mark based on it would appear after a failed run too. There the `qa-gate` skill records it through `record-qa-gate-pass.sh`.
 - **Project trust.** Codex runs hooks only after the `.codex/` layer is trusted and the entry is confirmed by hash; Gemini CLI and Antigravity, after the project folder is trusted. After a `harness update` that changed the settings file of Codex, confirm the entry again.
@@ -114,7 +115,7 @@ hook to its event. Configuration wiring alone does not prove execution.
 
 - **Profile and source.** `профиль standard (.harness/project.json)` or `профиль standard (по умолчанию)` when there is no `hook_policy` key, plus the list of escalations. An invalid `hook_policy` is `fail`, because the hooks apply `strict`.
 - **Files.** The core, the adapters, and the modules of critical rules must exist, and the scripts that an AI or Git starts must have the execute bit. A violation is `fail`; for a module of the other rules it is `warn`.
-- **Wiring.** `claude: критических hooks подключено 9/9`, `8/8` for the other AIs. When the settings do not pass `guard.sh` an action that a critical rule checks, the check is `fail` and names the event, the tools, and the rules: `<file>: PreToolUse (Bash) не подключён к guard.sh, не работают критические hooks: …`. A missing settings file is `fail` for Claude Code and `warn` for the others.
+- **Wiring.** `claude: критических hooks подключено 12/12`, `11/11` for the other AIs. When the settings do not pass `guard.sh` an action that a critical rule checks, the check is `fail` and names the event, the tools, and the rules: `<file>: PreToolUse (Bash) не подключён к guard.sh, не работают критические hooks: …`. A missing settings file is `fail` for Claude Code and `warn` for the others.
 - **Events the runtime does not have.** The line `нет события или действия: <hook>` for each hook whose event or action the AI does not report. If a critical hook has no check outside the hook, this is `warn` with the mark `нет проверки вне hook`, not a silent skip; a hook that has such a check is marked with its name (`вне hook: …`).
 - **Drift from the template.** Conflicts of managed entries, entries to add or replace, and hook files whose bytes differ from the template. If the project templates are absent (a standalone run of the health package), the check reports `дрейф не проверен`.
 - **The effective policy file.** No `.harness/hook-policy.json` — `warn` `.harness/hook-policy.json отсутствует: effective policy hooks не записана`. Content that does not parse as JSON or differs from the effective policy of the current configuration — `warn` `дрейф: .harness/hook-policy.json не совпадает с effective policy текущей конфигурации`. The parsed JSON is compared, so CRLF line endings do not count as drift. Without the project templates only the presence of the file is verified; with an invalid `hook_policy` the comparison is skipped, because the check already gives `fail`. `harness update` fixes both warnings.

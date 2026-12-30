@@ -125,6 +125,11 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <li data-ah-entry><a href="../../hooks/check-branch-name/">check-branch-name</a></li>
 <li data-ah-entry><a href="../../hooks/check-worktree-branch-name/">check-worktree-branch-name</a></li></ul>
 </details>
+<details data-ah-group><summary>Files, secrets, and environment</summary>
+<ul><li data-ah-entry><a href="../../hooks/protect-files/">protect-files</a></li>
+<li data-ah-entry><a href="../../hooks/protect-secrets/">protect-secrets</a></li>
+<li data-ah-entry><a href="../../hooks/block-dangerous-commands/">block-dangerous-commands</a></li></ul>
+</details>
 <details data-ah-group><summary>QA and checks</summary>
 <ul><li data-ah-entry><a href="../../hooks/require-qa-gate/">require-qa-gate</a></li>
 <li data-ah-entry><a href="../../hooks/record-qa-gate-pass/">record-qa-gate-pass</a></li>

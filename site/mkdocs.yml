@@ -106,6 +106,7 @@ plugins:
             Приёмка: Acceptance
             Git и ветки: Git and branches
             QA и проверки: QA and checks
+            Файлы, секреты и окружение: Files, secrets, and environment
             Политика и рискованные пути: Policy and risky paths
             Служебные: Utility
             Оркестрация: Orchestration
@@ -333,6 +334,10 @@ nav:
                   - block-public-attribution: hooks/block-public-attribution.md
                   - check-branch-name: hooks/check-branch-name.md
                   - check-worktree-branch-name: hooks/check-worktree-branch-name.md
+              - Файлы, секреты и окружение:
+                  - protect-files: hooks/protect-files.md
+                  - protect-secrets: hooks/protect-secrets.md
+                  - block-dangerous-commands: hooks/block-dangerous-commands.md
               - QA и проверки:
                   - require-qa-gate: hooks/require-qa-gate.md
                   - record-qa-gate-pass: hooks/record-qa-gate-pass.md

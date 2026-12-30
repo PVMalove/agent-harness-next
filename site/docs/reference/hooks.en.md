@@ -31,14 +31,21 @@ These checks block in every profile, including `minimal`:
 - **Pull request merge.** The merge command is blocked unconditionally: a human always performs the merge.
 - **Public attribution.** Traces of an automated executor are forbidden in commit messages and in
   PR/MR titles and bodies; in tracker text, only attribution is blocked.
-- **Policy protection.** Writes to the hooks settings and hooks directories, and changes to the `hook_policy` key
-  by an agent tool, are blocked.
+- **Policy protection.** Writes to the hooks settings and directories of any AI and to the Git hooks, and changes to
+  the `hook_policy` key by the agent, are blocked.
+- **Files and secrets.** The agent does not change files outside the project, does not delete the project itself, does
+  not show the values of keys to the model, and does not send them to the network.
+- **Commands that cannot be undone.** The hook stops changes of the system, code from the network, publication, changes
+  of infrastructure, deletion of data, and a start of an AI without limits.
+
+A person can [lift once](../concepts/hooks.md#when-you-need-the-stopped-action) the last two prohibitions and some of the
+others.
 
 ## Hooks table
 
 | Hook | Event | What it blocks |
 | --- | --- | --- |
-| `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the hooks settings and directories, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file |
+| `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the settings and hooks of every AI, the Git hooks, and `.mcp.json`, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file, an answer to a request instead of a person |
 | `block-direct-master` | `PreToolUse(Bash)`; in Claude Code also the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch |
 | `block-pr-merge` | `PreToolUse(Bash)` | A command that merges a PR/MR, also through the API |
 | `block-public-attribution` | `PreToolUse(Bash)` | Forbidden information in commit messages, in PR/MR titles and bodies, and in files passed as the body |
@@ -48,6 +55,9 @@ These checks block in every profile, including `minimal`:
 | `require-qa-gate` | `PreToolUse(Bash)` | PR/MR creation if QA did not run or failed for the current tree |
 | `require-bounded-check` | `PreToolUse(Bash)` | A full run of the check suite without a summary wrapper; a targeted test is not blocked |
 | `block-dangerous-git` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify`, and others (`git_rules.py`) |
+| `protect-files` | `PreToolUse(Bash)` | A write, a deletion, or a change of permissions outside the project and on a server, a deletion of the checkout, `.git`, or a worktree of another task |
+| `protect-secrets` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep, WebFetch, WebSearch)`, MCP | A secret shown to the model, its copy under another name, its loss, and its transfer to the network or a public text |
+| `block-dangerous-commands` | `PreToolUse(Bash)`, MCP | Changes of the system (`sudo`, `crontab`), code from the network (`curl … \| sh`), publication, changes of infrastructure, deletion of data in a database, a start of an AI without limits |
 | `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: warns about the first touch of a path whose impact is not computed from the graph |
 | `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `strict`, reports every edit of a sensitive path and writes an evidence record |
 | `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Nothing: in `standard` and `strict`, reminds to report targeted checks if files changed after the report |

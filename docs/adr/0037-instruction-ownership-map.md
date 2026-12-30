@@ -356,6 +356,9 @@ Codex исполняет проектные hooks только после дов
 | `require-qa-gate` | `git-workflow.md` §2: qa-gate перед PR | PreToolUse Bash | да | да |
 | `require-bounded-check` | полный прогон QA только через ограниченный вывод | PreToolUse Bash | да | да |
 | `block-dangerous-git` | спрашивать перед необратимыми действиями | PreToolUse Bash | да | да |
+| `protect-files` | спрашивать перед необратимыми действиями: файлы вне проекта, checkout, `.git` | PreToolUse Bash | да | да |
+| `protect-secrets` | секреты не попадают в журналы, отчёты и сеть | PreToolUse Bash, Write/Edit, Read, Grep, WebFetch, WebSearch, MCP | да | да (Bash, apply_patch, MCP) |
+| `block-dangerous-commands` | спрашивать перед необратимыми действиями: система, сеть, публикация, инфраструктура, данные | PreToolUse Bash, MCP | да | да |
 | `block-scratch-outside-docs-tasks` | `artifacts.md`: каталоги и имена файлов | PreToolUse Write/Edit | да | да (apply_patch) |
 | `targeted-check-reminder` | напоминание о целевых проверках (advisory) | PreToolUse Write/Edit/MultiEdit/NotebookEdit, Stop, SubagentStop | да | да (apply_patch, Stop, SubagentStop) |
 | `runtime-autostart` | ADR 0031: автозапуск runtime | PreToolUse Bash, Stop, SubagentStop | да | нет |

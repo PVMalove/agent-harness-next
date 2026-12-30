@@ -2,10 +2,10 @@
 
 Каталог hook-скриптов Harness Next: что перехватывает каждый хук, какой контракт у входа и выхода и где лежит исходник.
 Каждый управляемый hook отвечает единым JSON-вердиктом ([hook-response](hook-response.md)) и подчиняется профилю
-политики проекта; критические guards профилем не отключаются. Отказ `block-dangerous-git`,
-`block-public-attribution`, `check-branch-name`, `check-worktree-branch-name`, `require-qa-gate`,
-`block-scratch-outside-docs-tasks` и `require-bounded-check` человек может
-[снять один раз](../concepts/hooks.md#_4).
+политики проекта; критические guards профилем не отключаются. Остановленное действие человек может
+[разрешить один раз](../concepts/hooks.md#_4). Окончательны только отказы `block-direct-master`,
+`block-pr-merge`, `protect-hook-policy` (кроме списка серверов MCP) и отказ `protect-secrets` отправить
+секрет.
 
 ## Git и ветки
 
@@ -17,6 +17,14 @@
 | [block-public-attribution](block-public-attribution.md) | `PreToolUse(Bash)` | Блокировка AI-атрибуции в публичных Git-метаданных. |
 | [check-branch-name](check-branch-name.md) | `PreToolUse(Bash)` | Проверка имени новой ветки и существования связанной задачи (Issue First). |
 | [check-worktree-branch-name](check-worktree-branch-name.md) | `PreToolUse(EnterWorktree)` | То же для ветки, создаваемой вместе с worktree. |
+
+## Файлы, секреты и окружение
+
+| Hook | Событие | Назначение |
+| --- | --- | --- |
+| [protect-files](protect-files.md) | `PreToolUse(Bash)` | Команда не меняет файлы вне проекта и не удаляет checkout, `.git` и чужой worktree. |
+| [protect-secrets](protect-secrets.md) | `PreToolUse` (Bash, инструменты файлов, чтения и страниц, MCP) | Ключи не попадают в переписку, не уходят в сеть и не пропадают. |
+| [block-dangerous-commands](block-dangerous-commands.md) | `PreToolUse(Bash)`, MCP | Остановка команд, которые не отменить через Git: система, код из сети, публикация, инфраструктура, базы, ИИ без ограничений. |
 
 ## QA и проверки
 
@@ -34,7 +42,7 @@
 
 | Hook | Событие | Назначение |
 | --- | --- | --- |
-| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов), `PostToolUse(Bash)` | Защита политики hooks и мутационного QA: ключи `hook_policy` и `quality_metrics.mutation`, файл `.harness/mutation-waivers.json`, настройки и каталоги hooks. |
+| [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов), `PostToolUse(Bash)` | Защита настроек и hooks каждого ИИ, Git-hooks, списка серверов MCP, ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json`. |
 | [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Черновики задач пишутся только в `docs/tasks/` внутри проекта. |
 | [impact-first-touch](impact-first-touch.md) | `PreToolUse(Write/Edit)` | Предупреждение о первом касании рискованного пути в операции. |
 | [sensitive-path-recheck](sensitive-path-recheck.md) | `PreToolUse(Write/Edit)`, профиль `strict` | Предупреждение о каждой новой правке чувствительного пути. |
