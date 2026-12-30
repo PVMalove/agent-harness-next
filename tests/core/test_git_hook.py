@@ -1,30 +1,49 @@
-"""Git itself refuses a commit or a push to a protected branch in an agent session."""
+"""Git itself guards the protected branches: an AI is refused, a person is asked."""
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from harness.health.hook_catalog import runtimes, settings
+from harness.health import git_hooks
+from harness.health.hook_catalog import call_programs_directly, runtimes, settings
+from tests.core.hooks.support import payload, rule_module
 
-TEMPLATES = Path(__file__).resolve().parents[2] / "harness" / "project"
+HARNESS = Path(__file__).resolve().parents[2] / "harness"
+TEMPLATES = HARNESS / "project"
+CLI = HARNESS / "bin/harness.py"
 BRANCH = "feature/issue-1-x"
+COMMIT = ("commit", "-q", "--allow-empty", "-m")
+# The two ways to the hooks: the variables of a Claude Code session, and the files that every
+# other caller of Git finds.
+WAYS = ("core.hooksPath", ".git/hooks")
+ZERO = "0" * 40
 
 
-def _human() -> dict[str, str]:
-    """The environment of a person: no Git settings of an agent session."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
+def _setup() -> dict[str, str]:
+    """The environment of the steps that no hook checks."""
+    return {
+        **{k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")},
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.hooksPath",
+        "GIT_CONFIG_VALUE_0": os.devnull,
+    }
 
 
-def _agent(project: Path) -> dict[str, str]:
-    """The environment that the installed settings give to every command of an agent."""
+def _agent(project: Path, way: str = WAYS[0]) -> dict[str, str]:
+    """The environment of the commands of an AI."""
+    env = {**_setup(), "XDG_STATE_HOME": str(project.parent / "state")}
+    if way == ".git/hooks":
+        return {**env, "GIT_CONFIG_COUNT": "0", "CODEX_THREAD_ID": "1"}
     [claude] = [item for item in runtimes() if item.runtime == "claude"]
-    return {**_human(), **settings(claude, project)["env"]}
+    return {**env, **settings(claude, project)["env"], "CLAUDECODE": "1"}
 
 
 def _git(
@@ -33,12 +52,28 @@ def _git(
     return subprocess.run(
         ["git", *args],
         cwd=repo,
-        env=env or _human(),
+        env=env or _setup(),
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
     )
+
+
+def _script(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _allow(repo: Path, reason: str, env: dict[str, str]) -> None:
+    """A person allowed the command that the AI runs now."""
+    event = rule_module("adapters.base").Event(
+        "claude", "PreToolUse", "Bash", "shell", {}, str(repo), str(repo)
+    )
+    approvals = rule_module("approvals")
+    assert approvals.request(event, reason, env)
+    approvals.grant(event, [reason], env)
 
 
 @pytest.fixture
@@ -67,23 +102,24 @@ def repo(tmp_path: Path) -> Path:
     ):
         done = _git(root, *args)
         assert done.returncode == 0, done.stderr
+    git_hooks.install(root)
     return root
 
 
-def test_only_an_agent_is_refused_a_commit_or_a_push_to_a_protected_branch(
-    repo: Path,
+@pytest.mark.parametrize("way", WAYS)
+def test_an_agent_is_refused_a_commit_or_a_push_to_a_protected_branch(
+    repo: Path, way: str
 ) -> None:
-    commit = ("commit", "-q", "--allow-empty", "-m", "x")
-
-    refused = _git(repo, *commit, env=_agent(repo))
+    agent = _agent(repo, way)
+    refused = _git(repo, *COMMIT, "x", env=agent)
     assert refused.returncode != 0
     assert "Zero Direct Commits" in refused.stderr
-    assert _git(repo, *commit).returncode == 0
+    assert _git(repo, *COMMIT, "x").returncode == 0
 
     _git(repo, "switch", "-q", "-c", BRANCH)
-    assert _git(repo, *commit, env=_agent(repo)).returncode == 0
+    assert _git(repo, *COMMIT, "x", env=agent).returncode == 0
     codes = {
-        target: _git(repo, "push", "-q", "origin", target, env=_agent(repo)).returncode
+        target: _git(repo, "push", "-q", "origin", target, env=agent).returncode
         for target in (
             "HEAD",
             "HEAD:master",
@@ -100,22 +136,10 @@ def test_only_an_agent_is_refused_a_commit_or_a_push_to_a_protected_branch(
     ]
 
 
-def test_the_hook_of_the_project_still_runs(repo: Path) -> None:
-    _git(repo, "switch", "-q", "-c", BRANCH)
-    own = repo / ".git/hooks/pre-commit"
-    own.parent.mkdir(exist_ok=True)
-    own.write_text("#!/bin/sh\necho own hook >&2\nexit 1\n", encoding="utf-8")
-    own.chmod(0o755)
-
-    refused = _git(repo, "commit", "--allow-empty", "-m", "x", env=_agent(repo))
-
-    assert refused.returncode != 0
-    assert "own hook" in refused.stderr
-
-
-def test_a_protected_branch_moves_only_to_published_commits(repo: Path) -> None:
+@pytest.mark.parametrize("way", WAYS)
+def test_a_protected_branch_moves_only_to_published_commits(repo: Path, way: str) -> None:
     """Whatever the command, Git reports the move of the branch to `reference-transaction`."""
-    agent = _agent(repo)
+    agent = _agent(repo, way)
     base = _git(repo, "rev-parse", "HEAD").stdout.strip()
     _git(repo, "switch", "-q", "-c", BRANCH)
     (repo / "a").write_text("a", encoding="utf-8")
@@ -141,11 +165,116 @@ def test_a_protected_branch_moves_only_to_published_commits(repo: Path) -> None:
     assert _git(repo, "pack-refs", "--all", env=agent).returncode == 0
 
 
+def test_an_agent_does_not_sign_a_commit_or_erase_the_commits_of_others(
+    repo: Path, tmp_path: Path
+) -> None:
+    agent = _agent(repo, ".git/hooks")
+    _git(repo, "switch", "-q", "-c", BRANCH)
+    signed = _git(repo, *COMMIT, "fix: x\n\nGenerated by Codex", env=agent)
+    assert signed.returncode != 0
+    assert "session URL" in signed.stderr
+    assert _git(repo, *COMMIT, "x", env=agent).returncode == 0
+    assert _git(repo, "push", "-q", "origin", BRANCH, env=agent).returncode == 0
+
+    other = tmp_path / "other"
+    _git(repo, "clone", "-q", "-b", BRANCH, str(tmp_path / "origin.git"), str(other))
+    author = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    _git(other, *author, *COMMIT, "theirs")
+    assert _git(other, "push", "-q", "origin", BRANCH).returncode == 0
+    force = ("push", "-q", "--force", "origin", BRANCH)
+    refused = _git(repo, *force, env=agent)
+    assert refused.returncode != 0
+    assert "git fetch" in refused.stderr
+    _allow(repo, "dangerous-git", agent)
+    assert _git(repo, *force, env=agent).returncode == 0
+
+
+def test_a_person_confirms_in_the_terminal(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whoever runs the tests may be an AI, so the person is not a separate process."""
+    hook = rule_module("git_hook")
+    head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    answers: list[bool] = []
+    terminal = True
+    clock = 1_000_000.0
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("HARNESS_ONLY_CHECK", "1")
+    monkeypatch.setattr(rule_module("approvals"), "started_by", lambda env: "")
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal, raising=False)
+    monkeypatch.setattr(hook, "_confirms", lambda: answers.pop())
+    monkeypatch.setattr(hook, "time", type("Clock", (), {"time": staticmethod(lambda: clock)}))
+
+    def code(name: str, updates: str = "", *replies: bool) -> int:
+        """Exit code of the hook; the person gives exactly these answers."""
+        answers[:] = replies
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(updates.encode())))
+        found: int = hook.main(["git_hook.py", name, *(["prepared"] if updates else [])])
+        assert not answers
+        return found
+
+    push = f"HEAD {head} refs/heads/master {head}\n"
+    assert code("pre-commit", "", False) == 1
+    assert "отменена" in capsys.readouterr().err
+    assert code("pre-commit", "", True) == 0
+    # The answer holds for the same branch and the same action for ten minutes.
+    assert code("pre-commit") == 0
+    assert code("pre-push", push, True) == 0
+    clock += 601
+    assert code("pre-commit", "", False) == 1
+
+    # Nobody has to be asked about a branch that the remote does not have yet.
+    assert code("pre-push", f"HEAD {head} refs/heads/develop {ZERO}\n") == 0
+    (repo / ".harness/project.json").write_text("{", encoding="utf-8")
+    assert code("pre-commit") == 0
+    terminal = False
+    (repo / ".harness/project.json").write_text("{}", encoding="utf-8")
+    assert code("pre-commit") == 1
+    assert "повторите команду в терминале" in capsys.readouterr().err
+    _git(repo, "switch", "-q", "--orphan", "main")
+    assert code("pre-commit") == 0
+
+
+def test_the_hooks_of_the_project_still_run(repo: Path) -> None:
+    folder = repo / ".git/hooks"
+    _script(folder / "commit-msg", "echo own hook >&2; exit 1")
+    # The way `pre-commit install` takes over a name.
+    (folder / "pre-commit").rename(folder / "pre-commit.legacy")
+    _script(folder / "pre-commit", 'exec "$0.legacy" "$@"')
+    (folder / "pre-push").write_text(f"{git_hooks.MARK}\nold\n", encoding="utf-8")
+
+    found = git_hooks.install(repo)
+
+    assert found is not None
+    assert found.taken == ("commit-msg",)
+    assert "commit-msg" in found.gap
+    assert [path.name for path in found.stale] == ["pre-push"]
+    current = git_hooks.state(repo)
+    assert current is not None and not current.stale
+    refused = _git(repo, *COMMIT, "x", env=_agent(repo, ".git/hooks"))
+    assert "Zero Direct Commits" in refused.stderr
+    _git(repo, "switch", "-q", "-c", BRANCH)
+    for way in WAYS:
+        refused = _git(repo, *COMMIT, "x", env=_agent(repo, way))
+        assert refused.returncode != 0, way
+        assert "own hook" in refused.stderr, way
+    names = {path.name for path in git_hooks.installed(repo)}
+    assert names == {*git_hooks.GIT_HOOKS, "pre-commit.legacy"} - {"commit-msg", "pre-commit"}
+
+    # A linked worktree shares the hooks of the main checkout; husky names its own directory.
+    _git(repo, "worktree", "add", "-q", str(repo.parent / "linked"), "-b", "x")
+    assert git_hooks.state(repo.parent / "linked") is None
+    _git(repo, "config", "core.hooksPath", ".husky/_")
+    husky = git_hooks.install(repo)
+    assert husky is not None and not husky.stale
+    assert ".husky/_" in husky.gap
+
+
 def test_an_unreadable_project_json_refuses_a_commit(repo: Path) -> None:
     _git(repo, "switch", "-q", "-c", BRANCH)
     (repo / ".harness/project.json").write_text("{", encoding="utf-8")
 
-    refused = _git(repo, "commit", "--allow-empty", "-m", "x", env=_agent(repo))
+    refused = _git(repo, *COMMIT, "x", env=_agent(repo))
 
     assert refused.returncode != 0
     assert "project.json" in refused.stderr
@@ -153,17 +282,86 @@ def test_an_unreadable_project_json_refuses_a_commit(repo: Path) -> None:
 
 def test_a_foreign_repository_runs_only_its_own_hooks(repo: Path, tmp_path: Path) -> None:
     foreign = tmp_path / "foreign"
-    own = foreign / ".git/hooks/commit-msg"
     _git(repo, "init", "-q", "-b", "master", str(foreign))
-    own.parent.mkdir(exist_ok=True)
-    own.write_text('#!/bin/sh\ngrep -q ok "$1"\n', encoding="utf-8")
-    own.chmod(0o755)
+    _script(foreign / ".git/hooks/commit-msg", 'grep -q ok "$1"')
     author = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
 
     codes = [
-        _git(foreign, *author, "commit", "--allow-empty", "-m", text, env=_agent(repo)).returncode
+        _git(foreign, *author, *COMMIT, text, env=_agent(repo)).returncode
         for text in ("ok", "bad")
     ]
 
     assert codes[0] == 0
     assert codes[1] != 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows finds a program by `.exe`")
+def test_a_call_inside_a_script_is_checked(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook of the AI sees `make release`, the wrapper sees what the recipe runs."""
+    for name in ("gh", "glab"):
+        _script(tmp_path / "programs" / name, f'echo "real {name}"')
+    session = tmp_path / "session.sh"
+    env = _agent(repo, ".git/hooks")
+    env["PATH"] = f"{tmp_path / 'programs'}{os.pathsep}{env['PATH']}"
+    env["CLAUDE_ENV_FILE"] = str(session)
+    for _ in range(2):
+        started = subprocess.run(
+            ["bash", str(repo / ".claude/hooks/guard.sh"), "claude", "SessionStart"],
+            input=payload("claude", "SessionStart", str(repo), None),
+            env={**env, "CLAUDE_PROJECT_DIR": str(repo)},
+            capture_output=True,
+            check=False,
+        )
+        assert started.returncode == 0, started.stderr
+    assert session.read_text(encoding="utf-8").count("export PATH=") == 1
+
+    def run(script: str, cwd: Path = repo) -> subprocess.CompletedProcess[str]:
+        command = f". '{session}'; {script}"
+        return subprocess.run(
+            ["sh", "-c", command], cwd=cwd, env=env, capture_output=True, text=True, check=False
+        )
+
+    foreign = tmp_path / "foreign"
+    _git(repo, "init", "-q", "-b", "master", str(foreign))
+    refused = {
+        "gh pr merge 5": "pr-merge",
+        "glab mr merge 5": "pr-merge",
+        "gh release create v1": "publication",
+        "git push --no-verify origin HEAD:master": "direct-commit",
+        "git push --force origin HEAD:x": "dangerous-git",
+        "git -c core.hooksPath=/dev/null commit --allow-empty -m x": "dangerous-git",
+    }
+    for script, reason in refused.items():
+        done = run(script)
+        assert done.returncode == 126, script
+        assert f"[{reason}]" in done.stderr, script
+        assert "real" not in done.stdout, script
+    for script in ("gh pr view 5", "glab mr list", "gh auth git-credential get"):
+        assert run(script).stdout.startswith("real"), script
+    for script in ("git status", "git push -q origin HEAD:feature/issue-1-x"):
+        assert run(script).returncode == 0, script
+    # Nobody's rules hold there, and Git answers itself.
+    assert run("git push --no-verify nowhere", foreign).returncode not in (0, 126)
+
+    # A person allowed the command of the model: its script does the same without a question.
+    _allow(repo, "publication", env)
+    assert "real" in run("gh release create v1").stdout
+    assert run("gh pr merge 5").returncode == 126
+
+    # Only Claude Code takes the PATH from a hook: the others get it from `harness run`.
+    _script(tmp_path / "programs/codex", 'command -v gh; gh "$@"')
+    launched = subprocess.run(
+        [sys.executable, str(CLI), "run", "codex", "pr", "view", "5"],
+        cwd=repo, env=env, capture_output=True, text=True, check=False,
+    )
+    assert launched.stdout.splitlines() == [f"{repo}/.claude/hooks/wrappers/gh", "real gh"]
+
+    # harness checks its own calls itself, and a person needs no wrapper at all.
+    path = {"PATH": f"{repo}/.claude/hooks/wrappers{os.pathsep}/usr/bin"}
+    call_programs_directly(path)
+    assert path == {"PATH": "/usr/bin"}
+    monkeypatch.setenv("PATH", os.environ["PATH"])
+    monkeypatch.setattr(rule_module("approvals"), "started_by", lambda env: "")
+    assert rule_module("call_guard").main(["gh", "pr", "merge", "5"]) == 0

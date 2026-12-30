@@ -875,6 +875,7 @@ for line in sys.stdin:
         evidence.write_text(json.dumps({{'pid': os.getpid(), 'session': os.getsid(0),
             'pgid': os.getpgid(0), 'parent': os.getppid(),
             'cwd': os.getcwd(), 'thread': request['params']['threadId'],
+            'path': os.environ['PATH'],
             'prompt': request['params']['input'][0]['text']}}))
         result = {{'turn': {{'id': 'turn-worker', 'status': 'inProgress'}}}}
     else:
@@ -1201,6 +1202,8 @@ def test_codex_supervised_serves_the_turn_in_the_adapter_group_and_streams_event
     assert data["parent"] == adapter_pid
     assert data["pgid"] == adapter_pid
     assert data["cwd"] == str(worker)
+    # The wrappers check what a script of the worker calls (ADR 0059).
+    assert data["path"].split(os.pathsep)[0].endswith("/.claude/hooks/wrappers")
     assert "dispatch self-report" in data["prompt"]
     assert harness_events(result.stdout) == [
         ("system", "Runtime session connected"),

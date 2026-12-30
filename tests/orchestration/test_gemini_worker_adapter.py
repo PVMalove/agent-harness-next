@@ -54,6 +54,7 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
     scenario = os.environ.get("FAKE_GEMINI_SCENARIO", "ok")
     trace_path = os.environ.get("FAKE_GEMINI_TRACE")
     trace = {"argv": sys.argv[1:], "requests": [], "permission_outcomes": []}
+    trace["path"] = os.environ["PATH"]
 
     def save_trace():
         if trace_path:
@@ -470,6 +471,8 @@ def test_supervised_run_verifies_model_cwd_probe_and_allowlisted_events(
     assert "--policy" in trace["argv"]
     methods = [req["method"] for req in trace["requests"]]
     assert methods == ["initialize", "session/new", "session/prompt", "session/prompt"]
+    # The wrappers check what a script of the worker calls (ADR 0059).
+    assert trace["path"].split(os.pathsep)[0].endswith("/.claude/hooks/wrappers")
 
     events = [json.loads(line) for line in out.splitlines() if line.strip()]
     assert all(ev.get("type") == "harness-event" for ev in events)

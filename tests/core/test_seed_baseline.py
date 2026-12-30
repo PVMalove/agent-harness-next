@@ -20,6 +20,7 @@ SEED_FOLDERS = (
     ".harness/instructions",
     ".claude/hooks",
     ".claude/hooks/adapters",
+    ".claude/hooks/wrappers",
     ".claude/rules",
     ".claude/agents",
 )

@@ -59,6 +59,10 @@ class Session:
         assert found is not None
         return found
 
+    def lifted(self) -> set[str]:
+        """Причины отказа, снятые для работающей команды."""
+        return approvals.granted(self.root, self.variables)
+
     def person(self, code: str, reply: str) -> int:
         """`harness allow`, где человек ввёл `reply`."""
         self.patch.setattr(cli, "_prompt", lambda label, default: reply)
@@ -113,7 +117,10 @@ def test_a_person_allows_a_refused_action_once(
     assert _code(session.attempt("git reset --hard")) != code
     allowed = session.attempt(RESET)
     assert not allowed.stopped and not _asks(allowed)
+    # О том же не спросят программы, которые запускает команда, пока ИИ не начал следующую.
+    assert session.lifted() == {"dangerous-git"}
     assert _code(session.attempt(RESET)) == code
+    assert not session.lifted()
 
     assert session.person(code, "нет") == 0
     refused = session.attempt(RESET)

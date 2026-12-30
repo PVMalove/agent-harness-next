@@ -36,6 +36,7 @@ FAKE_OBSERVABLE_ACP = textwrap.dedent(
     scenario = os.environ.get("FAKE_OBS_GEMINI_SCENARIO", "ok")
     trace_path = os.environ.get("FAKE_OBS_GEMINI_TRACE")
     trace = {"argv": sys.argv[1:], "permission_outcomes": []}
+    trace["path"] = os.environ["PATH"]
 
     def save():
         if trace_path:
@@ -337,6 +338,8 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
     assert disallowed_rejected.is_set()
 
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
+    # The wrappers check what a script of the worker calls (ADR 0059).
+    assert trace["path"].split(os.pathsep)[0].endswith("/.claude/hooks/wrappers")
     outcomes = {item["id"]: item["optionId"] for item in trace["permission_outcomes"]}
     assert outcomes == {
         "req-shows": "proceed_once",

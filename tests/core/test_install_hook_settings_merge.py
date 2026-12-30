@@ -42,6 +42,7 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
             "PostToolUse": (f"^({SHELL})$", "PostToolUse"),
             "Stop": ("", "Stop"),
             "SubagentStop": ("", "SubagentStop"),
+            "SessionStart": ("", "SessionStart"),
         },
     ),
     "codex": (

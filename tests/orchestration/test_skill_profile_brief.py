@@ -349,7 +349,8 @@ def _git_repo(tmp_path: Path) -> tuple[Path, Path]:
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "seed")
     git(repo, "remote", "add", "origin", str(origin))
-    git(repo, "push", "origin", "master")
+    # The Git hooks of the project stop an AI that pushes `master`, and an AI may run this test.
+    git(repo, "-c", "core.hooksPath=/dev/null", "push", "origin", "master")
     return repo, origin
 
 
