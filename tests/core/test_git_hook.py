@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.health.hook_settings import render_settings
+from harness.health.hook_catalog import runtimes, settings
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "harness" / "project"
 BRANCH = "feature/issue-1-x"
@@ -23,8 +23,8 @@ def _human() -> dict[str, str]:
 
 def _agent(project: Path) -> dict[str, str]:
     """The environment that the installed settings give to every command of an agent."""
-    template = (TEMPLATES / "settings.local.json.tmpl").read_bytes()
-    return {**_human(), **json.loads(render_settings(template, project))["env"]}
+    [claude] = [item for item in runtimes() if item.runtime == "claude"]
+    return {**_human(), **settings(claude, project)["env"]}
 
 
 def _git(

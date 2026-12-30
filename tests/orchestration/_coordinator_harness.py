@@ -59,7 +59,7 @@ ORCHESTRATION_ROOT = Path(__file__).resolve().parents[2] / "harness" / "orchestr
 
 # The structured evidence of a tool that blocked a legitimate role action (issue #500).
 TOOLING_BLOCKER = {
-    "tool": "PreToolUse:Bash hook block-scratch-outside-docs-tasks.sh",
+    "tool": "PreToolUse:Bash hook guard.sh",
     "command": "python -m pytest -q tests/orchestration/test_coordinator.py",
     "message": "Blocked: writes outside docs/tasks are not allowed",
 }

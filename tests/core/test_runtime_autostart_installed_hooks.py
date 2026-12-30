@@ -6,7 +6,7 @@ A scratch project gets the engineering-suite install, a release build of ``harne
 ``.claude/settings.local.json`` runs as Claude Code runs it: ``/bin/sh -c`` in a new session with
 the payload on stdin. In the standard and the strict profile nothing of the autostart blocks, the
 runtime starts, is reused and stops after the last owner left; a manual or busy runtime keeps
-serving, and the earlier refusals still block.
+serving, and a refused command starts nothing.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="Windows keeps the manual start of the runtime"
 )
 
-AUTOSTART = "runtime-autostart.sh"
+AUTOSTART = "guard.sh"
 
 
 class Project:
@@ -258,25 +258,8 @@ def test_a_busy_store_keeps_the_own_runtime_until_it_is_idle(project: Project) -
         "python3 .harness/orchestration/coordinator.py --repo . status; git reset --hard HEAD~1",
     ],
 )
-def test_the_earlier_refusals_still_block_next_to_the_autostart(
-    project: Project, command: str
-) -> None:
-    answers = project.fire("PreToolUse", command)
+def test_a_refused_command_starts_no_runtime(project: Project, command: str) -> None:
+    done = autostart(project.fire("PreToolUse", command))
 
-    blocked = [handler for handler, done in answers.items() if done.returncode == 2]
-    assert blocked, {handler: done.stderr for handler, done in answers.items()}
-    assert all(AUTOSTART not in handler for handler in blocked)
-    assert autostart(answers).returncode == 0
-
-
-def test_the_second_runtime_gets_no_autostart(project: Project) -> None:
-    codex = project.root / ".codex" / "hooks.json"
-
-    assert codex.is_file()
-    assert AUTOSTART not in codex.read_text(encoding="utf-8")
-    for event in ("PreToolUse", "Stop", "SubagentStop"):
-        tool = "Bash" if event == "PreToolUse" else ""
-        assert any(
-            AUTOSTART in handler
-            for handler in hook_handlers(project.settings, event, tool)
-        )
+    assert done.returncode == 2 and "[dangerous-git]" in done.stderr
+    assert not project.pids and not project.socket_exists()

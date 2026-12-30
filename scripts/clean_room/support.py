@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import IO, TypedDict, Unpack
 
 from harness.gate_runner.gate_runner import sanitise
+from harness.health.hook_catalog import runtimes
 from harness.seed_links import agents_rules_pointer
 from harness.storage import storage_path
 
@@ -259,34 +260,46 @@ def count_skill_files(skills_dir: Path) -> int:
     return sum(1 for p in skills_dir.rglob("SKILL.md") if p.is_file())
 
 
-def run_hook(
-    hook: Path,
-    project_dir: Path,
-    command: str,
-    *,
-    raw_payload: str | None = None,
-    env_overrides: Mapping[str, str] | None = None,
-    cwd: Path | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Передать PreToolUse(Bash) hook тот же JSON, что отправляет Claude Code, с `CLAUDE_PROJECT_DIR`.
+def hook_command(project: Path, runtime: str, event: str, tool: str = "") -> str:
+    """Команда hook-а из настроек ИИ, которые установил harness; "" — событие не подключено."""
+    adapter = next(item for item in runtimes() if item.runtime == runtime)
+    document = json.loads((project / adapter.config).read_text(encoding="utf-8"))
+    native = adapter.events.get(event, event)
+    for group in document[adapter.hooks_key].get(native, []):
+        matcher = str(group.get("matcher", ""))
+        if not matcher or re.fullmatch(matcher, tool):
+            return str(group.get("hooks", [group])[0]["command"])
+    return ""
 
-    Так поведение hook проверяется напрямую, а не выводится из файлов, созданных harness.
-    """
-    payload = (
-        raw_payload
-        if raw_payload is not None
-        else json.dumps({"tool_input": {"command": command}})
-    )
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project_dir))
-    if env_overrides:
-        env.update(env_overrides)
+
+def run_hook(
+    project: Path,
+    payload: JsonReport,
+    *,
+    runtime: str = "claude",
+    env_overrides: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Отдать событие команде hook-а так, как это делает ИИ: по его файлу настроек.
+
+    Поведение проверяется на установленных файлах, а не выводится из файлов, созданных harness."""
+    event = str(payload.get("hook_event_name") or payload.get("hookEventName"))
+    call = payload.get("toolCall")
+    tool = call["name"] if isinstance(call, dict) else payload.get("tool_name", "")
+    canonical = {"BeforeTool": "PreToolUse", "AfterAgent": "Stop"}.get(event, event)
+    command = hook_command(project, runtime, canonical, str(tool))
+    if not command:
+        sys.exit(f"{runtime}: {event} of {tool!r} reaches no hook")
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR")}
+    if runtime in ("claude", "gemini"):
+        env["CLAUDE_PROJECT_DIR"] = str(project)
     return run_step(
-        [BASH, str(hook)],
-        input=payload,
+        [BASH, "-c", command],
+        input=json.dumps(payload),
         capture_output=True,
         text=True,
-        env=env,
-        cwd=cwd,
+        encoding="utf-8",
+        env={**env, **(env_overrides or {})},
+        cwd=project,
         timeout=HOOK_TIMEOUT_SECONDS,
         check=False,
     )

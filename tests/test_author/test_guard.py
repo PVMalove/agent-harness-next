@@ -401,6 +401,39 @@ def test_a_patch_cannot_drop_a_test_file(tmp_path: Path, body: str) -> None:
     assert _reason(result) == "test_function_removed"
 
 
+@pytest.mark.parametrize(
+    ("body", "cwd", "reason"),
+    [
+        ("*** Add File: tests/test_a.py\n+x\n", "", None),
+        ("*** Add File: test_b.py\n+x\n", "tests", None),
+        ("*** Add File: src/a.py\n+x\n", "", "write_outside_test_paths"),
+        (
+            "*** Add File: tests/test_a.py\n+x\n*** Delete File: src/a.py\n",
+            "",
+            "write_outside_test_paths",
+        ),
+        (
+            "*** Update File: tests/test_a.py\n*** Move to: src/a.py\n@@\n-x\n+y\n",
+            "",
+            "write_outside_test_paths",
+        ),
+        (
+            "*** Add File: .claude/hooks/run-test.sh\n+x\n",
+            "",
+            "write_outside_test_paths",
+        ),
+        ("*** Update File: tests/test_a.py\n", "", "patch_unparseable"),
+    ],
+)
+def test_every_path_of_a_patch_is_checked_like_a_write(
+    tmp_path: Path, body: str, cwd: str, reason: str | None
+) -> None:
+    project = _project(tmp_path)
+    payload = {**_patch_payload(project, body), "cwd": str(project / cwd)}
+    found = _reason(_run_guard(project, payload))
+    assert (found and found.partition(":")[0]) == reason
+
+
 def test_a_patch_is_checked_against_its_own_earlier_operations(tmp_path: Path) -> None:
     project = _with_test(tmp_path)
     body = "*** Add File: tests/unit/test_new.py\n+def test_a():\n+    assert f()\n"

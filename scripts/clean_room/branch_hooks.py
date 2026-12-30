@@ -112,7 +112,6 @@ def run(ctx: SimpleNamespace) -> None:
     """
     pv_project = ctx.pv_project
     test_root = ctx.test_root
-    hooks = pv_project / ".claude" / "hooks"
     project_json = pv_project / ".harness" / "project.json"
     saved_project_json = project_json.read_text(encoding="utf-8")
     log = test_root / "fake-tracker.log"
@@ -136,15 +135,19 @@ def run(ctx: SimpleNamespace) -> None:
         """Запустить оба hooks на BRANCH; для каждого вернуть имя, результат и argv вызовов CLI."""
         runs = []
         for name, payload in (
-            ("check-branch-name.sh", {"command": f"git checkout -b {BRANCH}"}),
-            ("check-worktree-branch-name.sh", {"name": BRANCH}),
+            ("Bash", {"command": f"git checkout -b {BRANCH}"}),
+            ("EnterWorktree", {"name": BRANCH}),
         ):
             log.unlink(missing_ok=True)
             result = run_hook(
-                hooks / name,
                 pv_project,
-                "",
-                raw_payload=json.dumps({"tool_input": payload}),
+                {
+                    "session_id": "clean-room",
+                    "cwd": str(pv_project),
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": name,
+                    "tool_input": payload,
+                },
                 env_overrides={
                     "PATH": path,
                     "FAKE_TRACKER_LOG": str(log),

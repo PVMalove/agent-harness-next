@@ -104,6 +104,26 @@ def test_registry_runs_from_a_copied_health_only_tree_with_no_bin_harness(
     assert snapshot.status == "skipped"
 
 
+def test_the_copied_health_reads_the_hooks_of_its_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверить, что изолированная копия берёт правила и описания ИИ из `.claude/hooks`."""
+    installed = _install_shipped_only_tree(tmp_path)
+    hooks = installed.parent / ".claude/hooks"
+    ignored = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(_REPO_ROOT / "harness/project/hooks", hooks, ignore=ignored)
+    _forget_harness_modules(monkeypatch)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if Path(p) != _REPO_ROOT])
+
+    _load_standalone_health(installed)
+    catalog = importlib.import_module("harness.health.hook_catalog")
+
+    assert {item.runtime for item in catalog.runtimes()} >= {"claude", "codex"}
+    guard = catalog.rule("test-author-guard")
+    assert sys.modules[type(guard).__module__].__file__ == str(hooks / "guard_rules.py")
+    assert not list(hooks.rglob("__pycache__"))
+
+
 def test_registry_runs_without_crashing_even_with_a_lock_file_present(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,6 +269,8 @@ def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports()
         elif target.is_dir():
             provided_top.add(rel.split("/")[0])
             shipped_py.extend(sorted(target.rglob("*.py")))
+    # `harness.project.hooks` устанавливается в `.claude/hooks`: его открывает `hook_catalog.py`.
+    provided_top.add("project")
 
     missing: list[str] = []
     for path in sorted(shipped_py):

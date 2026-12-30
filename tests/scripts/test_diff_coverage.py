@@ -287,7 +287,7 @@ class ChangedLinesTests(unittest.TestCase):
             )
             scenario = root / "scripts" / "clean_room" / "scenario.py"
             scenario.write_text("c = 1\n", encoding="utf-8")
-            hook = root / "harness" / "project" / "hooks" / "qa-gate-state.py"
+            hook = root / "harness" / "project" / "hooks" / "git_hook.py"
             hook.parent.mkdir(parents=True)
             hook.write_text("d = 1\n", encoding="utf-8")
             (root / "other.py").write_text("b = 1\n", encoding="utf-8")

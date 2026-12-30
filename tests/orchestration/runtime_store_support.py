@@ -27,6 +27,7 @@ from unittest import mock
 
 import pytest
 
+from harness.health.hook_catalog import runtimes, settings_bytes
 from harness.json_types import JsonObject as Document
 from harness.orchestration.core.constants import BatchState, DispatchState
 from harness.orchestration.ledger.lifecycle import (
@@ -944,7 +945,8 @@ def install_project_hooks(project: Path) -> Path:
         ROOT / "harness" / "health" / "runtime_build.py", health / "runtime_build.py"
     )
     settings = project / ".claude" / "settings.local.json"
-    shutil.copyfile(ROOT / "harness" / "project" / "settings.local.json.tmpl", settings)
+    [claude] = [item for item in runtimes() if item.runtime == "claude"]
+    settings.write_bytes(settings_bytes(claude, project))
     return settings
 
 
@@ -1032,7 +1034,7 @@ class HookStartedRuntime:
         return [
             handler.replace("${CLAUDE_PROJECT_DIR}", str(self.project))
             for handler in hook_handlers(self.settings, event, tool)
-            if "runtime-autostart.sh" in handler
+            if "guard.sh" in handler
         ]
 
     def pre_tool(self, arguments: str) -> subprocess.CompletedProcess[str]:

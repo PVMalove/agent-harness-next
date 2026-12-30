@@ -1,4 +1,4 @@
-"""Tests for `orchestration.runtime_build` health check and parity with `runtime_autostart` (#1524)."""
+"""Tests for `orchestration.runtime_build` and the build check that the autostart hook shares (#1524)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ import pytest
 from harness.health import runtime_build
 from harness.health.checks import orchestration as checks
 from harness.health.context import HealthContext
-from harness.project.hooks import runtime_autostart
 
 _HARNESS_BIN = Path(__file__).resolve().parents[2] / "harness" / "bin" / "harness.py"
 _ORCHESTRATION_LOCK: dict[str, object] = {"capabilities": ["backend-orchestration"]}
@@ -101,11 +100,11 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform_name)
 
-    # Fresh release build -> ok, matches runtime_autostart.binary() == ["source", ...]
+    # Fresh release build -> ok, matches runtime_build.binary() == ["source", ...]
     fresh_repo = tmp_path / f"fresh-{platform_name}"
     fresh_repo.mkdir()
     _, fresh_bin = _make_workspace(fresh_repo, binary_name=binary_name)
-    assert runtime_autostart.binary(fresh_repo) == ["source", str(fresh_bin)]
+    assert runtime_build.binary(fresh_repo) == ["source", str(fresh_bin)]
     fresh_res = checks.check_runtime_build(_ctx(fresh_repo))
     assert fresh_res.status == "ok"
     assert fresh_res.fix is None
@@ -117,7 +116,7 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
     _, stale_bin = _make_workspace(
         stale_repo, binary_name=binary_name, stale_target="source"
     )
-    assert runtime_autostart.binary(stale_repo) == ["stale", str(stale_bin)]
+    assert runtime_build.binary(stale_repo) == ["stale", str(stale_bin)]
     stale_res = checks.check_runtime_build(_ctx(stale_repo))
     assert stale_res.status == "warn"
     assert stale_res.fix is not None
@@ -129,7 +128,7 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
     _, missing_bin = _make_workspace(
         unbuilt_repo, binary_name=binary_name, create_binary=False
     )
-    assert runtime_autostart.binary(unbuilt_repo) == ["unbuilt", str(missing_bin)]
+    assert runtime_build.binary(unbuilt_repo) == ["unbuilt", str(missing_bin)]
     unbuilt_res = checks.check_runtime_build(_ctx(unbuilt_repo))
     assert unbuilt_res.status == "warn"
     assert unbuilt_res.fix is not None
@@ -141,7 +140,7 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
     _, no_dep_bin = _make_workspace(
         no_dep_repo, binary_name=binary_name, create_dep_info=False
     )
-    assert runtime_autostart.binary(no_dep_repo) == ["stale", str(no_dep_bin)]
+    assert runtime_build.binary(no_dep_repo) == ["stale", str(no_dep_bin)]
     no_dep_res = checks.check_runtime_build(_ctx(no_dep_repo))
     assert no_dep_res.status == "warn"
     assert no_dep_res.fix is not None
@@ -157,7 +156,7 @@ def test_runtime_build_detects_manifest_and_lock_staleness(
     _make_workspace(
         repo, binary_name=runtime_build.binary_filename(), stale_target=stale_target
     )
-    kind, _ = runtime_autostart.binary(repo)
+    kind, _ = runtime_build.binary(repo)
     assert kind == "stale"
     res = checks.check_runtime_build(_ctx(repo))
     assert res.status == "warn"
@@ -171,13 +170,13 @@ def test_runtime_build_skips_without_workspace_no_false_warning(
     repo.mkdir()
 
     monkeypatch.setattr(shutil, "which", lambda _name: "/usr/local/bin/harness-runtime")
-    assert runtime_autostart.binary(repo) == ["path", "/usr/local/bin/harness-runtime"]
+    assert runtime_build.binary(repo) == ["path", "/usr/local/bin/harness-runtime"]
     res_path = checks.check_runtime_build(_ctx(repo))
     assert res_path.status == "skipped"
     assert "/usr/local/bin/harness-runtime" in res_path.message
 
     monkeypatch.setattr(shutil, "which", lambda _name: None)
-    assert runtime_autostart.binary(repo) == ["missing", ""]
+    assert runtime_build.binary(repo) == ["missing", ""]
     res_missing = checks.check_runtime_build(_ctx(repo))
     assert res_missing.status == "skipped"
 

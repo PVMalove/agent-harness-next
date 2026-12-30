@@ -10,7 +10,6 @@ import importlib.util
 import inspect
 import json
 import pkgutil
-import sys
 from collections.abc import Callable, Iterable, Iterator
 from enum import StrEnum
 from pathlib import Path
@@ -58,23 +57,9 @@ from harness.orchestration.workflow import (
     resolver_state,
     supersede,
 )
+from tests.core.hooks.support import rule_module
 
-_HOOKS_DIR = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks"
-
-
-def _load_hook_response() -> object:
-    """Import the standalone hook helper the way an installed project does."""
-    spec = importlib.util.spec_from_file_location(
-        "hook_response_contract", _HOOKS_DIR / "hook_response.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-hook_response = _load_hook_response()
+guard, guard_rules = rule_module("guard"), rule_module("guard_rules")
 
 # The v1 inventory: every field the registry must carry.
 V1_FIELDS = frozenset(
@@ -1125,14 +1110,14 @@ BINDINGS.update(
         "runtime.execution_state": {
             "runtime_client.EXECUTION_STATES": runtime_client.EXECUTION_STATES
         },
-        "hook.id": {"hook_response.HOOKS": hook_response.HOOKS},  # type: ignore[attr-defined]
+        "hook.id": {"guard_rules.HOOK_IDS": guard_rules.HOOK_IDS},
         "hook.profile": {
             "project_files.HOOK_PROFILES": HOOK_PROFILES,
-            "hook_response.PROFILES": hook_response.PROFILES,  # type: ignore[attr-defined]
+            "guard_rules.PROFILES": guard_rules.PROFILES,
         },
-        "hook.decision": {"hook_response.DECISIONS": hook_response.DECISIONS},  # type: ignore[attr-defined]
+        "hook.decision": {"guard.DECISIONS": guard.DECISIONS},
         "hook.reason_code": {
-            "hook_response.REASON_CODES": hook_response.REASON_CODES  # type: ignore[attr-defined]
+            "guard_rules.REASON_CODES": guard_rules.REASON_CODES
         },
     }
 )

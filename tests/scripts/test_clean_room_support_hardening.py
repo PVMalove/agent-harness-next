@@ -120,7 +120,8 @@ def test_a_hook_keeps_its_own_shorter_bound(
 
     monkeypatch.setattr(support.subprocess, "run", fake_run)
 
-    support.run_hook(tmp_path / "hook.sh", tmp_path, "echo ok")
+    monkeypatch.setattr(support, "hook_command", lambda *_: "hook.sh")
+    support.run_hook(tmp_path, {"hook_event_name": "PreToolUse", "tool_name": "Bash"})
 
     assert seen["timeout"] == support.HOOK_TIMEOUT_SECONDS
     assert support.HOOK_TIMEOUT_SECONDS < support.STEP_TIMEOUT_SECONDS

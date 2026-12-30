@@ -1,215 +1,292 @@
-"""`harness init|adopt|update` merge managed hook entries into the runtime settings file."""
+"""`harness init|adopt|update` ведут записи hooks в файле настроек каждого ИИ, не трогая чужие."""
 
 from __future__ import annotations
 
 import json
-import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from harness.health.hook_settings import (
-    entry_digest,
-    envelope_hook_ids,
-    script_envelope_id,
-    without_scripts,
+from harness.health.hook_catalog import (
+    HOOKS_DIR,
+    RETIRED_HOOKS,
+    runtimes,
+    settings_bytes,
 )
+from harness.health.hook_settings import entry_digest
 from harness.json_types import JsonObject
-from tests.core.test_uninstall import git, harness
+from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 SETTINGS = ".claude/settings.local.json"
 INTEGRATIONS = ".harness/integrations.json"
-USER_HOOK = {"type": "command", "command": "bash scripts/user-guard.sh"}
+LOCK = ".harness/harness.lock"
+BACKUPS = ".harness/.sandboxes/seed-backups"
+USER_HOOK = {"type": "command", "command": "bash scripts/own-check.sh"}
+
+# Файл ИИ, раздел hooks и записи harness: событие ИИ -> (инструменты, событие правил). Имена взяты
+# из документации ИИ и записаны заново: по ним видно адаптер, который перестал понимать свой ИИ.
+FIRST = "Bash|Write|Edit|MultiEdit|NotebookEdit|EnterWorktree|Skill"
+ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
+    "claude": (
+        SETTINGS,
+        "hooks",
+        {
+            "PreToolUse": (FIRST, "PreToolUse"),
+            "PostToolUse": ("Bash", "PostToolUse"),
+            "Stop": ("", "Stop"),
+            "SubagentStop": ("", "SubagentStop"),
+        },
+    ),
+    "codex": (
+        ".codex/hooks.json",
+        "hooks",
+        {
+            "PreToolUse": ("Bash|apply_patch|Write|Edit", "PreToolUse"),
+            "Stop": ("", "Stop"),
+            "SubagentStop": ("", "SubagentStop"),
+        },
+    ),
+    "gemini": (
+        ".gemini/settings.json",
+        "hooks",
+        {
+            "BeforeTool": (
+                "run_shell_command|write_file|replace|activate_skill",
+                "PreToolUse",
+            ),
+            "AfterAgent": ("", "Stop"),
+        },
+    ),
+    "antigravity": (
+        ".agents/hooks.json",
+        "agent-harness-guards",
+        {
+            "PreToolUse": ("run_command|write_file|edit_file", "PreToolUse"),
+            "Stop": ("", "Stop"),
+        },
+    ),
+}
+CRITICAL = {"claude": 9, "codex": 8, "gemini": 8, "antigravity": 8}
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    root = tmp_path / "project"
+@pytest.fixture(scope="module")
+def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("hook-settings-template") / "project"
     root.mkdir()
     git(root, "init", "-b", "main")
+    result = harness("init", str(root), "--capability", "engineering-suite")
+    assert result.returncode == 0, result.stderr
     return root
 
 
-def install(repo: Path) -> None:
-    result = harness("init", str(repo), "--capability", "engineering-suite")
+@pytest.fixture
+def repo(tmp_path: Path, _installed_template: Path) -> Path:
+    return copy_installed_repo(_installed_template, tmp_path / "project")
+
+
+def update(repo: Path, *flags: str) -> str:
+    result = harness("update", str(repo), *flags)
     assert result.returncode == 0, result.stderr
+    return result.stdout
 
 
-def script_of(handler: JsonObject) -> str | None:
-    match = re.search(r"\.claude/hooks/([\w.-]+)", str(handler.get("command", "")))
-    return match.group(1) if match else None
-
-
-def load(repo: Path) -> JsonObject:
-    document: JsonObject = json.loads((repo / SETTINGS).read_text(encoding="utf-8"))
+def load(repo: Path, path: str) -> JsonObject:
+    document: JsonObject = json.loads((repo / path).read_text(encoding="utf-8"))
     return document
 
 
-def save(repo: Path, document: JsonObject) -> None:
-    (repo / SETTINGS).write_text(
-        json.dumps(document, indent=2) + "\n", encoding="utf-8"
-    )
+def save(repo: Path, path: str, document: JsonObject) -> None:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(document, indent=2) + "\n"
+    (repo / path).write_text(text, encoding="utf-8")
 
 
-def handlers(document: JsonObject, script: str) -> list[tuple[str, str, JsonObject]]:
-    """(event, matcher, handler) of every handler that runs `script`."""
-    found = []
-    for event, groups in document["hooks"].items():
+def handlers(repo: Path, runtime: str) -> Iterator[tuple[str, str, JsonObject]]:
+    """(событие, matcher, запись) из файла ИИ; событие без инструмента пишется и без группы."""
+    path, key, _ = ENTRIES[runtime]
+    for event, groups in load(repo, path)[key].items():
         for group in groups:
-            for handler in group["hooks"]:
-                if script_of(handler) == script:
-                    found.append((event, group.get("matcher", ""), handler))
+            for handler in group.get("hooks", [group]):
+                yield event, group.get("matcher", ""), handler
+
+
+def wiring(repo: Path, runtime: str) -> dict[str, tuple[str, str]]:
+    """Записи harness: событие -> (инструменты, событие правил)."""
+    found = {}
+    for event, matcher, handler in handlers(repo, runtime):
+        _, called, arguments = handler["command"].partition("guard.sh")
+        if called:
+            named, rule_event, *_ = arguments.strip('"').split()
+            assert named == runtime
+            assert event not in found, "у события одна запись harness"
+            found[event] = (matcher, rule_event)
     return found
 
 
-def drop_script(document: JsonObject, script: str) -> None:
-    """Remove every handler of `script` and the groups that it leaves empty."""
-    for event in list(document["hooks"]):
-        groups = document["hooks"][event]
-        for group in groups:
-            group["hooks"] = [h for h in group["hooks"] if script_of(h) != script]
-        document["hooks"][event] = [g for g in groups if g["hooks"]]
-
-
-def template_document() -> JsonObject:
-    from harness.bin.harness import PROJECT_TEMPLATE_DIR
-
-    document: JsonObject = json.loads(
-        (PROJECT_TEMPLATE_DIR / "settings.local.json.tmpl").read_text(encoding="utf-8")
-    )
-    return document
-
-
-def test_update_restores_removed_managed_entries_and_keeps_user_hook(
-    repo: Path,
-) -> None:
-    install(repo)
-    document = load(repo)
-    drop_script(document, "protect-hook-policy.sh")
-    bash_group = next(
-        group for group in document["hooks"]["PreToolUse"] if group["matcher"] == "Bash"
-    )
-    bash_group["hooks"].append(USER_HOOK)
-    save(repo, document)
-
-    result = harness("update", str(repo))
-
-    assert result.returncode == 0, result.stderr
-    merged = load(repo)
-    restored = handlers(merged, "protect-hook-policy.sh")
-    assert sorted((event, matcher) for event, matcher, _ in restored) == [
-        ("PostToolUse", "Bash"),
-        ("PreToolUse", "Bash"),
-        ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit"),
-    ]
-    user_commands = [
-        h["command"]
-        for group in merged["hooks"]["PreToolUse"]
-        for h in group["hooks"]
-        if h["command"] == USER_HOOK["command"]
-    ]
-    assert user_commands == [USER_HOOK["command"]]
-    assert merged["permissions"] == document["permissions"]
-
-
-def test_update_replaces_outdated_managed_entry_recorded_in_baseline(
-    repo: Path,
-) -> None:
-    install(repo)
-    document = load(repo)
-    ((event, matcher, handler),) = handlers(document, "block-dangerous-git.sh")
-    outdated = dict(handler, command=str(handler["command"]).replace("bash ", "sh "))
-    handler.update(outdated)
-    save(repo, document)
-    inventory = json.loads((repo / INTEGRATIONS).read_text(encoding="utf-8"))
-    entry = next(
+def recorded(repo: Path, runtime: str) -> list[str]:
+    adapter = next(item for item in runtimes() if item.runtime == runtime)
+    [entry] = [
         item
-        for item in inventory["integrations"]
-        if item["id"] == "engineering-suite-hooks"
-    )
-    entry["managed_entries"] = sorted(
-        [*entry.get("managed_entries", []), entry_digest(event, matcher, outdated)]
-    )
-    (repo / INTEGRATIONS).write_text(json.dumps(inventory, indent=2), encoding="utf-8")
+        for item in load(repo, INTEGRATIONS)["integrations"]
+        if item["id"] == adapter.integration_id
+    ]
+    assert (entry["kind"], entry["runtimes"]) == ("hook", [runtime])
+    entries: list[str] = entry["managed_entries"]
+    return entries
 
-    result = harness("update", str(repo))
+
+def test_every_ai_gets_its_own_settings(repo: Path) -> None:
+    assert {adapter.runtime for adapter in runtimes()} == set(ENTRIES)
+    for runtime, (_, _, expected) in ENTRIES.items():
+        assert wiring(repo, runtime) == expected, runtime
+        assert recorded(repo, runtime) == sorted(
+            entry_digest(*triple) for triple in handlers(repo, runtime)
+        )
+
+
+@pytest.mark.parametrize("command", ["init", "adopt"])
+def test_install_keeps_the_settings_of_the_project(
+    tmp_path: Path, command: str
+) -> None:
+    git(tmp_path, "init", "-b", "main")
+    group = {"matcher": "x", "hooks": [USER_HOOK]}
+    for path, key, _ in ENTRIES.values():
+        own = {"own": {"keep": True}, key: {"Notification": [group]}}
+        save(tmp_path, path, own)
+
+    result = harness(command, str(tmp_path), "--capability", "engineering-suite")
 
     assert result.returncode == 0, result.stderr
-    ((_, _, current),) = handlers(load(repo), "block-dangerous-git.sh")
-    assert current["command"].startswith("bash ")
-    updated = json.loads((repo / INTEGRATIONS).read_text(encoding="utf-8"))
-    identifiers = [item["id"] for item in updated["integrations"]]
-    assert identifiers.count("engineering-suite-hooks") == 1
-    assert identifiers.count("engineering-suite-codex-hooks") == 1
+    for runtime, (path, key, expected) in ENTRIES.items():
+        assert wiring(tmp_path, runtime) == expected, runtime
+        document = load(tmp_path, path)
+        assert document["own"] == {"keep": True}
+        assert document[key]["Notification"] == [group]
 
 
-CHANGE_IMPACT_SCRIPTS = (
-    "impact-first-touch.sh",
-    "sensitive-path-recheck.sh",
-    "targeted-check-reminder.sh",
-)
+def test_update_restores_removed_and_replaces_outdated_entries(repo: Path) -> None:
+    for runtime, (path, key, _) in ENTRIES.items():
+        document = load(repo, path)
+        first, *others = document[key]
+        # Первая запись устарела (harness когда-то писал её такой), остальные удалены, а рядом
+        # лежит hook проекта.
+        group = document[key][first][0]
+        group["hooks"][0]["command"] += " --old"
+        digest = entry_digest(first, group["matcher"], group["hooks"][0])
+        group["hooks"].append(USER_HOOK)
+        for event in others:
+            del document[key][event]
+        save(repo, path, document)
+        inventory = load(repo, INTEGRATIONS)
+        for item in inventory["integrations"]:
+            if item["config"] == path:
+                item["managed_entries"] = sorted([*item["managed_entries"], digest])
+        save(repo, INTEGRATIONS, inventory)
+
+    report = update(repo)
+
+    for runtime, (path, key, expected) in ENTRIES.items():
+        assert wiring(repo, runtime) == expected, runtime
+        commands = [handler["command"] for _, _, handler in handlers(repo, runtime)]
+        assert commands.count(USER_HOOK["command"]) == 1
+        assert not [command for command in commands if "--old" in command]
+        assert (
+            f"hooks merge: {path}: added={len(expected) - 1} replaced=1 current=0 "
+            "retired=0 user=1 conflicts=0"
+        ) in report
+        total = CRITICAL[runtime]
+        assert f"hooks check: {path}: critical wired {total}/{total}\n" in report
+
+    # Повторное обновление не меняет ни одного файла.
+    files = [*(path for path, _, _ in ENTRIES.values()), INTEGRATIONS]
+    before = {path: (repo / path).read_bytes() for path in files}
+    again = update(repo)
+    assert {path: (repo / path).read_bytes() for path in files} == before
+    assert again.count("added=0 replaced=0") == len(ENTRIES)
 
 
-def test_change_impact_hooks_cover_every_file_edit_tool(repo: Path) -> None:
-    install(repo)
+def test_an_entry_the_project_changed_is_a_conflict(repo: Path) -> None:
+    changed = {}
+    for runtime, (path, key, _) in ENTRIES.items():
+        document = load(repo, path)
+        event, (group,) = next(iter(document[key].items()))
+        group["matcher"], tools = "x", group["matcher"]
+        changed[runtime] = (event, tools)
+        save(repo, path, document)
+    before = {path: (repo / path).read_bytes() for path, _, _ in ENTRIES.values()}
 
-    for script in CHANGE_IMPACT_SCRIPTS:
-        edits = [
-            matcher
-            for event, matcher, _ in handlers(load(repo), script)
-            if event == "PreToolUse"
-        ]
-        assert edits == ["Write|Edit|MultiEdit|NotebookEdit"], script
+    for _ in range(
+        2
+    ):  # Правка проекта не становится записью harness и со второго раза.
+        report = update(repo)
+        for runtime, (path, _, _) in ENTRIES.items():
+            assert (repo / path).read_bytes() == before[path]
+            event, _ = changed[runtime]
+            assert f"hooks conflict: {path}: {event} [x] guard.sh" in report
+            assert f"--force-seed-file {path}" in report
+            assert f"hooks check: {path}: critical wired 0/{CRITICAL[runtime]}" in (
+                report
+            )
+
+    paths = [path for path, _, _ in ENTRIES.values()]
+    update(repo, *(flag for path in paths for flag in ("--force-seed-file", path)))
+    for adapter in runtimes():
+        assert (repo / adapter.config).read_bytes() == settings_bytes(adapter, repo)
+        assert wiring(repo, adapter.runtime) == ENTRIES[adapter.runtime][2]
 
 
-def test_update_moves_change_impact_hooks_from_the_old_write_edit_group(
-    repo: Path,
-) -> None:
-    install(repo)
-    document = load(repo)
-    old_group = next(
-        group
-        for group in document["hooks"]["PreToolUse"]
-        if group["matcher"] == "Write|Edit"
-    )
-    outdated = []
-    for script in CHANGE_IMPACT_SCRIPTS:
-        ((event, _, handler),) = [
-            item for item in handlers(document, script) if item[0] == "PreToolUse"
-        ]
-        outdated.append(entry_digest(event, "Write|Edit", handler))
-    # The layout before MultiEdit and NotebookEdit: the hooks sat in the `Write|Edit` group.
-    for group in document["hooks"]["PreToolUse"]:
-        group["hooks"] = [
-            h for h in group["hooks"] if script_of(h) not in CHANGE_IMPACT_SCRIPTS
-        ]
-    old_group["hooks"].extend(
-        {
-            "type": "command",
-            "command": f'bash "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{script}"',
+def test_an_unreadable_settings_file_is_left_unchanged(repo: Path) -> None:
+    for path, _, _ in ENTRIES.values():
+        (repo / path).write_text("{not json", encoding="utf-8")
+
+    report = update(repo)
+
+    for path, _, _ in ENTRIES.values():
+        assert (repo / path).read_text(encoding="utf-8") == "{not json"
+        assert f"hooks merge: {path}: cannot merge: " in report
+
+
+def test_update_moves_a_project_to_the_single_entry_point(repo: Path) -> None:
+    """Прежняя раскладка: по скрипту на правило и по записи на скрипт."""
+    old = {f"{HOOKS_DIR}/{name}": f"# {name}\n".encode() for name in RETIRED_HOOKS}
+    lock = load(repo, LOCK)
+    for name, content in old.items():
+        (repo / name).write_bytes(content)
+        lock["seed_files"][name] = None
+    # Модуль, который проект изменил под прежние скрипты: новое ядро с ним не работает.
+    parser = f"{HOOKS_DIR}/shell_parser.py"
+    (repo / parser).write_bytes(b"# local\n")
+    save(repo, LOCK, lock)
+    for path, key, _ in ENTRIES.values():
+        document = load(repo, path)
+        entry = {"command": f'bash "{HOOKS_DIR}/block-pr-merge.sh"', "timeout": 5}
+        event = next(iter(document[key]))
+        document[key] = {
+            event: [{"matcher": "Bash", "hooks": [entry, USER_HOOK]}],
+            "Notification": [{"hooks": [entry]}],
         }
-        for script in CHANGE_IMPACT_SCRIPTS
-    )
-    save(repo, document)
-    inventory = json.loads((repo / INTEGRATIONS).read_text(encoding="utf-8"))
-    entry = next(
-        item
-        for item in inventory["integrations"]
-        if item["id"] == "engineering-suite-hooks"
-    )
-    entry["managed_entries"] = sorted([*entry.get("managed_entries", []), *outdated])
-    (repo / INTEGRATIONS).write_text(json.dumps(inventory, indent=2), encoding="utf-8")
+        save(repo, path, document)
 
-    result = harness("update", str(repo))
+    report = update(repo)
 
-    assert result.returncode == 0, result.stderr
-    for script in CHANGE_IMPACT_SCRIPTS:
-        edits = [
-            matcher
-            for event, matcher, _ in handlers(load(repo), script)
-            if event == "PreToolUse"
-        ]
-        assert edits == ["Write|Edit|MultiEdit|NotebookEdit"], script
+    for runtime, (path, key, expected) in ENTRIES.items():
+        assert wiring(repo, runtime) == expected, runtime
+        commands = [handler["command"] for _, _, handler in handlers(repo, runtime)]
+        assert len(commands) == len(expected) + 1 and USER_HOOK["command"] in commands
+        assert "Notification" not in load(repo, path)[key]
+        assert f"{path}: added={len(expected)} replaced=0 current=0 retired=2" in report
+    [backup] = (repo / BACKUPS).iterdir()
+    for name, content in old.items():
+        assert not (repo / name).exists()
+        assert (backup / name).read_bytes() == content
+    assert (backup / parser).read_bytes() == b"# local\n"
+    assert (repo / parser).stat().st_size > 1000
+    assert not RETIRED_HOOKS & {
+        Path(name).name for name in load(repo, LOCK)["seed_files"]
+    }
+    assert "Перезапустите открытые сессии ИИ" in report
+    assert "Перезапустите открытые сессии ИИ" not in update(repo)
 
 
 def _git_env(*settings: tuple[str, str]) -> dict[str, str]:
@@ -221,12 +298,11 @@ def _git_env(*settings: tuple[str, str]) -> dict[str, str]:
 
 def test_update_merges_the_git_env_with_the_settings_of_the_project(repo: Path) -> None:
     """The absolute `core.hooksPath` of the harness is the last one; the user's settings stay."""
-    install(repo)
     gc = ("gc.auto", "0")
-    ours = ("core.hooksPath", (repo.resolve() / ".claude/hooks").as_posix())
+    ours = ("core.hooksPath", (repo.resolve() / HOOKS_DIR).as_posix())
     husky = ("core.hooksPath", ".husky")
     damaged = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.pager"}
-    assert load(repo)["env"] == _git_env(gc, ours)
+    assert load(repo, SETTINGS)["env"] == _git_env(gc, ours)
     for before, after in (
         ({}, _git_env(gc, ours)),
         (_git_env(gc), _git_env(gc, ours)),
@@ -235,471 +311,24 @@ def test_update_merges_the_git_env_with_the_settings_of_the_project(repo: Path) 
         (_git_env(("gc.auto", "1"), husky), _git_env(("gc.auto", "1"), husky, ours)),
         (damaged, damaged),
     ):
-        document = load(repo)
+        document = load(repo, SETTINGS)
         document["env"] = {"EDITOR": "vim", **before}
-        save(repo, document)
+        save(repo, SETTINGS, document)
 
-        result = harness("update", str(repo))
+        report = update(repo)
 
-        assert result.returncode == 0, result.stderr
-        assert load(repo)["env"] == {"EDITOR": "vim", **after}
-        assert ("GIT_CONFIG_* в env повреждён" in result.stdout) == (before is damaged)
-
-
-def test_update_leaves_user_modified_managed_entry_untouched(repo: Path) -> None:
-    install(repo)
-    document = load(repo)
-    ((_, _, handler),) = handlers(document, "block-dangerous-git.sh")
-    handler["timeout"] = 5
-    save(repo, document)
-    before = (repo / SETTINGS).read_bytes()
-
-    result = harness("update", str(repo))
-
-    assert result.returncode == 0, result.stderr
-    assert (repo / SETTINGS).read_bytes() == before
-
-
-def test_force_seed_file_and_force_seed_files_write_the_template_bytes(
-    repo: Path,
-) -> None:
-    install(repo)
-    from harness.bin.harness import PROJECT_TEMPLATE_DIR
-    from harness.health.hook_settings import render_settings
-
-    source = PROJECT_TEMPLATE_DIR / "settings.local.json.tmpl"
-    template = render_settings(source.read_bytes(), repo)
-    for flag in (["--force-seed-file", SETTINGS], ["--force-seed-files"]):
-        save(repo, {"hooks": {}, "permissions": {"allow": ["Bash(own)"]}})
-        result = harness("update", str(repo), *flag)
-        assert result.returncode == 0, result.stderr
-        assert (repo / SETTINGS).read_bytes() == template
-
-
-@pytest.mark.parametrize("command", ["init", "adopt"])
-def test_install_merges_into_existing_user_settings(repo: Path, command: str) -> None:
-    path = repo / SETTINGS
-    path.parent.mkdir(parents=True)
-    user = {
-        "permissions": {"allow": ["Bash(own)"]},
-        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [USER_HOOK]}]},
-    }
-    path.write_text(json.dumps(user), encoding="utf-8")
-
-    result = harness(command, str(repo), "--capability", "engineering-suite")
-
-    assert result.returncode == 0, result.stderr
-    merged = load(repo)
-    assert merged["permissions"] == user["permissions"]
-    first_group = merged["hooks"]["PreToolUse"][0]
-    assert first_group["hooks"][0] == USER_HOOK
-    expected = {
-        script
-        for groups in template_document()["hooks"].values()
-        for group in groups
-        for h in group["hooks"]
-        if (script := script_of(h))
-    }
-    for script in expected:
-        assert len(handlers(merged, script)) == len(
-            handlers(template_document(), script)
-        ), script
-
-
-def test_unreadable_settings_file_is_left_unchanged(repo: Path) -> None:
-    install(repo)
-    path = repo / SETTINGS
-    path.write_text("{not json", encoding="utf-8")
-
-    result = harness("update", str(repo))
-
-    assert result.returncode == 0, result.stderr
-    assert path.read_text(encoding="utf-8") == "{not json"
-
-
-def test_conflict_is_reported_with_the_entry_and_left_unchanged(repo: Path) -> None:
-    install(repo)
-    document = load(repo)
-    ((_, _, handler),) = handlers(document, "block-dangerous-git.sh")
-    handler["timeout"] = 5
-    save(repo, document)
-    before = (repo / SETTINGS).read_bytes()
-
-    result = harness("update", str(repo))
-
-    assert result.returncode == 0, result.stderr
-    assert (repo / SETTINGS).read_bytes() == before
-    assert (
-        "hooks conflict: .claude/settings.local.json: PreToolUse [Bash] "
-        "block-dangerous-git.sh"
-    ) in result.stdout
-    assert "conflicts=1" in result.stdout
-    assert "--force-seed-file .claude/settings.local.json" in result.stdout
-    assert len(handlers(load(repo), "block-dangerous-git.sh")) == 1
-
-
-def test_conflict_is_not_adopted_into_the_recorded_baseline(repo: Path) -> None:
-    install(repo)
-    document = load(repo)
-    ((event, matcher, handler),) = handlers(document, "block-dangerous-git.sh")
-    handler["timeout"] = 5
-    save(repo, document)
-    harness("update", str(repo))
-
-    inventory = json.loads((repo / INTEGRATIONS).read_text(encoding="utf-8"))
-    entry = next(
-        item
-        for item in inventory["integrations"]
-        if item["id"] == "engineering-suite-hooks"
-    )
-
-    assert entry_digest(event, matcher, handler) not in entry["managed_entries"]
-    again = harness("update", str(repo))
-    assert "conflicts=1" in again.stdout
-
-
-def test_repeated_update_is_idempotent_and_prints_the_report(repo: Path) -> None:
-    install(repo)
-    document = load(repo)
-    drop_script(document, "block-pr-merge.sh")
-    save(repo, document)
-    first = harness("update", str(repo))
-    assert "added=1 replaced=0" in first.stdout
-    settings = (repo / SETTINGS).read_bytes()
-    inventory = (repo / INTEGRATIONS).read_bytes()
-
-    second = harness("update", str(repo))
-
-    assert second.returncode == 0, second.stderr
-    assert (repo / SETTINGS).read_bytes() == settings
-    assert (repo / INTEGRATIONS).read_bytes() == inventory
-    assert (
-        "hooks merge: .claude/settings.local.json: added=0 replaced=0" in second.stdout
-    )
-    assert "conflicts=0" in second.stdout
-    assert (
-        "hooks check: .claude/settings.local.json: critical wired 9/9" in second.stdout
-    )
-    assert len(handlers(load(repo), "block-pr-merge.sh")) == 1
-
-
-def test_report_names_the_critical_hook_that_a_conflict_leaves_unwired(
-    repo: Path,
-) -> None:
-    install(repo)
-    document = load(repo)
-    ((_, _, handler),) = handlers(document, "block-dangerous-git.sh")
-    drop_script(document, "block-dangerous-git.sh")
-    document["hooks"]["PreToolUse"].append({"matcher": "Edit", "hooks": [handler]})
-    save(repo, document)
-
-    result = harness("update", str(repo))
-
-    assert "conflicts=" in result.stdout
-    assert (
-        "hooks check: .claude/settings.local.json: critical wired 8/9; "
-        "missing: block-dangerous-git"
-    ) in result.stdout
+        assert load(repo, SETTINGS)["env"] == {"EDITOR": "vim", **after}
+        assert ("GIT_CONFIG_* в env повреждён" in report) == (before is damaged)
 
 
 def test_update_of_a_legacy_project_leaves_project_json_without_hook_policy(
     repo: Path,
 ) -> None:
-    install(repo)
-    project_json = repo / ".harness/project.json"
-    data = json.loads(project_json.read_text(encoding="utf-8"))
+    data = load(repo, ".harness/project.json")
     del data["hook_policy"]
-    project_json.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    legacy = project_json.read_bytes()
-    document = load(repo)
-    drop_script(document, "block-pr-merge.sh")
-    save(repo, document)
+    save(repo, ".harness/project.json", data)
+    legacy = (repo / ".harness/project.json").read_bytes()
 
-    result = harness("update", str(repo))
+    update(repo)
 
-    assert result.returncode == 0, result.stderr
-    assert "added=1 replaced=0" in result.stdout
-    assert project_json.read_bytes() == legacy
-    assert "hook_policy" not in json.loads(project_json.read_text(encoding="utf-8"))
-    assert len(handlers(load(repo), "block-pr-merge.sh")) == 1
-
-
-CODEX_CONFIG = ".codex/hooks.json"
-CODEX_COMMAND = re.compile(
-    r'cd "\$\(git rev-parse --show-toplevel\)" && bash "\.claude/hooks/([\w.-]+)"'
-)
-
-
-def load_codex(repo: Path) -> JsonObject:
-    document: JsonObject = json.loads((repo / CODEX_CONFIG).read_text(encoding="utf-8"))
-    return document
-
-
-def codex_triples(document: JsonObject) -> list[tuple[str, str, str]]:
-    """(event, matcher, script) of every handler of the second runtime's file."""
-    triples = []
-    for event, groups in document["hooks"].items():
-        for group in groups:
-            for handler in group["hooks"]:
-                match = CODEX_COMMAND.fullmatch(handler["command"])
-                assert match, handler["command"]
-                triples.append((event, group.get("matcher", ""), match.group(1)))
-    return triples
-
-
-def test_init_installs_the_second_runtime_adapter_from_the_same_scripts(
-    repo: Path,
-) -> None:
-    install(repo)
-
-    # The second runtime delivers PreToolUse for Bash and apply_patch and the end of a turn (Stop,
-    # SubagentStop); apply_patch reaches the guards and advisories with the patch adapter.
-    expected = sorted(
-        [
-            *(
-                (event, group.get("matcher", ""), script)
-                for event, groups in template_document()["hooks"].items()
-                for group in groups
-                for handler in group["hooks"]
-                if (script := script_of(handler))
-                # The runtime autostart is shipped to Claude Code only (ADR 0031).
-                and script != "runtime-autostart.sh"
-                and (
-                    (event == "PreToolUse" and "Bash" in group["matcher"].split("|"))
-                    or event in ("Stop", "SubagentStop")
-                )
-            ),
-            ("PreToolUse", "apply_patch|Write|Edit", "protect-hook-policy.sh"),
-            (
-                "PreToolUse",
-                "apply_patch|Write|Edit",
-                "block-scratch-outside-docs-tasks.sh",
-            ),
-            ("PreToolUse", "apply_patch|Write|Edit", "impact-first-touch.sh"),
-            ("PreToolUse", "apply_patch|Write|Edit", "sensitive-path-recheck.sh"),
-            ("PreToolUse", "apply_patch|Write|Edit", "targeted-check-reminder.sh"),
-        ]
-    )
-    assert ("Stop", "", "targeted-check-reminder.sh") in expected
-    assert sorted(codex_triples(load_codex(repo))) == expected
-    inventory = json.loads((repo / INTEGRATIONS).read_text(encoding="utf-8"))
-    entry = next(
-        item
-        for item in inventory["integrations"]
-        if item["id"] == "engineering-suite-codex-hooks"
-    )
-    assert entry["kind"] == "hook"
-    assert entry["runtimes"] == ["codex"]
-    assert entry["config"] == CODEX_CONFIG
-    assert entry["managed_entries"] == sorted(set(entry["managed_entries"]))
-    assert len(entry["managed_entries"]) == len(expected)
-
-
-def test_second_runtime_adapter_skips_hooks_whose_payload_it_cannot_deliver(
-    repo: Path,
-) -> None:
-    install(repo)
-
-    scripts = {script for _, _, script in codex_triples(load_codex(repo))}
-
-    assert scripts.isdisjoint(
-        {
-            "check-worktree-branch-name.sh",
-            "count-skill-usage.sh",
-            "runtime-autostart.sh",
-        }
-    )
-    assert "protect-hook-policy.sh" in scripts
-    # Write and Edit arrive as apply_patch: the handlers in this group can parse it.
-    assert {
-        (matcher, script)
-        for event, matcher, script in codex_triples(load_codex(repo))
-        if event == "PreToolUse" and matcher == "apply_patch|Write|Edit"
-    } == {
-        ("apply_patch|Write|Edit", "protect-hook-policy.sh"),
-        ("apply_patch|Write|Edit", "block-scratch-outside-docs-tasks.sh"),
-        ("apply_patch|Write|Edit", "impact-first-touch.sh"),
-        ("apply_patch|Write|Edit", "sensitive-path-recheck.sh"),
-        ("apply_patch|Write|Edit", "targeted-check-reminder.sh"),
-    }
-    # The reminder records touches before applying a patch and reads them at turn end.
-    assert {
-        (event, script)
-        for event, _, script in codex_triples(load_codex(repo))
-        if script == "targeted-check-reminder.sh"
-    } == {
-        ("PreToolUse", "targeted-check-reminder.sh"),
-        ("Stop", "targeted-check-reminder.sh"),
-        ("SubagentStop", "targeted-check-reminder.sh"),
-    }
-
-
-def test_second_runtime_adapter_does_not_wire_the_qa_marker_hook(repo: Path) -> None:
-    # The second runtime fires PostToolUse after a Bash command that exited non-zero, and its
-    # payload has no exit status: `mark-qa-gate-passed` would record a marker for a failed QA run.
-    install(repo)
-
-    def marker_triples() -> list[tuple[str, str, str]]:
-        return [
-            triple
-            for triple in codex_triples(load_codex(repo))
-            if triple[2] == "mark-qa-gate-passed.sh" or triple[0] == "PostToolUse"
-        ]
-
-    assert marker_triples() == []
-    assert handlers(load(repo), "mark-qa-gate-passed.sh")
-
-    result = harness("update", str(repo))
-
-    assert result.returncode == 0, result.stderr
-    assert marker_triples() == []
-
-
-def test_second_runtime_file_follows_the_same_merge_rules(repo: Path) -> None:
-    install(repo)
-    document = load_codex(repo)
-    drop = "block-pr-merge.sh"
-    for group in document["hooks"]["PreToolUse"]:
-        group["hooks"] = [h for h in group["hooks"] if drop not in h["command"]]
-        if any("block-dangerous-git.sh" in h["command"] for h in group["hooks"]):
-            group["hooks"].append(USER_HOOK)
-            for h in group["hooks"]:
-                if "block-dangerous-git.sh" in h["command"]:
-                    h["timeout"] = 5
-    (repo / CODEX_CONFIG).write_text(json.dumps(document, indent=2), encoding="utf-8")
-
-    result = harness("update", str(repo))
-
-    assert result.returncode == 0, result.stderr
-    merged = load_codex(repo)
-    commands = [h["command"] for g in merged["hooks"]["PreToolUse"] for h in g["hooks"]]
-    assert sum(drop in command for command in commands) == 1
-    assert commands.count(USER_HOOK["command"]) == 1
-    assert (
-        f"hooks conflict: {CODEX_CONFIG}: PreToolUse [Bash] block-dangerous-git.sh"
-        in result.stdout
-    )
-    assert f"hooks merge: {CODEX_CONFIG}: added=1" in result.stdout
-
-
-def test_force_seed_file_replaces_the_second_runtime_file_with_the_template(
-    repo: Path,
-) -> None:
-    install(repo)
-    template = (
-        Path(__file__).resolve().parents[2] / "harness/project/codex-hooks.json.tmpl"
-    ).read_bytes()
-    (repo / CODEX_CONFIG).write_text('{"hooks": {}}\n', encoding="utf-8")
-
-    result = harness("update", str(repo), "--force-seed-file", CODEX_CONFIG)
-
-    assert result.returncode == 0, result.stderr
-    assert (repo / CODEX_CONFIG).read_bytes() == template
-
-
-def test_second_runtime_update_is_idempotent(repo: Path) -> None:
-    install(repo)
-    first = (repo / CODEX_CONFIG).read_bytes()
-    inventory = (repo / INTEGRATIONS).read_bytes()
-
-    result = harness("update", str(repo))
-
-    assert (repo / CODEX_CONFIG).read_bytes() == first
-    assert (repo / INTEGRATIONS).read_bytes() == inventory
-    assert f"hooks merge: {CODEX_CONFIG}: added=0 replaced=0" in result.stdout
-
-
-ENVELOPE = ".claude/hooks/hook_response.py"
-LOCK = ".harness/harness.lock"
-HOOK_TEMPLATES = Path(__file__).resolve().parents[2] / "harness/project/hooks"
-AUTOSTART_LINES = (
-    '    "runtime-autostart": ("runtime-autostart-failed", False),\n',
-    '    "runtime-autostart": ("minimal", "standard", "strict"),\n',
-)
-
-
-def without_autostart(source: str) -> str:
-    """An older envelope: its ``HOOKS`` and ``ACTIVE_PROFILES`` lack ``runtime-autostart``."""
-    for line in AUTOSTART_LINES:
-        assert line in source
-        source = source.replace(line, "")
-    return source
-
-
-def test_envelope_hook_ids_reads_the_hooks_keys_without_running_the_module() -> None:
-    source = (HOOK_TEMPLATES / "hook_response.py").read_text(encoding="utf-8")
-
-    known = envelope_hook_ids(source)
-    older = envelope_hook_ids(without_autostart(source))
-
-    assert known is not None and {"runtime-autostart", "block-pr-merge"} <= known
-    assert older is not None and "runtime-autostart" not in older
-    assert envelope_hook_ids('HOOKS = {"a": 1}\nraise SystemExit(3)\n') == frozenset(
-        {"a"}
-    )
-    assert envelope_hook_ids("x = 1\n") is None
-    assert envelope_hook_ids("HOOKS = {\n") is None
-
-
-def test_script_envelope_id_names_the_hook_id_the_script_passes_to_the_envelope() -> (
-    None
-):
-    script = (HOOK_TEMPLATES / "runtime-autostart.sh").read_text(encoding="utf-8")
-
-    assert script_envelope_id(script) == "runtime-autostart"
-    sourced = (HOOK_TEMPLATES / "block-pr-merge.sh").read_text(encoding="utf-8")
-    assert script_envelope_id(sourced) == "block-pr-merge"
-    assert script_envelope_id(sourced.replace("\n", "\r\n")) == "block-pr-merge"
-    helper = (HOOK_TEMPLATES / "hook-envelope.sh").read_text(encoding="utf-8")
-    assert script_envelope_id(helper) is None
-    assert script_envelope_id("#!/bin/bash\nexit 0\n") is None
-
-
-def test_without_scripts_drops_their_handlers_and_empty_groups_only() -> None:
-    template = template_document()
-    before = json.dumps(template, sort_keys=True)
-
-    trimmed = without_scripts(template, ["runtime-autostart.sh"])
-
-    assert json.dumps(template, sort_keys=True) == before
-    assert handlers(trimmed, "runtime-autostart.sh") == []
-    assert handlers(trimmed, "block-pr-merge.sh") == handlers(
-        template, "block-pr-merge.sh"
-    )
-    assert all(
-        group["hooks"] for groups in trimmed["hooks"].values() for group in groups
-    )
-
-
-def test_update_does_not_wire_a_hook_that_the_installed_envelope_does_not_know(
-    repo: Path,
-) -> None:
-    install(repo)
-    document = load(repo)
-    drop_script(document, "runtime-autostart.sh")
-    save(repo, document)
-    envelope = repo / ENVELOPE
-    envelope.write_text(
-        without_autostart(envelope.read_text("utf-8")), encoding="utf-8"
-    )
-    lock = json.loads((repo / LOCK).read_text(encoding="utf-8"))
-    del lock["seed_files"][ENVELOPE]  # no baseline: update leaves the envelope as it is
-    (repo / LOCK).write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
-
-    held = harness("update", str(repo))
-
-    assert held.returncode == 0, held.stderr
-    assert handlers(load(repo), "runtime-autostart.sh") == []
-    assert "runtime-autostart.sh" in held.stdout
-    assert f"--force-seed-file {ENVELOPE}" in held.stdout
-    assert f"--force-seed-file {SETTINGS}" not in held.stdout
-
-    fixed = harness("update", str(repo), "--force-seed-file", ENVELOPE)
-
-    assert fixed.returncode == 0, fixed.stderr
-    assert {event for event, _, _ in handlers(load(repo), "runtime-autostart.sh")} == {
-        "PreToolUse",
-        "Stop",
-        "SubagentStop",
-    }
-    assert envelope.read_bytes() == (HOOK_TEMPLATES / "hook_response.py").read_bytes()
+    assert (repo / ".harness/project.json").read_bytes() == legacy
