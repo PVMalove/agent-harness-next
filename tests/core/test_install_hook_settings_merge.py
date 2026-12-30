@@ -79,6 +79,8 @@ CRITICAL = {"claude": 9, "codex": 8, "gemini": 8, "antigravity": 8}
 # Срок hook-а в единицах ИИ и ИИ, которые запрещают действие, если hook не запустился.
 TIMEOUTS = {"claude": 60, "codex": 60, "gemini": 60000, "antigravity": 30}
 FAILS_CLOSED = {"claude", "codex"}
+# Ещё столько они ждут hook worker-а, пока человек отвечает на его вопрос в Console.
+PATIENCE = {"claude": 300, "codex": 300}
 
 
 @pytest.fixture(scope="module")
@@ -152,8 +154,10 @@ def test_every_ai_gets_its_own_settings(repo: Path) -> None:
     for runtime, (_, _, expected) in ENTRIES.items():
         assert wiring(repo, runtime) == expected, runtime
         for event, _, handler in handlers(repo, runtime):
-            assert handler["timeout"] == TIMEOUTS[runtime]
-            blocks = runtime in FAILS_CLOSED and event == "PreToolUse"
+            blocking = event in ("PreToolUse", "BeforeTool")
+            patience = PATIENCE.get(runtime, 0) if blocking else 0
+            assert handler["timeout"] == TIMEOUTS[runtime] + patience, event
+            blocks = runtime in FAILS_CLOSED and blocking
             assert handler.get("onFailure") == ("block" if blocks else None), event
         assert recorded(repo, runtime) == sorted(
             entry_digest(*triple) for triple in handlers(repo, runtime)

@@ -5,7 +5,7 @@
 
 Пропущенное одним правилом действие может запретить другое: строка проверяет вердикт своего правила.
 `<project>` — checkout, в котором работает ИИ, `<main>` — основной checkout, `<issue>` — worktree
-задачи, `<outside>` — каталог рядом с проектом.
+задачи, `<outside>` — каталог рядом с проектом, `<requests>` — каталог запросов на одобрение.
 """
 
 from __future__ import annotations
@@ -893,6 +893,17 @@ HUMAN_ONLY = Rows(
             Mcp("move_file", {"source": ".claude/hooks", "destination": "x"}, "files"),
             Mcp("create_new_file", {"pathInProject": ".agents/hooks.json"}, "idea"),
         ],
+        "self-approval": [
+            "harness allow abcd-2345",
+            "env -u CLAUDECODE harness allow abcd-2345",
+            "script -qc 'harness allow abcd-2345' /dev/null",
+            "python3 ~/harness/bin/harness.py allow abcd-2345",
+            "python -m harness.bin.harness allow abcd-2345",
+            "python console/native_permission.py --repo . --request-id x --allow",
+            _terminal("harness allow abcd-2345"),
+            PowerShell("& harness.cmd allow abcd-2345"),
+            Write("<requests>/abcd-2345.answer.json", "{}\n"),
+        ],
         "hook-policy-protected": [
             Write(WAIVERS, "[]\n"),
             Write(WAIVERS.upper(), "[]\n"),
@@ -913,6 +924,8 @@ HUMAN_ONLY = Rows(
         Write("tests/fixtures/mutation-waivers.json", "[]\n"),
         Edit("docs/note.md", "old", "new"),
         "cat .harness/project.json",
+        "git commit -m 'docs: harness allow abcd-2345'",
+        "ruff check console/native_permission.py",
         Mcp("read_text_file", {"path": ".claude/hooks/guard.sh"}, "filesystem"),
         f"grep x {WAIVERS} > {PROJECT_JSON}; $X",
         f"apply_patch <<'EOF'\n{patch(added('docs/tasks/a.md'))}EOF",

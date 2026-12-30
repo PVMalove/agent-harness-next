@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -280,10 +281,13 @@ def judge(
     root: Path,
     event: str = "PreToolUse",
     extra: Mapping[str, object] | None = None,
+    variables: Mapping[str, str] = {"XDG_STATE_HOME": os.devnull},
+    caller: guard.Caller = guard.Caller(),
 ) -> Outcome | None:
     """Решение hooks проекта `root` о действии ИИ; None — такого действия у ИИ нет.
 
-    Действие None — событие без инструмента."""
+    Действие None — событие без инструмента. По умолчанию человека не спросить: запрос некуда
+    записать, поэтому решение не зависит от прошлых проверок."""
     call = None if action is None else tool_call(runtime, action, root)
     if action is not None and call is None:
         return None
@@ -301,9 +305,10 @@ def judge(
             adapter(runtime),
             event,
             raw,
-            environment(runtime, root),
+            {**environment(runtime, root), **variables},
             guard.Progress(),
             root,
+            caller,
         )
     return Outcome(
         {verdict.hook_id: verdict for verdict in verdicts},
@@ -352,12 +357,13 @@ class Site(NamedTuple):
     checkouts: dict[str, Path]
 
     def fill[T](self, value: T, root: Path) -> T:
-        """Подставить пути вместо `<project>`, `<main>`, `<issue>` и `<outside>`."""
+        """Подставить пути вместо `<project>`, `<main>`, `<issue>`, `<outside>` и `<requests>`."""
         paths = {
             "<project>": root,
             "<main>": self.main,
             "<issue>": self.checkouts[ISSUE],
             "<outside>": self.base,
+            "<requests>": rule_module("approvals").directory(os.environ),
         }
         return _fill(value, {name: path.as_posix() for name, path in paths.items()})
 

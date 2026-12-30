@@ -290,6 +290,8 @@ def run_hook(
     if not command:
         sys.exit(f"{runtime}: {event} of {tool!r} reaches no hook")
     env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR")}
+    # The hooks must not ask this machine's user to approve a refused action.
+    env["XDG_STATE_HOME"] = os.devnull
     if runtime in ("claude", "gemini"):
         env["CLAUDE_PROJECT_DIR"] = str(project)
     return run_step(

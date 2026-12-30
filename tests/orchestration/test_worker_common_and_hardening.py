@@ -114,9 +114,16 @@ def test_gemini_evaluate_permission_never_trusts_display_title_for_tool_or_shell
     ],
 )
 def test_an_acp_worker_asks_the_project_hooks_before_it_grants_a_permission(
-    tmp_path: Path, worker: ModuleType, shell: str, command: str, path: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    worker: ModuleType,
+    shell: str,
+    command: str,
+    path: str,
 ) -> None:
     """ACP runs no project hooks: the adapter gives their answer itself (ADR 0059)."""
+    # Nobody answers in the console.
+    monkeypatch.setattr(worker_common, "HUMAN_SECONDS", 0)
     brief, project = _sample_brief(tmp_path), install_hooks(tmp_path)
 
     def asked(name: str, guard: Path = project, **call: object) -> str:

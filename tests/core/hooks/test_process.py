@@ -9,16 +9,22 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from harness.adapters import worker_common
+from harness.console.backend.domain.approvals import DecisionItem
+from harness.console.backend.infrastructure.ledger import collect_decisions
 from harness.fmea.ids import FmeaId
+from harness.orchestration import runtime_permissions
 from harness.orchestration.contract import ContractError
+from harness.orchestration.core.constants import STATE_REL
 from harness.orchestration.hook_policy import parse_hook_response
-from harness.project.hooks import guard
+from harness.project.hooks import approvals, guard
 
 from .support import (
     HOOKS,
@@ -231,20 +237,25 @@ def test_an_unreadable_event_is_refused(installed: Path) -> None:
 HANG = "\nimport time\n\n\ndef check(event):\n    time.sleep(3600)\n"
 
 
+def _append(path: Path, text: str) -> None:
+    with path.open("a", encoding="utf-8") as file:
+        file.write(text)
+
+
+def _hurry(hooks: Path) -> None:
+    """Сторож отвечает через секунду, а не через минуту."""
+    seconds = guard.WATCHDOG_MARGIN_SECONDS + 1
+    for ai in RUNTIMES:
+        shorter = f"\nADAPTER.timeout_seconds = {seconds}\n"
+        _append(hooks / f"adapters/{ai}.py", shorter)
+
+
 def test_a_hanging_rule_is_refused_before_the_ai_gives_up(tmp_path: Path) -> None:
     """ИИ, который не дождался hook-а, выполнил бы действие."""
     root = _install(tmp_path / "project")
     hooks = root / ".claude/hooks"
-    seconds = guard.WATCHDOG_MARGIN_SECONDS + 1
-    for name, text in (
-        ("git_rules.py", HANG),
-        *(
-            (f"adapters/{ai}.py", f"\nADAPTER.timeout_seconds = {seconds}\n")
-            for ai in RUNTIMES
-        ),
-    ):
-        with (hooks / name).open("a", encoding="utf-8") as file:
-            file.write(text)
+    _hurry(hooks)
+    _append(hooks / "git_rules.py", HANG)
 
     def hang(runtime: str) -> Launch:
         return _launch(runtime, root, _event(runtime, root, "git status"))
@@ -267,6 +278,69 @@ def test_a_hanging_rule_is_refused_before_the_ai_gives_up(tmp_path: Path) -> Non
             assert "не закончилась" in done.stderr.decode("utf-8")
         for runtime, done in zip(RUNTIMES, pool.map(silence, RUNTIMES)):
             assert _stopped(runtime, done), (runtime, done)
+
+
+def test_a_worker_waits_for_the_answer_from_the_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Человек отвечает позже, чем истекает обычный срок hook-а."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    # Тесты может запустить и ИИ.
+    monkeypatch.setattr(approvals, "started_by", lambda env: "")
+    root = _install(tmp_path / "project")
+    _hurry(root / ".claude/hooks")
+    workers = {f"dispatch-{index}": ai for index, ai in enumerate(RUNTIMES)}
+    status: dict[str, dict[str, object]] = {}
+    for dispatch in workers:
+        status[dispatch] = {"dispatch_id": dispatch, "state": "working"}
+        for kind in ("dispatches", "dispatch-status"):
+            path = root / STATE_REL / kind / f"{dispatch}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(status[dispatch]), encoding="utf-8")
+
+    def work(dispatch: str) -> tuple[bool, str]:
+        """Остановлено ли действие worker-а и почему."""
+        runtime = workers[dispatch]
+        call = tool_call(runtime, "git reset --hard", root)
+        # Так работает worker Claude Code: вопрос человеку в нём невозможен.
+        extra = {"permission_mode": "dontAsk"}
+        raw = payload(runtime, "PreToolUse", str(root), call, extra)
+        if not adapter(runtime).patience_seconds:
+            # Сессия ACP hooks не запускает, их спрашивает harness.
+            core = root / worker_common.GUARD_RELATIVE
+            said = worker_common.ask_hooks(
+                core, runtime, [json.loads(raw)], root, dispatch
+            )
+            return said.decision != "allow", said.reason
+        mine = {"HARNESS_DISPATCH_ID": dispatch}
+        assert _stopped(runtime, _launch(runtime, root, raw, variables=mine))
+        done = _launch(runtime, root, raw, variables=mine)
+        return _stopped(runtime, done), done.stderr.decode("utf-8")
+
+    with ThreadPoolExecutor() as pool:
+        running = {name: pool.submit(work, name) for name in workers}
+        items: tuple[DecisionItem, ...] = ()
+        while len(items) < len(workers):
+            assert not any(future.done() for future in running.values())
+            time.sleep(0.1)
+            items = collect_decisions(root).items
+        time.sleep(1)
+        for item in items:
+            name = str(item.dispatch_id)
+            assert "git reset --hard" in str(item.details["input_preview"])
+            runtime_permissions.respond(
+                root,
+                {"dispatch_id": name},
+                status[name],
+                item.values["request_id"],
+                item.values["request_sha256"],
+                allow=workers[name] in ("claude", "gemini"),
+            )
+        for name, runtime in workers.items():
+            stopped, why = running[name].result()
+            assert stopped == (runtime not in ("claude", "gemini")), why
+            assert not stopped or "Человек отказал" in why
+    assert not collect_decisions(root).items
 
 
 def test_the_watchdog_answers_for_every_rule_that_is_left() -> None:
@@ -353,3 +427,9 @@ def test_the_core_waits_less_than_the_ai_and_longer_than_the_runtime_start() -> 
     ours = adapter("claude").timeout_seconds - guard.WATCHDOG_MARGIN_SECONDS
     # `harness-runtime ensure` сам ждёт готовности до 40 секунд.
     assert 40 < rule_module("runtime_autostart").RUNTIME_TIMEOUT_SECONDS < ours
+    for ai in map(adapter, RUNTIMES):
+        # Ждать человека дольше, чем ИИ ждёт hook, нельзя: действие выполнится без ответа.
+        entry = ai.handler("PreToolUse")
+        promised = re.findall(r" --wait (\d+)", str(entry["command"]))
+        patience = max(map(int, promised), default=0)
+        assert entry["timeout"] == (ai.timeout_seconds + patience) * ai.timeout_unit

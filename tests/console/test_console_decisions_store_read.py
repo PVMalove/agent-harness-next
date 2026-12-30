@@ -3,7 +3,7 @@
 These collections hold every report and brief of the project and outgrow one runtime frame
 (``the answer would not fit one frame``); the decisions read by path only the reports of the
 active reported dispatches without a decision and the dispatches of the live statuses that carry
-an adapter receipt.
+an adapter receipt or wait on a project hook.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from harness.console.backend.infrastructure import ledger
+from harness.orchestration import runtime_permissions
 from harness.orchestration.core.state_view import PATH_CHUNK
 from harness.orchestration.runtime_client import RuntimeClientError, StateRead
 
@@ -75,7 +76,7 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, list[str]]]:
     monkeypatch.setattr(ledger, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(ledger, "read_state", read_state)
     monkeypatch.setattr(
-        ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: []
+        ledger, "_native_items", lambda _repo, statuses, _batches, dispatches, asking: []
     )
     return seen
 
@@ -93,8 +94,10 @@ def test_the_store_read_never_asks_for_the_whole_reports_or_dispatches(
     assert [item.dispatch_id for item in snapshot.items] == ["d-rep"]
 
 
-def test_only_the_dispatches_of_live_statuses_with_a_receipt_are_read(
-    requests: list[dict[str, list[str]]], tmp_path: Path
+def test_only_the_dispatches_that_can_wait_on_a_permission_are_read(
+    requests: list[dict[str, list[str]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ledger.collect_decisions(tmp_path)
 
@@ -102,6 +105,15 @@ def test_only_the_dispatches_of_live_statuses_with_a_receipt_are_read(
         [],
         ["batches/b-1.json"],
         ["dispatches/d-live.json", "reports/d-rep.json"],
+    ]
+    # A worker without an adapter receipt is read while a project hook asks for it.
+    asking: dict[str, list[object]] = {"d-bare": [], "d-done": []}
+    monkeypatch.setattr(runtime_permissions, "hook_requests", lambda: asking)
+    ledger.collect_decisions(tmp_path)
+    assert requests[-1]["paths"] == [
+        "dispatches/d-bare.json",
+        "dispatches/d-live.json",
+        "reports/d-rep.json",
     ]
 
 

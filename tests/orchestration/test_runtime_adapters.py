@@ -1301,6 +1301,7 @@ def test_codex_dispatch_help_exposes_adapter_arguments(
 def test_claude_code_runs_the_worker_in_the_foreground_under_the_runtime_supervisor(
     external_worker: recovery_tests.RecoveryTests, claude_endpoint: str
 ) -> None:
+    install_hooks(external_worker.repo)
     batch = external_worker._create_batch()
     result = external_worker._dispatch(batch["batch_id"], "architect")
     runtime = external_worker.tmp / "fake-claude"

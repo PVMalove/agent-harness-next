@@ -20,6 +20,7 @@ from harness.orchestration import runtime_permissions
 from harness.orchestration.adapters import gemini as gemini_adapter
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.worker_observation import PROTOCOL
+from tests.core.hooks.support import install_hooks
 
 FAKE_OBSERVABLE_ACP = textwrap.dedent(
     """\
@@ -96,6 +97,8 @@ FAKE_OBSERVABLE_ACP = textwrap.dedent(
                 ask("req-allow", "run_shell_command", {"command": "pytest -q"})
                 ask("req-deny", "write_file", {"file_path": "a.py"})
                 ask("req-disallowed", "web_fetch", {"url": "https://example.invalid"})
+                ask("req-guarded", "run_shell_command", {"command": "git reset --hard"})
+                ask("req-refused", "run_shell_command", {"command": "git push origin HEAD:master"})
             send({
                 "jsonrpc": "2.0",
                 "method": "session/update",
@@ -129,6 +132,7 @@ def _setup_repo_and_brief(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True
     ).strip()
 
+    install_hooks(repo)
     inbox = repo / ".harness/.sandboxes/scratch/inbox"
     inbox.mkdir(parents=True)
     staging = inbox / "dispatch-1451.json"
@@ -269,13 +273,13 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
     disallowed_rejected = threading.Event()
 
     def operator() -> None:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 30
         while not receipt_file.is_file() and time.monotonic() < deadline:
             time.sleep(0.02)
         receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
         status = {"state": "dispatched", "adapter_receipt": receipt}
         handled: set[str] = set()
-        while len(handled) < 3 and time.monotonic() < deadline:
+        while len(handled) < 4 and time.monotonic() < deadline:
             for req in runtime_permissions.pending_requests(repo, brief, status):
                 rid = str(req["request_id"])
                 if rid in handled:
@@ -283,6 +287,11 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
                 sha = str(req["request_sha256"])
                 if rid == "req-allow":
                     assert req["tool_name"] == "Bash"
+                    runtime_permissions.respond(
+                        repo, brief, status, rid, sha, allow=True
+                    )
+                elif rid == "req-guarded":
+                    assert "[dangerous-git]" in str(req["input_preview"])
                     runtime_permissions.respond(
                         repo, brief, status, rid, sha, allow=True
                     )
@@ -332,6 +341,8 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
         "req-allow": "proceed_once",
         "req-deny": "cancel",
         "req-disallowed": "cancel",
+        "req-guarded": "proceed_once",
+        "req-refused": "cancel",
     }
     decisions = [
         json.loads(line)
@@ -343,7 +354,12 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
         ("req-allow", "allow"),
         ("req-deny", "deny"),
         ("req-disallowed", "deny"),
+        ("req-guarded", "allow"),
     ]
+    # Hooks refused the last call themselves: the operator only reads why.
+    log = (launch_root / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    told = [event for event in map(json.loads, log) if event["kind"] == "permission"]
+    assert len(told) == 1 and "[direct-commit]" in told[0]["text"]
 
 
 def test_supervisor_exit_before_receipt_raises_worker_outcome_unknown(
