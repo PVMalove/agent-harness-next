@@ -89,20 +89,20 @@ The adapter of the AI builds the settings file from the rule table; there are no
 
 | AI | File | Events |
 | --- | --- | --- |
-| Claude Code | `.claude/settings.local.json` | `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionStart` |
-| Codex | `.codex/hooks.json` | `PreToolUse`, `Stop`, `SubagentStop` |
-| Gemini CLI | `.gemini/settings.json` | `BeforeTool`, `AfterAgent` |
-| Antigravity | `.agents/hooks.json` | `PreToolUse`, `Stop` |
+| Claude Code | `.claude/settings.local.json` | `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionStart`, `SubagentStart`, `UserPromptSubmit`, `PreCompact` |
+| Codex | `.codex/hooks.json` | `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionStart`, `SubagentStart`, `UserPromptSubmit` |
+| Gemini CLI | `.gemini/settings.json` | `BeforeTool`, `AfterTool`, `AfterAgent`, `SessionStart`, `BeforeAgent` |
+| Antigravity | `.agents/hooks.json` | `PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `PreInvocation` |
 
 - **Edits by patch.** Codex sends an edit as `apply_patch`. The rules read every path of the patch, including both sides of a rename, and answer once for the whole patch. Critical rules refuse a patch that cannot be parsed.
 - **MCP and PowerShell.** The settings hand MCP calls to the hook too: `mcp__*` in Claude Code and Codex, `mcp_*` in Gemini CLI, `call_mcp_tool` and `mcp_*` in Antigravity. For Claude Code they also name the tools `PowerShell` and `Monitor`.
 - **Reads and pages.** For [protect-secrets](protect-secrets.md), the hook gets reads and searches of files and opened pages: `Read`, `Grep`, `WebFetch`, and `WebSearch` in Claude Code, `read_file`, `read_many_files`, `grep_search`, `web_fetch`, and `google_web_search` in Gemini CLI, `read_file` and `search_web` in Antigravity. Codex reads files with shell commands and does not hand its web search to hooks.
 - **Settings in a worktree.** `worktree create` copies the hook settings of every AI into the new worktree when Git ignores them. The hooks of the main checkout check a worktree created by another command, as long as it has the settings file.
-- **What the other AIs lack.** `runtime-autostart`, `mark-qa-gate-passed`, and `session-start` work only in Claude Code. The event after a command also comes after a failure in the other AIs, so a QA mark based on it would appear after a failed run too. There the `qa-gate` skill records it through `record-qa-gate-pass.sh`.
+- **What the other AIs lack.** `runtime-autostart`, `mark-qa-gate-passed`, and `session-start` work only in Claude Code. The event after a command also comes after a failure in the other AIs, so a QA mark based on it would appear after a failed run too. There the `qa-gate` skill records it through `record-qa-gate-pass.sh`. Every AI gets the memo about the project at the moments when it allows this ([session-context](session-context.md)).
 - **Project trust.** Codex runs hooks only after the `.codex/` layer is trusted and the entry is confirmed by hash; Gemini CLI and Antigravity, after the project folder is trusted. After a `harness update` that changed the settings file of Codex, confirm the entry again.
 
 ### Git hooks of the repository {#git-hooks}
-The settings of an AI act only in its own session. For Git itself to check the protected branches, `harness init` and `harness update` install the files `pre-commit`, `pre-merge-commit`, `commit-msg`, `pre-push`, and `reference-transaction` in `.git/hooks` of the main checkout; the worktrees use the same directory. Each file calls the hook with the same name in `.claude/hooks` ([block-direct-master](block-direct-master.md)). These files do not get into the repository, so every developer receives them with their own `harness update`.
+The settings of an AI act only in its own session. For Git itself to check the protected branches and the secrets in a commit, `harness init` and `harness update` install the files `pre-commit`, `pre-merge-commit`, `commit-msg`, `pre-push`, and `reference-transaction` in `.git/hooks` of the main checkout; the worktrees use the same directory. Each file calls the hook with the same name in `.claude/hooks` ([block-direct-master](block-direct-master.md), [protect-secrets](protect-secrets.md)). These files do not get into the repository, so every developer receives them with their own `harness update`.
 
 - **Foreign hooks stay.** The harness knows its own file by the line `# harness: Git-hook` and does not touch a name that another hook holds. If a hook manager renamed the file of the harness to `<name>.legacy`, as pre-commit does, the check keeps working.
 - **Your own `core.hooksPath`.** If the project set it (husky does), Git does not read `.git/hooks`, and the harness installs nothing there. Then add the call to the hook of the project, for example to `.husky/pre-commit`: `[ ! -x .claude/hooks/pre-commit ] || HARNESS_ONLY_CHECK=1 .claude/hooks/pre-commit "$@"`.

@@ -91,7 +91,7 @@ Hooks ставятся в проект, поэтому действуют для
 | `check-worktree-branch-name` | EnterWorktree | критический | блок | блок | блок | блок | `batch create` по `branch_pattern` |
 | `block-dangerous-git` | Bash: разрушающий git | критический | блок | блок | блок | блок | нет |
 | `protect-files` | Bash: запись и удаление вне проекта, потеря checkout | критический | блок | блок | блок | блок | песочница ИИ |
-| `protect-secrets` | Bash, Write, Edit, чтение, страницы, MCP: показ, отправка и потеря секрета | критический | блок | блок | блок | блок | нет |
+| `protect-secrets` | Bash, Write, Edit, чтение, страницы, MCP: показ, отправка и потеря секрета; Git-hook `pre-commit`: секрет в коммите | критический | блок | блок | блок | блок | нет |
 | `block-dangerous-commands` | Bash, MCP: система, код из сети, публикация, инфраструктура, данные, ИИ без ограничений | критический | блок | блок | блок | блок | нет |
 | `block-scratch-outside-docs-tasks` | Write, Edit | критический | блок | блок | блок | блок | нет |
 | `require-qa-gate` | Bash: создание PR | критический | блок | блок | блок | блок | `qa_evidence_verify` |
@@ -101,6 +101,9 @@ Hooks ставятся в проект, поэтому действуют для
 | `impact-first-touch` | Write, Edit рискованного пути | поведенческий | нет | предупр. | предупр. | разрешает | ChangeImpact-gate (ADR 0023) |
 | `targeted-check-reminder` | завершение хода роли | поведенческий | нет | предупр. | предупр. | разрешает | сверка `checks_run` |
 | `sensitive-path-recheck` | Write, Edit чувствительного пути | поведенческий | нет | нет | предупр. и evidence | разрешает | граница `strict` ниже |
+| `check-edited-file` | PostToolUse Bash, Write, Edit | поведенческий | нет | предупр. | предупр. | разрешает | `qa_gate_commands` |
+| `check-prompt-secrets` | UserPromptSubmit | поведенческий | предупр. | предупр. | предупр. | разрешает | — |
+| `session-context` | SessionStart, SubagentStart, PreCompact | учётный | да | да | да | разрешает | — |
 | `count-skill-usage` | Skill | учётный | да | да | да | разрешает | — |
 | `mark-qa-gate-passed` | PostToolUse Bash | учётный | да | да | да | разрешает | — |
 | `session-start` (только Claude Code) | SessionStart | учётный | да | да | да | разрешает | — |
@@ -108,7 +111,8 @@ Hooks ставятся в проект, поэтому действуют для
 
 - Вспомогательные скрипты (`record-qa-gate-pass`, `run-test`, `test-author-preflight`,
   `call_guard.py`, `qa_gate_state.py`, `direct_commits.py`, `pr_commands.py`, `shell_parser.py`, `git_rules.py`,
-  `file_effects.py`, `text_filters.py`, `checkouts.py`, `tracker_issue.py`) вызываются hooks или skills
+  `file_effects.py`, `text_filters.py`, `checkouts.py`, `tracker_issue.py`, `commit_secrets.py`,
+  `secret_patterns.py`, `journal.py`) вызываются hooks или skills
   и сами событием не подключены, поэтому в матрицу не входят.
 - `impact-first-touch`, `targeted-check-reminder` и `sensitive-path-recheck` реализуют поведение
   из таблицы раздела 2; `protect-hook-policy` — решение владельца D8 (ADR 0026).

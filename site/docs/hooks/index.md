@@ -24,7 +24,8 @@
 | Hook | Событие | Назначение |
 | --- | --- | --- |
 | [protect-files](protect-files.md) | `PreToolUse(Bash)` | Команда не меняет файлы вне проекта и не удаляет checkout, `.git` и чужой worktree. |
-| [protect-secrets](protect-secrets.md) | `PreToolUse` (Bash, инструменты файлов, чтения и страниц, MCP) | Ключи не попадают в переписку, не уходят в сеть и не пропадают. |
+| [protect-secrets](protect-secrets.md) | `PreToolUse` (Bash, инструменты файлов, чтения и страниц, MCP), Git-hook `pre-commit` | Ключи не попадают в переписку и в коммит, не уходят в сеть и не пропадают. |
+| [check-prompt-secrets](check-prompt-secrets.md) | `UserPromptSubmit` | Предупреждение о ключе или пароле в запросе человека. |
 | [block-dangerous-commands](block-dangerous-commands.md) | `PreToolUse(Bash)`, MCP | Остановка команд, которые не отменить через Git: система, код из сети, публикация, инфраструктура, базы, ИИ без ограничений. |
 
 ## QA и проверки
@@ -34,6 +35,7 @@
 | [require-qa-gate](require-qa-gate.md) | `PreToolUse(Bash)` | Блокировка создания PR/MR без успешного QA. |
 | [record-qa-gate-pass](record-qa-gate-pass.md) | вызывается скиллом | Фиксация успешного прохождения QA gate для текущего состояния. |
 | [mark-qa-gate-passed](mark-qa-gate-passed.md) | `PostToolUse(Bash)` | Маркировка прохождения QA-гейта после последней команды `qa_gate_commands`. |
+| [check-edited-file](check-edited-file.md) | `PostToolUse` (Bash и инструменты файлов) | Предупреждение о файле, который после правки не разбирается. |
 | [require-bounded-check](require-bounded-check.md) | `PreToolUse(Bash)` | Ограниченный вывод полного тестового прогона через обёртку `test_summary.py`. |
 | [targeted-check-reminder](targeted-check-reminder.md) | `PreToolUse(Write/Edit)`, `Stop`, `SubagentStop` | Напоминание в конце хода роли отчитать targeted-проверки brief. |
 | [run-test](run-test.md) | скрипт, не hook | Изолированный запуск одного выбранного теста в bubblewrap. |
@@ -62,6 +64,7 @@
 | [hook-response](hook-response.md) | ядро | Единый вход `guard.sh`: таблица правил, адаптер каждого ИИ, JSON-вердикт и профиль политики. |
 | [install-and-update](install-and-update.md) | установка | Слияние управляемых записей в настройках каждого ИИ и проверка `hooks.policy`. |
 | [session-start](call-guard.md) | `SessionStart` | Только Claude Code: обёртки `git`, `gh` и `glab` в `PATH` сессии. |
+| [session-context](session-context.md) | `SessionStart`, `SubagentStart`, `PreCompact` | Памятка модели о ветке, тикете и запретах, открытые ошибки после сжатия контекста, сообщение человеку о пробелах защиты. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Учёт вызовов скиллов, best-effort, никогда не блокирует. |
 
 ## Связанные документы

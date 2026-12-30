@@ -357,17 +357,20 @@ Codex исполняет проектные hooks только после дов
 | `require-bounded-check` | полный прогон QA только через ограниченный вывод | PreToolUse Bash | да | да |
 | `block-dangerous-git` | спрашивать перед необратимыми действиями | PreToolUse Bash | да | да |
 | `protect-files` | спрашивать перед необратимыми действиями: файлы вне проекта, checkout, `.git` | PreToolUse Bash | да | да |
-| `protect-secrets` | секреты не попадают в журналы, отчёты и сеть | PreToolUse Bash, Write/Edit, Read, Grep, WebFetch, WebSearch, MCP | да | да (Bash, apply_patch, MCP) |
+| `protect-secrets` | секреты не попадают в Git, журналы, отчёты и сеть | PreToolUse Bash, Write/Edit, Read, Grep, WebFetch, WebSearch, MCP; Git-hook `pre-commit` | да | да (Bash, apply_patch, MCP) |
+| `check-prompt-secrets` | то же для запроса человека (advisory) | UserPromptSubmit | да | да |
 | `block-dangerous-commands` | спрашивать перед необратимыми действиями: система, сеть, публикация, инфраструктура, данные | PreToolUse Bash, MCP | да | да |
 | `block-scratch-outside-docs-tasks` | `artifacts.md`: каталоги и имена файлов | PreToolUse Write/Edit | да | да (apply_patch) |
 | `targeted-check-reminder` | напоминание о целевых проверках (advisory) | PreToolUse Write/Edit/MultiEdit/NotebookEdit, Stop, SubagentStop | да | да (apply_patch, Stop, SubagentStop) |
 | `runtime-autostart` | ADR 0031: автозапуск runtime | PreToolUse Bash, Stop, SubagentStop | да | нет |
 | `impact-first-touch` | ADR 0024: первое касание пути | PreToolUse Write/Edit/MultiEdit/NotebookEdit | да | да (apply_patch) |
 | `sensitive-path-recheck` | ADR 0024: чувствительные пути | PreToolUse Write/Edit/MultiEdit/NotebookEdit | да | да (apply_patch) |
+| `check-edited-file` | ADR 0059: ошибка разбора видна до commit (advisory) | PostToolUse Bash, Write/Edit/MultiEdit/NotebookEdit | да | да (Bash, apply_patch) |
 | `check-worktree-branch-name` | `worktrees.md`: имя ветки worktree | PreToolUse EnterWorktree | да | нет (события нет) |
 | `mark-qa-gate-passed` | отметка пройденного qa-gate | PostToolUse Bash | да | нет; skill qa-gate вызывает `record-qa-gate-pass.sh` явно |
 | `count-skill-usage` | статистика, правила нет | PreToolUse Skill | да | нет |
 | `session-start` | ADR 0059: обёртки `git`, `gh`, `glab` в `PATH` сессии | SessionStart | да | нет; `harness run codex` |
+| `session-context` | `git-delivery.md`: ветка тикета и действия человека (памятка) | SessionStart, SubagentStart, PreCompact | да | да, кроме PreCompact |
 | `harness/project/hooks/test-author-guard.py` | `test-author.md` §3 | PreToolUse агента test-author (frontmatter) | да | нет (агента нет) |
 
 Скрипты, которые вызывают явно, а не событием runtime:
@@ -385,12 +388,21 @@ Codex исполняет проектные hooks только после дов
 `harness/project/hooks/shell_parser.py`, `harness/project/hooks/qa_gate_state.py`,
 `harness/project/hooks/tracker_issue.py`, `harness/project/hooks/change_impact_hooks.py`,
 `harness/project/hooks/runtime_autostart.py`, `harness/project/hooks/session_start.py`,
-`harness/project/hooks/call_guard.py` (обёртки `harness/project/hooks/wrappers/`).
+`harness/project/hooks/approvals.py`, `harness/project/hooks/checkouts.py`,
+`harness/project/hooks/file_effects.py`, `harness/project/hooks/protect_files.py`,
+`harness/project/hooks/protect_secrets.py`, `harness/project/hooks/secret_patterns.py`,
+`harness/project/hooks/text_filters.py`, `harness/project/hooks/commit_secrets.py`,
+`harness/project/hooks/prompt_secrets.py`, `harness/project/hooks/dangerous_commands.py`,
+`harness/project/hooks/edited_files.py`, `harness/project/hooks/session_context.py`,
+`harness/project/hooks/journal.py`, `harness/project/hooks/mcp_calls.py`,
+`harness/project/hooks/powershell.py`, `harness/project/hooks/hook_fmea.py`,
+`harness/project/hooks/call_guard.py` и `harness/project/hooks/call_guard.sh` (обёртки
+`harness/project/hooks/wrappers/`).
 
 Git-hooks — файлы `harness/project/hooks/pre-commit`, `pre-push`, `reference-transaction` и
 остальные без суффикса — вызывают `harness/project/hooks/git_hook.py` (правило `git-workflow.md` §1:
-без коммитов в base). В Claude Code их подключает `core.hooksPath` из `env` настроек, в остальных
-случаях — файлы в `.git/hooks`, которые ставит `harness/health/git_hooks.py`.
+без коммитов в base; `pre-commit` ищет и секреты). В Claude Code их подключает `core.hooksPath` из
+`env` настроек, в остальных случаях — файлы в `.git/hooks`, которые ставит `harness/health/git_hooks.py`.
 
 Проверки вне hooks:
 

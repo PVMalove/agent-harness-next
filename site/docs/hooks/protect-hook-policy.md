@@ -25,6 +25,7 @@
 | `.harness/project.json` | Изменение ключа `hook_policy` | `hook-policy-changed` |
 | `.harness/project.json` | Изменение ключа `quality_metrics.mutation` | `hook-policy-protected` |
 | `.harness/mutation-waivers.json` | Любая правка | `hook-policy-protected` |
+| [Журнал решений](hook-response.md) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Любая правка | `hook-policy-protected` |
 | `.mcp.json`: программы, которые ИИ запустит сам | Правка без одобрения | `mcp-config-edit` |
 | Каталог запросов `~/.local/state/harness/approvals` | Любая правка | `self-approval` |
 
@@ -42,7 +43,7 @@
 2. После команды hook сравнивает снимок с файлами. Если защищённое значение изменилось, он отвечает блоком `hook-policy-changed` и называет, что изменилось. Команда уже выполнена, поэтому агент должен остановиться и сообщить о ней человеку. Файлы hook сам не откатывает.
 3. Перед следующей командой той же сессии hook один раз просит ручного подтверждения (`ask` в Claude Code). После ответа исходным считается новое состояние файлов.
 
-`PostToolUse` не приходит после неудачной команды, а в Codex, Gemini и Antigravity hook на это событие не подключён. Поэтому снимок всегда сверяет следующий вызов Bash: так находится и изменение, которое сделала неудачная или фоновая команда. Вне Claude Code hook один раз отвечает блоком вместо вопроса. Снимки сессий, которые не работали больше суток, hook удаляет.
+В Claude Code `PostToolUse` не приходит после неудачной команды. Поэтому снимок сверяет и следующий вызов Bash: так находится изменение, которое сделала неудачная или фоновая команда. Вне Claude Code hook один раз отвечает блоком вместо вопроса. Снимки сессий, которые не работали больше суток, hook удаляет.
 
 **Ответ за человека.** На [запрос об одобрении](hook-response.md) отвечает только человек. Команду `harness allow` под любым именем CLI и скрипт ответа Console hook останавливает до запуска с кодом `self-approval`. Каталог запросов в каталоге состояния пользователя (`~/.local/state/harness/approvals`) инструменты файлов не правят.
 
@@ -65,7 +66,7 @@
 - **Выход (Output/Report):**
   - **Разрешение:** код `0`, stderr пуст.
   - **Ручное подтверждение:** `hook-policy-changed` перед следующей командой в Claude Code: код `0`, вердикт `ask` и JSON `hookSpecificOutput.permissionDecision: "ask"` в stdout. У остальных ИИ это отказ. Отказ `mcp-config-edit` человек снимает [по коду](hook-response.md), как отказы других hooks. Прочие причины никогда не спрашивают.
-  - **Блокировка:** код `2`, сообщение с префиксом `[reason_code]` в stderr и вердикт `block`. Коды: `agent-config-edit`, `mcp-config-edit`, `hook-policy-changed`, `hook-policy-unparseable`, `apply-patch-unparseable` (патч `apply_patch` не разбирается), `self-approval` (агент отвечает на запрос вместо человека), `hook-policy-protected` (правка меняет `quality_metrics.mutation` или `.harness/mutation-waivers.json` либо в вызове нет пути файла). Все коды зарегистрированы в `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
+  - **Блокировка:** код `2`, сообщение с префиксом `[reason_code]` в stderr и вердикт `block`. Коды: `agent-config-edit`, `mcp-config-edit`, `hook-policy-changed`, `hook-policy-unparseable`, `apply-patch-unparseable` (патч `apply_patch` не разбирается), `self-approval` (агент отвечает на запрос вместо человека), `hook-policy-protected` (правка меняет `quality_metrics.mutation`, `.harness/mutation-waivers.json` или журнал решений либо в вызове нет пути файла). Все коды зарегистрированы в `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
 ## Источник
 
 [protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [approvals.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/approvals.py)

@@ -24,11 +24,11 @@ Advisory-hook `PreToolUse(Write|Edit|MultiEdit|NotebookEdit)` профиля `st
   `oauth`, `oauth2`, `authentication`, `authorization`, `permission`, `permissions`, `acl`, `rbac`;
   сюда же входит файл `CODEOWNERS`. Hook сравнивает токены, а не подстроки: `author.py` не совпадает
   с `auth`;
-- сами hooks: `.claude/settings*.json`, `.claude/hooks/*`, `.claude/agents/*`, `.codex/hooks.json`,
-  `.codex/hooks/*`, `.codex/config.toml`;
+- настройки и hooks каждого ИИ, например `.claude/settings*.json`, `.claude/hooks/*`, `.codex/hooks.json`,
+  `.gemini/settings.json`, `.agents/hooks.json`, и описания субагентов: `.claude/agents/*`, `.gemini/agents/*`;
 - конфиг проекта `.harness/project.json`.
 
-Hook не видит пакет harness, поэтому держит копию набора, а `tests/core/test_change_impact_hooks.py`
+Hook не видит пакет harness, поэтому держит копию набора, а `tests/core/hooks/test_state.py`
 сверяет её с `is_sensitive_path`. Путь hook сравнивает так же, как
 [impact-first-touch.md](impact-first-touch.md): после `realpath` от ближайшего каталога с `.git`.
 

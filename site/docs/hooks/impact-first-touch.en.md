@@ -16,7 +16,7 @@ capabilities and skills (`harness/CAPABILITIES.json`, `skills/*`). The set match
 `build-config-changed` and `capabilities-or-skills-changed` of the function `path_unknown_code` in
 `harness/repo_map/change_impact.py`. The rule `non-python-file` is not in the set; otherwise every edit of a document
 would be risky. The hook does not see the harness package and keeps a copy of the rules;
-`tests/core/test_change_impact_hooks.py` compares the copy with the source.
+`tests/core/hooks/test_state.py` compares the copy with the source.
 
 The path is compared after `realpath`, relative to the nearest ancestor directory with `.git` (a directory or a
 worktree file), in posix form; on Windows the comparison ignores case. The hook

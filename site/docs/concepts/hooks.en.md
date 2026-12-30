@@ -65,6 +65,22 @@ operation, for example `git reset --hard`, a person allows it once:
 The permission lasts 10 minutes and covers only this action. It cannot merge a PR, push a commit to a
 protected branch, change the hooks, or send a secret: a person does that themselves.
 
+## Hints before and after an action
+
+It is cheaper to prevent a mistake than to stop it. So hooks work not only before a command:
+
+- at the start of a session the model learns the branch, the issue, and the bans, and a person learns which part of
+  the protection does not work. After a compaction of the context the model gets this
+  [memo](../hooks/session-context.md) again, now with the open errors;
+- when the prompt of a person contains a key or a password, a hook [advises](../hooks/check-prompt-secrets.md) to
+  replace it and tells the model not to repeat it;
+- the model [learns at once](../hooks/check-edited-file.md), not from CI, about a file that does not parse after an
+  edit;
+- Git stops a commit that adds a [secret](../hooks/protect-secrets.md), because nobody can remove it from the
+  history later.
+
+Every decision stays in the [journal](../reference/hooks.md#decision-journal) together with the answer of a person.
+
 ## Policy as a contract
 
 - The profile is read only from `.harness/project.json`. Environment variables and tool parameters

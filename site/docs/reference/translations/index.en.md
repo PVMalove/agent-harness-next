@@ -129,12 +129,14 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <details data-ah-group><summary>Files, secrets, and environment</summary>
 <ul><li data-ah-entry><a href="../../hooks/protect-files/">protect-files</a></li>
 <li data-ah-entry><a href="../../hooks/protect-secrets/">protect-secrets</a></li>
+<li data-ah-entry><a href="../../hooks/check-prompt-secrets/">check-prompt-secrets</a></li>
 <li data-ah-entry><a href="../../hooks/block-dangerous-commands/">block-dangerous-commands</a></li></ul>
 </details>
 <details data-ah-group><summary>QA and checks</summary>
 <ul><li data-ah-entry><a href="../../hooks/require-qa-gate/">require-qa-gate</a></li>
 <li data-ah-entry><a href="../../hooks/record-qa-gate-pass/">record-qa-gate-pass</a></li>
 <li data-ah-entry><a href="../../hooks/mark-qa-gate-passed/">mark-qa-gate-passed</a></li>
+<li data-ah-entry><a href="../../hooks/check-edited-file/">check-edited-file</a></li>
 <li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check — bounded check output</a></li>
 <li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder — reminder about targeted checks</a></li>
 <li data-ah-entry><a href="../../hooks/run-test/">run-test.sh — an isolated run of one test</a></li></ul>
@@ -152,6 +154,7 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <details data-ah-group><summary>Utility</summary>
 <ul><li data-ah-entry><a href="../../hooks/hook-response/">hook-response</a></li>
 <li data-ah-entry><a href="../../hooks/install-and-update/">install-and-update</a></li>
+<li data-ah-entry><a href="../../hooks/session-context/">session-context</a></li>
 <li data-ah-entry><a href="../../hooks/count-skill-usage/">count-skill-usage</a></li></ul>
 </details>
 </details>

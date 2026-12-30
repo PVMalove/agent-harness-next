@@ -16,7 +16,7 @@ ChangeImpact не вычисляет по графу импортов. Это к
 `build-config-changed` и `capabilities-or-skills-changed` функции `path_unknown_code` в
 `harness/repo_map/change_impact.py`. Правило `non-python-file` в набор не входит, иначе рискованной
 стала бы каждая правка документа. Hook не видит пакет harness и держит копию правил, а
-`tests/core/test_change_impact_hooks.py` сверяет копию с источником.
+`tests/core/hooks/test_state.py` сверяет копию с источником.
 
 Hook сравнивает путь после `realpath` относительно ближайшего вверх каталога с `.git` (каталога или
 файла worktree), в posix-форме. На Windows сравнение не учитывает регистр. Путь вне git-checkout hook

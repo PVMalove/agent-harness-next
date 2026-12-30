@@ -25,6 +25,7 @@ A critical hook for Bash (`PreToolUse` and `PostToolUse`), the file tools, and M
 | `.harness/project.json` | A change of the `hook_policy` key | `hook-policy-changed` |
 | `.harness/project.json` | A change of the `quality_metrics.mutation` key | `hook-policy-protected` |
 | `.harness/mutation-waivers.json` | Any edit | `hook-policy-protected` |
+| The [decision journal](hook-response.md) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Any edit | `hook-policy-protected` |
 | `.mcp.json`: programs that the AI starts by itself | An edit without an approval | `mcp-config-edit` |
 | The request directory `~/.local/state/harness/approvals` | Any edit | `self-approval` |
 
@@ -42,7 +43,7 @@ The hook resolves the path through `realpath` relative to the payload `cwd` and 
 2. After the command, the hook compares the snapshot with the files. If a protected value has changed, the hook answers with the block `hook-policy-changed` and names the change. The command has already run, so the agent must stop and report it to the human. The hook does not roll the files back.
 3. Before the next command of the same session, the hook asks for manual confirmation once (`ask` in Claude Code). After the answer, the new state of the files is the baseline.
 
-`PostToolUse` does not arrive after a failed command, and in Codex, Gemini, and Antigravity the hook is not wired to this event. So the next Bash call always checks the snapshot: this also finds a change that a failed or background command made. Outside Claude Code the hook answers with one block instead of a question. The hook deletes the snapshots of sessions that have not worked for more than one day.
+In Claude Code `PostToolUse` does not arrive after a failed command. So the next Bash call checks the snapshot too: this finds a change that a failed or background command made. Outside Claude Code the hook answers with one block instead of a question. The hook deletes the snapshots of sessions that have not worked for more than one day.
 
 **An answer for a person.** Only a person answers an [approval request](hook-response.md). The hook stops the command `harness allow` under any name of the CLI and the script that sends an answer of the Console before they run, with the code `self-approval`. File tools do not edit the request directory in the user state directory (`~/.local/state/harness/approvals`).
 
