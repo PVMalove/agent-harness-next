@@ -45,7 +45,7 @@ Hook проверяет действие агента до того, как он
 | Hook | Событие | Что блокирует |
 | --- | --- | --- |
 | `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Правку настроек и hooks каждого ИИ, Git-hooks и `.mcp.json`, изменение ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json`, ответ на запрос вместо человека |
-| `block-direct-master` | `PreToolUse(Bash)`; в Claude Code ещё Git-hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | Коммит и push в защищённую ветку; разрешает только создание новой integration- или release-ветки |
+| `block-direct-master` | `PreToolUse(Bash)`; Git-hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | Коммит и push в защищённую ветку; разрешает только создание новой integration- или release-ветки. Человека Git-hooks спрашивают в терминале |
 | `block-pr-merge` | `PreToolUse(Bash)` | Команду, которая сливает PR/MR, в том числе через API |
 | `block-public-attribution` | `PreToolUse(Bash)` | Запрещённые сведения в сообщениях коммитов, заголовках и телах PR/MR и в файлах, переданных как тело |
 | `check-branch-name` | `PreToolUse(Bash)` | Создание ветки, имя которой не соответствует `branch_pattern` |
@@ -61,6 +61,7 @@ Hook проверяет действие агента до того, как он
 | `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: в `strict` сообщает о каждой правке чувствительного пути и пишет запись доказательства |
 | `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Ничего: в `standard` и `strict` напоминает отчитать точечные проверки, если файлы менялись после отчёта |
 | `runtime-autostart` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (только Claude Code) | Ничего: перед командой coordinator запускает или переиспользует `harness-runtime serve`, в конце хода освобождает владельца; при сбое выводит предупреждение с причиной и журналом |
+| `session-start` | `SessionStart` (только Claude Code) | Ничего: ставит [обёртки `git`, `gh` и `glab`](../hooks/call-guard.md) первыми в `PATH` сессии |
 | `count-skill-usage` | `PreToolUse(Skill)` | Ничего: считает частоту вызова скиллов |
 | `mark-qa-gate-passed` | `PostToolUse(Bash)` | Ничего: записывает маркер прохождения QA для прямого запуска команд |
 

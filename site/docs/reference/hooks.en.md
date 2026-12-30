@@ -46,7 +46,7 @@ others.
 | Hook | Event | What it blocks |
 | --- | --- | --- |
 | `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the settings and hooks of every AI, the Git hooks, and `.mcp.json`, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file, an answer to a request instead of a person |
-| `block-direct-master` | `PreToolUse(Bash)`; in Claude Code also the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch |
+| `block-direct-master` | `PreToolUse(Bash)`; the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch. The Git hooks ask a person in the terminal |
 | `block-pr-merge` | `PreToolUse(Bash)` | A command that merges a PR/MR, also through the API |
 | `block-public-attribution` | `PreToolUse(Bash)` | Forbidden information in commit messages, in PR/MR titles and bodies, and in files passed as the body |
 | `check-branch-name` | `PreToolUse(Bash)` | Creation of a branch whose name does not match `branch_pattern` |
@@ -62,6 +62,7 @@ others.
 | `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `strict`, reports every edit of a sensitive path and writes an evidence record |
 | `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Nothing: in `standard` and `strict`, reminds to report targeted checks if files changed after the report |
 | `runtime-autostart` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (Claude Code only) | Nothing: before a coordinator command, starts or reuses `harness-runtime serve`; at the end of a turn, releases the owner; a failure is a warning with the cause and the journal |
+| `session-start` | `SessionStart` (Claude Code only) | Nothing: puts the [wrappers of `git`, `gh`, and `glab`](../hooks/call-guard.md) first in the `PATH` of the session |
 | `count-skill-usage` | `PreToolUse(Skill)` | Nothing: counts how often skills are called |
 | `mark-qa-gate-passed` | `PostToolUse(Bash)` | Nothing: records a QA pass marker for direct command runs |
 

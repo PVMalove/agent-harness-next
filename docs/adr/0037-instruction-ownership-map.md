@@ -367,6 +367,7 @@ Codex исполняет проектные hooks только после дов
 | `check-worktree-branch-name` | `worktrees.md`: имя ветки worktree | PreToolUse EnterWorktree | да | нет (события нет) |
 | `mark-qa-gate-passed` | отметка пройденного qa-gate | PostToolUse Bash | да | нет; skill qa-gate вызывает `record-qa-gate-pass.sh` явно |
 | `count-skill-usage` | статистика, правила нет | PreToolUse Skill | да | нет |
+| `session-start` | ADR 0059: обёртки `git`, `gh`, `glab` в `PATH` сессии | SessionStart | да | нет; `harness run codex` |
 | `harness/project/hooks/test-author-guard.py` | `test-author.md` §3 | PreToolUse агента test-author (frontmatter) | да | нет (агента нет) |
 
 Скрипты, которые вызывают явно, а не событием runtime:
@@ -383,11 +384,13 @@ Codex исполняет проектные hooks только после дов
 `harness/project/hooks/pr_commands.py`, `harness/project/hooks/git_rules.py`,
 `harness/project/hooks/shell_parser.py`, `harness/project/hooks/qa_gate_state.py`,
 `harness/project/hooks/tracker_issue.py`, `harness/project/hooks/change_impact_hooks.py`,
-`harness/project/hooks/runtime_autostart.py`.
+`harness/project/hooks/runtime_autostart.py`, `harness/project/hooks/session_start.py`,
+`harness/project/hooks/call_guard.py` (обёртки `harness/project/hooks/wrappers/`).
 
-Git-hooks сессии Claude Code подключает `core.hooksPath` из `env` настроек: файлы
-`harness/project/hooks/pre-commit`, `pre-push`, `reference-transaction` и остальные без суффикса
-вызывают `harness/project/hooks/git_hook.py` (правило `git-workflow.md` §1: без коммитов в base).
+Git-hooks — файлы `harness/project/hooks/pre-commit`, `pre-push`, `reference-transaction` и
+остальные без суффикса — вызывают `harness/project/hooks/git_hook.py` (правило `git-workflow.md` §1:
+без коммитов в base). В Claude Code их подключает `core.hooksPath` из `env` настроек, в остальных
+случаях — файлы в `.git/hooks`, которые ставит `harness/health/git_hooks.py`.
 
 Проверки вне hooks:
 

@@ -121,6 +121,7 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <ul><li data-ah-entry><a href="../../hooks/block-dangerous-git/">block-dangerous-git</a></li>
 <li data-ah-entry><a href="../../hooks/block-direct-master/">block-direct-master</a></li>
 <li data-ah-entry><a href="../../hooks/block-pr-merge/">block-pr-merge</a></li>
+<li data-ah-entry><a href="../../hooks/call-guard/">call-guard</a></li>
 <li data-ah-entry><a href="../../hooks/block-public-attribution/">block-public-attribution</a></li>
 <li data-ah-entry><a href="../../hooks/check-branch-name/">check-branch-name</a></li>
 <li data-ah-entry><a href="../../hooks/check-worktree-branch-name/">check-worktree-branch-name</a></li></ul>

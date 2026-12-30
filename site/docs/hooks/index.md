@@ -14,6 +14,7 @@
 | [block-dangerous-git](block-dangerous-git.md) | `PreToolUse(Bash)` | Блокировка разрушительных Git-команд. |
 | [block-direct-master](block-direct-master.md) | `PreToolUse(Bash)`, Git-hooks | Запрет прямых коммитов и пушей в защищённые ветки (`master`, `main`, `base_branch`, `integration/*`, `release/*`). |
 | [block-pr-merge](block-pr-merge.md) | `PreToolUse(Bash)` | Запрет автослияния PR/MR: merge выполняет человек. |
+| [call-guard](call-guard.md) | вызов `git`, `gh`, `glab` в скрипте ИИ | Те же запреты для скриптов: слияние, публикация, push в обход hooks. |
 | [block-public-attribution](block-public-attribution.md) | `PreToolUse(Bash)` | Блокировка AI-атрибуции в публичных Git-метаданных. |
 | [check-branch-name](check-branch-name.md) | `PreToolUse(Bash)` | Проверка имени новой ветки и существования связанной задачи (Issue First). |
 | [check-worktree-branch-name](check-worktree-branch-name.md) | `PreToolUse(EnterWorktree)` | То же для ветки, создаваемой вместе с worktree. |
@@ -60,6 +61,7 @@
 | --- | --- | --- |
 | [hook-response](hook-response.md) | ядро | Единый вход `guard.sh`: таблица правил, адаптер каждого ИИ, JSON-вердикт и профиль политики. |
 | [install-and-update](install-and-update.md) | установка | Слияние управляемых записей в настройках каждого ИИ и проверка `hooks.policy`. |
+| [session-start](call-guard.md) | `SessionStart` | Только Claude Code: обёртки `git`, `gh` и `glab` в `PATH` сессии. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Учёт вызовов скиллов, best-effort, никогда не блокирует. |
 
 ## Связанные документы

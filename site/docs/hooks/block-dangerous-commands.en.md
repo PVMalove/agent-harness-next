@@ -31,7 +31,7 @@ A critical hook for `PreToolUse(Bash)` and MCP calls. The other hooks protect th
 
 **MCP.** The hook checks a call that runs a command or SQL as the command itself. It judges the other tools by their names: it stops `delete_records` and `deploy_service` and lets `list_deployments` pass.
 
-Known limitation: the hook sees the command, not what a script started by it does. A script with a neutral name (`./run.sh`, `npm run sync`) can do any of these operations, so the rights of keys and servers remain the last line of defense.
+Known limitation: the hook sees the command, not what a script started by it does. Inside a script only `git`, `gh`, and `glab` are checked ([call-guard](call-guard.md)). A script with a neutral name (`./run.sh`, `npm run sync`) can do any of these operations, so the rights of keys and servers remain the last line of defense.
 ## 3. Contracts
 - **Input (Input/Brief):** The JSON of the tool call through stdin: the command in `tool_input.command`, or the name and the data of the MCP call.
 - **Output (Output/Report):** code `0` when the command is not in the catalog or is safe where it runs. Otherwise code `2`, a `reason_code` from the table above, and a message in `stderr`: what the command threatens, its dangerous part, and a safe option.

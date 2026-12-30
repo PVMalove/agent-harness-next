@@ -331,6 +331,7 @@ nav:
                   - block-dangerous-git: hooks/block-dangerous-git.md
                   - block-direct-master: hooks/block-direct-master.md
                   - block-pr-merge: hooks/block-pr-merge.md
+                  - call-guard: hooks/call-guard.md
                   - block-public-attribution: hooks/block-public-attribution.md
                   - check-branch-name: hooks/check-branch-name.md
                   - check-worktree-branch-name: hooks/check-worktree-branch-name.md

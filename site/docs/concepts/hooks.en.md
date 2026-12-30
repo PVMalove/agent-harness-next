@@ -41,6 +41,13 @@ its AI into a common form, so the decision does not depend on how the action is 
 command, an ordinary write, a patch, or an MCP call. The same rules check workers: a worker does not start
 without installed hooks.
 
+**Scripts are checked too.** A rule sees the command of the model, while `make release` hides the real
+actions. So Git itself also checks a commit and a push to a protected branch: the Git hooks work for any
+AI, in a script, and for a person, but they ask the person instead of stopping them. The
+[wrappers of `git`, `gh`, and `glab`](../hooks/call-guard.md) stop a merge of a PR, a publication, and a
+push around the hooks: they are on in Claude Code and for workers, and the other AIs need a start with
+`harness run <AI>`.
+
 If the hooks of an AI are not connected, the runtime and coordinator process checks provide the critical protection,
 and `harness health` reports this with a warning — so the absence of hooks is visible and
 not masked.

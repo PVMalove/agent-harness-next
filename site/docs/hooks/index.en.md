@@ -14,6 +14,7 @@ refusal of `protect-secrets` to send a secret are final.
 | [block-dangerous-git](block-dangerous-git.md) | `PreToolUse(Bash)` | Blocking of destructive Git commands. |
 | [block-direct-master](block-direct-master.md) | `PreToolUse(Bash)`, Git hooks | Prohibition of direct commits and pushes to protected branches (`master`, `main`, `base_branch`, `integration/*`, `release/*`). |
 | [block-pr-merge](block-pr-merge.md) | `PreToolUse(Bash)` | Prohibition of automatic PR/MR merge: a human performs the merge. |
+| [call-guard](call-guard.md) | a call of `git`, `gh`, `glab` in a script of an AI | The same bans for scripts: a merge, a publication, a push around the hooks. |
 | [block-public-attribution](block-public-attribution.md) | `PreToolUse(Bash)` | Blocking of AI attribution in public Git metadata. |
 | [check-branch-name](check-branch-name.md) | `PreToolUse(Bash)` | Check of the name of a new branch and of the existence of the related issue (Issue First). |
 | [check-worktree-branch-name](check-worktree-branch-name.md) | `PreToolUse(EnterWorktree)` | The same for a branch created together with a worktree. |
@@ -60,6 +61,7 @@ refusal of `protect-secrets` to send a secret are final.
 | --- | --- | --- |
 | [hook-response](hook-response.md) | core | The single entry `guard.sh`: the rule table, the adapter of every AI, a JSON verdict, and the policy profile. |
 | [install-and-update](install-and-update.md) | installation | The merge of the managed entries of the settings file and the second-runtime adapter. |
+| [session-start](call-guard.md) | `SessionStart` | Claude Code only: the wrappers of `git`, `gh`, and `glab` in the `PATH` of the session. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Accounting of skill calls, best-effort, never blocks. |
 
 ## Related documents

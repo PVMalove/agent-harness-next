@@ -39,10 +39,11 @@ Hooks одного набора скриптов ставятся в кажды�
     `hook-policy-changed`, а следующая команда сессии один раз требует ручного подтверждения: `ask` в
     Claude Code, блок в других runtime. Файлы guard не откатывает.
 - Запрет исполняет система, которая знает результат, а не разбор текста команды. Коммит и push в
-  защищённую ветку в Claude Code запрещают Git-hooks сессии (`git_hook.py` через `core.hooksPath` в
-  `env` настроек, абсолютный путь пишет установщик). `reference-transaction` сдвигает защищённую
-  ветку только на коммит, который уже есть в ней или на remote; если Git не ответил или
-  `project.json` не читается, коммит и push запрещены (fail closed). Слияние PR и
+  защищённую ветку запрещают Git-hooks (`git_hook.py`): в Claude Code через `core.hooksPath` в
+  `env` настроек, в остальных случаях через файлы в `.git/hooks`
+  ([ADR 0059](0059-hook-core-and-runtime-adapters.md), раздел 9). `reference-transaction` сдвигает
+  защищённую ветку только на коммит, который уже есть в ней или на remote; если Git не ответил или
+  `project.json` не читается, коммит и push ИИ запрещены (fail closed). Слияние PR и
   перезапись веток запрещают правила веток на сервере, которые включает владелец. Разбор команд в
   hooks остался ранним понятным отказом на явный запрещённый вызов; команду, которую он не понял,
   hook пропускает.
@@ -84,7 +85,7 @@ Hooks ставятся в проект, поэтому действуют для
 | hook_id | Событие | Класс | `minimal` | `standard` | `strict` | Внутренняя ошибка | Проверка вне hook |
 |---|---|---|---|---|---|---|---|
 | `block-public-attribution` | Bash: commit, PR | критический | блок | блок | блок | блок | CI `check_public_metadata.py` |
-| `block-direct-master` | Bash: commit, push; Git-hooks в Claude Code | критический | блок | блок | блок | блок | `dispatch publish` пушит только ветку batch |
+| `block-direct-master` | Bash: commit, push; Git-hooks | критический | блок | блок | блок | блок | `dispatch publish` пушит только ветку batch |
 | `block-pr-merge` | Bash: merge PR | критический | блок | блок | блок | блок | нет |
 | `check-branch-name` | Bash: создание ветки | критический | блок | блок | блок | блок | `batch create` по `branch_pattern` |
 | `check-worktree-branch-name` | EnterWorktree | критический | блок | блок | блок | блок | `batch create` по `branch_pattern` |
@@ -102,10 +103,11 @@ Hooks ставятся в проект, поэтому действуют для
 | `sensitive-path-recheck` | Write, Edit чувствительного пути | поведенческий | нет | нет | предупр. и evidence | разрешает | граница `strict` ниже |
 | `count-skill-usage` | Skill | учётный | да | да | да | разрешает | — |
 | `mark-qa-gate-passed` | PostToolUse Bash | учётный | да | да | да | разрешает | — |
+| `session-start` (только Claude Code) | SessionStart | учётный | да | да | да | разрешает | — |
 | `runtime-autostart` (только Claude Code, ADR 0031) | PreToolUse Bash с coordinator, Stop, SubagentStop | операционный | предупр. | предупр. | предупр. | разрешает | remedy `[runtime_unavailable]` |
 
 - Вспомогательные скрипты (`record-qa-gate-pass`, `run-test`, `test-author-preflight`,
-  `qa_gate_state.py`, `direct_commits.py`, `pr_commands.py`, `shell_parser.py`, `git_rules.py`,
+  `call_guard.py`, `qa_gate_state.py`, `direct_commits.py`, `pr_commands.py`, `shell_parser.py`, `git_rules.py`,
   `file_effects.py`, `text_filters.py`, `checkouts.py`, `tracker_issue.py`) вызываются hooks или skills
   и сами событием не подключены, поэтому в матрицу не входят.
 - `impact-first-touch`, `targeted-check-reminder` и `sensitive-path-recheck` реализуют поведение
