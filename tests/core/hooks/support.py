@@ -278,9 +278,13 @@ def delivered(runtime: str, action: Action, root: Path) -> bool:
 
 
 def git(cwd: Path, *args: str) -> str:
-    """Вывод git; ошибка — исключение."""
+    """Вывод git; ошибка — исключение. Автор задан здесь: на машине его может не быть."""
+    author = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
     return subprocess.run(
-        ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True
+        ["git", *author, "-C", str(cwd), *args],
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
 
 
