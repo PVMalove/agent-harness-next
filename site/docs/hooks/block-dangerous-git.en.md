@@ -8,7 +8,7 @@
 Blocking of dangerous Git commands
 ```
 ## 2. Full description
-This hook script (type `PreToolUse(Bash)`) blocks destructive Git commands. It intercepts commands that lose work: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop`, and `git stash clear`. The table below gives the full list. It also blocks `--no-verify` of the commands that create or send commits. Such an operation needs an explicit request from the user. The script is adapted from "git-guardrails-claude-code", but it intentionally does not block an ordinary `git push` (protection of pushes to main branches is handled separately in `block-direct-master`).
+This hook script (type `PreToolUse(Bash)`) blocks destructive Git commands. It intercepts commands that lose work: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop`, and `git stash clear`. The table below gives the full list. It also blocks `--no-verify` of the commands that create or send commits. A person can [allow such an operation once](hook-response.md). The script is adapted from "git-guardrails-claude-code", but it intentionally does not block an ordinary `git push` (protection of pushes to main branches is handled separately in `block-direct-master`).
 
 | Operation | Why it is blocked |
 | --- | --- |

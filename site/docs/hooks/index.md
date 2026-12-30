@@ -2,7 +2,10 @@
 
 Каталог hook-скриптов Harness Next: что перехватывает каждый хук, какой контракт у входа и выхода и где лежит исходник.
 Каждый управляемый hook отвечает единым JSON-вердиктом ([hook-response](hook-response.md)) и подчиняется профилю
-политики проекта; критические guards профилем не отключаются.
+политики проекта; критические guards профилем не отключаются. Отказ `block-dangerous-git`,
+`block-public-attribution`, `check-branch-name`, `check-worktree-branch-name`, `require-qa-gate`,
+`block-scratch-outside-docs-tasks` и `require-bounded-check` человек может
+[снять один раз](../concepts/hooks.md#_4).
 
 ## Git и ветки
 

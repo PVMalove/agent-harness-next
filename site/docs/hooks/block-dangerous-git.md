@@ -8,7 +8,7 @@
 Блокировка опасных Git-команд
 ```
 ## 2. Полное описание
-Хук `PreToolUse(Bash)` не даёт агенту запустить Git-команды, которые теряют работу: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop` и `git stash clear`. Полный список — в таблице ниже. Он запрещает и `--no-verify` у команд, которые создают или отправляют коммиты. Такую операцию выполняют только по явной просьбе пользователя. Скрипт взят из скилла "git-guardrails-claude-code", но обычный `git push` он намеренно не блокирует: пуш в защищённые ветки запрещает отдельный хук `block-direct-master`.
+Хук `PreToolUse(Bash)` не даёт агенту запустить Git-команды, которые теряют работу: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop` и `git stash clear`. Полный список — в таблице ниже. Он запрещает и `--no-verify` у команд, которые создают или отправляют коммиты. Такую операцию человек может [разрешить один раз](hook-response.md). Скрипт взят из скилла "git-guardrails-claude-code", но обычный `git push` он намеренно не блокирует: пуш в защищённые ветки запрещает отдельный хук `block-direct-master`.
 
 | Операция | Почему запрещена |
 | --- | --- |

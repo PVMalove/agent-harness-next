@@ -40,6 +40,19 @@ If the hooks of an AI are not connected, the runtime and coordinator process che
 and `harness health` reports this with a warning — so the absence of hooks is visible and
 not masked.
 
+## When you need the stopped action
+
+A refusal names a safe option, and the agent usually takes it. If you need exactly the stopped
+operation, for example `git reset --hard`, a person allows it once:
+
+- in a Claude Code session, by answering the question that appears when the agent repeats the action;
+- for a worker, by answering the request in the Console while the hook waits up to 5 minutes;
+- in any session, by running the command `harness allow <code>` from the answer of the hook in their own
+  terminal.
+
+The permission lasts 10 minutes and covers only this action. It cannot merge a PR, push a commit to a
+protected branch, or change the hooks: a person does that themselves.
+
 ## Policy as a contract
 
 - The profile is read only from `.harness/project.json`. Environment variables and tool parameters

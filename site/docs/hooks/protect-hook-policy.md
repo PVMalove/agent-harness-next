@@ -25,6 +25,8 @@
 
 `PostToolUse` не приходит после неудачной команды, а в Codex, Gemini и Antigravity hook на это событие не подключён. Поэтому снимок всегда сверяет следующий вызов Bash: так находится и изменение, которое сделала неудачная или фоновая команда. Вне Claude Code hook один раз отвечает блоком вместо вопроса. Снимки сессий, которые не работали больше суток, hook удаляет.
 
+**Ответ за человека.** На [запрос об одобрении](hook-response.md) отвечает только человек. Команду `harness allow` под любым именем CLI и скрипт ответа Console hook останавливает до запуска с кодом `self-approval`. Каталог запросов в каталоге состояния пользователя (`~/.local/state/harness/approvals`) инструменты файлов не правят.
+
 Правка незащищённых ключей `.harness/project.json`, ключ `permissions` в настройках, чтение файлов и упоминание их имён в тексте команды работу не останавливают.
 
 **apply_patch второго runtime.** Второй runtime присылает правку файлов как `tool_name: "apply_patch"` с телом патча в `tool_input.command`. Адаптер `apply_patch_payload.py` разбирает патч так же, как runtime (heredoc-обёртка `<<EOF`, пробелы вокруг маркеров, `*** Environment ID:`, `*** End of File`, `*** Move to:`). Пути заголовков `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:` он превращает в абсолютные от `cwd` payload. Каждый путь получает то же решение, что `Write`/`Edit`, и патч на несколько файлов блокируется, если заблокирован хотя бы один путь. Для `.harness/project.json` защищённые ключи до и после правки адаптер вычисляет по семантике runtime:
@@ -44,7 +46,7 @@
 - **Выход (Output/Report):**
   - **Разрешение:** код `0`, stderr пуст.
   - **Ручное подтверждение:** только `hook-policy-changed` перед следующей командой в Claude Code: код `0`, вердикт `ask` и JSON `hookSpecificOutput.permissionDecision: "ask"` в stdout. У остальных ИИ это отказ. Прочие причины никогда не спрашивают.
-  - **Блокировка:** код `2`, сообщение с префиксом `[reason_code]` в stderr и вердикт `block`. Коды: `hook-policy-changed`, `hook-policy-unparseable`, `agent-config-edit`, `apply-patch-unparseable` (патч `apply_patch` не разбирается), `hook-policy-protected` (правка меняет `quality_metrics.mutation` или `.harness/mutation-waivers.json`, payload не разобран, в нём нет пути и команды или модуль не дал решения). Все коды зарегистрированы в `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
+  - **Блокировка:** код `2`, сообщение с префиксом `[reason_code]` в stderr и вердикт `block`. Коды: `hook-policy-changed`, `hook-policy-unparseable`, `agent-config-edit`, `apply-patch-unparseable` (патч `apply_patch` не разбирается), `self-approval` (агент отвечает на запрос вместо человека), `hook-policy-protected` (правка меняет `quality_metrics.mutation` или `.harness/mutation-waivers.json`, payload не разобран, в нём нет пути и команды или модуль не дал решения). Все коды зарегистрированы в `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
 ## Источник
 
-[protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [hook_response.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/hook_response.py)
+[protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [approvals.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/approvals.py)

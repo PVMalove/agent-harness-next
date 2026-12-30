@@ -32,6 +32,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `cleanup` | Plan and removal of disposable `.harness` data and abandoned container resources | only with `--apply`; `--mode hard` also requires `--confirm HARD` |
 | `worktree-remove` | Removes a managed worktree and keeps the branch | yes |
 | `branch-delete` | Deletes the local branch of a merged ticket: the branch matches `branch_pattern`, no worktree has it checked out, and its tip is reachable from `refs/remotes/origin/*` or is the head of a merged PR/MR; a refusal names the unmet condition | yes |
+| `allow` | Shows the action a hook stopped and asks whether to allow it once; the answer of the hook names `<code>`. Only a person answers, in their own terminal; no `<repo>` is needed | yes, in the user state directory |
 | `worktree-venv` | Links an issue worktree's `.harness/.venv` to the main checkout's venv when `uv.lock` and `pyproject.toml` match | yes |
 | `worktree-skills` | Points a user worktree's `.claude/skills` and `.agents/skills` links at the main checkout's `interactive` profile; `--clear` restores the original links | yes, in the worktree |
 | `worktree-profile` | Gives a worktree individual managed links of a `.harness/flows.json` profile's resources (`--profile`), returns the full set (`--reset`), or finishes an interrupted switch (`--recover`) | yes, in the worktree |

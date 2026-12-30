@@ -32,6 +32,7 @@
 | `cleanup` | План и удаление одноразовых данных `.harness` и брошенных ресурсов контейнеров | только с `--apply`; `--mode hard` требует ещё `--confirm HARD` |
 | `worktree-remove` | Удаляет управляемый worktree, сохраняя ветку | да |
 | `branch-delete` | Удаляет локальную ветку слитого тикета: ветка соответствует `branch_pattern`, не извлечена ни в одном worktree, а её вершина достижима из `refs/remotes/origin/*` или совпадает с head слитого PR/MR; при отказе называет невыполненное условие | да |
+| `allow` | Показывает действие, которое остановил hook, и спрашивает, разрешить ли его один раз; `<code>` называет ответ hook. Отвечает только человек в своём терминале, `<repo>` не нужен | да, в каталоге состояния пользователя |
 | `worktree-venv` | Связывает `.harness/.venv` worktree задачи с venv основного checkout, если `uv.lock` и `pyproject.toml` совпадают | да |
 | `worktree-skills` | Направляет ссылки `.claude/skills` и `.agents/skills` worktree пользователя на профиль `interactive` main checkout; `--clear` возвращает исходные ссылки | да, в worktree |
 | `worktree-profile` | Даёт worktree отдельные управляемые ссылки ресурсов профиля из `.harness/flows.json` (`--profile`), возвращает полный набор (`--reset`) или завершает прерванное переключение (`--recover`) | да, в worktree |

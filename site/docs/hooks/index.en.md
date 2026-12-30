@@ -2,7 +2,10 @@
 
 A catalog of the hook scripts of Harness Next: what each hook intercepts, what the contract of the input and the output is, and where the source lives.
 Every managed hook answers with a single JSON verdict ([hook-response](hook-response.md)) and obeys the policy profile
-of the project; the profile does not turn critical guards off.
+of the project; the profile does not turn critical guards off. A person can
+[lift once](../concepts/hooks.md#when-you-need-the-stopped-action) a refusal of `block-dangerous-git`,
+`block-public-attribution`, `check-branch-name`, `check-worktree-branch-name`, `require-qa-gate`,
+`block-scratch-outside-docs-tasks`, and `require-bounded-check`.
 
 ## Git and branches
 

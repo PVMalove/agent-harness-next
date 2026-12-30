@@ -1156,8 +1156,10 @@ options before launch; another runtime needs its own compatible adapter.
 
 Send from the Harness console to mount the selected worker view before launch. Standalone use
 requires an explicitly selected `--adapter-arg=--visibility=background`; absence of a visible
-console never silently becomes a hidden launch. The adapter retains native `manual` permissions,
-local hooks and the brief's tool list. It adds no auto-approve or permission-bypass flag.
+console never silently becomes a hidden launch. The adapter retains native `manual` permissions
+and the brief's tool list, and connects the project hooks: a worker without them does not start. A
+permission request about an action that a hook refused carries the reason of the refusal. It adds no
+auto-approve or permission-bypass flag.
 `--adapter-arg=--worker-sandbox=disabled` applies only to this invocation and requires the brief's
 already approved `unsandboxed` access plan; it never edits global settings. Required isolation
 still needs a suitable native provider. Prepare a changed mode before propose/approval.
@@ -1214,7 +1216,9 @@ and does not spend another infrastructure attempt. The original stop and retry b
 The Textual worker screen uses the same local reader. Reconnect, filters, history and closing the
 screen neither start/stop a runtime nor call a model. Never add progress prompts, heartbeat summaries,
 extra agents or log copies to model context for display. Native permission requests use the runtime
-control protocol: a human can deny or allow the exact request once; the response preserves input
+control protocol, and a request of a project hook (`hook:<code>`) uses the same list: the hook of a
+background worker waits for the answer inside the tool call. A human can deny or allow the exact
+request once, and an agent never answers for the human; the response preserves input
 and changes no persistent permissions or batch approval. Secret values and thinking blocks are
 excluded before event storage as well as from display; the example bounds its event file to 10 MiB
 and the UI retains 500 lines. Native input is kept only in supervisor memory; the local pending
