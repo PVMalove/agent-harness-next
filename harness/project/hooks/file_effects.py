@@ -66,7 +66,8 @@ LOCAL = re.compile(
     r"|[\w.-]+\.(?:local|localhost|test))(?::\d+)?(?:/.*)?"
 )
 SWITCH = re.compile(r"/[A-Za-z]{1,2}(?::\S*)?")
-DRIVE = re.compile(r"/([A-Za-z])(?=/|$)")
+# Диск в Git Bash: `/d/work`. Дальше в пути каталог из одной буквы — просто каталог.
+DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")
 DESCRIPTOR = re.compile(r"\d+-?|-")
 EVERYTHING = frozenset({"*", ".*", "**", "*.*"})
 # Условия `find`, по которым он выбирает файлы; остальные ничего не отсеивают.
