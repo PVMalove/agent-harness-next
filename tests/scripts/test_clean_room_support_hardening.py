@@ -38,6 +38,8 @@ def test_a_step_keeps_its_arguments_and_gets_the_default_bound(
 
     support.run_step(["git", "status"], cwd=tmp_path, check=True, input="x")
 
+    env = seen.pop("env")
+    assert isinstance(env, dict) and env["GIT_CONFIG_KEY_0"] == "core.hooksPath"
     assert seen == {
         "cwd": tmp_path,
         "check": True,

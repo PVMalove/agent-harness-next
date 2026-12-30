@@ -48,7 +48,7 @@ def run(ctx: SimpleNamespace) -> None:
     )
     check_every_runtime(project)
     check_qa_marker(project)
-    check_git_hooks(settings["env"], ctx.test_root / "git-hooks")
+    check_git_hooks(project, settings["env"])
     check_hooks_policy_health(project)
     check_gitignore(project)
     if list((project / ".claude" / "hooks").rglob("__pycache__")):
@@ -146,24 +146,27 @@ def check_qa_marker(project: Path) -> None:
     )
 
 
-def check_git_hooks(env: dict[str, str], repo: Path) -> None:
-    """Git сам отказывает агенту в коммите в защищённую ветку: `env` настроек ведёт к hooks проекта."""
-    (repo / ".harness").mkdir(parents=True)
-    (repo / ".harness" / "project.json").write_text("{}", encoding="utf-8")
-    run_step(["git", "init", "-q", "-b", "master"], cwd=repo, check=True)
-    # A temporary repository without a remote is nobody's project and stays unguarded.
-    remote = ["git", "remote", "add", "origin", str(repo / "origin.git")]
-    run_step(remote, cwd=repo, check=True)
+def check_git_hooks(project: Path, settings: dict[str, str]) -> None:
+    """Git сам отказывает агенту в коммите в защищённую ветку. К hooks ведут два пути: `env` настроек
+    Claude Code и файлы, которые `harness init` поставил в `.git/hooks`."""
     commit = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     commit += ["commit", "-q", "--allow-empty", "-m", "x"]
-    agent = {**os.environ, **env}
-    refused = run_step(
-        commit, cwd=repo, env=agent, capture_output=True, text=True, encoding="utf-8"
-    )
-    if refused.returncode == 0 or "Zero Direct Commits" not in refused.stderr:
-        sys.exit(f"Git let an agent commit to master: {refused.stderr!r}")
-    run_step(["git", "switch", "-q", "-c", "feature/issue-1-x"], cwd=repo, check=True)
-    run_step(commit, cwd=repo, env=agent, check=True)
+    for way in (settings, {"GIT_CONFIG_COUNT": "0", "CODEX_THREAD_ID": "1"}):
+        agent = {**os.environ, **way}
+        run_step(["git", "switch", "-q", "-C", "master"], cwd=project, check=True)
+        refused = run_step(
+            commit,
+            cwd=project,
+            env=agent,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if refused.returncode == 0 or "Zero Direct Commits" not in refused.stderr:
+            sys.exit(f"Git let an agent commit to master: {refused.stderr!r}")
+        branch = ["git", "switch", "-q", "-C", "feature/issue-1-x"]
+        run_step(branch, cwd=project, check=True)
+        run_step(commit, cwd=project, env=agent, check=True)
 
 
 def check_hooks_policy_health(project: Path) -> None:

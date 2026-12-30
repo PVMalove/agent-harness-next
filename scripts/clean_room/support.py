@@ -57,6 +57,14 @@ STEP_TIMEOUT_SECONDS = 300
 # needs more headroom than POSIX.
 HOOK_TIMEOUT_SECONDS = 30 if sys.platform == "win32" else 10
 
+# The scenarios commit to `master` of their throwaway projects. The installed Git hooks refuse that
+# without a terminal; `project_hooks.check_git_hooks` checks the hooks with its own environment.
+WITHOUT_GIT_HOOKS = {
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "core.hooksPath",
+    "GIT_CONFIG_VALUE_0": "/dev/null",
+}
+
 # One clean-room command: a shell string or an argument list.
 Command = str | Sequence[str | Path]
 JsonReport = dict[str, object]
@@ -88,9 +96,12 @@ def run_step(
     изменений, поэтому каждая проверка сохраняет свою семантику; явный `timeout` вызывающего
     кода имеет приоритет над `STEP_TIMEOUT_SECONDS`. Без явных `stdin` и `input` шаг получает
     `subprocess.DEVNULL`: иначе команда из терминала, например `harness init`, задаёт вопросы
-    разработчику, и его ответ попадает в одноразовый проект.
+    разработчику, и его ответ попадает в одноразовый проект. Команда `git` без явного `env` работает
+    без hooks (`WITHOUT_GIT_HOOKS`).
     """
     kwargs.setdefault("timeout", STEP_TIMEOUT_SECONDS)
+    if not isinstance(cmd, str) and cmd[0] == "git":
+        kwargs.setdefault("env", {**os.environ, **WITHOUT_GIT_HOOKS})
     if "input" not in kwargs:
         kwargs.setdefault("stdin", subprocess.DEVNULL)
     try:
