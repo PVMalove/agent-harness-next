@@ -93,7 +93,6 @@ elif __package__:
         variable_steps as variable_steps,
     )
 else:
-    sys.dont_write_bytecode = True
     _HOOKS_DIR = str(Path(__file__).resolve().parent)
     if _HOOKS_DIR not in sys.path:
         sys.path.insert(0, _HOOKS_DIR)

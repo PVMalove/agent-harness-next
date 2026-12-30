@@ -21,7 +21,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 from typing import (
     TYPE_CHECKING,
     Dict,
@@ -38,8 +37,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.shell_parser import program
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     from guard_rules import Finding
     from shell_parser import program  # sibling in the installed hooks directory
 

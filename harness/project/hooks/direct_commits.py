@@ -28,7 +28,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -38,8 +37,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import checkouts  # sibling in the installed hooks directory (sys.path[0])
     import pr_commands
     from guard_rules import Finding

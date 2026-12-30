@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from itertools import chain, takewhile
 from typing import (
     TYPE_CHECKING,
@@ -36,8 +35,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import MODIFY, READ, SHELL, Event
     from harness.project.hooks.shell_parser import Place, Simple, program, runs
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
     from adapters.base import MODIFY, READ, SHELL
     from shell_parser import Place, Simple, program, runs

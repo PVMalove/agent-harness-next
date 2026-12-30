@@ -13,11 +13,8 @@ from __future__ import annotations
 
 import re
 import shlex
-import sys
 from typing import List, Tuple
 
-# .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-sys.dont_write_bytecode = True
 
 # Типографские кавычки PowerShell принимает как обычные.
 QUOTES = str.maketrans("‘’‚‛“”„", "''''\"\"\"")

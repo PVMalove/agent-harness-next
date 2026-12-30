@@ -1,0 +1,2 @@
+# Python keeps the compiled hooks here: without them every action would compile the hooks again.
+__pycache__/

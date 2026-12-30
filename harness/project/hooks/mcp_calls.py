@@ -14,12 +14,9 @@ from __future__ import annotations
 
 import re
 import shlex
-import sys
 from typing import Dict, List, Mapping, NamedTuple, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
-# .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-sys.dont_write_bytecode = True
 
 SHELL = "shell"
 MODIFY = "file.modify"

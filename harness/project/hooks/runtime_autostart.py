@@ -29,8 +29,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     from guard_rules import Finding
 
 REASON = "runtime-autostart-failed"

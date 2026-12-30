@@ -19,7 +19,6 @@ import json
 import os
 import re
 import shlex
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, List, Optional, Sequence
 
@@ -28,8 +27,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
     from guard_rules import Finding
 

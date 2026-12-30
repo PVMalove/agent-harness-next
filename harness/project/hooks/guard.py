@@ -48,8 +48,6 @@ from typing import (
     Tuple,
 )
 
-# .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-sys.dont_write_bytecode = True
 if TYPE_CHECKING:
     from harness.project.hooks import (
         adapters,

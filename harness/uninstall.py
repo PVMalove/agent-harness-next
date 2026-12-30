@@ -21,7 +21,7 @@ from harness import runtime_events, skill_profiles
 from harness.cleanup import _active_worktrees, _clear_read_only, _git
 from harness.runtime_adapters import ADAPTER_ROOT, adapter_problem
 from harness.health import git_hooks
-from harness.health.hook_catalog import runtimes, settings_bytes
+from harness.health.hook_catalog import HOOKS_DIR, runtimes, settings_bytes
 from harness.health.project_files import (
     DISCOVERY_LINKS,
     HOOK_POLICY_REL,
@@ -430,6 +430,9 @@ def apply_uninstall(
         )
         removed.append(".gitignore: " + ", ".join(fresh["gitignore_lines"]))
 
+    # Python compiles the hooks into their own directory.
+    for cache in list((checkout / HOOKS_DIR).rglob("__pycache__")):
+        shutil.rmtree(cache, ignore_errors=True)
     for relative in _PRUNE_DIRS:
         directory = checkout / relative
         if (

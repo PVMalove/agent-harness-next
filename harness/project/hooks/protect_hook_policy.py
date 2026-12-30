@@ -44,8 +44,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
-# .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-sys.dont_write_bytecode = True
 if TYPE_CHECKING:
     from harness.project.hooks import (
         adapters,
@@ -97,6 +95,8 @@ WATCHED = tuple(
     for pattern in GUARDED[kind]
     if not pattern.startswith(".git/")
 )
+# Скомпилированные hooks: их Python читает вместо исходников.
+COMPILED = f"**/__pycache__/*.{sys.implementation.cache_tag}.pyc"
 DEFAULT_REASON = "hook-policy-protected"
 PATH_FIELDS = ("file_path", "notebook_path")
 # `harness allow <код>` под любым именем CLI и скрипт, которым отвечает Console.
@@ -522,7 +522,8 @@ def _snapshot(root: str) -> Snapshot:
             found["ключ quality_metrics.mutation в .harness/project.json"] = _digest(
                 (policies.mutation or "").encode("utf-8")
             )
-    for path in _files(Path(root), WATCHED):
+    compiled = Path(root, ".claude/hooks").glob(COMPILED)
+    for path in (*_files(Path(root), WATCHED), *compiled):
         data = _file_bytes(str(path))
         if fnmatchcase(path.name, "settings*.json"):
             value = _settings_digest(data)
@@ -530,6 +531,21 @@ def _snapshot(root: str) -> Snapshot:
             value = _digest(data) + _executable(str(path))
         found[path.relative_to(root).as_posix()] = value
     return {name: value for name, value in found.items() if value}
+
+
+def _own_bytecode(path: Path) -> bool:
+    """Скомпилированный hook, который Python сам получил из исходника, или его больше нет."""
+    if path.suffix != ".pyc":
+        return False
+    util, marshal = map(importlib.import_module, ("importlib.util", "marshal"))
+    try:
+        source = Path(util.source_from_cache(path))
+        code = compile(source.read_bytes(), str(source), "exec", dont_inherit=True)
+        return bool(marshal.loads(path.read_bytes()[16:]) == code)
+    except FileNotFoundError:
+        return True
+    except (EOFError, OSError, SyntaxError, TypeError, ValueError):
+        return False
 
 
 def _state_dir(root: str) -> Path:
@@ -601,6 +617,7 @@ def check_shell_state(payload: Dict[str, object], root: str, cwd: str) -> None:
         if path in known
         for value in sorted({*known[path], *values})
         if known[path].get(value) != values.get(value)
+        and not _own_bytecode(Path(path, value))
     ]
     if not after:
         _write_state(record, now)

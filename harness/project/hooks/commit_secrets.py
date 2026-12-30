@@ -15,14 +15,11 @@ import hashlib
 import importlib
 import re
 import subprocess
-import sys
 from typing import TYPE_CHECKING, Dict, List, NamedTuple, Sequence, Tuple
 
 if TYPE_CHECKING:
     from harness.project.hooks import secret_patterns
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import secret_patterns  # sibling in the installed hooks directory (sys.path[0])
 
 REASON = "secret-in-commit"

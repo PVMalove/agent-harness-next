@@ -86,7 +86,7 @@ def _expose_installed_hooks() -> None:
 def project_hooks() -> Iterator[None]:
     """Внутри модули hooks импортируются из `harness.project.hooks`, где бы они ни лежали;
     `HooksUnavailable` — импорт не удался."""
-    # `.claude/hooks` проекта остаётся без `__pycache__`: иначе удаление harness его не уберёт.
+    # `harness health` проект не меняет, поэтому и скомпилированных модулей в нём не оставляет.
     bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
         _expose_installed_hooks()

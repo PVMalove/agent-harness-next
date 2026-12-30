@@ -17,11 +17,8 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-# .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-sys.dont_write_bytecode = True
 
 # Rust `char::is_whitespace` (White_Space): `str.strip()` without arguments also strips \x1c-\x1f.
 WS = (

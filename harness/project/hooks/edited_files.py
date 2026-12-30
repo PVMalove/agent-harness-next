@@ -41,8 +41,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
     import checkouts
     import file_effects
@@ -168,6 +166,10 @@ def _toml(data: bytes, path: Path, checkout: Path) -> str:
 
 
 def _yaml(data: bytes, path: Path, checkout: Path) -> str:
+    # `guard.sh` запускает Python без пакетов. Здесь нужны те, что установлены в него самого: пакеты
+    # окружения проекта может переписать ИИ.
+    installed = importlib.import_module("site").getsitepackages()
+    sys.path += [folder for folder in installed if folder not in sys.path]
     try:
         yaml = importlib.import_module("yaml")
     except ImportError:

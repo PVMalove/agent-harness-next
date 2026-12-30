@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -47,8 +46,6 @@ if TYPE_CHECKING:
         runs,
     )
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import adapters  # sibling in the installed hooks directory (sys.path[0])
     import approvals
     import mcp_calls

@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import re
-import sys
 from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:
@@ -20,8 +19,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.secret_patterns import Secret
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import change_impact_hooks  # sibling in the installed hooks directory (sys.path[0])
     import secret_patterns
     from guard_rules import Finding

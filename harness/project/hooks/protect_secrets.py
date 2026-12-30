@@ -21,7 +21,6 @@ import importlib
 import os
 import re
 import subprocess
-import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import (
@@ -59,8 +58,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.secret_patterns import CONFIGS, KEYS, Secret
     from harness.project.hooks.shell_parser import program
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import adapters  # sibling in the installed hooks directory (sys.path[0])
     import apply_patch_payload
     import direct_commits

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional
 
@@ -26,8 +25,6 @@ if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
     import checkouts
     from guard_rules import Finding

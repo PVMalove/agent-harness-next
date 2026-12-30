@@ -49,8 +49,6 @@ from typing import TYPE_CHECKING, Iterator, NamedTuple, Sequence
 if TYPE_CHECKING:
     from harness.project.hooks import direct_commits
 else:
-    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-    sys.dont_write_bytecode = True
     import direct_commits  # sibling in the installed hooks directory (sys.path[0])
 
 HERE = Path(__file__).resolve().parent
