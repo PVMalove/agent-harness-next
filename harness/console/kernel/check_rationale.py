@@ -258,6 +258,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Без записанной политики хуков критичные проверки могут расходиться между runtime или не работать вовсе.",
         "Without a recorded hook policy critical checks may differ between runtimes or not run at all.",
     ),
+    "hooks.activity": (
+        "Настройки могут быть на месте, а hooks — не отвечать: нет Python, повреждён файл, ИИ не доверяет каталогу.",
+        "The settings may be in place while the hooks do not answer: no Python, a damaged file, or an AI that does not trust the folder.",
+    ),
     "hooks.test_author": (
         "Test-author пишет тесты через защищённый адаптер; без него шаг Red в TDD недоступен или не изолирован.",
         "The test author writes tests through a protected adapter; without it the TDD Red step is unavailable or not isolated.",
@@ -445,6 +449,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "environment.symlinks": ("Символические ссылки", "Symbolic links"),
     "environment.hook_bash": ("Bash для хуков", "Bash for hooks"),
     "hooks.policy": ("Политика хуков", "Hook policy"),
+    "hooks.activity": ("Работа хуков", "Hook activity"),
     "hooks.test_author": ("Хук автора тестов", "Test author hook"),
     "hooks.test_author_config": ("Блок test_author", "test_author block"),
     "hooks.test_author_root": (

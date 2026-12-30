@@ -19,7 +19,15 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    NamedTuple,
+    Sequence,
+)
 
 if TYPE_CHECKING:
     from harness.project.hooks.guard import Verdict
@@ -99,23 +107,36 @@ def log(
     _append(root / DECISIONS, [record], DECISIONS_BYTES)
 
 
-def recent(root: Path, session: str) -> List[Dict[str, object]]:
-    """Последние решения сессии с замечаниями, начиная со старых."""
+def _parsed(path: Path, tail: int) -> Iterator[Dict[str, object]]:
+    """Записи последних `tail` байт журнала, начиная со старых."""
     try:
-        with (root / DECISIONS).open("rb") as stream:
-            stream.seek(max(0, os.fstat(stream.fileno()).st_size - TAIL_BYTES))
+        with path.open("rb") as stream:
+            stream.seek(max(0, os.fstat(stream.fileno()).st_size - tail))
             lines = stream.read().decode("utf-8", "replace").split("\n")
     except OSError:
-        return []
-    found: List[Dict[str, object]] = []
+        return
     for line in lines:
         try:
             item = json.loads(line)
         except (ValueError, RecursionError):
             continue  # Начало файла отрезано посреди строки.
-        if isinstance(item, dict) and item.get("session") == session:
-            found += [item] if isinstance(item.get("findings"), list) else []
-    return found
+        if isinstance(item, dict):
+            yield item
+
+
+def recent(root: Path, session: str) -> List[Dict[str, object]]:
+    """Последние решения сессии с замечаниями, начиная со старых."""
+    return [
+        item
+        for item in _parsed(root / DECISIONS, TAIL_BYTES)
+        if item.get("session") == session and isinstance(item.get("findings"), list)
+    ]
+
+
+def records(root: Path) -> Iterator[Dict[str, object]]:
+    """Весь журнал решений, начиная со старых."""
+    for name in (f"{DECISIONS}.1", DECISIONS):
+        yield from _parsed(root / name, 2 * DECISIONS_BYTES)
 
 
 # --- последнее решение правила и журнал FMEA ---

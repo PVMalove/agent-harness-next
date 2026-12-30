@@ -557,22 +557,23 @@ def describe_hook(repo: Path, hook_id: str) -> JsonObject:
     }
 
 
+def not_installed(context: HealthContext, check_id: str) -> CheckResult | None:
+    """Пропуск проверки проекта, в который hooks не ставились; None — ставились."""
+    if context.lock is None:
+        message = context.no_lock_message()
+    elif not set(context.lock.get("capabilities") or []) & set(HOOK_CAPABILITIES):
+        message = (
+            "hooks проекта не ставились (нет engineering-suite и backend-orchestration)"
+        )
+    else:
+        return None
+    return CheckResult(id=check_id, group=GROUP, status="skipped", message=message)
+
+
 def check_policy(context: HealthContext) -> CheckResult:
     """Профиль hooks и его источник, эскалации, файлы, проводка по ИИ, нехватка событий и дрейф."""
-    if context.lock is None:
-        return CheckResult(
-            id=CHECK_ID,
-            group=GROUP,
-            status="skipped",
-            message=context.no_lock_message(),
-        )
-    if not set(context.lock.get("capabilities") or []) & set(HOOK_CAPABILITIES):
-        return CheckResult(
-            id=CHECK_ID,
-            group=GROUP,
-            status="skipped",
-            message="hooks проекта не ставились (нет engineering-suite и backend-orchestration)",
-        )
+    if skipped := not_installed(context, CHECK_ID):
+        return skipped
     fails: list[str] = []
     warns: list[str] = []
     advisory: list[str] = []

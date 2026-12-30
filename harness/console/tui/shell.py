@@ -151,6 +151,7 @@ CHECK_SECTIONS: dict[str, str] = {
     "environment.symlinks": "Diagnostics",
     "environment.hook_bash": "Diagnostics",
     "hooks.policy": "Diagnostics",
+    "hooks.activity": "Diagnostics",
     "hooks.test_author": "Diagnostics",
     "hooks.test_author_config": "Diagnostics",
     "hooks.test_author_root": "Diagnostics",
