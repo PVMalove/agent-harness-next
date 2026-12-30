@@ -506,6 +506,10 @@ worker, dispatch переходит в `blocked` с `worker-exited-without-repor
 список инструментов в промпте, а sandbox выбирает по `access`: `read-only` или `workspace-write`.
 Это не нативный фильтр инструментов Codex.
 
+Действия worker-а проверяют [hooks проекта](../../hooks/index.md), как и в обычной сессии. Адаптер сам
+подключает их из основного checkout, поэтому worktree без настроек hooks не остаётся без защиты. Если
+hooks не установлены, адаптер отказывает в запуске и называет `harness update <repo>`.
+
 Оба адаптера отклоняют `qa`, `purpose: publish`, другой transport и отсутствующий `allowed_tools`.
 Если отсоединённый worker вышел рано, даже с кодом `0`, адаптер возвращает ошибку запуска и конец
 лога. `harness health` сверяет установленные адаптеры с версией харнесса (`orchestration.adapters`)

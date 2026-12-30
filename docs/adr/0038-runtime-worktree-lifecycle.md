@@ -46,6 +46,13 @@ store — источник истины.
 ручную команду. `worktree.remove` выполняет `git worktree remove <path>` без `--force` и ветку не
 удаляет.
 
+Новый worktree получает из основного checkout то, без чего ИИ работал бы в нём без правил проекта:
+`.claude/` (`hooks`, `agents`, `rules`, `skills`, `settings.local.json`), `.agents`, `.harness` без
+состояния и настройки hooks остальных ИИ (`.codex/hooks.json`, `.gemini/settings.json`,
+`.agents/hooks.json`). Копируется только то, что Git игнорирует: остальное `worktree.commit` добавил бы
+в коммит. Для worktree, созданного другой командой, hooks основного checkout находит сама команда
+запуска hook (ADR 0059).
+
 ### 2. Граница доверия
 
 Запрос приходит из песочницы, а runtime работает вне её. Поэтому runtime сам проверяет запрос и не

@@ -451,6 +451,11 @@ write only its report. When `--claude-bin` is a name, not a path, Claude is look
 `~/.local/bin`.
 Codex passes this list in the prompt, and selects the sandbox by `access`: `read-only` or
 `workspace-write`. This is not a native Codex tool filter.
+
+The [project hooks](../../hooks/index.md) check the actions of a worker, as in an ordinary session. The
+adapter connects them from the main checkout itself, so a worktree without hook settings is not left
+unprotected. When the hooks are not installed, the adapter refuses to start and names `harness update <repo>`.
+
 Both adapters reject `qa`, `purpose: publish`, another transport, and a missing `allowed_tools`.
 An early exit of a detached worker, even with code `0`, returns a launch error and the end of the log.
 `harness health` compares the installed adapters with the harness version (`orchestration.adapters`) and

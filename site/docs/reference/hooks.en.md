@@ -55,6 +55,10 @@ These checks block in every profile, including `minimal`:
 | `count-skill-usage` | `PreToolUse(Skill)` | Nothing: counts how often skills are called |
 | `mark-qa-gate-passed` | `PostToolUse(Bash)` | Nothing: records a QA pass marker for direct command runs |
 
+The event names come from Claude Code, but the rules are the same for every AI. `PreToolUse(Bash)`
+includes PowerShell commands and the MCP calls that run commands or change a repository;
+`PreToolUse(Write, Edit)` includes edits by patch and file writes through MCP.
+
 Separately, a project with the test-author role enabled gets a guard for the test zone
 (`test-author-guard.py`, wired in the agent frontmatter): it does not allow changing tests from the implementing role. It is not part of the standard installation.
 

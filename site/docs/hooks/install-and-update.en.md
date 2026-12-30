@@ -95,6 +95,8 @@ The adapter of the AI builds the settings file from the rule table; there are no
 | Antigravity | `.agents/hooks.json` | `PreToolUse`, `Stop` |
 
 - **Edits by patch.** Codex sends an edit as `apply_patch`. The rules read every path of the patch, including both sides of a rename, and answer once for the whole patch. Critical rules refuse a patch that cannot be parsed.
+- **MCP and PowerShell.** The settings hand MCP calls to the hook too: `mcp__*` in Claude Code and Codex, `mcp_*` in Gemini CLI, `call_mcp_tool` and `mcp_*` in Antigravity. For Claude Code they also name the tools `PowerShell` and `Monitor`.
+- **Settings in a worktree.** `worktree create` copies the hook settings of every AI into the new worktree when Git ignores them. The hooks of the main checkout check a worktree created by another command, as long as it has the settings file.
 - **What the other AIs lack.** `runtime-autostart` and `mark-qa-gate-passed` work only in Claude Code. The event after a command also comes after a failure in the other AIs, so a QA mark based on it would appear after a failed run too. There the `qa-gate` skill records it through `record-qa-gate-pass.sh`.
 - **Project trust.** Codex runs hooks only after the `.codex/` layer is trusted and the entry is confirmed by hash; Gemini CLI and Antigravity, after the project folder is trusted. After a `harness update` that changed the settings file of Codex, confirm the entry again.
 

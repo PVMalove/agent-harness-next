@@ -292,9 +292,11 @@ python .harness/orchestration/coordinator.py --repo . dispatch send \
 
 В логах worker runtime заменяет значения переменных из `environment` длиной от 8 байт на
 `[redacted:<имя>]`. Причина в том, что логи лежат в `.harness` и их могут читать другие
-контейнерные worker. Управляемые hooks (`.claude/settings.local.json`, `.claude/hooks/`) Git не
-отслеживает, и в issue worktree они не попадают. Поэтому в контейнере работают только hooks из
-отслеживаемых файлов.
+контейнерные worker.
+
+Hooks проекта работают и в контейнере: `coordinator.py worktree create` копирует `.claude/hooks/` и
+настройки hooks в worktree задачи. Worktree, созданный другой командой, их не получает, потому что Git
+эти файлы не отслеживает. Без hooks адаптеры из поставки worker не запускают.
 
 ## Сеть {#network}
 

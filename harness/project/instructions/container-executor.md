@@ -515,9 +515,10 @@ in the logs saved at its exit.
 
 ### Project hooks
 
-Managed hooks (`.claude/settings.local.json` and `.claude/hooks/`) are not tracked by Git, so
-an issue worktree does not have them, on the host or in a container. Only hooks in tracked
-files run.
+The project hooks run in a container too: `coordinator.py worktree create` copies
+`.claude/hooks/` and the hook settings into the issue worktree. A worktree that another command
+created does not have them, because Git does not track them. The shipped adapters start no worker
+without the hooks.
 
 `harness health` (`orchestration.worker_binaries`) checks, for each role in a container, that
 the engine is on the `PATH` of `harness-runtime serve` and that the worker and proxy images are

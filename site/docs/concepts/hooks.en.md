@@ -29,13 +29,14 @@ the work gets.
 No profile weakens the critical guards, including `minimal`. Strictness changes the number of
 hints and repeated checks, not whether a dangerous action is forbidden.
 
-## The second runtime
+## The same rules for every AI
 
-Hooks ship for both supported runtimes from one set of scripts, and the critical guards
-are equal in both. The second runtime sends file edits as a patch, so the guards are connected as a group
-that covers both the patch and an ordinary write: the decision does not depend on which tool edited the file.
+One rule table checks Claude Code, Codex, Gemini CLI, and Antigravity. An adapter translates the event of
+its AI into a common form, so the decision does not depend on how the action is done: a Bash or PowerShell
+command, an ordinary write, a patch, or an MCP call. The same rules check workers: a worker does not start
+without installed hooks.
 
-If the hooks of this runtime are unavailable, the runtime and coordinator process checks provide the critical protection,
+If the hooks of an AI are not connected, the runtime and coordinator process checks provide the critical protection,
 and `harness health` reports this with a warning — so the absence of hooks is visible and
 not masked.
 

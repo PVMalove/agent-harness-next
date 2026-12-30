@@ -30,18 +30,17 @@ pointer, not automatic loading or enforcement (ADR 0039).
 
 Project hooks connect to the same runtimes, but not through links to `.harness/skills/`:
 `harness init`, `adopt`, and `update` merge the managed entries into `.claude/settings.local.json` for
-Claude Code, `.codex/hooks.json` for Codex, and `.gemini/settings.json` (`BeforeTool`/`AfterAgent`,
-excluding `AfterTool`) for Gemini CLI, and they do not touch user entries. Gemini CLI project hooks
-run only after the project folder is trusted in `~/.gemini/trustedFolders.json` with `TRUST_FOLDER`
-(ADR 0051). For Codex,
-the critical guards and `require-bounded-check` are connected on `PreToolUse` for `Bash`, and the advisory
-`targeted-check-reminder` is connected on `Stop` and `SubagentStop`. Codex sends file edits as `apply_patch`:
-the critical guards `protect-hook-policy` and `block-scratch-outside-docs-tasks` are connected by the group
-`apply_patch|Write|Edit` and check the patch paths through the `apply_patch_payload.py` adapter. The three
-ChangeImpact hooks also handle native `apply_patch`; they do not see a shell `apply_patch <<'EOF'` call
-through `Bash`. The reminder reads the touch log on
-`Stop` and `SubagentStop`. Project hooks work after the user trusts the `.codex/` layer and
-each hook by hash. The `hooks.policy` check in `harness health` shows wiring for each runtime.
+Claude Code, `.codex/hooks.json` for Codex, `.gemini/settings.json` for Gemini CLI, and
+`.agents/hooks.json` for Antigravity, and they do not touch user entries. Every entry runs the same
+command, `guard.sh`, so one rule table checks commands, file edits, and MCP calls in every AI (ADR 0059).
+
+An AI runs the project hooks only after it trusts them:
+
+- Codex: the `.codex/` layer and each entry by hash;
+- Gemini CLI: the project folder in `~/.gemini/trustedFolders.json` with the status `TRUST_FOLDER`;
+- Antigravity: the project folder.
+
+The `hooks.policy` check in `harness health` shows the connected and missing hooks of every AI.
 For details, see [install-and-update](hooks/install-and-update.md).
 
 The CLI and the sources may contain routes for other runtimes. They are not part of the declared

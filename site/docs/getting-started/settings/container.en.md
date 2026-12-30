@@ -286,9 +286,11 @@ runs no coordinator command and exits with the agent's exit code.
 
 The runtime replaces the values of the `environment` names (8 bytes or longer) with
 `[redacted:<name>]` in the worker's logs, because those logs live in `.harness`, which other
-container workers can read. Managed hooks (`.claude/settings.local.json`, `.claude/hooks/`) are not
-tracked by Git and do not reach an issue worktree, so only hooks in tracked files run in a
-container.
+container workers can read.
+
+The project hooks run in a container too: `coordinator.py worktree create` copies `.claude/hooks/` and
+the hook settings into the issue worktree. A worktree created by another command does not get them,
+because Git does not track these files. The shipped adapters start no worker without the hooks.
 
 ## Network {#network}
 

@@ -95,6 +95,8 @@ hooks check: .claude/settings.local.json: critical wired 9/9
 | Antigravity | `.agents/hooks.json` | `PreToolUse`, `Stop` |
 
 - **Правки патчем.** Codex присылает правку как `apply_patch`. Правила извлекают из патча все пути, включая обе стороны переименования, и отвечают один раз на весь патч. Патч, который нельзя разобрать, критичные правила запрещают.
+- **MCP и PowerShell.** Настройки отдают hook-у и вызовы MCP: `mcp__*` у Claude Code и Codex, `mcp_*` у Gemini CLI, `call_mcp_tool` и `mcp_*` у Antigravity. У Claude Code к ним добавлены инструменты `PowerShell` и `Monitor`.
+- **Настройки в worktree.** `worktree create` копирует в новый worktree файлы настроек hooks всех ИИ, если Git их игнорирует. Worktree, созданный другой командой, проверяют hooks основного checkout, когда файл настроек в нём есть.
 - **Чего нет у остальных ИИ.** `runtime-autostart` и `mark-qa-gate-passed` работают только в Claude Code. Событие после команды у остальных ИИ приходит и при ошибке, поэтому отметка QA по нему появилась бы и после упавшего прогона. Там её записывает навык `qa-gate` через `record-qa-gate-pass.sh`.
 - **Доверие проекту.** Codex запускает hooks только после доверия слою `.codex/` и подтверждения записи по хэшу, Gemini CLI и Antigravity — после доверия каталогу проекта. После `harness update`, который изменил файл настроек Codex, запись нужно подтвердить заново.
 
