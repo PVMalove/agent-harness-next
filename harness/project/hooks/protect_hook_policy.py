@@ -10,9 +10,11 @@
 - `.harness/project.json` — правка разрешена, только если разобранные ключи `hook_policy` и
   `quality_metrics.mutation` (issue #1636) до и после неё совпадают; JSON, который не разбирается до
   или после правки, и правка, результат которой нельзя вычислить, — блок;
-- `.harness/mutation-waivers.json` — блок: подтверждённые эквивалентные мутанты ведёт человек.
+- `.harness/mutation-waivers.json` — блок: подтверждённые эквивалентные мутанты ведёт человек;
+- каталог запросов на одобрение (`approvals.py`) — блок: на запрос отвечает человек.
 
-Bash: текст команды не разбирается, проверяется её результат. У сессии один снимок защищённых значений
+Bash: команда, которая отвечает на запрос вместо человека (`harness allow`, скрипт ответа Console),
+запрещена до запуска. В остальном текст команды не разбирается, проверяется её результат. У сессии один снимок защищённых значений
 (`_snapshot`) корня проекта и каждого checkout, из которого она запускала команды. После команды
 (PostToolUse) hook сравнивает его с файлами. Изменение — отказ: команда уже выполнена, сообщение
 получает агент. Следующая команда один раз спрашивает человека (`ask`), и дальше исходным считается
@@ -41,10 +43,12 @@ from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Tuple
 # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
 sys.dont_write_bytecode = True
 if TYPE_CHECKING:
-    from harness.project.hooks import apply_patch_payload
+    from harness.project.hooks import apply_patch_payload, approvals, pr_commands
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
+    import approvals
+    import pr_commands
     from guard_rules import Finding
 
 PROJECT = "project"
@@ -52,6 +56,9 @@ CONFIG = "config"
 WAIVERS = "waivers"
 DEFAULT_REASON = "hook-policy-protected"
 PATH_FIELDS = ("file_path", "notebook_path")
+# `harness allow <код>` под любым именем CLI и скрипт, которым отвечает Console.
+HARNESS = re.compile(r"harness(?:\.py)?|harness\.bin\.harness")
+CONSOLE_ANSWER = re.compile(r"(?:.+\.)?native_permission(?:\.py)?")
 # The last known protected values of a session: `<session>.json`.
 STATE_NAME = "harness-hook-state"
 STATE_MAX_AGE_SECONDS = 24 * 3600
@@ -107,6 +114,14 @@ def _config_refusal(real: str) -> Refusal:
     )
 
 
+def _approval_refusal() -> Refusal:
+    return Refusal(
+        "self-approval",
+        "на запрос hook-а отвечает только человек: в своём терминале (`harness allow <код>`), в "
+        "Console или в вопросе самого ИИ. Назови ему код запроса и дождись ответа.",
+    )
+
+
 def _refuse_human_only(real: str) -> None:
     """Отказ для пути, который агент не меняет ни при каком содержимом правки."""
     kind = classify(real)
@@ -114,6 +129,22 @@ def _refuse_human_only(real: str) -> None:
         raise _config_refusal(real)
     if kind == WAIVERS:
         raise _waivers_refusal()
+    requests = approvals.directory(os.environ)
+    if requests and Path(os.path.realpath(requests)) in Path(real).parents:
+        raise _approval_refusal()
+
+
+def check_answer(command: str) -> None:
+    """Отказ, если команда отвечает на запрос hook-а вместо человека."""
+    for argv in pr_commands.runs(command).commands:
+        for index in pr_commands.positions(argv):
+            name, rest = pr_commands.program(argv[index]), argv[index + 1 :]
+            allows = HARNESS.fullmatch(name) and rest[:1] == ["allow"]
+            answers = CONSOLE_ANSWER.fullmatch(name) and any(
+                word.startswith("--request-") for word in rest
+            )
+            if allows or answers:
+                raise _approval_refusal()
 
 
 def _real(path: str, cwd: str) -> str:
@@ -495,6 +526,7 @@ def check(event: Event) -> Optional[Finding]:
             check_apply_patch(payload)
         elif event.profile == "shell":
             if event.name == "PreToolUse":
+                check_answer(event.field("command"))
                 check_bash_patch(payload, event.field("command"))
             check_shell_state(payload, event.root, event.text("cwd"))
         else:

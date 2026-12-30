@@ -477,6 +477,29 @@ def hook_events(
     ]
 
 
+def ask_hooks(
+    tool_call: dict[str, object],
+    brief: Brief,
+    worktree: Path,
+    guard: Path,
+    *,
+    attended: bool = False,
+) -> worker_common.HookAnswer:
+    """What the project hooks decide about the tool call. The staged report lies outside the
+    worktree they protect."""
+    tool_name = _extract_tool_name(tool_call)
+    if tool_name in GEMINI_WRITE_TOOLS and _writes_only_report(tool_call, brief, worktree):
+        return worker_common.HookAnswer(reason="report staging write allowed")
+    return worker_common.ask_hooks(
+        guard,
+        "gemini",
+        hook_events(tool_call, tool_name, brief, worktree),
+        worktree,
+        brief["dispatch_id"],
+        attended=attended,
+    )
+
+
 def evaluate_permission(
     params: dict[str, object],
     brief: Brief,
@@ -537,11 +560,12 @@ def evaluate_permission(
             tool_name,
             f"tool {tool_name!r} is not in brief allowed_tools",
         )
-    if tool_name in GEMINI_WRITE_TOOLS and _writes_only_report(tool_call, brief, worktree):
-        return True, tool_name, "report staging write allowed"
-    events = hook_events(tool_call, tool_name, brief, worktree)
-    refusal = worker_common.hook_refusal(guard, "gemini", events, worktree)
-    return not refusal, tool_name, refusal or "allowed by the brief and the project hooks"
+    allow, reason = ask_hooks(tool_call, brief, worktree, guard)
+    return (
+        allow == "allow",
+        tool_name,
+        reason or "allowed by the brief and the project hooks",
+    )
 
 
 def _extract_update_text(content: object) -> str:

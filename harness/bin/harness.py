@@ -123,7 +123,12 @@ from harness.health import render as health_render
 from harness.health import report_json as health_report_json
 from harness.health import worktree_profile
 from harness.health.checks.hooks import describe_hook, recorded_managed_entries
-from harness.health.hook_catalog import runtimes, settings, to_bytes
+from harness.health.hook_catalog import (
+    project_hooks,
+    runtimes,
+    settings,
+    to_bytes,
+)
 from harness.health.hook_settings import (
     critical_wiring,
     merge_git_settings,
@@ -2177,6 +2182,33 @@ def cmd_ticket_status(args: argparse.Namespace) -> int:
     return outcome.exit_code
 
 
+def cmd_allow(args: argparse.Namespace) -> int:
+    """Ответить на запрос hook-а: разрешить остановленное действие один раз или отказать."""
+    with project_hooks():
+        from harness.project.hooks import adapters, approvals
+    if not _stdin_is_terminal():
+        fail("на запрос отвечает человек: запустите команду в своём терминале")
+    try:
+        found = approvals.find(args.code, os.environ)
+        print(f"{adapters.get(found.runtime).title} просит разрешить действие.")
+        print(f"\nКаталог:    {found.cwd}\nИнструмент: {found.tool}\n\n{found.text}\n")
+        print(f"Почему остановлено:\n{found.reason}\n")
+        reply = _prompt("Разрешить один раз? да/нет", "").lower()
+        allow = reply in ("да", "yes", "y")
+        if not allow and reply not in ("нет", "no", "n"):
+            fail("ответ не записан: запрос ждёт «да» или «нет»")
+        approvals.answer(found, allow, os.environ)
+    except approvals.ApprovalError as exc:
+        fail(str(exc))
+    minutes = approvals.ANSWER_SECONDS // 60
+    print(
+        f"Разрешено один раз на {minutes} минут. ИИ может повторить действие."
+        if allow
+        else "Отказ записан."
+    )
+    return 0
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     """Вывести отсортированный список имён всех доступных в проекте скиллов."""
     repo = Path(args.repo).expanduser().resolve()
@@ -2965,6 +2997,13 @@ def parser() -> argparse.ArgumentParser:
         choices=("backlog", "ready", "progress", "review", "done"),
     )
     ticket_status.set_defaults(func=cmd_ticket_status)
+
+    allow = commands.add_parser(
+        "allow",
+        help="answer a hook in your own terminal: allow the action it stopped once, or deny it",
+    )
+    allow.add_argument("code", help="the request code from the hook message")
+    allow.set_defaults(func=cmd_allow)
 
     list_cmd = commands.add_parser("list")
     list_cmd.add_argument("repo")

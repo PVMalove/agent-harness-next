@@ -12,6 +12,8 @@ import importlib.machinery
 import importlib.util
 import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -69,21 +71,29 @@ def _expose_installed_hooks() -> None:
         sys.modules[name] = importlib.util.module_from_spec(spec)
 
 
-@lru_cache(maxsize=1)
-def _load() -> tuple[tuple[Rule, ...], tuple[Adapter, ...]]:
+@contextmanager
+def project_hooks() -> Iterator[None]:
+    """Внутри модули hooks импортируются из `harness.project.hooks`, где бы они ни лежали;
+    `HooksUnavailable` — импорт не удался."""
     # `.claude/hooks` проекта остаётся без `__pycache__`: иначе удаление harness его не уберёт.
     bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
         _expose_installed_hooks()
-        from harness.project.hooks import adapters, guard_rules
-
-        return guard_rules.RULES, tuple(adapters.get(name) for name in adapters.names())
+        yield
     except (ImportError, AttributeError, SyntaxError) as exc:
         raise HooksUnavailable(
             f"{HOOKS_DIR} не читается ({type(exc).__name__}: {exc})"
         ) from exc
     finally:
         sys.dont_write_bytecode = bytecode
+
+
+@lru_cache(maxsize=1)
+def _load() -> tuple[tuple[Rule, ...], tuple[Adapter, ...]]:
+    with project_hooks():
+        from harness.project.hooks import adapters, guard_rules
+
+        return guard_rules.RULES, tuple(adapters.get(name) for name in adapters.names())
 
 
 def rules() -> tuple[Rule, ...]:

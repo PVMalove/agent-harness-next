@@ -23,6 +23,7 @@ from .base import (
 
 class Antigravity(Adapter):
     runtime = "antigravity"
+    title = "Antigravity"
     config = ".agents/hooks.json"
     integration_id = "engineering-suite-antigravity-hooks"
     verify = (
@@ -58,6 +59,7 @@ class Antigravity(Adapter):
         Tool("mcp_.*", "mcp", MCP),
     )
     windows_dialect = POWERSHELL
+    session_variables = ("ANTIGRAVITY_AGENT",)
     hooks_key = "agent-harness-guards"
     timeout_seconds = 30
     flat_events = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")
@@ -87,14 +89,15 @@ class Antigravity(Adapter):
         """Общий `call_mcp_tool` называет инструмент в данных, отдельный — в своём имени."""
         if native == "call_mcp_tool":
             return {
+                "server": str(fields.get("ServerName")),
                 "tool": str(fields.get("ToolName")),
                 "arguments": fields.get("Arguments"),
             }
-        return {"tool": native.partition("_")[2], "arguments": fields}
+        return {"server": "", "tool": native.partition("_")[2], "arguments": fields}
 
     def answer(self, name: str, decision: Decision) -> Answer:
-        refused = decision.action == "block"
-        output = {"decision": "deny", "reason": decision.message} if refused else {}
+        said = {"block": "deny", "ask": "ask"}.get(decision.action)
+        output = {"decision": said, "reason": decision.message} if said else {}
         return Answer(to_json(output), self.report(decision), 0)
 
 

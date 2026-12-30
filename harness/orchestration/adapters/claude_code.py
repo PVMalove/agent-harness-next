@@ -21,6 +21,7 @@ if __package__ in {None, ""}:
         run_name="adapter_bootstrap",
     )
 
+from harness.adapters import claude_worker
 from harness.orchestration.adapters.base import (
     AdapterSpec,
     WorkerOutcomeUnknown,
@@ -28,6 +29,7 @@ from harness.orchestration.adapters.base import (
     is_runtime_supervised as _runtime_supervised,
     make_event_publisher,
     probe_network as _network,
+    project_hooks,
     run_adapter_main,
     run_dispatch,
     run_supervise,
@@ -250,6 +252,9 @@ def _stream_runtime(
 
 def supervise(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
     session = str(uuid.uuid4())
+    settings = project_hooks(claude_worker.session_settings, args, brief)
+    if args.worker_sandbox == "disabled":
+        settings["sandbox"] = {"enabled": False}
     command = [
         args.runtime_executable,
         "-p",
@@ -273,8 +278,8 @@ def supervise(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
         "--tools",
         ",".join(brief.get("allowed_tools", [])),
     ]
-    if args.worker_sandbox == "disabled":
-        command += ["--settings", json.dumps({"sandbox": {"enabled": False}})]
+    if settings:
+        command += ["--settings", json.dumps(settings)]
     return run_supervise(
         args,
         brief,

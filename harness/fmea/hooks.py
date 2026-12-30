@@ -47,6 +47,7 @@ NO_RECOVERY: dict[str, str] = {
     "hook-policy-changed": _HUMAN_CONFIG,
     "hook-policy-unparseable": _HUMAN_CONFIG,
     "agent-config-edit": _HUMAN_CONFIG,
+    "self-approval": "only a human answers the approval request of a hook",
     "apply-patch-unparseable": (
         "a reinstalled adapter or another runtime payload is needed; "
         "that is an infrastructure or human action"

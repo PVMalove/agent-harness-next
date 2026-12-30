@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import importlib
 from pathlib import Path
-from typing import Tuple
+from typing import Mapping, Tuple
 
 from .base import Adapter
 
@@ -29,3 +29,11 @@ def get(name: str) -> Adapter:
     adapter = module.ADAPTER
     assert isinstance(adapter, Adapter)
     return adapter
+
+
+def session(env: Mapping[str, str]) -> str:
+    """ИИ, который запустил процесс с таким окружением; "" — запустил человек."""
+    for name in names():
+        if any(env.get(variable) for variable in get(name).session_variables):
+            return name
+    return env.get("AI_AGENT", "")

@@ -26,6 +26,8 @@ POWERSHELL = "powershell"
 WINDOWS = sys.platform == "win32"
 # События, на которых действие ещё можно остановить.
 BLOCKING_EVENTS = ("PreToolUse",)
+# Сколько hook worker-а ждёт ответа человека.
+HUMAN_SECONDS = 300
 # Поля инструмента, без которых правила не могут его проверить: хотя бы одно из них — строка.
 REQUIRED_FIELDS: Dict[str, Tuple[str, ...]] = {
     SHELL: ("command",),
@@ -123,6 +125,8 @@ class Adapter:
     отличается его ИИ."""
 
     runtime = ""
+    # Как этот ИИ называют люди.
+    title = ""
     # Файл настроек с hooks, его запись в каталоге интеграций и ручная проверка после установки.
     config = ""
     integration_id = ""
@@ -134,6 +138,10 @@ class Adapter:
     # отвечает запретом раньше.
     timeout_seconds = 60
     timeout_unit = 1
+    # Ещё столько он ждёт hook worker-а, пока отвечает человек; hook узнаёт срок из своей команды
+    # запуска (`--wait`). 0 — hooks worker-а запускает harness, потому что сессия ACP своих не
+    # запускает и причину отказа модели не передаёт.
+    patience_seconds = 0
     # Hook, который не запустился, должен запретить действие. ИИ либо понимает `onFailure: "block"`,
     # либо получает отказ от самой команды запуска: `on_failure` дописывается к ней.
     blocks_on_failure = False
@@ -157,6 +165,8 @@ class Adapter:
     # Переменные окружения с каталогом проекта в порядке доверия. ИИ, который своей не задаёт,
     # получает её от worker-а.
     project_variables: Tuple[str, ...] = ("HARNESS_PROJECT_DIR",)
+    # Переменные, которыми ИИ помечает команды своей сессии.
+    session_variables: Tuple[str, ...] = ()
 
     # --- событие -> общий вид ---
 
@@ -216,8 +226,9 @@ class Adapter:
     def mcp_call(
         self, native: str, payload: Mapping[str, object], fields: Dict[str, object]
     ) -> Dict[str, object]:
-        """Имя инструмента сервера MCP без имени сервера (`tool`) и его данные (`arguments`)."""
-        return {"tool": native.split("__", 2)[-1], "arguments": fields}
+        """Сервер MCP (`server`), его инструмент (`tool`) и данные вызова (`arguments`)."""
+        server, _, tool = native[len("mcp__") :].partition("__")
+        return {"server": server, "tool": tool, "arguments": fields}
 
     @staticmethod
     def _tool_input(tool: Tool, payload: Mapping[str, object]) -> Dict[str, object]:
@@ -237,8 +248,8 @@ class Adapter:
 
     # --- решение -> ответ ИИ ---
 
-    def asks(self, env: Mapping[str, str]) -> bool:
-        """Умеет ли ИИ сам спросить человека; иначе вопрос остаётся отказом."""
+    def asks(self, env: Mapping[str, str], payload: Mapping[str, object]) -> bool:
+        """Спросит ли ИИ человека сам; иначе вопрос остаётся отказом."""
         return False
 
     def answer(self, name: str, decision: Decision) -> Answer:
@@ -284,13 +295,16 @@ class Adapter:
 
     def handler(self, name: str) -> Dict[str, object]:
         """Запись одного hook в настройках."""
-        arguments = f"{self.runtime} {name}" + " json" * self.refuses_in_json
         blocking = name in BLOCKING_EVENTS
+        patience = self.patience_seconds * blocking
+        arguments = f"{self.runtime} {name}" + " json" * self.refuses_in_json
+        if patience:
+            arguments += f" --wait {patience}"
         command = self.launcher.replace("{failure}", self.on_failure * blocking)
         handler: Dict[str, object] = {
             "type": "command",
             "command": command.replace("{}", arguments),
-            "timeout": self.timeout_seconds * self.timeout_unit,
+            "timeout": (self.timeout_seconds + patience) * self.timeout_unit,
         }
         if self.blocks_on_failure and blocking:
             handler["onFailure"] = "block"

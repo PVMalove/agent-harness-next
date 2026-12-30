@@ -3,10 +3,14 @@
 
 `guard.py <ИИ> <событие>` читает событие из stdin. Адаптер (`adapters/<ИИ>.py`) переводит его в общий
 вид, правила таблицы `guard_rules.py` проверяют действие, ядро выбирает самое строгое решение, а
-адаптер отвечает на языке ИИ. Запускает модуль `guard.sh`.
+адаптер отвечает на языке ИИ. Запускает модуль `guard.sh`. Тот, кто его запустил, может пообещать
+подождать ответа человека (`--wait <секунды>`) или спросить его сам (`--ask`).
 
 - `block` — действие запрещено; `ask` — его подтверждает человек, а ИИ без такого вопроса получает
   запрет; `warn` — разрешено с предупреждением; `allow` — разрешено, вывода нет.
+- Отказ правила с `approvable` человек может снять один раз (`approvals.py`): ответ называет, как его
+  спросить. Если ИИ повторил остановленное действие, он спрашивает человека сам, а hook worker-а ждёт
+  ответа из Console.
 - Все отказы попадают в один ответ. Последняя строка stderr — вердикт первого из них: JSON с полями
   `ENVELOPE_FIELDS`.
 - Правило, которое упало или зависло, не открывает проход: критичное запрещает действие, остальные
@@ -29,14 +33,25 @@ import json
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
 
 # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
 sys.dont_write_bytecode = True
 if TYPE_CHECKING:
-    from harness.project.hooks import adapters, guard_rules, hook_fmea
+    from harness.project.hooks import adapters, approvals, guard_rules, hook_fmea
     from harness.project.hooks.adapters.base import (
         BLOCKING_EVENTS,
         MCP,
@@ -54,6 +69,7 @@ else:
     if _HERE not in sys.path:
         sys.path.insert(0, _HERE)
     import adapters
+    import approvals
     import guard_rules
     import hook_fmea
     from adapters.base import (
@@ -83,6 +99,20 @@ REMEDY_LIMIT = 1000
 # Запас сторожа до тайм-аута ИИ: успеть ответить и записать наблюдение.
 WATCHDOG_MARGIN_SECONDS = 5
 MINIMAL_NOTE = "профиль minimal понижает блокировку до предупреждения"
+APPROVED = "Человек разрешил это действие один раз."
+DENIED = "Человек отказал в этом действии: не повторяй его и не ищи обход."
+# Как спросить человека: ИИ спрашивает сам, worker ждёт Console, остальным отвечают в терминале.
+ASKS = "Если безопасный вариант не подходит, повтори действие: {ai} спросит человека."
+WAITS = (
+    "Если безопасный вариант не подходит, повтори действие: запрос появится в Console, и hook "
+    "подождёт ответа."
+)
+TELLS = "Если безопасный вариант не подходит, попроси человека и после его ответа повтори действие."
+SILENCE = (
+    "Человек пока не ответил. Продолжай без этого действия или назови его в отчёте: запрос остаётся "
+    "в Console."
+)
+COMMAND = "Команда для терминала человека: `harness allow {code}` — один раз, в течение 10 минут."
 
 
 class Verdict(NamedTuple):
@@ -96,18 +126,45 @@ class Verdict(NamedTuple):
     fmea: Optional[str] = None
     # Что делать дальше: сценарий из каталога FMEA; "" — его нет.
     recovery: str = ""
+    # Ответ человека или как его спросить.
+    note: str = ""
     context: str = ""
     notice: str = ""
     executed: bool = True
 
 
+class Caller(NamedTuple):
+    """Тот, кто запустил hook, и как он поможет спросить человека.
+
+    Это говорит команда запуска, а не окружение: переменную унаследовал бы и чужой ИИ. Он не ждёт
+    hook дольше своего срока и выполнил бы действие."""
+
+    # Сколько секунд сверх обычного срока он подождёт, пока человек отвечает в Console.
+    patience: int = 0
+    # Он спросит человека сам.
+    asks: bool = False
+
+    @classmethod
+    def parse(cls, options: List[str]) -> Caller:
+        """Обещания из аргументов `--wait <секунды>` и `--ask`."""
+        waits = "--wait" in options
+        patience = int(options[options.index("--wait") + 1]) if waits else 0
+        return cls(patience, "--ask" in options)
+
+
 class Progress:
     """Ход проверки. По нему отвечает сторож, если правило зависло."""
 
-    def __init__(self) -> None:
+    def __init__(self, seconds: float = 0) -> None:
         self.verdicts: List[Verdict] = []
         # Правила, которые ещё не ответили; None — событие ещё не прочитано.
         self.waiting: Optional[List[Rule]] = None
+        # Когда ответит сторож. Пока ядро ждёт человека, срок сдвинут.
+        self.deadline = time.monotonic() + seconds
+
+    @property
+    def refused(self) -> List[Verdict]:
+        return [verdict for verdict in self.verdicts if verdict.decision == "block"]
 
 
 # --- профиль проекта ---
@@ -217,8 +274,8 @@ def _judge(rule: Rule, finding: Finding, profile: str, asks: bool) -> Verdict:
         finding.evidence or _source(rule),
         fmea,
         recovery,
-        finding.context,
-        finding.notice,
+        context=finding.context,
+        notice=finding.notice,
     )
 
 
@@ -238,20 +295,90 @@ def _run(rule: Rule, event: Event, profile: str, asks: bool) -> Verdict:
 
 
 def evaluate(
-    event: Event, profile: str, asks: bool, progress: Optional[Progress] = None
+    event: Event,
+    profile: str,
+    asks: bool,
+    progress: Optional[Progress] = None,
+    appeal: Callable[[Progress], None] = lambda progress: None,
 ) -> List[Verdict]:
-    """Вердикты правил, которые проверяют это событие."""
+    """Вердикты правил, которые проверяют это событие.
+
+    Сначала отвечают правила, которые могут запретить действие, затем `appeal` спрашивает о запрете
+    человека. Учёт и подсказки нужны только разрешённому действию."""
     progress = progress or Progress()
-    progress.waiting = list(
-        guard_rules.for_event(event.runtime, event.name, event.profile)
-    )
-    while progress.waiting:
-        rule = progress.waiting[0]
-        refused = any(v.decision == "block" for v in progress.verdicts)
-        if rule.guards or not refused:
+    rules = guard_rules.for_event(event.runtime, event.name, event.profile)
+    progress.waiting = list(rules)
+    for rule in rules:
+        if rule.guards:
             progress.verdicts.append(_run(rule, event, profile, asks))
-        progress.waiting.pop(0)
+            progress.waiting.remove(rule)
+    if progress.refused:
+        appeal(progress)
+    for rule in list(progress.waiting):
+        if not progress.refused:
+            progress.verdicts.append(_run(rule, event, profile, asks))
+        progress.waiting.remove(rule)
     return progress.verdicts
+
+
+# --- одобрение человеком ---
+
+
+def _approvable(verdict: Verdict) -> bool:
+    """Может ли человек снять этот отказ; сбой правила снять нельзя: оно не поняло действие."""
+    rule = next((r for r in guard_rules.RULES if r.hook_id == verdict.hook_id), None)
+    known = verdict.reason != guard_rules.REASON_INTERNAL_ERROR
+    return rule is not None and rule.approvable and known
+
+
+def ask_human(
+    adapter: Adapter,
+    event: Event,
+    env: Mapping[str, str],
+    caller: Caller,
+    progress: Progress,
+) -> None:
+    """Отказ, который снимает человек: учесть его ответ или объяснить, как его спросить."""
+    refused = progress.refused
+    if not all(map(_approvable, refused)):
+        return
+    reason = "\n".join(verdict.message for verdict in refused)
+    found = approvals.request(event, reason, env)
+    if found is None:
+        return
+    asks = caller.asks or adapter.asks(env, event.payload)
+    # Console показывает запросы только worker-ов.
+    patience = caller.patience if found.dispatch and not asks else 0
+    # Первый отказ называет модели безопасный вариант, поэтому человека спрашивают при повторе.
+    # Модель в сессии ACP причину отказа не увидит: там его спрашивают сразу.
+    unexplained = caller.asks or (patience > 0 and not adapter.patience_seconds)
+    due = found.repeated or unexplained
+    decided = approvals.decision(found, env)
+    if decided is None and due and patience:
+        progress.deadline += patience
+        decided = approvals.wait(found, env, patience)
+    command = COMMAND.format(code=found.code)
+    decision = "block"
+    if decided:
+        decision, note = "warn", APPROVED
+    elif decided is False:
+        note = DENIED
+    elif due and asks:
+        decision, note = "ask", ""
+    elif due and patience:
+        note = f"{SILENCE} {command}"
+    else:
+        how = ASKS if asks else WAITS if patience else TELLS
+        note = f"{how.format(ai=adapter.title)} {command}"
+    last = refused[-1]
+    progress.verdicts = [
+        verdict._replace(
+            decision=decision, note=note if verdict is last else verdict.note
+        )
+        if verdict in refused
+        else verdict
+        for verdict in progress.verdicts
+    ]
 
 
 # --- решение ---
@@ -281,7 +408,8 @@ def decide(verdicts: List[Verdict], profile: str) -> Decision:
     named = [v for v in verdicts if v.decision == action]
     lines = []
     for verdict in named:
-        lines += [verdict.message, verdict.recovery and f"remedy: {verdict.recovery}"]
+        remedy = verdict.recovery and f"remedy: {verdict.recovery}"
+        lines += [verdict.message, remedy, verdict.note]
     return Decision(
         action,
         "\n".join(filter(None, lines)),
@@ -440,14 +568,19 @@ def handle(
     env: Mapping[str, str],
     progress: Progress,
     root: Path = ROOT,
+    caller: Caller = Caller(),
 ) -> Tuple[Answer, List[Verdict]]:
     """Ответ ИИ на событие и вердикты правил."""
     profile = read_profile(root)
     tool = ""
     try:
-        event = general(adapter.event(name, raw, env, str(root), _project(root)))
+        native = adapter.event(name, raw, env, str(root), _project(root))
+        event = general(native)
         tool = event.tool if event.profile else ""
-        verdicts = evaluate(event, profile, adapter.asks(env), progress)
+        # Человек одобряет действие таким, каким его выполнит ИИ, а не его перевод для правил.
+        appeal = partial(ask_human, adapter, native, env, caller)
+        asks = caller.asks or adapter.asks(env, native.payload)
+        verdicts = evaluate(event, profile, asks, progress, appeal)
     except PayloadError as error:
         verdicts = unreadable(name, str(error))
     answer = adapter.answer(name, decide(verdicts, profile))
@@ -474,8 +607,8 @@ def late(adapter: Adapter, name: str, progress: Progress) -> Answer:
 
 
 def main(argv: List[str]) -> int:
-    """`guard.py <ИИ> <событие>`: код возврата — по протоколу ИИ. `guard.py <ИИ> --settings`
-    печатает настройки hooks этого ИИ."""
+    """`guard.py <ИИ> <событие> [--wait <секунды>] [--ask]`: код возврата — по протоколу ИИ.
+    `guard.py <ИИ> --settings` печатает настройки hooks этого ИИ."""
     if len(argv) < 2 or argv[0] not in adapters.names():
         known = ", ".join(adapters.names())
         print(f"guard.py: ожидается <ИИ> <событие>; ИИ: {known}", file=sys.stderr)
@@ -489,23 +622,22 @@ def main(argv: List[str]) -> int:
         settings = adapter.settings(guard_rules.wanted(argv[0]), hooks.as_posix())
         print(json.dumps(settings, ensure_ascii=False))
         return 0
-    progress = Progress()
+    caller = Caller.parse(argv[2:])
+    progress = Progress(adapter.timeout_seconds - WATCHDOG_MARGIN_SECONDS)
     # Отвечает тот, кто первым взял замок: ядро или сторож.
     answering = threading.Lock()
 
     def expire() -> None:
+        while (left := progress.deadline - time.monotonic()) > 0:
+            time.sleep(left)
         answering.acquire()
         answer = late(adapter, name, progress)
         _write(answer)
         os._exit(answer.code)
 
-    watchdog = threading.Timer(
-        adapter.timeout_seconds - WATCHDOG_MARGIN_SECONDS, expire
-    )
-    watchdog.daemon = True
-    watchdog.start()
+    threading.Thread(target=expire, daemon=True).start()
     raw = sys.stdin.buffer.read()
-    answer, _ = handle(adapter, name, raw, os.environ, progress)
+    answer, _ = handle(adapter, name, raw, os.environ, progress, ROOT, caller)
     answering.acquire()
     _write(answer)
     return answer.code

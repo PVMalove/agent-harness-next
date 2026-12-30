@@ -34,10 +34,9 @@ else:
     if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
         raise ImportError("pr_commands.py is truncated")
 
-ASK_USER = "такие операции требуют явного запроса пользователя."
+NEEDS_PERSON = "такую операцию выполняют только с разрешения человека."
 SAVE_FIRST = (
-    "она стирает незакоммиченную работу. Сначала сохрани её коммитом в issue-ветке, "
-    "а если стереть её просил пользователь, пусть выполнит команду сам."
+    "она стирает незакоммиченную работу. Сначала сохрани её коммитом в issue-ветке."
 )
 NO_HOOKS = (
     "команда пропускает Git-hooks проекта. Повтори её без --no-verify, core.hooksPath и "
@@ -45,9 +44,9 @@ NO_HOOKS = (
 )
 STASH = (
     "стек stash общий для всех worktree, и удалить можно чужую работу. Верни изменения командой "
-    "'git stash apply <запись>', а саму запись оставь: её удаляет пользователь."
+    "'git stash apply <запись>', а саму запись оставь: её удаляют с разрешения человека."
 )
-HISTORY = "она удаляет коммиты, которые ещё можно восстановить. " + ASK_USER
+HISTORY = "она удаляет коммиты, которые ещё можно восстановить. " + NEEDS_PERSON
 REMEDIES = {
     "git branch -D": (
         "локальную ветку слитого тикета удаляет 'harness branch-delete <repo> <branch>': команда "
@@ -331,7 +330,7 @@ def check(event: Event) -> Optional[Finding]:
     found = dangerous(event.field("command"))
     if not found:
         return None
-    default = NO_HOOKS if found.endswith("--no-verify") else ASK_USER
+    default = NO_HOOKS if found.endswith("--no-verify") else NEEDS_PERSON
     remedy = REMEDIES.get(found, default)
     return Finding(
         f"Заблокировано: команда матчит деструктивный паттерн '{found}' — {remedy}",

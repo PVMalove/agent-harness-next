@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from .base import MCP, MODIFY, POWERSHELL, SHELL, Adapter, Tool
+from .base import HUMAN_SECONDS, MCP, MODIFY, POWERSHELL, SHELL, Adapter, Tool
 
 
 class Codex(Adapter):
     runtime = "codex"
+    title = "Codex"
     config = ".codex/hooks.json"
     integration_id = "engineering-suite-codex-hooks"
     verify = (
@@ -27,6 +28,8 @@ class Codex(Adapter):
     )
     blocks_on_failure = True
     windows_dialect = POWERSHELL
+    session_variables = ("CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI")
+    patience_seconds = HUMAN_SECONDS
 
 
 ADAPTER = Codex()

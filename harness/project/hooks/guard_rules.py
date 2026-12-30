@@ -43,7 +43,8 @@ class Rule(NamedTuple):
 
     Критичное правило при своём сбое запрещает действие, остальные разрешают с предупреждением.
     Совещательное (`advisory`) не запрещает никогда. Профиль `minimal` понижает запрет
-    некритичного правила до предупреждения."""
+    некритичного правила до предупреждения. Отказ правила с `approvable` человек может снять один
+    раз (`approvals.py`); остальные отказы так не снять: это действие человек выполняет сам."""
 
     hook_id: str
     check: str
@@ -52,6 +53,7 @@ class Rule(NamedTuple):
     reasons: Tuple[str, ...] = (REASON_OK,)
     critical: bool = False
     advisory: bool = False
+    approvable: bool = False
     profiles: Tuple[str, ...] = PROFILES
     # Проверка, которая защищает там, где ИИ не доставляет это действие; "" — её нет.
     out_of_hook: str = ""
@@ -83,6 +85,7 @@ RULES: Tuple[Rule, ...] = (
             "hook-policy-changed",
             "hook-policy-unparseable",
             "agent-config-edit",
+            "self-approval",
             "apply-patch-unparseable",
         ),
         critical=True,
@@ -94,6 +97,7 @@ RULES: Tuple[Rule, ...] = (
         {"PreToolUse": SHELL},
         ("dangerous-git", "branch-force-delete"),
         critical=True,
+        approvable=True,
     ),
     Rule(
         "block-direct-master",
@@ -116,6 +120,7 @@ RULES: Tuple[Rule, ...] = (
         {"PreToolUse": SHELL},
         ("public-attribution", "public-metadata-file-unreadable"),
         critical=True,
+        approvable=True,
         out_of_hook="CI check_public_metadata.py",
     ),
     Rule(
@@ -124,6 +129,7 @@ RULES: Tuple[Rule, ...] = (
         {"PreToolUse": SHELL},
         ("branch-name",),
         critical=True,
+        approvable=True,
         out_of_hook="batch create по branch_pattern",
     ),
     Rule(
@@ -132,6 +138,7 @@ RULES: Tuple[Rule, ...] = (
         {"PreToolUse": ("worktree",)},
         ("worktree-branch-name",),
         critical=True,
+        approvable=True,
         out_of_hook="batch create по branch_pattern",
     ),
     Rule(
@@ -140,6 +147,7 @@ RULES: Tuple[Rule, ...] = (
         {"PreToolUse": SHELL},
         ("qa-gate-missing",),
         critical=True,
+        approvable=True,
         out_of_hook="qa_evidence_verify",
     ),
     Rule(
@@ -148,12 +156,14 @@ RULES: Tuple[Rule, ...] = (
         {"PreToolUse": MODIFY},
         ("scratch-location", "apply-patch-unparseable", "pr-body-location"),
         critical=True,
+        approvable=True,
     ),
     Rule(
         "require-bounded-check",
         "bounded_check:check",
         {"PreToolUse": SHELL},
         ("unbounded-check", "hook-check-crashed"),
+        approvable=True,
         out_of_hook="VerificationPlan",
     ),
     # Успех команды подтверждает только событие Claude Code: у остальных ИИ событие после команды

@@ -4,13 +4,24 @@ from __future__ import annotations
 
 from typing import Dict, Mapping, Sequence
 
-from .base import MCP, MODIFY, POWERSHELL, SHELL, SKILL, WORKTREE, Adapter, Tool
+from .base import (
+    HUMAN_SECONDS,
+    MCP,
+    MODIFY,
+    POWERSHELL,
+    SHELL,
+    SKILL,
+    WORKTREE,
+    Adapter,
+    Tool,
+)
 
 COORDINATOR = "Bash(python .harness/orchestration/coordinator.py --repo * "
 
 
 class Claude(Adapter):
     runtime = "claude"
+    title = "Claude Code"
     config = ".claude/settings.local.json"
     integration_id = "engineering-suite-hooks"
     verify = (
@@ -38,6 +49,8 @@ class Claude(Adapter):
     blocks_on_failure = True
     launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh" {}'
     project_variables = ("CLAUDE_PROJECT_DIR",)
+    session_variables = ("CLAUDECODE",)
+    patience_seconds = HUMAN_SECONDS
 
     def canonical(self, payload: Dict[str, object]) -> Dict[str, object]:
         found = dict(payload)
@@ -51,8 +64,10 @@ class Claude(Adapter):
             found["tool_input"] = {"command": "", **call}
         return found
 
-    def asks(self, env: Mapping[str, str]) -> bool:
-        return bool(env.get("CLAUDE_PROJECT_DIR"))
+    def asks(self, env: Mapping[str, str], payload: Mapping[str, object]) -> bool:
+        # Worker работает в режиме `dontAsk`: вопрос в нём сразу становится отказом.
+        attended = payload.get("permission_mode") != "dontAsk"
+        return attended and bool(env.get("CLAUDE_PROJECT_DIR"))
 
     def settings(
         self, wanted: Mapping[str, Sequence[str]], hooks_dir: str

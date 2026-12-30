@@ -18,7 +18,7 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, NotRequired, Protocol, TypedDict
+from typing import IO, TYPE_CHECKING, NamedTuple, NotRequired, Protocol, TypedDict
 
 if TYPE_CHECKING:
     from . import modern_web_guidance, worker_write_probe
@@ -346,6 +346,15 @@ def validate_external_brief(brief: Brief, repo: Path) -> Path:
 GUARD_RELATIVE = ".claude/hooks/guard.py"
 # Longer than the watchdog of the core, which answers for a rule that hangs.
 GUARD_TIMEOUT_SECONDS = 70
+# How much longer the core waits here for a person who answers in the console (ADR 0059).
+HUMAN_SECONDS = 300
+
+
+class HookAnswer(NamedTuple):
+    """What the project hooks decide about a tool call: ``allow``, ``ask`` a person or ``deny``."""
+
+    decision: str = "allow"
+    reason: str = ""
 
 
 def project_guard(repo: Path, worktree: Path) -> Path:
@@ -363,25 +372,32 @@ def project_guard(repo: Path, worktree: Path) -> Path:
 
 
 def run_guard(
-    guard: Path, runtime: str, argument: str, worktree: Path, event: object = None
+    guard: Path,
+    worktree: Path,
+    *arguments: str,
+    event: object = None,
+    dispatch: str = "",
+    patience: int = 0,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the core for one event of `runtime`, or `--settings` for its hook settings."""
+    """Run the core for one event of an AI, or `--settings` for the hook settings of that AI."""
+    # A coordinator started from an AI session exports the main checkout here.
+    names = ("CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR", "HARNESS_PROJECT_DIR")
+    env = {**os.environ, **dict.fromkeys(names, str(worktree))}
+    if dispatch:
+        # The console shows a hook request under its dispatch; only a runtime launch sets this.
+        env["HARNESS_DISPATCH_ID"] = dispatch
+    if patience:
+        arguments += ("--wait", str(patience))
     return subprocess.run(
-        [sys.executable, "-I", "-X", "utf8", str(guard), runtime, argument],
+        [sys.executable, "-I", "-X", "utf8", str(guard), *arguments],
         cwd=worktree,
-        # A coordinator started from an AI session exports the main checkout here.
-        env={
-            **os.environ,
-            "CLAUDE_PROJECT_DIR": str(worktree),
-            "GEMINI_PROJECT_DIR": str(worktree),
-            "HARNESS_PROJECT_DIR": str(worktree),
-        },
+        env=env,
         input="" if event is None else json.dumps(event),
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=GUARD_TIMEOUT_SECONDS,
+        timeout=GUARD_TIMEOUT_SECONDS + patience,
         check=False,
     )
 
@@ -398,7 +414,7 @@ def brings_hooks(worktree: Path, settings: str, runtime: str) -> bool:
 def hook_settings(guard: Path, runtime: str, worktree: Path) -> dict[str, object]:
     """The settings of `runtime` that start the core of `guard` whatever the checkout holds; their
     hook table is under `hooks`."""
-    done = run_guard(guard, runtime, "--settings", worktree)
+    done = run_guard(guard, worktree, runtime, "--settings")
     try:
         settings = json.loads(done.stdout)
     except ValueError:
@@ -415,26 +431,50 @@ def hook_settings(guard: Path, runtime: str, worktree: Path) -> dict[str, object
     return settings
 
 
-def hook_refusal(
-    guard: Path, runtime: str, events: list[dict[str, object]], worktree: Path
-) -> str:
-    """Why the project hooks refuse the tool call, or an empty string.
+def ask_hooks(
+    guard: Path,
+    runtime: str,
+    events: list[dict[str, object]],
+    worktree: Path,
+    dispatch: str,
+    *,
+    attended: bool = False,
+) -> HookAnswer:
+    """What the project hooks decide about a tool call of an ACP session.
 
-    An ACP session runs no project hooks (ADR 0050), so the adapter asks the core itself before it
-    grants a permission. An answer that is no decision is a refusal."""
+    Such a session runs no project hooks (ADR 0050), so the adapter asks the core itself before it
+    grants a permission. A person may lift some refusals: the core waits for the answer from the
+    console, or, when the adapter asks its operator about every call (`attended`), returns the
+    question. An answer that is no decision is a refusal."""
+    arguments = [runtime, "PreToolUse", *(["--ask"] if attended else [])]
+    patience = 0 if attended else HUMAN_SECONDS
+    questions: list[str] = []
     for event in events:
         try:
-            done = run_guard(guard, runtime, "PreToolUse", worktree, event)
+            done = run_guard(
+                guard,
+                worktree,
+                *arguments,
+                event=event,
+                dispatch=dispatch,
+                patience=patience,
+            )
             answer = json.loads(done.stdout or "{}")
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            return f"project hooks gave no decision: {type(exc).__name__}"
-        denied = isinstance(answer, dict) and answer.get("decision") == "deny"
-        if denied or done.returncode != 0:
-            reason = str(answer.get("reason") or "") if denied else done.stderr
-            return reason.strip().split("\n{", 1)[0] or (
-                f"project hooks failed with exit code {done.returncode}"
+            return HookAnswer(
+                "deny", f"project hooks gave no decision: {type(exc).__name__}"
             )
-    return ""
+        said = answer.get("decision") if isinstance(answer, dict) else None
+        reason = str(answer.get("reason") or "") if said else done.stderr
+        reason = reason.strip().split("\n{", 1)[0]
+        if said == "deny" or done.returncode != 0:
+            return HookAnswer(
+                "deny",
+                reason or f"project hooks failed with exit code {done.returncode}",
+            )
+        if said == "ask":
+            questions.append(reason)
+    return HookAnswer("ask", "\n".join(questions)) if questions else HookAnswer()
 
 
 def log_path(brief: Brief) -> Path:

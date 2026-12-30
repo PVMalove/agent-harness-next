@@ -1,9 +1,9 @@
 """Google Gemini CLI: `.gemini/settings.json`, свои имена событий и инструментов (ADR 0051).
 
 При коде 0 Gemini CLI ждёт в stdout JSON, поэтому и обычное разрешение отвечает `{}`. Вопрос
-человеку (`ask`) без терминала останавливает `gemini -p`, поэтому он остаётся отказом. `AfterTool`
-приходит и после команды с ошибкой, поэтому событие не подключено: по нему нельзя судить об успехе
-проверок.
+человеку (`ask`) без терминала останавливает `gemini -p`, поэтому его получает только harness, если
+он сам запустил hook, а для Gemini CLI вопрос остаётся отказом. `AfterTool` приходит и после команды
+с ошибкой, поэтому событие не подключено: по нему нельзя судить об успехе проверок.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from .base import MCP, MODIFY, POWERSHELL, SHELL, SKILL, Adapter, Answer, Decisi
 
 class Gemini(Adapter):
     runtime = "gemini"
+    title = "Gemini CLI"
     config = ".gemini/settings.json"
     integration_id = "engineering-suite-gemini-hooks"
     verify = (
@@ -35,15 +36,25 @@ class Gemini(Adapter):
     windows_dialect = POWERSHELL
     # Ради совместимости Gemini CLI задаёт обе переменные.
     project_variables = ("GEMINI_PROJECT_DIR", "CLAUDE_PROJECT_DIR")
+    session_variables = ("GEMINI_CLI",)
 
     def mcp_call(
         self, native: str, payload: Mapping[str, object], fields: Dict[str, object]
     ) -> Dict[str, object]:
         """`mcp_<сервер>_<инструмент>` не делится однозначно: имена называет `mcp_context`."""
         context = payload.get("mcp_context")
-        named = context.get("tool_name") if isinstance(context, dict) else None
-        tool = named if isinstance(named, str) else native.partition("_")[2]
-        return {"tool": tool, "arguments": fields}
+        named = context if isinstance(context, dict) else {}
+        tool = named.get("tool_name")
+        return {
+            "server": str(named.get("server_name", "")),
+            "tool": tool if isinstance(tool, str) else native.partition("_")[2],
+            "arguments": fields,
+        }
+
+    def output(self, name: str, decision: Decision) -> Dict[str, object]:
+        if decision.action == "ask":
+            return {"decision": "ask", "reason": decision.message}
+        return super().output(name, decision)
 
     def answer(self, name: str, decision: Decision) -> Answer:
         found = super().answer(name, decision)
