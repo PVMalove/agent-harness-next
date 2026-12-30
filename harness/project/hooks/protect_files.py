@@ -58,7 +58,7 @@ class Workspace:
             return True
         if sandboxes in path.parents:
             return sandboxes / "worktrees" not in path.parents
-        if home in path.parents and CACHE.search(str(path.relative_to(home))):
+        if home in path.parents and CACHE.search(path.relative_to(home).as_posix()):
             return True
         return scratch_location.runtime_memory(path)
 
