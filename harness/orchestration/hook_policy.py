@@ -108,7 +108,7 @@ def _path_matches(path: str, patterns: Iterable[str]) -> bool:
 
 # Чувствительные пути ADR 0024, раздел 2: фиксированная константа политики, ключа конфигурации нет.
 # Копию держит hook `sensitive-path-recheck` (harness/project/hooks/change_impact_hooks.py), который
-# не видит пакет harness; tests/core/test_change_impact_hooks.py сверяет её с этой функцией.
+# не видит пакет harness; tests/core/hooks/test_state.py сверяет её с этой функцией.
 SENSITIVE_NAMES = frozenset(
     {
         "pyproject.toml",
@@ -139,17 +139,24 @@ SENSITIVE_NAMES = frozenset(
 SENSITIVE_NAME_GLOBS = ("requirements*.txt", "constraints*.txt")
 SENSITIVE_PATH_GLOBS = (
     ".github/*",
+    ".claude/agents/*",
+    ".gemini/agents/*",
+    ".harness/project.json",
+    # The settings of every AI, in the order of its adapter (harness/project/hooks/adapters/).
+    ".agents/hooks.json",
+    ".gemini/antigravity-cli/settings.json",
     ".claude/settings*.json",
     ".claude/hooks/*",
-    ".claude/agents/*",
+    ".claude.json",
+    ".codex/config.toml",
     ".codex/hooks.json",
     ".codex/hooks/*",
-    ".codex/config.toml",
+    ".codex/rules/*",
     ".gemini/settings.json",
+    ".gemini/trustedFolders.json",
     ".gemini/hooks/*",
-    ".gemini/agents/*",
-    ".agents/hooks.json",
-    ".harness/project.json",
+    ".gemini/policies/*",
+    ".mcp.json",
 )
 # Миграции, auth и права доступа: сравниваются токены сегмента пути и stem файла, а не подстроки.
 SENSITIVE_TOKENS = frozenset(

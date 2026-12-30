@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Iterable
 
 SEPARATORS = "();<>|&\n"
 SHELLS = frozenset({"bash", "dash", "ksh", "sh", "zsh"})
@@ -61,6 +62,27 @@ PRINTERS = frozenset(
 KEYWORDS = frozenset(
     {"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until"}
 )
+# They change the directory of the commands after them.
+DIR_COMMANDS = frozenset(
+    {"cd", "chdir", "pushd", "push-location", "set-location", "sl"}
+)
+DIR_RETURNS = frozenset({"popd", "pop-location"})
+# What they run works with the files of another machine.
+MACHINES = {
+    **dict.fromkeys(
+        ("docker", "docker-compose", "kubectl", "nerdctl", "podman"), "container"
+    ),
+    "ssh": "server",
+}
+# These read a program from stdin or from a file, as a shell does.
+INTERPRETER = re.compile(r"(?:python|pypy|node|ruby|perl|php|lua)[\d.]*|deno|bun|pwsh")
+# With one of these options an interpreter already has its program or starts none.
+HAS_PROGRAM = re.compile(r"-\w*[cemEprhV]\w*|--(?:eval|print|help|version)(?:=.*)?")
+# Where the output of a command goes when it is not printed.
+WORD = "word"
+CODE = "code"
+# A separator that keeps the pipeline going; any other one starts the next pipeline.
+PIPE = re.compile(r"\)*(?:\|&?)?\(*")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.S)
 # A quoted delimiter may hold any text: `<<'END OF FILE'`.
 HEREDOC = re.compile(
@@ -137,17 +159,48 @@ WORD_EDGE = " \t\r\n;&|()<>"
 
 
 @dataclass(frozen=True)
+class Place:
+    """Где выполняется команда и куда идёт её вывод."""
+
+    # Arguments of each `cd` the shell runs before it; None — its directory is unknown.
+    moves: tuple[str, ...] | None = ()
+    # "" — this machine; "container" or "server" — the files there are not ours.
+    machine: str = ""
+    # "" — the pipeline prints it; WORD — an argument of another command; CODE — a shell runs it.
+    output: str = ""
+
+
+@dataclass(frozen=True)
+class Simple:
+    """Простая команда и её окружение."""
+
+    argv: list[str]
+    # (operator with its descriptor, target): `>`, `2>>`, `<`, `>&`; a heredoc has no target.
+    redirects: list[tuple[str, str]]
+    # Commands joined by `|` share the number.
+    pipeline: int
+    place: Place
+
+
+@dataclass(frozen=True)
 class Parsed:
     """Simple commands, которые выполнит bash. Текст, который не разобрать (незакрытая кавычка, код
     интерпретатора), сюда не попадает: вызывающий hook такую команду пропускает."""
 
-    commands: list[list[str]] = field(default_factory=list)
+    simple: list[Simple] = field(default_factory=list)
     # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
     stdin_shells: list[str] = field(default_factory=list)
     # Words after `<<<`.
     here_strings: list[str] = field(default_factory=list)
     # An assignment and the command it belongs to: `GIT_DIR=x git …`; [] — the shell (`A=1; …`).
     assignments: list[tuple[str, list[str]]] = field(default_factory=list)
+    # A line with a heredoc that no shell reads and the text of the heredoc: `psql <<EOF`.
+    documents: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def commands(self) -> list[list[str]]:
+        """argv каждой команды; перенаправление без программы (`> file`) сюда не входит."""
+        return [found.argv for found in self.simple if found.argv]
 
 
 def program(word: str) -> str:
@@ -197,19 +250,12 @@ def git_action(words: list[str]) -> int:
     return min(index, len(words))
 
 
-def _parse(text: str, out: Parsed, depth: int) -> None:
-    """Добавить в `out` simple commands текста `text`."""
+def _parse(text: str, out: Parsed, depth: int, place: Place = Place()) -> None:
+    """Добавить в `out` simple commands текста `text`, который выполняется в `place`."""
     if depth > MAX_DEPTH:
         return
-    source, scripts, expanded = _split_heredocs(text)
-    for script in scripts:
-        _parse(script, out, depth + 1)
-    for body in expanded:
-        for inner in _scan(body, quoting=False)[1]:
-            _parse(inner, out, depth + 1)
+    source, scripts, documents = _split_heredocs(text)
     text, substitutions = _scan(source, quoting=True)
-    for inner in substitutions:
-        _parse(inner, out, depth + 1)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATORS)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -218,46 +264,137 @@ def _parse(text: str, out: Parsed, depth: int) -> None:
     try:
         tokens = list(lexer)
     except ValueError:
-        return
+        tokens = []
+    # Where a nested script stands among the `cd` of this text is unknown.
+    walks = any(program(token) in DIR_COMMANDS | DIR_RETURNS for token in tokens)
+    inside = replace(place, moves=None) if walks else place
+    word = replace(inside, output=WORD)
+    for line, body in scripts:
+        machine = place.machine or _machine(map(program, WORD_BREAK.split(line)))
+        _parse(body, out, depth + 1, replace(inside, machine=machine))
+    for line, body, literal in documents:
+        out.documents.append((line, body))
+        for inner in () if literal else _scan(body, quoting=False)[1]:
+            _parse(inner, out, depth + 1, word)
+    for inner in substitutions:
+        _parse(inner, out, depth + 1, word)
+    if tokens:
+        _add_commands([*tokens, ";"], source, out, depth, place)
+
+
+def _add_commands(
+    tokens: list[str],
+    source: str,
+    out: Parsed,
+    depth: int,
+    place: Place,
+) -> None:
+    """Собрать simple commands из слов и разделителей текста `source`."""
     words: list[str] = []
+    redirects: list[tuple[str, str]] = []
+    outer: list[Place] = []
     target = ""
-    for token in [*tokens, ";"]:
+    pipeline = len(out.simple)
+    for token in tokens:
         if not (token and set(token) <= set(SEPARATORS)):
             if not target:
                 words.append(token)
             elif target == "<<<":
                 out.here_strings.append(token)
+            else:
+                redirects.append((target, token))
             target = ""
             continue
         # A redirection (`>`, `2>&1`, `&>`, `<<<`) keeps the command going: its target word and
         # descriptor number are not arguments. `<(`/`>(` open a substitution parsed above.
         redirect = next((i for i, char in enumerate(token) if char in "<>"), None)
-        if redirect is None or token.endswith("("):
-            _add_command(words, source, out, depth)
-            words = []
-            continue
-        head = token[:redirect]
-        if head.endswith("&") and not head.endswith("&&"):
-            head = head[:-1]  # `&>`, not a background `&`
-        if head:
-            _add_command(words, source, out, depth)
-            words = []
-        elif words and FD_NUMBER.fullmatch(words[-1]):
-            words.pop()
-        target = token[redirect:]
+        separator = token
+        if redirect is not None and not token.endswith("("):
+            target = token[redirect:]
+            separator = token[:redirect]
+            if separator.endswith("&") and not separator.endswith("&&"):
+                separator = separator[:-1]  # `&>`, not a background `&`
+            if not separator:
+                if words and FD_NUMBER.fullmatch(words[-1]):
+                    target = words.pop() + target
+                continue
+        _add_command(Simple(words, redirects, pipeline, place), source, out, depth)
+        place = replace(place, moves=_moved(place.moves, words))
+        for index, char in enumerate(separator):
+            # A subshell returns to the directory it started in.
+            if char == "(":
+                outer.append(place)
+                output = _output(words, separator[:index]) or place.output
+                place = replace(place, output=output)
+            elif char == ")" and outer:
+                place = outer.pop()
+        words, redirects = [], []
+        if not PIPE.fullmatch(separator):
+            pipeline = len(out.simple)
 
 
-def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
-    """Текст без операторов и тел heredoc и без переносов строки `\\`, тела-скрипты и тела с
-    подстановками; пусто, если тела нельзя отличить от команд."""
+def _machine(names: Iterable[str]) -> str:
+    """Машина, на которой работает то, что запускает программа из `names`; "" — эта."""
+    return next((MACHINES[name] for name in names if name in MACHINES), "")
+
+
+def _output(words: list[str], before: str) -> str:
+    """Куда идёт вывод команды в скобках после слов `words` и символов `before`: `$(…)`, `<(…)`."""
+    names = [program(word) for word in words if word not in KEYWORDS]
+    first = names[0] if names else ""
+    if PIPE_EVALUATORS & set(names) or "scriptblock" in first:
+        return CODE  # PowerShell: `iex (iwr …)`
+    if before.endswith("<"):
+        runs_file = names[-1:] in (["."], ["source"]) or reads_code(words)
+        return CODE if runs_file else WORD
+    if before or not words or not words[-1].endswith("$"):
+        return ""
+    return CODE if first in ("$", "eval") else WORD
+
+
+def reads_code(argv: list[str]) -> bool:
+    """Выполнит ли программа то, что получит из stdin: `sudo bash -s`, `python3 -`."""
+    names = [program(word) for word in argv]
+    if not names or names[0] in PRINTERS:
+        return False
+    if _reads_stdin(argv, names):
+        return True
+    for word, name in zip(reversed(argv), reversed(names)):
+        if INTERPRETER.fullmatch(name):
+            return True
+        if not word.startswith("-") or HAS_PROGRAM.fullmatch(word):
+            return False
+    return False
+
+
+def _moved(moves: tuple[str, ...] | None, words: list[str]) -> tuple[str, ...] | None:
+    """Переходы оболочки после команды `words`."""
+    argv = [word for word in words if word not in KEYWORDS]
+    while argv and program(argv[0]) in ("builtin", "command"):
+        argv = argv[1:]
+    name = program(argv[0]) if argv else ""
+    if name in DIR_RETURNS:
+        return None
+    if name not in DIR_COMMANDS or moves is None:
+        return moves
+    named = [word for word in argv[1:] if word == "-" or not word.startswith("-")]
+    return (*moves, named[0] if named else "~")
+
+
+def _split_heredocs(
+    text: str,
+) -> tuple[str, list[tuple[str, str]], list[tuple[str, str, bool]]]:
+    """Текст без операторов и тел heredoc и без переносов строки `\\`; (строка, тело) скриптов
+    оболочки; (строка, тело, тело без подстановок) остальных heredoc. Пусто, если тела нельзя
+    отличить от команд."""
     kept: list[str] = []
-    scripts: list[str] = []
-    expanded: list[str] = []
+    scripts: list[tuple[str, str]] = []
+    documents: list[tuple[str, str, bool]] = []
     stack: list[str] = []
     # (strip leading tabs, delimiter, literal body, stack depth at the operator)
     pending: list[tuple[bool, str, bool, int]] = []
     # Without a heredoc there is no body to take for commands: the whole text is commands.
-    undecided: tuple[str, list[str], list[str]] = (
+    undecided: tuple[str, list[tuple[str, str]], list[tuple[str, str, bool]]] = (
         "" if HEREDOC.search(text) else text.replace("\\\n", ""),
         [],
         [],
@@ -290,12 +427,13 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
                 body = "\n".join(lines[start:used])
                 if used == len(lines):
                     # bash reads an unterminated heredoc to the end of input: the rest is commands.
-                    scripts.append(body)
-                    return "".join(kept), scripts, expanded
+                    scripts.append((line, body))
+                    return "".join(kept), scripts, documents
                 used += 1
-                target = scripts if to_shell else None if literal else expanded
-                if target is not None:
-                    target.append(body)
+                if to_shell:
+                    scripts.append((line, body))
+                else:
+                    documents.append((line, body, literal))
             pending = []
             index = line_start = index + 1 + sum(len(row) + 1 for row in lines[:used])
             continue
@@ -350,7 +488,7 @@ def _split_heredocs(text: str) -> tuple[str, list[str], list[str]]:
                 stack.append(context)
         kept.append(text[index : index + step])
         index += step
-    return ("".join(kept), scripts, expanded) if not stack else undecided
+    return ("".join(kept), scripts, documents) if not stack else undecided
 
 
 def _heredoc_context(text: str, index: int, top: str) -> tuple[str, int]:
@@ -484,9 +622,9 @@ def _after_heredoc(text: str, index: int, dash: bool, delimiter: str) -> int:
     return -1
 
 
-def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None:
+def _add_command(found: Simple, source: str, out: Parsed, depth: int) -> None:
     """Записать simple command и разобрать то, что она исполняет сама."""
-    start = 0
+    words, start = found.argv, 0
     while start < len(words) and (
         words[start] in KEYWORDS or ASSIGNMENT.fullmatch(words[start])
     ):
@@ -495,15 +633,16 @@ def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None
     out.assignments.extend(
         (word, argv) for word in words[:start] if ASSIGNMENT.fullmatch(word)
     )
-    if not argv:
-        return
-    out.commands.append(argv)
-    if program(argv[0]) in PRINTERS:
+    if argv or found.redirects:
+        out.simple.append(replace(found, argv=argv))
+    if not argv or program(argv[0]) in PRINTERS:
         return
     names = [program(word) for word in argv]
+    first = _scripts(argv, names)
+    machine = found.place.machine or _machine(names[:first])
     # Every word after the first evaluator is parsed once, so later evaluators add nothing.
-    for word in argv[_scripts(argv, names) :]:
-        _parse(word, out, depth + 1)
+    for word in argv[first:]:
+        _parse(word, out, depth + 1, replace(found.place, machine=machine))
     if names[-1] in (".", "source") or _reads_stdin(argv, names):
         out.stdin_shells.append(source)
 

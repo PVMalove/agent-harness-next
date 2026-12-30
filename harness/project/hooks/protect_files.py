@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Файлы, которые Git не вернёт: правило `protect-files`.
+
+Агент меняет файлы своего checkout, временных каталогов и кэшей. Команда, которая пишет, удаляет или
+меняет права в другом месте, остановлена (`outside-workspace`): там лежат файлы человека и других
+проектов. Внутри проекта остановлено удаление того, что не восстановить: самого checkout, `.git` и
+связанного worktree (`project-loss`). Инструменты правки файлов проверяет `scratch_location.py`.
+
+Только стандартная библиотека, Python 3.9+.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, List, Optional
+
+if TYPE_CHECKING:
+    from harness.project.hooks import checkouts, file_effects, scratch_location
+    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.guard_rules import Finding
+else:
+    # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
+    sys.dont_write_bytecode = True
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
+    import file_effects
+    import scratch_location
+    from guard_rules import Finding
+
+OUTSIDE = "outside-workspace"
+LOSS = "project-loss"
+DEVICE = re.compile(r"/dev/(?:null|zero|full|tty|stdin|stdout|stderr|fd/\d+)")
+CACHE = re.compile(r"cache", re.I)
+# Служебные файлы Git, которые можно менять руками: брошенный замок, черновик сообщения, исключения.
+LOOSE_GIT = re.compile(r".*\.lock|[A-Z_]*(?:MSG|DESCRIPTION)|info/.*")
+
+
+class Workspace:
+    """Где агент меняет файлы и что в этих каталогах нельзя потерять."""
+
+    def __init__(self, event: Event) -> None:
+        self.checkouts = checkouts.working(event.project, event.text("cwd"))
+        self.git = [
+            path
+            for checkout in self.checkouts
+            for path in (checkouts.git_dir(checkout), checkouts.common_dir(checkout))
+            if path
+        ]
+        self.main = checkouts.main(self.checkouts[-1])
+
+    def allows(self, path: Path) -> bool:
+        """Может ли агент менять этот файл."""
+        home, sandboxes = Path.home(), self.main / ".harness" / ".sandboxes"
+        if any(checkout in (path, *path.parents) for checkout in self.checkouts):
+            return True
+        if checkouts.temporary(path):
+            return True
+        if sandboxes in path.parents:
+            return sandboxes / "worktrees" not in path.parents
+        if home in path.parents and CACHE.search(str(path.relative_to(home))):
+            return True
+        return scratch_location.runtime_memory(path)
+
+    def loss(self, path: Path, deletes: bool) -> str:
+        """Что пропадёт вместе с `path`; "" — ничего, что нельзя восстановить."""
+        for git in self.git:
+            loose = git in path.parents and LOOSE_GIT.fullmatch(
+                path.relative_to(git).as_posix()
+            )
+            if git in (path, *path.parents) and not loose:
+                return (
+                    f"меняет служебные файлы Git: {path}. С ними пропадают коммиты, ветки и stash. "
+                    "Меняй репозиторий командами git."
+                )
+        if not deletes:
+            return ""
+        for checkout in self.checkouts:
+            if path in (checkout, *checkout.parents):
+                return (
+                    f"удаляет каталог проекта {checkout} вместе с незакоммиченной работой. Назови "
+                    "файл или каталог внутри проекта, который создала твоя работа."
+                )
+        for worktree in checkouts.worktrees(self.main):
+            if path in (worktree, *worktree.parents) and worktree.is_dir():
+                return (
+                    f"удаляет worktree {worktree} вместе с незакоммиченной работой. Удали его "
+                    f"командой `git worktree remove {worktree}`: она откажет, если работа не "
+                    "сохранена."
+                )
+        return ""
+
+
+def check(event: Event) -> Optional[Finding]:
+    """Правило hook-а: команда не трогает файлы, которые некому вернуть."""
+    changed: List[file_effects.Effect] = [
+        effect
+        for effect in file_effects.of(event)
+        if effect.kind != file_effects.READS and not DEVICE.fullmatch(effect.path)
+    ]
+    if not changed:
+        return None
+    workspace = Workspace(event)
+    for effect in changed:
+        if effect.server:
+            if effect.path.startswith("/tmp/"):
+                continue
+            return Finding(
+                f"команда меняет файл на сервере: {effect.path}. Git его не вернёт. Прочитай "
+                "состояние сервера без изменений, а изменение предложи человеку.",
+                OUTSIDE,
+            )
+        path = Path(file_effects.real(effect))
+        if loss := workspace.loss(path, effect.kind == file_effects.DELETES):
+            return Finding(f"команда {loss}", LOSS)
+        # Сервер MCP может работать на другой машине, где свои каталоги проекта. Домашний каталог
+        # целиком терять нельзя нигде.
+        known = not event.remote or path in (Path.home(), *Path.home().parents)
+        if known and not workspace.allows(path):
+            return Finding(
+                f"команда меняет файл вне проекта: {path}. Git его не вернёт. Работай в своём "
+                "checkout, а временные файлы создавай в $TMPDIR.",
+                OUTSIDE,
+            )
+    return None

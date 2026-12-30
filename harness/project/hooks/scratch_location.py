@@ -22,13 +22,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:
-    from harness.project.hooks import apply_patch_payload
+    from harness.project.hooks import apply_patch_payload, checkouts
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
+    import checkouts
     from guard_rules import Finding
 
 SCRATCH = "scratch-location"
@@ -53,17 +54,12 @@ INBOX = Path(".harness/.sandboxes/scratch/inbox")
 
 def _coordinator_inbox(project: Path) -> Optional[Path]:
     """Inbox основного checkout, куда роль из связанного worktree пишет отчёт; None — проект и есть
-    основной checkout: его `.git` — каталог."""
-    try:
-        pointer = (project / ".git").read_text(encoding="utf-8").strip()
-        admin = project / pointer[len("gitdir:") :].strip()
-        common = admin / (admin / "commondir").read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return (common.resolve().parent / INBOX).resolve()
+    основной checkout."""
+    main = checkouts.main(project)
+    return (main / INBOX).resolve() if main != project else None
 
 
-def _runtime_memory(path: Path) -> bool:
+def runtime_memory(path: Path) -> bool:
     """Память runtime: `<config>/projects/<slug>/memory/` лежит вне любого проекта."""
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     config = config.expanduser().resolve()
@@ -103,7 +99,7 @@ def _checkout(path: Path, project: Path) -> Path:
 
 
 def _outside(path: Path, project: Path, session: str) -> Optional[Finding]:
-    if _runtime_memory(path):
+    if runtime_memory(path):
         return None
     if path.suffix == ".json" and path.parent == _coordinator_inbox(project):
         return None

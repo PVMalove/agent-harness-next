@@ -8,8 +8,8 @@
 
 - `block` — действие запрещено; `ask` — его подтверждает человек, а ИИ без такого вопроса получает
   запрет; `warn` — разрешено с предупреждением; `allow` — разрешено, вывода нет.
-- Отказ правила с `approvable` человек может снять один раз (`approvals.py`): ответ называет, как его
-  спросить. Если ИИ повторил остановленное действие, он спрашивает человека сам, а hook worker-а ждёт
+- Отказ по причине из `APPROVABLE` человек может снять один раз (`approvals.py`): ответ называет, как
+  его спросить. Если ИИ повторил остановленное действие, он спрашивает человека сам, а hook worker-а ждёт
   ответа из Console.
 - Все отказы попадают в один ответ. Последняя строка stderr — вердикт первого из них: JSON с полями
   `ENVELOPE_FIELDS`.
@@ -51,7 +51,13 @@ from typing import (
 # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
 sys.dont_write_bytecode = True
 if TYPE_CHECKING:
-    from harness.project.hooks import adapters, approvals, guard_rules, hook_fmea
+    from harness.project.hooks import (
+        adapters,
+        approvals,
+        checkouts,
+        guard_rules,
+        hook_fmea,
+    )
     from harness.project.hooks.adapters.base import (
         BLOCKING_EVENTS,
         MCP,
@@ -70,6 +76,7 @@ else:
         sys.path.insert(0, _HERE)
     import adapters
     import approvals
+    import checkouts
     import guard_rules
     import hook_fmea
     from adapters.base import (
@@ -217,7 +224,10 @@ def general(event: Event) -> Event:
         found = translate(str(fields["tool"]), fields["arguments"])
         if found is None:
             return event
-        payload = acting(event.payload, found.tool, found.tool_input)
+        payload = {
+            **acting(event.payload, found.tool, found.tool_input),
+            "arguments": fields["arguments"],
+        }
         return event._replace(
             tool=found.tool, profile=found.profile, payload=payload, remote=True
         )
@@ -324,13 +334,6 @@ def evaluate(
 # --- одобрение человеком ---
 
 
-def _approvable(verdict: Verdict) -> bool:
-    """Может ли человек снять этот отказ; сбой правила снять нельзя: оно не поняло действие."""
-    rule = next((r for r in guard_rules.RULES if r.hook_id == verdict.hook_id), None)
-    known = verdict.reason != guard_rules.REASON_INTERNAL_ERROR
-    return rule is not None and rule.approvable and known
-
-
 def ask_human(
     adapter: Adapter,
     event: Event,
@@ -340,7 +343,7 @@ def ask_human(
 ) -> None:
     """Отказ, который снимает человек: учесть его ответ или объяснить, как его спросить."""
     refused = progress.refused
-    if not all(map(_approvable, refused)):
+    if any(verdict.reason not in guard_rules.APPROVABLE for verdict in refused):
         return
     reason = "\n".join(verdict.message for verdict in refused)
     found = approvals.request(event, reason, env)
@@ -436,24 +439,6 @@ def unreadable(name: str, detail: str) -> List[Verdict]:
 FMEA_JOURNAL = ".harness/.sandboxes/logs/fmea-triggers.jsonl"
 FMEA_JOURNAL_BYTES = 256 * 1024
 OBSERVATIONS = ".harness/.sandboxes/logs/hook-observations"
-
-
-def observation_root(root: Path) -> Path:
-    """Основной checkout: hook в worktree задачи отчитывается там, где читает `harness health`."""
-    # Read Git's own pointer files instead of starting `git`.
-    try:
-        marker = root / ".git"
-        if not marker.is_file():
-            return root
-        text = marker.read_text(encoding="utf-8").strip()
-        if not text.startswith("gitdir:"):
-            return root
-        gitdir = (root / text[len("gitdir:") :].strip()).resolve()
-        common = (gitdir / "commondir").read_text(encoding="utf-8").strip()
-        shared = (gitdir / common).resolve()
-    except (OSError, ValueError):
-        return root
-    return shared.parent if shared.name == ".git" else root
 
 
 def _open_fmea(path: Path) -> List[str]:
@@ -585,7 +570,7 @@ def handle(
         verdicts = unreadable(name, str(error))
     answer = adapter.answer(name, decide(verdicts, profile))
     try:
-        observe(observation_root(root), adapter.runtime, name, tool, verdicts, profile)
+        observe(checkouts.main(root), adapter.runtime, name, tool, verdicts, profile)
     except (OSError, RuntimeError):
         pass  # Наблюдение не влияет на решение.
     return answer, verdicts

@@ -10,7 +10,22 @@ from __future__ import annotations
 
 from typing import Dict, Mapping, Sequence
 
-from .base import MCP, MODIFY, POWERSHELL, SHELL, SKILL, Adapter, Answer, Decision, Tool
+from .base import (
+    MCP,
+    MODIFY,
+    POWERSHELL,
+    READ,
+    SHELL,
+    SKILL,
+    WEB,
+    Adapter,
+    Answer,
+    Decision,
+    Tool,
+)
+
+# `search_file_content` — прежнее имя того же инструмента.
+SEARCH = (("file_path", "dir_path"), ("glob", "include_pattern"))
 
 
 class Gemini(Adapter):
@@ -28,6 +43,12 @@ class Gemini(Adapter):
         Tool("run_shell_command", "Bash", SHELL, (("workdir", "dir_path"),)),
         Tool("write_file", "Write", MODIFY),
         Tool("replace", "Edit", MODIFY),
+        Tool("read_file", "Read", READ),
+        Tool("read_many_files", "Read", READ, (("file_paths", "include"),)),
+        Tool("grep_search", "Grep", READ, SEARCH),
+        Tool("search_file_content", "Grep", READ, SEARCH),
+        Tool("web_fetch", "WebFetch", WEB),
+        Tool("google_web_search", "WebFetch", WEB),
         Tool("activate_skill", "Skill", SKILL, (("skill", "name"),)),
         Tool("mcp_.*", "mcp", MCP),
     )
@@ -37,6 +58,15 @@ class Gemini(Adapter):
     # Ради совместимости Gemini CLI задаёт обе переменные.
     project_variables = ("GEMINI_PROJECT_DIR", "CLAUDE_PROJECT_DIR")
     session_variables = ("GEMINI_CLI",)
+    settings_files = (
+        ".gemini/settings.json",
+        ".gemini/trustedFolders.json",
+        ".gemini/hooks/*",
+        ".gemini/policies/*",
+    )
+    logins = (".gemini/oauth_creds.json", ".gemini/mcp-oauth-tokens.json")
+    programs = ("gemini", "gemini-cli")
+    unrestricted = r"-y|--yolo|--approval-mode=yolo"
 
     def mcp_call(
         self, native: str, payload: Mapping[str, object], fields: Dict[str, object]

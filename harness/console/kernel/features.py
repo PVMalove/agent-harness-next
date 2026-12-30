@@ -419,6 +419,23 @@ def _hook_features(facts: Facts) -> list[_Feature]:
         "check-branch-name",
     )
 
+    action_guard = _Feature(
+        "action-guard",
+        "Защита файлов, секретов и окружения",
+        "hooks",
+        "Останавливает то, чего Git не отменит: удаление файлов вне проекта, утечку секретов, "
+        "код из сети, публикацию и изменение общей инфраструктуры.",
+        "Такие действия агент выполняет без вопроса.",
+        True,
+    )
+    _hooks(
+        facts,
+        action_guard,
+        "protect-files",
+        "protect-secrets",
+        "block-dangerous-commands",
+    )
+
     attribution = _Feature(
         "attribution",
         "Публичная атрибуция",
@@ -476,7 +493,7 @@ def _hook_features(facts: Facts) -> list[_Feature]:
         default="standard (по умолчанию)",
     )
     _hooks(facts, hook_policy, "protect-hook-policy", "sensitive-path-recheck")
-    return [git_guard, attribution, artifacts, qa_gate, hook_policy]
+    return [git_guard, action_guard, attribution, artifacts, qa_gate, hook_policy]
 
 
 def _context(facts: Facts) -> list[_Feature]:

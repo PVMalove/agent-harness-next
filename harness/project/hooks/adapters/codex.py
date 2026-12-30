@@ -29,6 +29,18 @@ class Codex(Adapter):
     blocks_on_failure = True
     windows_dialect = POWERSHELL
     session_variables = ("CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI")
+    settings_files = (
+        ".codex/config.toml",
+        ".codex/hooks.json",
+        ".codex/hooks/*",
+        ".codex/rules/*",
+    )
+    logins = (".codex/auth.json",)
+    programs = ("codex",)
+    unrestricted = (
+        r"--yolo|--dangerously-bypass-.*|(?:-s|--sandbox)=danger-full-access"
+        r"|(?:-c|--config)=(?:sandbox_mode\W+danger-full-access.*|features\.\w*hooks\W+false)"
+    )
     patience_seconds = HUMAN_SECONDS
 
 

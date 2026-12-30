@@ -201,7 +201,7 @@ GH_VALUE_SHORTS = frozenset("aBbFHlmprRtT")
 GLAB_VALUE_SHORTS = frozenset("abdHilmRst")
 
 
-def _reads_only(args: list[str], client: str) -> bool:
+def reads_only(args: list[str], client: str) -> bool:
     """Только ли читает вызов API: метод `GET`/`HEAD` или ни метода, ни тела запроса."""
     methods = []
     for index, arg in enumerate(args):
@@ -221,7 +221,7 @@ def _api_merge(client: str, args: list[str]) -> bool:
         map(API_MERGE_MUTATION.search, args)
     ):
         return True
-    return any(map(API_MERGE_PATH.fullmatch, args)) and not _reads_only(args, client)
+    return any(map(API_MERGE_PATH.fullmatch, args)) and not reads_only(args, client)
 
 
 def _verbs(args: list[str]) -> list[str]:

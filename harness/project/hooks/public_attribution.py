@@ -22,7 +22,16 @@ import re
 import shlex
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Dict,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
@@ -317,11 +326,11 @@ def _published(kind: str, value: str, bodies: Sequence[str], cwd: str) -> str:
     return MARKER.sub(lambda match: bodies[int(match.group(1))], value)
 
 
-def _check_command(command: str, cwd: str) -> bool:
-    """Проверить тексты команды; True — команда отправляет коммиты."""
+def _texts(command: str, cwd: str) -> Iterator[Tuple[str, str]]:
+    """Тексты, которые опубликует команда: (что о них сказать при отказе, текст)."""
     shell, bodies = cut_heredocs(command)
     if not PUBLISHES.search(shell):
-        return False
+        return
     words = _words(shell)
     programs = [program(word) for word in words]
     for spec, message, flags in PUBLICATIONS:
@@ -332,9 +341,18 @@ def _check_command(command: str, cwd: str) -> bool:
                 if [name, *words[index + 1 : index + len(key)]] != key:
                     continue
                 for kind, value in flag_values(words[index + len(key) :], flags):
-                    if FORBIDDEN.search(_published(kind, value, bodies, cwd)):
-                        raise Refusal(message, "public-attribution")
-    return bool(SENDS_COMMITS.search(shell))
+                    yield message, _published(kind, value, bodies, cwd)
+
+
+def published(command: str, cwd: str) -> List[str]:
+    """Тексты, которые опубликует команда; нечитаемый останавливает само правило атрибуции."""
+    found = []
+    try:
+        for _, text in _texts(command, cwd):
+            found.append(text)
+    except Refusal:
+        pass
+    return found
 
 
 def _unpushed_messages(project: str) -> str:
@@ -356,9 +374,11 @@ def check(event: Event) -> Optional[Finding]:
     if not PUBLISHES.search(command):
         return None
     try:
-        if _check_command(command, event.text("cwd")) and FORBIDDEN.search(
-            _unpushed_messages(event.project)
-        ):
+        for message, text in _texts(command, event.text("cwd")):
+            if FORBIDDEN.search(text):
+                raise Refusal(message, "public-attribution")
+        sends = SENDS_COMMITS.search(cut_heredocs(command)[0])
+        if sends and FORBIDDEN.search(_unpushed_messages(event.project)):
             raise Refusal(UNPUSHED, "public-attribution")
     except Refusal as refusal:
         return Finding(refusal.message, refusal.reason)

@@ -20,6 +20,8 @@ from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 SHELL = "shell"
 MODIFY = "file.modify"
 MCP = "mcp"
+READ = "file.read"
+WEB = "web.fetch"
 WORKTREE = "worktree"
 SKILL = "skill"
 POWERSHELL = "powershell"
@@ -167,6 +169,15 @@ class Adapter:
     project_variables: Tuple[str, ...] = ("HARNESS_PROJECT_DIR",)
     # Переменные, которыми ИИ помечает команды своей сессии.
     session_variables: Tuple[str, ...] = ()
+    # Файлы, которые решают, какие hooks и команды ИИ запустит сам: шаблоны путей от корня проекта или
+    # домашнего каталога. В `mcp_files` он читает список серверов MCP.
+    settings_files: Tuple[str, ...] = ()
+    mcp_files: Tuple[str, ...] = ()
+    # Файлы домашнего каталога, где ИИ хранит вход пользователя.
+    logins: Tuple[str, ...] = ()
+    # Как ИИ запускают из консоли и какие опции отключают ему подтверждения, песочницу или hooks.
+    programs: Tuple[str, ...] = ()
+    unrestricted = "(?!)"
 
     # --- событие -> общий вид ---
 

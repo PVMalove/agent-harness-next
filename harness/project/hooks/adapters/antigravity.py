@@ -12,7 +12,9 @@ from .base import (
     MCP,
     MODIFY,
     POWERSHELL,
+    READ,
     SHELL,
+    WEB,
     Adapter,
     Answer,
     Decision,
@@ -55,11 +57,16 @@ class Antigravity(Adapter):
                 ("new_string", "Replacement"),
             ),
         ),
+        Tool("read_file", "Read", READ, (("file_path", "Path"),)),
+        Tool("search_web", "WebFetch", WEB),
         Tool("call_mcp_tool", "mcp", MCP),
         Tool("mcp_.*", "mcp", MCP),
     )
     windows_dialect = POWERSHELL
     session_variables = ("ANTIGRAVITY_AGENT",)
+    settings_files = (".agents/hooks.json", ".gemini/antigravity-cli/settings.json")
+    programs = ("agy", "antigravity")
+    unrestricted = "--dangerously-skip-permissions"
     hooks_key = "agent-harness-guards"
     timeout_seconds = 30
     flat_events = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")

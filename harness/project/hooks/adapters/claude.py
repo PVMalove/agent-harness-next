@@ -9,8 +9,10 @@ from .base import (
     MCP,
     MODIFY,
     POWERSHELL,
+    READ,
     SHELL,
     SKILL,
+    WEB,
     WORKTREE,
     Adapter,
     Tool,
@@ -42,6 +44,10 @@ class Claude(Adapter):
         Tool("Edit", "Edit", MODIFY),
         Tool("MultiEdit", "MultiEdit", MODIFY),
         Tool("NotebookEdit", "NotebookEdit", MODIFY),
+        Tool("Read", "Read", READ),
+        Tool("Grep", "Grep", READ, (("file_path", "path"),)),
+        Tool("WebFetch", "WebFetch", WEB),
+        Tool("WebSearch", "WebFetch", WEB),
         Tool("EnterWorktree", "EnterWorktree", WORKTREE),
         Tool("Skill", "Skill", SKILL),
         Tool("mcp__.*", "mcp", MCP),
@@ -50,18 +56,25 @@ class Claude(Adapter):
     launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh" {}'
     project_variables = ("CLAUDE_PROJECT_DIR",)
     session_variables = ("CLAUDECODE",)
+    settings_files = (".claude/settings*.json", ".claude/hooks/*", ".claude.json")
+    mcp_files = (".mcp.json",)
+    logins = (".claude/.credentials.json",)
+    programs = ("claude", "claude-code")
+    unrestricted = (
+        r"--(?:allow-)?dangerously-skip-permissions|--permission-mode=bypassPermissions|--bare"
+        r"|--setting-sources=.*"
+    )
     patience_seconds = HUMAN_SECONDS
 
     def canonical(self, payload: Dict[str, object]) -> Dict[str, object]:
         found = dict(payload)
-        call = found.get("tool_input")
-        if (
-            found.get("tool_name") == "Monitor"
-            and isinstance(call, dict)
-            and "ws" in call
-        ):
+        call, tool = found.get("tool_input"), found.get("tool_name")
+        if isinstance(call, dict) and tool == "Monitor" and "ws" in call:
             # Monitor слушает WebSocket и команды не запускает.
             found["tool_input"] = {"command": "", **call}
+        if isinstance(call, dict) and tool == "Grep":
+            # Без этого поля Grep называет файлы, но не показывает строки.
+            found["tool_input"] = {"output_mode": "files_with_matches", **call}
         return found
 
     def asks(self, env: Mapping[str, str], payload: Mapping[str, object]) -> bool:

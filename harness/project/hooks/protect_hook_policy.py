@@ -1,34 +1,36 @@
 #!/usr/bin/env python3
-"""protect-hook-policy: критичный guard политики hooks и конфигурации hooks (issue #794).
+"""Настройки, от которых зависит защита: правило `protect-hook-policy`.
 
-Решение не зависит ни от профиля, ни от роли.
+Решение не зависит ни от профиля, ни от роли. Защищённые файлы (`GUARDED`) узнаются по хвосту пути, в
+любом checkout и в домашнем каталоге. Исключение — чужой для сессии проект во временном каталоге: его
+создаёт сам агент.
 
-Инструменты файлов (Write, Edit, MultiEdit, NotebookEdit, apply_patch) называют путь и содержимое,
-поэтому правка проверяется до записи:
-- `.claude/settings*.json`, `.codex/hooks.json`, `.agents/hooks.json` и всё внутри каталогов
-  `.claude/hooks` и `.codex/hooks` — блок;
-- `.harness/project.json` — правка разрешена, только если разобранные ключи `hook_policy` и
-  `quality_metrics.mutation` (issue #1636) до и после неё совпадают; JSON, который не разбирается до
-  или после правки, и правка, результат которой нельзя вычислить, — блок;
-- `.harness/mutation-waivers.json` — блок: подтверждённые эквивалентные мутанты ведёт человек;
-- каталог запросов на одобрение (`approvals.py`) — блок: на запрос отвечает человек.
+- настройки и hooks всех ИИ (их называют адаптеры), `.git/config` и `.git/hooks`, события runtime
+  harness и файл субагента, чей frontmatter запускает правило: агент их не меняет;
+- `.harness/mutation-waivers.json` — подтверждённые эквивалентные мутанты ведёт человек;
+- `.harness/project.json` — правка разрешена, если ключи `hook_policy` и `quality_metrics.mutation`
+  (issue #1636) до и после неё совпадают; если результат правки не вычислить — отказ;
+- список серверов MCP — человек может одобрить правку один раз;
+- каталог запросов на одобрение (`approvals.py`) — на запрос отвечает только человек.
 
-Bash: команда, которая отвечает на запрос вместо человека (`harness allow`, скрипт ответа Console),
-запрещена до запуска. В остальном текст команды не разбирается, проверяется её результат. У сессии один снимок защищённых значений
-(`_snapshot`) корня проекта и каждого checkout, из которого она запускала команды. После команды
-(PostToolUse) hook сравнивает его с файлами. Изменение — отказ: команда уже выполнена, сообщение
-получает агент. Следующая команда один раз спрашивает человека (`ask`), и дальше исходным считается
-новое состояние. Перед каждой командой сравнение то же, поэтому изменение находится и после неудачной
-или фоновой команды, и в runtime без PostToolUse. Файлы hook не откатывает.
+Инструменты правки файлов называют путь и содержимое, команда оболочки — файлы, которые она пишет,
+удаляет или меняет их права (`file_effects.py`): и то и другое проверяется до запуска. Команда,
+которая отвечает на запрос вместо человека, меняет `core.hooksPath` или удаляет harness из проекта,
+тоже запрещена заранее.
 
-Остаточные ограничения: изменение видно только после команды; команда может удалить сам снимок (он
-лежит в каталоге git, `_state_dir`); если снимок нельзя записать, сравнивать нечего, и команда
-разрешена.
+Скрипт меняет файлы незаметно для разбора команды, поэтому у сессии есть снимок защищённых значений
+(`_snapshot`) корня проекта и каждого checkout, из которого она запускала команды. Перед командой и
+после неё hook сравнивает его с файлами. Изменение после команды — отказ, который получает агент;
+следующая команда один раз спрашивает человека (`ask`), и дальше исходным считается новое состояние.
+Файлы hook не откатывает.
+
+Остаточные ограничения: то, что сделал скрипт, видно только после команды; команда может удалить сам
+снимок (он лежит в каталоге git, `_state_dir`); если снимок нельзя записать, сравнивать нечего, и
+команда разрешена.
 """
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import importlib
 import json
@@ -36,24 +38,60 @@ import os
 import re
 import sys
 import time
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
 sys.dont_write_bytecode = True
 if TYPE_CHECKING:
-    from harness.project.hooks import apply_patch_payload, approvals, pr_commands
+    from harness.project.hooks import (
+        adapters,
+        apply_patch_payload,
+        approvals,
+        checkouts,
+        file_effects,
+        pr_commands,
+    )
     from harness.project.hooks.adapters.base import Event
-    from harness.project.hooks.guard_rules import Finding
+    from harness.project.hooks.guard_rules import RULES, Finding
 else:
+    import adapters
     import approvals
+    import checkouts
+    import file_effects
     import pr_commands
-    from guard_rules import Finding
+    from guard_rules import RULES, Finding
 
 PROJECT = "project"
 CONFIG = "config"
 WAIVERS = "waivers"
+SERVERS = "servers"
+# Защищённые файлы по классам: шаблон сравнивается с хвостом пути, `*` совпадает и с `/`.
+GUARDED: Dict[str, Tuple[str, ...]] = {
+    PROJECT: (".harness/project.json",),
+    WAIVERS: (".harness/mutation-waivers.json",),
+    CONFIG: (
+        *adapters.settings_files(),
+        *(rule.agent for rule in RULES if rule.agent),
+        ".harness/runtime-events.json",
+        ".git/config",
+        ".git/config.worktree",
+        ".git/hooks/*",
+        ".git/modules/*/config",
+        ".git/modules/*/hooks/*",
+        ".git/worktrees/*/config.worktree",
+    ),
+    SERVERS: adapters.mcp_files(),
+}
+# За ними следит снимок сессии. Настройки Git меняет он сам, список серверов — программы установки.
+WATCHED = tuple(
+    pattern
+    for kind in (WAIVERS, CONFIG)
+    for pattern in GUARDED[kind]
+    if not pattern.startswith(".git/")
+)
 DEFAULT_REASON = "hook-policy-protected"
 PATH_FIELDS = ("file_path", "notebook_path")
 # `harness allow <код>` под любым именем CLI и скрипт, которым отвечает Console.
@@ -63,8 +101,8 @@ CONSOLE_ANSWER = re.compile(r"(?:.+\.)?native_permission(?:\.py)?")
 STATE_NAME = "harness-hook-state"
 STATE_MAX_AGE_SECONDS = 24 * 3600
 # Settings keys that decide which hooks run; the runtime itself writes the others (`permissions`).
-SETTINGS_KEYS = ("disableAllHooks", "env", "hooks")
-HOOK_DIRS = (os.path.join(".claude", "hooks"), os.path.join(".codex", "hooks"))
+SETTINGS_KEYS = ("disableAllHooks", "env", "hooks", "hooksConfig")
+HOOKS_PATH = "core.hookspath"
 
 Snapshot = Dict[str, str]  # protected value -> digest; an absent value has no entry
 
@@ -83,19 +121,31 @@ class Refusal(Exception):
 def classify(real: str) -> Optional[str]:
     """Класс защищаемого пути по хвосту уже разрешённого пути (регистр не различается)."""
     parts = [part.casefold() for part in Path(real).parts]
-    if parts[-2:] == [".harness", "project.json"]:
-        return PROJECT
-    if parts[-2:] == [".harness", "mutation-waivers.json"]:
-        return WAIVERS
-    if len(parts) >= 2 and parts[-2] == ".claude":
-        if fnmatch.fnmatchcase(parts[-1], "settings*.json"):
-            return CONFIG
-    if parts[-2:] in ([".codex", "hooks.json"], [".agents", "hooks.json"]):
-        return CONFIG
-    for index in range(len(parts) - 1):
-        if parts[index] in (".claude", ".codex") and parts[index + 1] == "hooks":
-            return CONFIG
+    for index, part in enumerate(parts):
+        if not part.startswith("."):
+            continue
+        tail = "/".join(parts[index:])
+        for kind, patterns in GUARDED.items():
+            for pattern in map(str.casefold, patterns):
+                # `dir/` совпадает с `dir/*`: каталог защищён вместе с содержимым.
+                if fnmatchcase(tail, pattern) or fnmatchcase(f"{tail}/", pattern):
+                    return kind
     return None
+
+
+def _guarded(real: str, folders: List[Path]) -> Optional[str]:
+    """Класс файла, который сессия с checkout-ами `folders` не меняет свободно."""
+    path = Path(real)
+    mine = any(folder in (path, *path.parents) for folder in folders)
+    return classify(real) if mine or not checkouts.temporary(path) else None
+
+
+def _files(root: Path, patterns: Tuple[str, ...]) -> Iterator[Path]:
+    """Файлы checkout, которые совпадают с шаблонами."""
+    for pattern in patterns:
+        folder, _, name = pattern.rpartition("/")
+        found = (root / folder).rglob("*") if name == "*" else root.glob(pattern)
+        yield from (p for p in found if p.is_file() and "__pycache__" not in p.parts)
 
 
 def _waivers_refusal() -> Refusal:
@@ -109,8 +159,15 @@ def _waivers_refusal() -> Refusal:
 def _config_refusal(real: str) -> Refusal:
     return Refusal(
         "agent-config-edit",
-        "настройки hooks (.claude/settings*.json, .codex/hooks.json) и каталоги hooks "
-        f"агент не правит: {real}. Такие изменения делает человек.",
+        f"настройки ИИ, Git и каталоги hooks агент не правит: {real}. Такие изменения делает человек.",
+    )
+
+
+def _servers_refusal(real: str) -> Refusal:
+    return Refusal(
+        "mcp-config-edit",
+        f"файл называет программы, которые ИИ запустит сам, без проверки: {real}. Покажи человеку "
+        "строку, которую нужно добавить, и для чего нужен этот сервер.",
     )
 
 
@@ -122,20 +179,37 @@ def _approval_refusal() -> Refusal:
     )
 
 
-def _refuse_human_only(real: str) -> None:
+def _refuse_human_only(real: str, folders: List[Path]) -> None:
     """Отказ для пути, который агент не меняет ни при каком содержимом правки."""
-    kind = classify(real)
+    requests = approvals.directory(os.environ)
+    if requests and Path(os.path.realpath(requests)) in (
+        Path(real),
+        *Path(real).parents,
+    ):
+        raise _approval_refusal()
+    kind = _guarded(real, folders)
     if kind == CONFIG:
         raise _config_refusal(real)
     if kind == WAIVERS:
         raise _waivers_refusal()
-    requests = approvals.directory(os.environ)
-    if requests and Path(os.path.realpath(requests)) in Path(real).parents:
-        raise _approval_refusal()
+    if kind == SERVERS:
+        raise _servers_refusal(real)
 
 
-def check_answer(command: str) -> None:
-    """Отказ, если команда отвечает на запрос hook-а вместо человека."""
+def _sets_hooks_path(words: List[str]) -> bool:
+    """Меняет ли `git <words>` настройку `core.hooksPath`; чтение разрешено."""
+    index = pr_commands.git_action(words)
+    if words[index : index + 1] != ["config"]:
+        return False
+    rest = [word.casefold() for word in words[index + 1 :]]
+    if HOOKS_PATH not in rest or any(word.startswith("--get") for word in rest):
+        return False
+    value = rest[rest.index(HOOKS_PATH) + 1 :]
+    return bool(value) or any(word.lstrip("-").startswith("unset") for word in rest)
+
+
+def check_command(command: str, folders: List[Path], cwd: str) -> None:
+    """Отказ, если команда отвечает на запрос вместо человека или отключает hooks проекта."""
     for argv in pr_commands.runs(command).commands:
         for index in pr_commands.positions(argv):
             name, rest = pr_commands.program(argv[index]), argv[index + 1 :]
@@ -145,6 +219,29 @@ def check_answer(command: str) -> None:
             )
             if allows or answers:
                 raise _approval_refusal()
+            if name == "git" and _sets_hooks_path(rest):
+                raise _config_refusal("core.hooksPath")
+            if HARNESS.fullmatch(name) and rest[:1] == ["uninstall"]:
+                named = [word for word in rest[1:] if not word.startswith("-")] or ["."]
+                if Path(_real(named[0], cwd)) in folders:
+                    raise _config_refusal("harness uninstall")
+
+
+def check_shell_files(event: Event, folders: List[Path]) -> None:
+    """Отказ, если команда сама пишет, удаляет защищённый файл или меняет его права."""
+    for effect in file_effects.of(event):
+        if effect.kind == file_effects.READS or effect.server:
+            continue
+        path = Path(file_effects.real(effect))
+        _refuse_human_only(str(path), folders)
+        deletes = effect.kind == file_effects.DELETES
+        if not deletes and not effect.deep:
+            continue  # Что стало с `.harness/project.json`, покажет снимок.
+        patterns = (*GUARDED[PROJECT], *WATCHED) if deletes else WATCHED
+        for file in (file for folder in folders for file in _files(folder, patterns)):
+            chosen = path.parent in file.parents and fnmatchcase(file.name, path.name)
+            if path in (file, *file.parents) or (effect.deep and chosen):
+                raise _config_refusal(str(file))
 
 
 def _real(path: str, cwd: str) -> str:
@@ -254,7 +351,9 @@ def _edited(
     return text
 
 
-def check_file_tool(tool: str, tool_input: Dict[str, object], cwd: str) -> None:
+def check_file_tool(
+    tool: str, tool_input: Dict[str, object], cwd: str, folders: List[Path]
+) -> None:
     """Правка файла инструментом агента: отказ, если она трогает защищаемый путь."""
     raw = next(
         (tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str)), None
@@ -264,8 +363,8 @@ def check_file_tool(tool: str, tool_input: Dict[str, object], cwd: str) -> None:
             DEFAULT_REASON, "в вызове нет пути файла: правку нельзя проверить."
         )
     real = _real(raw, cwd)
-    _refuse_human_only(real)
-    if classify(real) == PROJECT:
+    _refuse_human_only(real, folders)
+    if _guarded(real, folders) == PROJECT:
         before_text = _read_text(real)
         _check_policies(before_text, _edited(tool, tool_input, before_text))
 
@@ -290,7 +389,7 @@ def _patch_adapter() -> ModuleType:
     return importlib.import_module("apply_patch_payload")
 
 
-def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
+def check_patch_op(op: "apply_patch_payload.FileOp", folders: List[Path]) -> None:
     """Операция патча с абсолютными путями: то же решение, что для Write/Edit по каждому пути.
 
     Для `.harness/project.json` защищённые ключи до и после вычисляются по семантике runtime:
@@ -301,13 +400,13 @@ def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
     target = None if op.move_to is None else os.path.realpath(op.move_to)
     for real in (source, target):
         if real is not None:
-            _refuse_human_only(real)
+            _refuse_human_only(real, folders)
     unknown = Refusal(
         "hook-policy-unparseable",
         "результат патча .harness/project.json нельзя вычислить заранее: перечитай файл и "
         "пришли патч, строки которого есть в файле, либо правь файл вручную.",
     )
-    if classify(source) == PROJECT:
+    if _guarded(source, folders) == PROJECT:
         before_text = _read_text(source)
         if op.kind == "add":
             after_text: Optional[str] = op.content
@@ -322,7 +421,7 @@ def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
             if after_text is None:
                 raise unknown
         _check_policies(before_text, after_text)
-    if target is not None and target != source and classify(target) == PROJECT:
+    if target not in (None, source) and _guarded(str(target), folders) == PROJECT:
         source_text = _read_text(source)
         moved = (
             None
@@ -331,10 +430,10 @@ def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
         )
         if moved is None:
             raise unknown
-        _check_policies(_read_text(target), moved)
+        _check_policies(_read_text(str(target)), moved)
 
 
-def check_apply_patch(payload: Dict[str, object]) -> None:
+def check_apply_patch(payload: Dict[str, object], folders: List[Path]) -> None:
     """Payload apply_patch второго runtime: каждая операция патча проверяется отдельно."""
     adapter = _patch_adapter()
     try:
@@ -342,10 +441,10 @@ def check_apply_patch(payload: Dict[str, object]) -> None:
     except adapter.PatchError as error:
         raise Refusal(adapter.REASON, adapter.detail(error)) from None
     for op in ops:
-        check_patch_op(op)
+        check_patch_op(op, folders)
 
 
-def check_bash_patch(payload: object, command: str) -> None:
+def check_bash_patch(payload: object, command: str, folders: List[Path]) -> None:
     """Вызов apply_patch внутри Bash: его пути известны до запуска, как у инструмента файлов."""
     if "apply_patch" not in command and "applypatch" not in command:
         return
@@ -357,7 +456,7 @@ def check_bash_patch(payload: object, command: str) -> None:
     except adapter.PatchError as error:
         raise Refusal(adapter.REASON, adapter.detail(error)) from None
     for op in ops or ():
-        check_patch_op(op)
+        check_patch_op(op, folders)
 
 
 def _digest(data: bytes) -> str:
@@ -408,43 +507,20 @@ def _snapshot(root: str) -> Snapshot:
             found["ключ quality_metrics.mutation в .harness/project.json"] = _digest(
                 (policies.mutation or "").encode("utf-8")
             )
-    for relative in (
-        ".harness/mutation-waivers.json",
-        ".codex/hooks.json",
-        ".agents/hooks.json",
-    ):
-        found[relative] = _digest(_file_bytes(os.path.join(root, relative)))
-    for settings in (Path(root) / ".claude").glob("settings*.json"):
-        found[f".claude/{settings.name}"] = _settings_digest(_file_bytes(str(settings)))
-    for directory in HOOK_DIRS:
-        for folder, folders, names in os.walk(os.path.join(root, directory)):
-            folders[:] = [name for name in folders if name != "__pycache__"]
-            for name in names:
-                path = os.path.join(folder, name)
-                relative = os.path.relpath(path, root).replace(os.sep, "/")
-                found[relative] = _digest(_file_bytes(path)) + _executable(path)
+    for path in _files(Path(root), WATCHED):
+        data = _file_bytes(str(path))
+        if fnmatchcase(path.name, "settings*.json"):
+            value = _settings_digest(data)
+        else:
+            value = _digest(data) + _executable(str(path))
+        found[path.relative_to(root).as_posix()] = value
     return {name: value for name, value in found.items() if value}
-
-
-def _roots(root: str, cwd: str) -> List[str]:
-    """Корень проекта и checkout, в котором стоит `cwd` (например, worktree задачи)."""
-    current = Path(os.path.realpath(cwd))
-    checkout = next(
-        (path for path in (current, *current.parents) if (path / ".git").exists()),
-        None,
-    )
-    return list(dict.fromkeys([root] + ([str(checkout)] if checkout else [])))
 
 
 def _state_dir(root: str) -> Path:
     """Каталог снимков: в каталоге git проекта, чтобы удаление `.harness` тоже было видно."""
-    git = Path(root) / ".git"
-    try:
-        if git.is_file():  # a linked worktree
-            git = git.parent / git.read_text(encoding="utf-8").split(":", 1)[1].strip()
-    except (OSError, ValueError, IndexError):
-        pass
-    if git.is_dir():
+    git = checkouts.git_dir(Path(root))
+    if git is not None and git.is_dir():
         return git / STATE_NAME
     return Path(root) / ".harness" / ".sandboxes" / STATE_NAME
 
@@ -500,7 +576,8 @@ def check_shell_state(payload: Dict[str, object], root: str, cwd: str) -> None:
         return
     known = before or {}
     after = payload.get("hook_event_name") == "PostToolUse"
-    roots = list(known) if after else list(dict.fromkeys([*known, *_roots(root, cwd)]))
+    current = [] if after else map(str, checkouts.working(root, cwd))
+    roots = dict.fromkeys([*known, *current])
     # A removed worktree has nothing left to protect.
     now = {path: _snapshot(path) for path in roots if os.path.isdir(path)}
     names = [
@@ -521,16 +598,22 @@ def check(event: Event) -> Optional[Finding]:
     payload = event.payload
     tool_input = payload["tool_input"]
     assert isinstance(tool_input, dict)
+    cwd = event.text("cwd")
+    own = checkouts.working(event.project, cwd)
+    # Worktree задачи и основной checkout живут на одних hooks.
+    folders = list(dict.fromkeys([*own, *map(checkouts.main, own)]))
     try:
         if event.tool == "apply_patch":
-            check_apply_patch(payload)
+            check_apply_patch(payload, folders)
         elif event.profile == "shell":
             if event.name == "PreToolUse":
-                check_answer(event.field("command"))
-                check_bash_patch(payload, event.field("command"))
-            check_shell_state(payload, event.root, event.text("cwd"))
+                command = event.field("command")
+                check_command(command, folders, cwd)
+                check_bash_patch(payload, command, folders)
+                check_shell_files(event, folders)
+            check_shell_state(payload, event.root, cwd)
         else:
-            check_file_tool(event.tool, tool_input, event.text("cwd"))
+            check_file_tool(event.tool, tool_input, cwd, folders)
     except Refusal as refusal:
         return Finding(refusal.message, refusal.code, refusal.ask)
     return None

@@ -31,6 +31,16 @@ def get(name: str) -> Adapter:
     return adapter
 
 
+def settings_files() -> Tuple[str, ...]:
+    """Настройки и hooks всех ИИ: шаблоны путей от корня проекта или домашнего каталога."""
+    return tuple(path for name in names() for path in get(name).settings_files)
+
+
+def mcp_files() -> Tuple[str, ...]:
+    """Файлы со списком серверов MCP у всех ИИ."""
+    return tuple(path for name in names() for path in get(name).mcp_files)
+
+
 def session(env: Mapping[str, str]) -> str:
     """ИИ, который запустил процесс с таким окружением; "" — запустил человек."""
     for name in names():

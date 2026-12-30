@@ -32,6 +32,7 @@ HOOK_FAILURE_MODES: dict[str, FmeaId] = {
 
 _HUMAN_CONFIG = "the protected configuration belongs to the human; an agent retry would bypass the guard"
 _ADVISORY = "advisory: the hook never blocks, so its hint stays informational"
+_HUMAN_CONSENT = "git cannot undo the action; a person allows it once or the agent takes the safe variant"
 
 # reason_code -> why the block has no recovery scenario.
 NO_RECOVERY: dict[str, str] = {
@@ -47,7 +48,18 @@ NO_RECOVERY: dict[str, str] = {
     "hook-policy-changed": _HUMAN_CONFIG,
     "hook-policy-unparseable": _HUMAN_CONFIG,
     "agent-config-edit": _HUMAN_CONFIG,
+    "mcp-config-edit": _HUMAN_CONSENT,
     "self-approval": "only a human answers the approval request of a hook",
+    "outside-workspace": _HUMAN_CONSENT,
+    "project-loss": _HUMAN_CONSENT,
+    "secret-access": _HUMAN_CONSENT,
+    "secret-leak": "only a human sends a secret out of the project",
+    "system-change": _HUMAN_CONSENT,
+    "remote-code": _HUMAN_CONSENT,
+    "publication": _HUMAN_CONSENT,
+    "infrastructure-change": _HUMAN_CONSENT,
+    "data-loss": _HUMAN_CONSENT,
+    "unrestricted-agent": _HUMAN_CONSENT,
     "apply-patch-unparseable": (
         "a reinstalled adapter or another runtime payload is needed; "
         "that is an infrastructure or human action"

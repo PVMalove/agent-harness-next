@@ -31,13 +31,14 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Tuple
 
 if TYPE_CHECKING:
-    from harness.project.hooks import apply_patch_payload
+    from harness.project.hooks import adapters, apply_patch_payload
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
-    import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
+    import adapters  # sibling in the installed hooks directory (sys.path[0])
+    import apply_patch_payload
     from guard_rules import Finding
 
 # Копия правил harness/repo_map/change_impact.py (path_unknown_code): hook не видит пакет harness.
@@ -79,17 +80,11 @@ SENSITIVE_NAMES = frozenset(
 SENSITIVE_NAME_GLOBS = ("requirements*.txt", "constraints*.txt")
 SENSITIVE_PATH_GLOBS = (
     ".github/*",
-    ".claude/settings*.json",
-    ".claude/hooks/*",
     ".claude/agents/*",
-    ".codex/hooks.json",
-    ".codex/hooks/*",
-    ".codex/config.toml",
-    ".gemini/settings.json",
-    ".gemini/hooks/*",
     ".gemini/agents/*",
-    ".agents/hooks.json",
     ".harness/project.json",
+    *adapters.settings_files(),
+    *adapters.mcp_files(),
 )
 SENSITIVE_TOKENS = frozenset(
     {

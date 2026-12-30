@@ -389,7 +389,7 @@ def hook_events(
     raw = tool_call.get("rawInput") or tool_call.get("args")
     fields: dict[str, object] = dict(raw) if isinstance(raw, dict) else {}
     inputs = [fields]
-    if tool_name in ANTIGRAVITY_WRITE_TOOLS and "Path" not in fields:
+    if tool_name in ANTIGRAVITY_WRITE_TOOLS | {"read_file"} and "Path" not in fields:
         paths = dict.fromkeys(_extract_tool_paths(tool_call))
         inputs = [{**fields, "Path": path} for path in paths] or inputs
     return [

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Вызов MCP как действие, которое правила уже умеют проверять.
 
-Сервер MCP делает то же, что оболочка и инструменты правки: сливает PR, публикует текст, запускает
-команды, пишет файлы. Модуль переводит такой вызов в равнозначное действие — команду `gh`/`git`,
-команду оболочки или правку файлов, — и правила проверяют его, не зная о MCP. Имена инструментов и
-полей у серверов разные, поэтому вызов узнаётся по словам имени и по данным, а не по списку серверов.
+Сервер MCP делает то же, что оболочка и инструменты файлов: сливает PR, публикует текст, запускает
+команды и SQL, читает и пишет файлы. Модуль переводит такой вызов в равнозначное действие — команду
+`gh`, `git` или `psql`, команду оболочки, чтение или правку файлов, — и правила проверяют его, не зная
+о MCP. Имена инструментов и полей у серверов разные, поэтому вызов узнаётся по словам имени и по
+данным, а не по списку серверов.
 
 Только стандартная библиотека, Python 3.9+.
 """
@@ -22,6 +23,7 @@ sys.dont_write_bytecode = True
 
 SHELL = "shell"
 MODIFY = "file.modify"
+READ = "file.read"
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 READS = re.compile(
     r"^(?:get|list|search|read|find|view|show|fetch|download|describe|query|check|count|resolve)"
@@ -76,6 +78,10 @@ FOLDERS = (
 # Поля, по которым видно, что вызов обращается к репозиторию на сервере Git.
 REPOSITORY = ("repo", "repository", "project_id", "project_path", "project")
 COMMANDS = ("command", "cmd", "command_line", "shell_command", "script", "input")
+QUERIES = ("sql", "query", "statement")
+SQL = re.compile(
+    r"\s*(?:alter|create|delete|drop|insert|merge|truncate|update|with)\s", re.I
+)
 PATHS = (
     "path",
     "path_in_project",
@@ -124,9 +130,9 @@ def _fields(value: object) -> Dict[str, object]:
 def action(tool: str, arguments: object) -> Optional[Action]:
     """Действие, равнозначное вызову `tool` сервера; None — такого действия правила не проверяют."""
     name, given = words(tool), _fields(arguments)
-    command = _command(name, given)
+    command = _command(name, given) or _database(given)
     if not command and READS.search(name):
-        return None
+        return _reading(given)
     if command := command or _forge(name, given) or _git(name, given):
         # Сервер локального Git называет каталог репозитория и просто `path`.
         folders = (*FOLDERS, "path") if name.startswith("git_") else FOLDERS
@@ -156,6 +162,23 @@ def _command(name: str, given: Fields) -> str:
     if isinstance(extra, list):
         command = " ".join([command, *(shlex.quote(str(item)) for item in extra)])
     return command
+
+
+def _database(given: Fields) -> str:
+    """Запрос к серверу базы данных командой `psql`; "" — вызов ничего не меняет в базе."""
+    query = _text(given, *QUERIES)
+    return shlex.join(["psql", "-c", query]) if SQL.match(query) else ""
+
+
+def _reading(given: Fields) -> Optional[Action]:
+    """Чтение файлов этой машины; файл из репозитория на сервере — не секрет."""
+    if any(key in given for key in REPOSITORY):
+        return None
+    listed = given.get("paths")
+    named = [given.get(key) for key in PATHS]
+    named += listed if isinstance(listed, list) else []
+    files = [path for value in named if (path := _path(value))]
+    return Action("Read", READ, {"file_paths": files}) if files else None
 
 
 def _forge(name: str, given: Fields) -> str:

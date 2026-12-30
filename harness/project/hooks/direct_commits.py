@@ -30,19 +30,19 @@ import re
 import shlex
 import subprocess
 import sys
-import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from harness.project.hooks import pr_commands
+    from harness.project.hooks import checkouts, pr_commands
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
-    import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
+    import pr_commands
     from guard_rules import Finding
 
     if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
@@ -488,14 +488,9 @@ def _names_branch(call: Call, switch: Call, name: str, base_branch: str) -> bool
     )
 
 
-def _temp_dirs() -> set[Path]:
-    """Системные каталоги временных файлов: `TMPDIR` сессии и общий `/tmp`."""
-    return {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
-
-
 def in_temp(common: str) -> bool:
     """Лежит ли каталог git в системном каталоге временных файлов."""
-    return not _temp_dirs().isdisjoint(Path(common.strip()).resolve().parents)
+    return checkouts.temporary(Path(common.strip()).resolve())
 
 
 def _throwaway(call: Call, project: Path) -> bool:
