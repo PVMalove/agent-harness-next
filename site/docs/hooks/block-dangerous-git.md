@@ -1,14 +1,14 @@
 # block-dangerous-git
 
 ## 1. Название и локализация
-- **Английское название:** block-dangerous-git.sh
+- **Английское название:** block-dangerous-git
 - **Русский перевод / Суть:**
 
 ```text
 Блокировка опасных Git-команд
 ```
 ## 2. Полное описание
-Хук `PreToolUse(Bash)` не даёт агенту запустить Git-команды, которые теряют работу: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop` и `git stash clear`. Полный список — в таблице ниже. Он запрещает и `--no-verify` у команд, которые создают или отправляют коммиты. Такую операцию выполняют только по явной просьбе пользователя. Скрипт взят из скилла "git-guardrails-claude-code", но обычный `git push` он намеренно не блокирует: пуш в защищённые ветки запрещает отдельный хук `block-direct-master.sh`.
+Хук `PreToolUse(Bash)` не даёт агенту запустить Git-команды, которые теряют работу: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop` и `git stash clear`. Полный список — в таблице ниже. Он запрещает и `--no-verify` у команд, которые создают или отправляют коммиты. Такую операцию выполняют только по явной просьбе пользователя. Скрипт взят из скилла "git-guardrails-claude-code", но обычный `git push` он намеренно не блокирует: пуш в защищённые ветки запрещает отдельный хук `block-direct-master`.
 
 | Операция | Почему запрещена |
 | --- | --- |
@@ -43,7 +43,7 @@
 - При разборе heredoc оболочкой хук считает любое слово `sh`/`bash`/`zsh`/`dash`/`ksh` на его строке. Поэтому редкая команда вроде `grep bash <<EOF` с опасной строкой в теле блокируется.
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON вызова инструмента через stdin; команда лежит в поле `tool_input.command`.
-- **Выход (Output/Report):** код `0`, если опасных шаблонов нет. Если команда заблокирована, код `2` и сообщение в `stderr` с найденным шаблоном. Через [конверт hook-response](hook-response.md) вердикт получает `reason_code` `dangerous-git`, а для `git branch -D` — `branch-force-delete` с записью FMEA `hook-branch-force-delete`: удалить слитую ветку командой `harness branch-delete <repo> <branch>` и повторить. Если Python 3.9+ не найден или рядом нет целых `git_rules.py`, `pr_commands.py` и `shell_parser.py`, хук блокирует любую команду кодом `2`.
+- **Выход (Output/Report):** код `0`, если опасных шаблонов нет. Если команда заблокирована, код `2` и сообщение в `stderr` с найденным шаблоном. Через [ядро hooks](hook-response.md) вердикт получает `reason_code` `dangerous-git`, а для `git branch -D` — `branch-force-delete` с записью FMEA `hook-branch-force-delete`: удалить слитую ветку командой `harness branch-delete <repo> <branch>` и повторить. Если Python 3.9+ не найден или рядом нет целых `git_rules.py`, `pr_commands.py` и `shell_parser.py`, хук блокирует любую команду кодом `2`.
 ## Источник
 
-[block-dangerous-git.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-dangerous-git.sh)
+[git_rules.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_rules.py)

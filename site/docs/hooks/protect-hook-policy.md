@@ -10,7 +10,7 @@
 ## 2. Полное описание
 Критичный hook для Bash (`PreToolUse` и `PostToolUse`) и инструментов файлов (`PreToolUse`) (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `apply_patch` второго runtime). Он защищает политику hooks во всех профилях (`minimal`, `standard`, `strict`): правку инструментом файлов блокирует до записи, а изменение, которое сделала команда shell, находит сразу после неё. Решение не зависит от роли и окружения: `HOOK_PROFILE` и подобные переменные hook не читает. Политику hooks меняет человек (ADR 0024, раздел 1), как и политику мутационного QA со списком подтверждённых эквивалентных мутантов (ADR 0054).
 
-Решение принимает `protect_hook_policy.py` по принципу fail closed. Действие проходит, только если модуль вернул код `0` и слово `allow`. Если Python нет, модуль вернул другой код или скопирован не полностью, hook возвращает код `2`. Через конверт `hook_response.py` hook отвечает вердиктом с `hook_id` `protect-hook-policy` и одним из `reason_code`, который сценарий называет префиксом `[reason_code]` в первой строке stderr.
+Решение принимает `protect_hook_policy.py` по принципу fail closed: ошибка внутри модуля запрещает действие. Причину называет `reason_code` в [вердикте](hook-response.md).
 
 **Инструменты файлов.** Путь из `file_path`/`notebook_path` hook разрешает через `realpath` относительно `cwd` payload и сравнивает по хвосту. Поэтому symlink на защищаемый файл, каталог-symlink, другой checkout или worktree решение не меняют. Регистр имён hook не различает.
 - `.claude/settings*.json`, `.codex/hooks.json` и всё внутри каталогов `.claude/hooks` и `.codex/hooks`: блок с кодом `agent-config-edit`.
@@ -42,9 +42,9 @@
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON-payload `PreToolUse` или `PostToolUse` через stdin: `tool_name`, `tool_input` (`command` либо `file_path`/`notebook_path` с содержимым правки; у `apply_patch` в `command` лежит патч), `cwd`, а для снимка — `hook_event_name` и `session_id`.
 - **Выход (Output/Report):**
-  - **Разрешение:** код `0`; последняя строка stderr содержит вердикт `allow`.
-  - **Ручное подтверждение:** только `hook-policy-changed` перед следующей командой Bash в Claude Code. Тело завершается кодом `3`, конверт отвечает кодом `0`, вердиктом `ask` и JSON `hookSpecificOutput.permissionDecision: "ask"` в stdout. Остальные отказы никогда не спрашивают.
+  - **Разрешение:** код `0`, stderr пуст.
+  - **Ручное подтверждение:** только `hook-policy-changed` перед следующей командой в Claude Code: код `0`, вердикт `ask` и JSON `hookSpecificOutput.permissionDecision: "ask"` в stdout. У остальных ИИ это отказ. Прочие причины никогда не спрашивают.
   - **Блокировка:** код `2`, сообщение с префиксом `[reason_code]` в stderr и вердикт `block`. Коды: `hook-policy-changed`, `hook-policy-unparseable`, `agent-config-edit`, `apply-patch-unparseable` (патч `apply_patch` не разбирается), `hook-policy-protected` (правка меняет `quality_metrics.mutation` или `.harness/mutation-waivers.json`, payload не разобран, в нём нет пути и команды или модуль не дал решения). Все коды зарегистрированы в `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
 ## Источник
 
-[protect-hook-policy.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect-hook-policy.sh), [protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [hook_response.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/hook_response.py)
+[protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [hook_response.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/hook_response.py)

@@ -1,8 +1,8 @@
-# sensitive-path-recheck.sh — recheck of a sensitive path
+# sensitive-path-recheck — recheck of a sensitive path
 
 ## 1. Name and localization
 
-- **Source hook:** [`harness/project/hooks/sensitive-path-recheck.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/sensitive-path-recheck.sh)
+- **Source hook:** [`sensitive-path-recheck`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   and the shared body [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Translation:** a warning about every new edit of a sensitive path with an evidence record.
 
@@ -63,6 +63,6 @@ still blocked by the critical `protect-hook-policy`; this hook does not change t
 
 ## Source
 
-[sensitive-path-recheck.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/sensitive-path-recheck.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/hook_policy.py)

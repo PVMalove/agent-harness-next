@@ -102,14 +102,15 @@ Hooks ставятся в проект, поэтому действуют для
 | `runtime-autostart` (только Claude Code, ADR 0031) | PreToolUse Bash с coordinator, Stop, SubagentStop | операционный | предупр. | предупр. | предупр. | разрешает | remedy `[runtime_unavailable]` |
 
 - Вспомогательные скрипты (`record-qa-gate-pass`, `run-test`, `test-author-preflight`,
-  `qa-gate-state.py`, `direct_commits.py`, `pr_commands.py`, `shell_parser.py`, `git_rules.py`,
-  `tracker-issue.py`) вызываются hooks или skills и сами событием не подключены, поэтому в матрицу
+  `qa_gate_state.py`, `direct_commits.py`, `pr_commands.py`, `shell_parser.py`, `git_rules.py`,
+  `tracker_issue.py`) вызываются hooks или skills и сами событием не подключены, поэтому в матрицу
   не входят.
 - `impact-first-touch`, `targeted-check-reminder` и `sensitive-path-recheck` реализуют поведение
   из таблицы раздела 2; `protect-hook-policy` — решение владельца D8 (ADR 0026).
 - Fail-closed на границах высокого риска `strict` — не hook, а проверка coordinator и Rust при
   `dispatch propose` review и QA, `qa run` и publish (раздел 2).
-- Каждый runtime получает одни и те же скрипты. Если у runtime нет события строки, `harness health`
+- Все строки матрицы — правила одной таблицы `guard_rules.py`, которую проверяет ядро hooks
+  ([ADR 0059](0059-hook-core-and-runtime-adapters.md)); каждый ИИ вызывает её через свой адаптер. Если у runtime нет события строки, `harness health`
   (`hooks.policy`) сообщает это. Для критического hook-а защиту тогда даёт только «Проверка вне
   hook»; при значении «нет» это предупреждение health, а не тихий пропуск.
 - Hook_id матрицы входят в реестр `systemFields.v1`; ответ hook-а с неизвестным `hook_id` или

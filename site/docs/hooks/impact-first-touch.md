@@ -1,8 +1,8 @@
-# impact-first-touch.sh: первое касание рискованного пути
+# impact-first-touch: первое касание рискованного пути
 
 ## 1. Название и локализация
 
-- **Исходный хук:** [`harness/project/hooks/impact-first-touch.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/impact-first-touch.sh)
+- **Исходный хук:** [`impact-first-touch`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   и общее тело [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Русский перевод:** предупреждение о первом касании рискованного пути в операции.
 
@@ -26,7 +26,7 @@ Hook сравнивает путь после `realpath` относительн�
 `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "<текст>"}}` без
 `permissionDecision`, поэтому поток разрешений не меняется. Hook никогда не блокирует.
 
-- **Профили.** В `minimal` hook не работает: конверт отвечает `allow`, тело не запускается и
+- **Профили.** В `minimal` hook не работает: ядро отвечает `allow`, тело не запускается и
   состояние не пишется. В `standard` и `strict` hook даёт `warn` с кодом `risky-path-first-touch`.
 - **Дедупликация.** Hook предупреждает один раз на путь в операции: это и есть первое касание, и
   повторная правка того же пути новых предупреждений не даёт. Операция означает прогон агента:
@@ -49,12 +49,12 @@ Hook сравнивает путь после `realpath` относительн�
   `hook_policy` в `.harness/project.json`.
 - **Выход:** всегда код `0`. При первом касании рискованного пути hook пишет `additionalContext` в
   stdout, первой строкой stderr `[risky-path-first-touch] <текст>` и строку `evidence_ref=<путь>`;
-  последняя строка stderr содержит вердикт конверта. Остальные вызовы получают `allow` без stdout.
+  последняя строка stderr содержит вердикт ядра. Остальные вызовы получают `allow` без stdout.
 - **Состояние:** `.harness/.sandboxes/hook-events/<operation_id>/n-<key>.json`. Hook не запускает
   тесты, `make` и `git`.
 
 ## Источник
 
-[impact-first-touch.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/impact-first-touch.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/repo_map/change_impact.py)

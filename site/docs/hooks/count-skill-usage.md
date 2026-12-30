@@ -21,4 +21,4 @@
 - **Выход (Output/Report):** всегда код `0`. Хук создаёт или обновляет файл `.claude/.skill-usage.json` со статистикой по скиллам.
 ## Источник
 
-[count-skill-usage.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/count-skill-usage.sh)
+[skill_usage.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/skill_usage.py)

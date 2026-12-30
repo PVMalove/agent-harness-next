@@ -1,8 +1,8 @@
-# targeted-check-reminder.sh — reminder about targeted checks
+# targeted-check-reminder — reminder about targeted checks
 
 ## 1. Name and localization
 
-- **Source hook:** [`harness/project/hooks/targeted-check-reminder.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/targeted-check-reminder.sh)
+- **Source hook:** [`targeted-check-reminder`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   and the shared body [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Translation:** a reminder at the end of a role turn to read back the targeted checks of the brief.
 
@@ -61,5 +61,5 @@ At the end of the turn the hook finds the touches by `session_id` and, for a sub
 
 ## Source
 
-[targeted-check-reminder.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/targeted-check-reminder.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)

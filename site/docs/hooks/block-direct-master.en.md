@@ -1,7 +1,7 @@
 # block-direct-master
 
 ## 1. Name and localization
-- **English name:** block-direct-master.sh (PreToolUse Hook), git_hook.py (Git hooks)
+- **English name:** block-direct-master (PreToolUse Hook), git_hook.py (Git hooks)
 - **Translation / Essence:**
 
 ```text
@@ -31,4 +31,4 @@ The agent does not commit or push directly to protected branches: `master`, `mai
 - **Output (Output/Report):** Returns exit code `0` if no violations are found (allows the command to run). On an attempt to commit/push to a protected branch, or when the command or `workdir` of the payload is not a string, returns exit code `2` and prints the reason to the standard error stream (`stderr`), which stops the tool. A commit to a protected branch gets `reason_code` `direct-commit`; the other case gets `direct-commit-unresolved` with the FMEA entry `hook-direct-commit-unresolved`: run `git commit` or `git push` as a single plain command from the directory of the issue checkout, then retry. The Git hooks answer with code `1` and the line `Zero Direct Commits: …` in stderr: Git stops the commit or the push.
 ## Source
 
-[block-direct-master.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-direct-master.sh), [direct_commits.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/direct_commits.py), [git_hook.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_hook.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+[direct_commits.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/direct_commits.py), [git_hook.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_hook.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)

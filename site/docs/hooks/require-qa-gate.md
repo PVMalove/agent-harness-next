@@ -1,7 +1,7 @@
 # require-qa-gate
 
 ## 1. Название и локализация
-- **Английское название:** require-qa-gate.sh
+- **Английское название:** require-qa-gate
 - **Русский перевод / Суть:**
 
 ```text
@@ -30,7 +30,7 @@
 
 Найденной ветке должен соответствовать ровно один checkout проекта, иначе хук блокирует вызов.
 
-Создание PR/MR хук распознаёт по разобранной команде (`pr_commands.creates_pr`), а не по тексту (#1321). Проверку запускает только simple command, которая выполняет `gh pr create`/`gh pr new`, `glab mr create`/`glab mr new` или POST `glab api` на `merge_requests`, в том числе внутри `bash -c`, цепочек `&&` и подстановок `$(…)`. Тот же текст как аргумент `grep`, `rg` или `echo`, в теле heredoc, которое программа читает как данные, в сообщении коммита или в коде `python -c` проверку не запускает. Команду, которую парсер не разобрал (незакрытая кавычка), и текст, переданный оболочке через конвейер (`… | bash`), хук пропускает. Запрет merge в `block-pr-merge.sh` на это распознавание не влияет. Хук блокирует и неоднозначные случаи:
+Создание PR/MR хук распознаёт по разобранной команде (`pr_commands.creates_pr`), а не по тексту (#1321). Проверку запускает только simple command, которая выполняет `gh pr create`/`gh pr new`, `glab mr create`/`glab mr new` или POST `glab api` на `merge_requests`, в том числе внутри `bash -c`, цепочек `&&` и подстановок `$(…)`. Тот же текст как аргумент `grep`, `rg` или `echo`, в теле heredoc, которое программа читает как данные, в сообщении коммита или в коде `python -c` проверку не запускает. Команду, которую парсер не разобрал (незакрытая кавычка), и текст, переданный оболочке через конвейер (`… | bash`), хук пропускает. Запрет merge в `block-pr-merge` на это распознавание не влияет. Хук блокирует и неоднозначные случаи:
 
 - больше одной разной ветки (из create-команд и глобального разбора `--head`);
 - флаг ветки без значения;
@@ -42,4 +42,4 @@
 - **Выход (Output/Report):** код `0` разрешает команду. Код `2` и сообщение в `stderr` блокируют её.
 ## Источник
 
-[require-qa-gate.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/require-qa-gate.sh), [qa-gate-state.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/qa-gate-state.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+[qa_gate_state.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/qa_gate_state.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)

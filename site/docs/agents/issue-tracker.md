@@ -2,7 +2,7 @@
 
 Поток доставки описан в [git-workflow.md](git-workflow.md). Это руководство определяет операции, специфичные для трекера.
 
-Нужный раздел ниже определяется по трекеру проекта так же, как это делает `check-branch-name.sh`: по полю `tracker` в `.harness/project.json`, если оно задано; иначе по `git remote -v`. Remote на `github.com` означает GitHub, remote на хосте `gitlab.` означает GitLab, всё остальное (в том числе отсутствие remote) означает Local markdown. Для совсем другого трекера (Jira, Linear, ...) замените содержимое этого файла описанием его процесса (см. `/setup-matt-pocock-skills`).
+Нужный раздел ниже определяется по трекеру проекта так же, как это делает `check-branch-name`: по полю `tracker` в `.harness/project.json`, если оно задано; иначе по `git remote -v`. Remote на `github.com` означает GitHub, remote на хосте `gitlab.` означает GitLab, всё остальное (в том числе отсутствие remote) означает Local markdown. Для совсем другого трекера (Jira, Linear, ...) замените содержимое этого файла описанием его процесса (см. `/setup-matt-pocock-skills`).
 
 Словарь меток триажа в этом репозитории представляет собой собственную таксономию с пространствами имён: категория `type::*`, режим выполнения `hitl`/`afk`, состояние pipeline `status::*`, необязательный контекст `priority::*`/`severity::*` и контекстные метки `task-report::required`/`resolution::wontfix`. Перед тем как ставить метки или искать по ним, прочитайте [triage-labels.md](triage-labels.md); это относится к любому разделу ниже.
 

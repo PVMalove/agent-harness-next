@@ -79,7 +79,7 @@
 | Project index | mandatory rule | всегда, этот репозиторий | Claude Code, Codex | без переноса |
 | Search and skill routing | mandatory rule | всегда, этот репозиторий | Claude Code, Codex | без переноса |
 | Required boundaries: Git, vendor, root `docs/`, QA, schema | mandatory rule | всегда, этот репозиторий | Claude Code, Codex | без переноса |
-| Required boundaries: metadata коммитов и PR | automatic enforcement | всегда | `block-public-attribution.sh`, `scripts/check_public_metadata.py` (CI этого репозитория) | без переноса |
+| Required boundaries: metadata коммитов и PR | automatic enforcement | всегда | `block-public-attribution`, `scripts/check_public_metadata.py` (CI этого репозитория) | без переноса |
 | Required boundaries: порядок delivery | shared procedure (ссылка на `docs/agents/git-workflow.md`) | по запросу | все skills delivery | без переноса |
 | Subagents | mandatory rule | всегда, этот репозиторий | Claude Code, Codex | без переноса |
 
@@ -96,7 +96,7 @@
 | --- | --- | --- | --- | --- |
 | Project, Commands, Repository map, Boundaries, Definition of Done, Known pitfalls | mandatory rule, project-owned | всегда | Claude Code, Codex; `harness/health/checks/files.py:154` | без переноса |
 | Delivery: checkout, worktrees | mandatory rule | всегда | Claude Code, Codex | без переноса |
-| Delivery: metadata коммитов и PR | automatic enforcement | всегда | `block-public-attribution.sh` | без переноса |
+| Delivery: metadata коммитов и PR | automatic enforcement | всегда | `block-public-attribution` | без переноса |
 | Runtime: Technical English | mandatory rule (триггер обязательного чтения) | перед первой английской передачей | `harness/seed_links.py:29` | без переноса |
 | Runtime: skills, REGISTRY, Repo Map, integrations | mandatory rule | всегда | Claude Code, Codex | #1160 |
 | Runtime: указатель на `.claude/rules/` | mandatory rule (триггер обязательного чтения) | всегда | Codex; `harness/seed_links.py` | #1160 (ADR 0039) |
@@ -153,18 +153,18 @@ Windows, правила тестов и QA). Это допустимое отл�
 | Раздел | Класс | Область | Потребители | Срез |
 | --- | --- | --- | --- | --- |
 | Artifacts & Scratchpads: каталоги, имена, `docs/tasks/` | shared procedure | по запросу | skills grilling, to-spec, to-tickets, to-guide; `harness/console/kernel/export.py:7` | #1162 (реализовано: раздел `## Task artifacts and scratchpads` под H1 отделён от Local runtime storage; путь не изменён) |
-| Artifacts & Scratchpads: запись вне `docs/tasks/` и имена файлов в `pr_body/` | automatic enforcement | Write/Edit | `block-scratch-outside-docs-tasks.sh` | без переноса |
+| Artifacts & Scratchpads: запись вне `docs/tasks/` и имена файлов в `pr_body/` | automatic enforcement | Write/Edit | `block-scratch-outside-docs-tasks` | без переноса |
 | Local runtime storage | shared procedure | по запросу | coordinator, cleanup, QA | без переноса |
 
 **`harness/project/instructions/git-workflow.md`** — seed → `docs/agents/git-workflow.md`. Путь
 назван в сообщениях hooks (`harness/project/hooks/direct_commits.py:39`,
-`harness/project/hooks/tracker-issue.py:31`).
+`harness/project/hooks/tracker_issue.py:31`).
 
 | Раздел | Класс | Область | Потребители | Срез |
 | --- | --- | --- | --- | --- |
 | 1. Fundamental Constraints: issue first, ветка, без auto-merge, project-only metadata | mandatory rule | всегда при delivery | все skills delivery, `pr-composer` | #1160: перенесено в `harness/project/rules/git-delivery.md`; здесь указатель с именами правил |
-| 1. Fundamental Constraints: части, которые проверяют hooks | automatic enforcement | Bash | `check-branch-name.sh`, `tracker-issue.py`, `block-direct-master.sh`, `block-pr-merge.sh`, `block-public-attribution.sh` | без переноса |
-| 2. Workflow Sequence | shared procedure | по запросу | skills implement, fast-implement, to-guide, to-pull-requests, to-spec, to-tickets, triage, wayfinder; `require-qa-gate.sh` | #1162 (реализовано: путь не изменён; skills ссылаются на step 6 → Ticket footer, step 7 → Close the ticket after merge и steps 1–2 вместо копий) |
+| 1. Fundamental Constraints: части, которые проверяют hooks | automatic enforcement | Bash | `check-branch-name`, `tracker_issue.py`, `block-direct-master`, `block-pr-merge`, `block-public-attribution` | без переноса |
+| 2. Workflow Sequence | shared procedure | по запросу | skills implement, fast-implement, to-guide, to-pull-requests, to-spec, to-tickets, triage, wayfinder; `require-qa-gate` | #1162 (реализовано: путь не изменён; skills ссылаются на step 6 → Ticket footer, step 7 → Close the ticket after merge и steps 1–2 вместо копий) |
 | 3. PR Body Template (русский и английский шаблоны) | shared procedure | по запросу | `harness/project/agents/pr-composer.md`, `to-pull-requests` | без переноса |
 
 **`harness/project/instructions/issue-tracker.md`** — seed → `docs/agents/issue-tracker.md`.
@@ -212,7 +212,7 @@ Windows, правила тестов и QA). Это допустимое отл�
 | --- | --- | --- | --- | --- |
 | Вступление, When to use it; Conventions: Base ref, Cleanup, Managed harness worktrees | shared procedure | по запросу | skills implement, fast-implement | без переноса |
 | Conventions: provisioning-сессия не входит в worktree; не менять конфигурацию инструментов ради worktree; git-workflow действует в worktree | mandatory rule | при работе в worktree | Claude Code, Codex | #1160: перенесено в `harness/project/rules/worktree-conventions.md`; здесь пункт-указатель |
-| Conventions: Branch naming still applies | automatic enforcement | EnterWorktree | `check-worktree-branch-name.sh` (только Claude Code) | без переноса |
+| Conventions: Branch naming still applies | automatic enforcement | EnterWorktree | `check-worktree-branch-name` (только Claude Code) | без переноса |
 | Coordinator issue worktree | skill-specific procedure (implement) | по skill | implement, `harness/project/rules/worktree-conventions.md` | #1162 (реализовано: `implement/references/issue-worktree.md`; здесь указатель с прежним якорем) |
 | Worker checkout environment | shared procedure | по запросу | workers, `harness/orchestration/roles/common.md:110` | #1162 (выделено в отдельный раздел `##`, без переноса) |
 
@@ -341,29 +341,29 @@ Vendor skills (`skills/vendor/`, список — `mattpocock-suite` и `project
 
 ### 7. Инвентарь: автоматическая проверка
 
-Hooks — seed → `.claude/hooks/`. Claude Code подключает их через
-`harness/project/settings.local.json.tmpl`, Codex — через `harness/project/codex-hooks.json.tmpl`.
+Hooks — seed → `.claude/hooks/`. Файл настроек каждого ИИ строит его адаптер
+`harness/project/hooks/adapters/<ИИ>.py` из таблицы `harness/project/hooks/guard_rules.py` (ADR 0059).
 Codex исполняет проектные hooks только после доверия слою `.codex/` и каждому hook по хэшу
-(`harness/health/hook_settings.py:506-516`). Строгость задаёт `hook_policy` (ADR 0024).
+(`verify` в `harness/project/hooks/adapters/codex.py`). Строгость задаёт `hook_policy` (ADR 0024).
 
 | Hook | Правило | Событие | Claude Code | Codex |
 | --- | --- | --- | --- | --- |
-| `harness/project/hooks/protect-hook-policy.sh` | ADR 0024: hooks и `hook_policy` не меняет агент | PreToolUse Bash, Write/Edit; PostToolUse Bash | да | да (Bash, apply_patch) |
-| `harness/project/hooks/block-public-attribution.sh` | `git-workflow.md` §1, `AGENTS.md.tmpl` Delivery | PreToolUse Bash | да | да |
-| `harness/project/hooks/block-direct-master.sh` | `git-workflow.md` §1: без коммитов в base | PreToolUse Bash | да | да |
-| `harness/project/hooks/block-pr-merge.sh` | `git-workflow.md` §1: без auto-merge | PreToolUse Bash | да | да |
-| `harness/project/hooks/check-branch-name.sh` | `git-workflow.md` §1: issue first, `branch_pattern` | PreToolUse Bash | да | да |
-| `harness/project/hooks/require-qa-gate.sh` | `git-workflow.md` §2: qa-gate перед PR | PreToolUse Bash | да | да |
-| `harness/project/hooks/require-bounded-check.sh` | полный прогон QA только через ограниченный вывод | PreToolUse Bash | да | да |
-| `harness/project/hooks/block-dangerous-git.sh` | спрашивать перед необратимыми действиями | PreToolUse Bash | да | да |
-| `harness/project/hooks/block-scratch-outside-docs-tasks.sh` | `artifacts.md`: каталоги и имена файлов | PreToolUse Write/Edit | да | да (apply_patch) |
-| `harness/project/hooks/targeted-check-reminder.sh` | напоминание о целевых проверках (advisory) | PreToolUse Write/Edit/MultiEdit/NotebookEdit, Stop, SubagentStop | да | да (apply_patch, Stop, SubagentStop) |
-| `harness/project/hooks/runtime-autostart.sh` | ADR 0031: автозапуск runtime | PreToolUse Bash, Stop, SubagentStop | да | нет |
-| `harness/project/hooks/impact-first-touch.sh` | ADR 0024: первое касание пути | PreToolUse Write/Edit/MultiEdit/NotebookEdit | да | да (apply_patch) |
-| `harness/project/hooks/sensitive-path-recheck.sh` | ADR 0024: чувствительные пути | PreToolUse Write/Edit/MultiEdit/NotebookEdit | да | да (apply_patch) |
-| `harness/project/hooks/check-worktree-branch-name.sh` | `worktrees.md`: имя ветки worktree | PreToolUse EnterWorktree | да | нет (события нет) |
-| `harness/project/hooks/mark-qa-gate-passed.sh` | отметка пройденного qa-gate | PostToolUse Bash | да | нет; skill qa-gate вызывает `record-qa-gate-pass.sh` явно |
-| `harness/project/hooks/count-skill-usage.sh` | статистика, правила нет | PreToolUse Skill | да | нет |
+| `protect-hook-policy` | ADR 0024: hooks и `hook_policy` не меняет агент | PreToolUse Bash, Write/Edit; PostToolUse Bash | да | да (Bash, apply_patch) |
+| `block-public-attribution` | `git-workflow.md` §1, `AGENTS.md.tmpl` Delivery | PreToolUse Bash | да | да |
+| `block-direct-master` | `git-workflow.md` §1: без коммитов в base | PreToolUse Bash | да | да |
+| `block-pr-merge` | `git-workflow.md` §1: без auto-merge | PreToolUse Bash | да | да |
+| `check-branch-name` | `git-workflow.md` §1: issue first, `branch_pattern` | PreToolUse Bash | да | да |
+| `require-qa-gate` | `git-workflow.md` §2: qa-gate перед PR | PreToolUse Bash | да | да |
+| `require-bounded-check` | полный прогон QA только через ограниченный вывод | PreToolUse Bash | да | да |
+| `block-dangerous-git` | спрашивать перед необратимыми действиями | PreToolUse Bash | да | да |
+| `block-scratch-outside-docs-tasks` | `artifacts.md`: каталоги и имена файлов | PreToolUse Write/Edit | да | да (apply_patch) |
+| `targeted-check-reminder` | напоминание о целевых проверках (advisory) | PreToolUse Write/Edit/MultiEdit/NotebookEdit, Stop, SubagentStop | да | да (apply_patch, Stop, SubagentStop) |
+| `runtime-autostart` | ADR 0031: автозапуск runtime | PreToolUse Bash, Stop, SubagentStop | да | нет |
+| `impact-first-touch` | ADR 0024: первое касание пути | PreToolUse Write/Edit/MultiEdit/NotebookEdit | да | да (apply_patch) |
+| `sensitive-path-recheck` | ADR 0024: чувствительные пути | PreToolUse Write/Edit/MultiEdit/NotebookEdit | да | да (apply_patch) |
+| `check-worktree-branch-name` | `worktrees.md`: имя ветки worktree | PreToolUse EnterWorktree | да | нет (события нет) |
+| `mark-qa-gate-passed` | отметка пройденного qa-gate | PostToolUse Bash | да | нет; skill qa-gate вызывает `record-qa-gate-pass.sh` явно |
+| `count-skill-usage` | статистика, правила нет | PreToolUse Skill | да | нет |
 | `harness/project/hooks/test-author-guard.py` | `test-author.md` §3 | PreToolUse агента test-author (frontmatter) | да | нет (агента нет) |
 
 Скрипты, которые вызывают явно, а не событием runtime:
@@ -371,12 +371,15 @@ Codex исполняет проектные hooks только после дов
 `harness/project/hooks/run-test.sh` и `harness/project/hooks/test-author-preflight.sh`
 (`test-author.md`, skills tdd, fast-implement, implement).
 
-Helpers без собственного события: `harness/project/hooks/hook-envelope.sh`,
-`harness/project/hooks/hook_response.py`, `harness/project/hooks/apply_patch_payload.py`,
+Модули ядра и правил: `harness/project/hooks/guard.sh`, `harness/project/hooks/guard.py`,
+`harness/project/hooks/guard_rules.py`, `harness/project/hooks/adapters/`,
+`harness/project/hooks/apply_patch_payload.py`, `harness/project/hooks/bounded_check.py`,
+`harness/project/hooks/branch_names.py`, `harness/project/hooks/public_attribution.py`,
+`harness/project/hooks/scratch_location.py`, `harness/project/hooks/skill_usage.py`,
 `harness/project/hooks/protect_hook_policy.py`, `harness/project/hooks/direct_commits.py`,
 `harness/project/hooks/pr_commands.py`, `harness/project/hooks/git_rules.py`,
-`harness/project/hooks/shell_parser.py`, `harness/project/hooks/qa-gate-state.py`,
-`harness/project/hooks/tracker-issue.py`, `harness/project/hooks/change_impact_hooks.py`,
+`harness/project/hooks/shell_parser.py`, `harness/project/hooks/qa_gate_state.py`,
+`harness/project/hooks/tracker_issue.py`, `harness/project/hooks/change_impact_hooks.py`,
 `harness/project/hooks/runtime_autostart.py`.
 
 Git-hooks сессии Claude Code подключает `core.hooksPath` из `env` настроек: файлы

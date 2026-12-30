@@ -10,7 +10,7 @@ Protection of the hooks and mutation QA policies: the agent must not change the 
 ## 2. Full description
 A critical hook for Bash (`PreToolUse` and `PostToolUse`) and the file tools (`PreToolUse`) (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`, and `apply_patch` of the second runtime). It protects in all profiles (`minimal`, `standard`, `strict`): it blocks an edit by a file tool before the write, and it finds a change made by a shell command right after the command. It does not depend on the role or the environment: `HOOK_PROFILE` and similar variables are not read. A human changes the hook policy (ADR 0024, section 1), and also the mutation QA policy with its list of confirmed equivalent mutants (ADR 0054).
 
-`protect_hook_policy.py` makes the decision on the fail-closed principle: only code `0` and the word `allow` mean permission. A missing Python, any other code, and a partial copy of the module give code `2`. Through the `hook_response.py` envelope, the hook answers with a verdict that has `hook_id` `protect-hook-policy` and one of the `reason_code` values, which the script names with the prefix `[reason_code]` in the first line of stderr.
+`protect_hook_policy.py` decides on the fail-closed principle: an error inside the module refuses the action. The `reason_code` of the [verdict](hook-response.md) names the reason.
 
 **File tools.** The path from `file_path`/`notebook_path` is resolved through `realpath` relative to the payload `cwd` and compared by its tail. So a symlink to a protected file, a directory symlink, and another checkout or worktree do not change the decision. Letter case of names is not distinguished.
 - `.claude/settings*.json`, `.codex/hooks.json`, and everything inside the `.claude/hooks` and `.codex/hooks` directories — block, `agent-config-edit`.
@@ -36,9 +36,9 @@ Remaining limitations. A change through a shell is visible only after the comman
 ## 3. Contracts
 - **Input (Input/Brief):** The `PreToolUse` or `PostToolUse` JSON payload through stdin: `tool_name`, `tool_input` (`command`, or `file_path`/`notebook_path` with the edit content; for `apply_patch`, the patch is in `command`), `cwd`, and, for the snapshot, `hook_event_name` and `session_id`.
 - **Output (Output/Report):**
-  - **Allow:** code `0`; the last line of stderr is the verdict `allow`.
-  - **Manual confirmation:** only `hook-policy-changed` before the next Bash command in Claude Code: the body exits with code `3`, and the envelope answers with code `0`, the verdict `ask`, and JSON `hookSpecificOutput.permissionDecision: "ask"` in stdout. Other refusals never ask.
+  - **Allow:** code `0` and an empty stderr.
+  - **Manual confirmation:** only `hook-policy-changed` before the next command in Claude Code: code `0`, the verdict `ask`, and JSON `hookSpecificOutput.permissionDecision: "ask"` in stdout. For the other AIs this is a refusal. Other reasons never ask.
   - **Block:** code `2`, a message with the prefix `[reason_code]` in stderr, and the verdict `block`. Codes: `hook-policy-changed`, `hook-policy-unparseable`, `agent-config-edit`, `apply-patch-unparseable` (the `apply_patch` patch does not parse), `hook-policy-protected` (the edit changes `quality_metrics.mutation` or `.harness/mutation-waivers.json`, the payload is not parsed or has neither a path nor a command, the module gave no decision). All are registered in `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
 ## Source
 
-[protect-hook-policy.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect-hook-policy.sh), [protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [hook_response.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/hook_response.py)
+[protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [hook_response.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/hook_response.py)

@@ -39,4 +39,4 @@ The execution logic includes:
 
 ## Source
 
-[block-public-attribution.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-public-attribution.sh)
+[public_attribution.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/public_attribution.py)

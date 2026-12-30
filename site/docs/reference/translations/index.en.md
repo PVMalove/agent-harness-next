@@ -129,15 +129,15 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <ul><li data-ah-entry><a href="../../hooks/require-qa-gate/">require-qa-gate</a></li>
 <li data-ah-entry><a href="../../hooks/record-qa-gate-pass/">record-qa-gate-pass</a></li>
 <li data-ah-entry><a href="../../hooks/mark-qa-gate-passed/">mark-qa-gate-passed</a></li>
-<li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check.sh — bounded check output</a></li>
-<li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder.sh — reminder about targeted checks</a></li>
+<li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check — bounded check output</a></li>
+<li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder — reminder about targeted checks</a></li>
 <li data-ah-entry><a href="../../hooks/run-test/">run-test.sh — an isolated run of one test</a></li></ul>
 </details>
 <details data-ah-group><summary>Policy and risky paths</summary>
 <ul><li data-ah-entry><a href="../../hooks/protect-hook-policy/">protect-hook-policy</a></li>
 <li data-ah-entry><a href="../../hooks/block-scratch-outside-docs-tasks/">block-scratch-outside-docs-tasks</a></li>
-<li data-ah-entry><a href="../../hooks/impact-first-touch/">impact-first-touch.sh — first touch of a risky path</a></li>
-<li data-ah-entry><a href="../../hooks/sensitive-path-recheck/">sensitive-path-recheck.sh — recheck of a sensitive path</a></li></ul>
+<li data-ah-entry><a href="../../hooks/impact-first-touch/">impact-first-touch — first touch of a risky path</a></li>
+<li data-ah-entry><a href="../../hooks/sensitive-path-recheck/">sensitive-path-recheck — recheck of a sensitive path</a></li></ul>
 </details>
 <details data-ah-group><summary>Test-author</summary>
 <ul><li data-ah-entry><a href="../../hooks/test-author-guard/">test-author-guard.py — scoped guard of the test-author subagent</a></li>

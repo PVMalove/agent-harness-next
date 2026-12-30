@@ -283,7 +283,7 @@ CLI flags, выполнение coordinator на хосте и POSIX-фикст�
 candidate SHA. Этот SHA пушит только developer publish. Ни QA, ни review, ни adapter не создают и
 не мержат PR. После publish человек сам запускает `/to-pull-requests <ticket>`. Скилл проверяет
 принятое QA evidence текущего SHA и ведёт обычный ручной PR workflow без повторного тяжёлого gate.
-Хук `require-qa-gate.sh` сам принимает то же evidence. Повторный gate и маркер не нужны, если
+Хук `require-qa-gate` сам принимает то же evidence. Повторный gate и маркер не нужны, если
 checkout чистый, `HEAD` равен принятому `candidate_commit`, а каждая команда `qa_gate_commands`
 имеет `pass`. Иначе действует прежний путь с маркером.
 

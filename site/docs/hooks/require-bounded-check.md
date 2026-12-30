@@ -1,8 +1,8 @@
-# require-bounded-check.sh: ограниченный вывод проверок
+# require-bounded-check: ограниченный вывод проверок
 
 ## 1. Название и локализация
 
-- **Исходный хук:** [`harness/project/hooks/require-bounded-check.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/require-bounded-check.sh)
+- **Исходный хук:** [`require-bounded-check`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/bounded_check.py)
 - **Русский перевод:** требование ограниченного вывода полного тестового прогона.
 
 ## 2. Полное описание
@@ -38,7 +38,7 @@
 process substitution или heredoc оболочки хук блокирует. Текст, который парсер не разобрал,
 и код интерпретатора (`python -c "import pytest; pytest.main()"`) хук пропускает.
 
-Хук поведенческий: в профиле `minimal` [конверт hook-response](hook-response.md) понижает его
+Хук поведенческий: в профиле `minimal` [ядро hooks](hook-response.md) понижает его
 блокировку до предупреждения.
 
 ## 3. Контракт

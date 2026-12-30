@@ -1,8 +1,8 @@
-# require-bounded-check.sh — bounded check output
+# require-bounded-check — bounded check output
 
 ## 1. Name and localization
 
-- **Source hook:** [`harness/project/hooks/require-bounded-check.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/require-bounded-check.sh)
+- **Source hook:** [`require-bounded-check`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/bounded_check.py)
 - **Translation:** a requirement for bounded output of a full test run.
 
 ## 2. Full description
@@ -38,7 +38,7 @@ heredoc are also skipped. A real run through `bash -c`, `eval`, `timeout`, `find
 `$(...)`, backticks, process substitution, or a shell heredoc is blocked. The hook passes text that the
 parser cannot read and interpreter code (`python -c "import pytest; pytest.main()"`).
 
-The hook is a behavioral hook: in the `minimal` profile the [hook-response envelope](hook-response.md) lowers its
+The hook is a behavioral hook: in the `minimal` profile the [hook core](hook-response.md) lowers its
 block to a warning.
 
 ## 3. Contract

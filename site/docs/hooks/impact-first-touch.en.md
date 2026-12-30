@@ -1,8 +1,8 @@
-# impact-first-touch.sh — first touch of a risky path
+# impact-first-touch — first touch of a risky path
 
 ## 1. Name and localization
 
-- **Source hook:** [`harness/project/hooks/impact-first-touch.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/impact-first-touch.sh)
+- **Source hook:** [`impact-first-touch`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   and the shared body [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Translation:** a warning about the first touch of a risky path in an operation.
 
@@ -26,7 +26,7 @@ The model receives the warning: stdout contains
 `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "<text>"}}` without
 `permissionDecision`, so the permission flow does not change. The hook never blocks.
 
-- **Profiles.** `minimal` — the hook does not work: the envelope answers `allow`, the body does not run, and no state
+- **Profiles.** `minimal` — the hook does not work: the core answers `allow`, the body does not run, and no state
   is written. `standard` and `strict` — `warn` with the code `risky-path-first-touch`.
 - **Deduplication.** One notification per path in an operation: this is the first touch, and a repeated edit
   of the same path creates no warning loop. An operation is an agent run: `operation_id` equals the first 32
@@ -49,12 +49,12 @@ The model receives the warning: stdout contains
   `.harness/project.json`.
 - **Output:** Code `0` always. A first touch of a risky path gives `additionalContext` in stdout, the first
   stderr line `[risky-path-first-touch] <text>`, and the line `evidence_ref=<path>`; the last
-  stderr line is the verdict of the envelope. All other calls give `allow` without stdout.
+  stderr line is the verdict of the core. All other calls give `allow` without stdout.
 - **State:** `.harness/.sandboxes/hook-events/<operation_id>/n-<key>.json`; the hook does not run
   tests, `make`, or `git`.
 
 ## Source
 
-[impact-first-touch.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/impact-first-touch.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/repo_map/change_impact.py)

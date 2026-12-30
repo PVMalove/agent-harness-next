@@ -1,7 +1,7 @@
 # block-direct-master
 
 ## 1. Название и локализация
-- **Английское название:** block-direct-master.sh (PreToolUse Hook), git_hook.py (Git-hooks)
+- **Английское название:** block-direct-master (PreToolUse Hook), git_hook.py (Git-hooks)
 - **Русский перевод / Суть:**
 
 ```text
@@ -31,4 +31,4 @@
 - **Выход (Output/Report):** код `0`, если нарушений нет, и команда выполняется. Код `2` и причина в `stderr`, если агент коммитит или пушит в защищённую ветку либо если команда или `workdir` в payload не строка. Код `2` прерывает вызов инструмента. Первый случай получает `reason_code` `direct-commit`, второй — `direct-commit-unresolved` с записью FMEA `hook-direct-commit-unresolved`: выполнить `git commit` или `git push` отдельной простой командой из каталога issue-checkout и повторить. Git-hooks отвечают кодом `1` и строкой `Zero Direct Commits: …` в stderr: Git прерывает коммит или push.
 ## Источник
 
-[block-direct-master.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-direct-master.sh), [direct_commits.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/direct_commits.py), [git_hook.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_hook.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+[direct_commits.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/direct_commits.py), [git_hook.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_hook.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)

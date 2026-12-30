@@ -8,7 +8,7 @@
 Отметка об успешном прохождении QA-гейта
 ```
 ## 2. Полное описание
-Хук `mark-qa-gate-passed.sh` срабатывает после успешной команды Bash (`PostToolUse(Bash)`) и отмечает, что текущее состояние checkout прошло все проверки качества (QA-гейт).
+Хук `mark-qa-gate-passed` срабатывает после успешной команды Bash (`PostToolUse(Bash)`) и отмечает, что текущее состояние checkout прошло все проверки качества (QA-гейт).
 
 Хук проверяет, совпадает ли выполненная команда с последней командой из `qa_gate_commands` в `.harness/project.json`. QA-гейт останавливается на первой ошибке, поэтому успех последней команды значит, что прошли и все предыдущие. Конфигурацию хук ищет по порядку: в checkout команды, в корне проекта (`CLAUDE_PROJECT_DIR`), в основном worktree репозитория. Так он находит её и в linked worktree, где gitignored-каталога `.harness/` нет. Если конфигурации нет нигде, хук ничего не делает.
 
@@ -22,7 +22,7 @@
 - команда только содержит текст QA-команды, например запускает более узкий выбор тестов `<команда> test_one`;
 - команда выходит за подмножество bash, которое разбирает строгий лексер hooks: подстановка `$(...)`, присваивание перед программой `FOO=1 <команда>`.
 
-Если команда совпала, хук вычисляет идентификатор состояния checkout: хеш текущего коммита (`HEAD`) и хеш незакоммиченных изменений (`git diff HEAD`). Эту строку он записывает в маркер `.claude/.qa-gate/passed`. Перед созданием Pull Request хук `require-qa-gate.sh` проверяет, что маркер есть и совпадает с текущим состоянием.
+Если команда совпала, хук вычисляет идентификатор состояния checkout: хеш текущего коммита (`HEAD`) и хеш незакоммиченных изменений (`git diff HEAD`). Эту строку он записывает в маркер `.claude/.qa-gate/passed`. Перед созданием Pull Request хук `require-qa-gate` проверяет, что маркер есть и совпадает с текущим состоянием.
 
 Перед маркером скрипт дописывает проход в журнал `.harness/.sandboxes/logs/qa-gate-passes.jsonl` основного checkout, если каталог `.harness/.sandboxes` там есть. Запись хранит только время, режим (`record` или `mark`), `HEAD` и дерево работы checkout, как его проиндексировал бы `git add -A`; дерево строится во временной копии индекса, поэтому индекс checkout не меняется. По этому дереву консоль на вкладке «Коммиты» отмечает проверку «тесты до коммита» у коммита с тем же деревом. Журнал больше 64 КиБ переименовывается в `qa-gate-passes.jsonl.1`, а сбой записи не меняет результат скрипта.
 
@@ -31,7 +31,7 @@
 Хук подключён только в `.claude/settings.local.json`: там `PostToolUse` срабатывает лишь после успешной команды. Во втором coding runtime хук не подключён: тот вызывает `PostToolUse` и после команды с ненулевым кодом выхода, а кода выхода в payload нет (см. [install-and-update.md](install-and-update.md)).
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON выполненного вызова Bash через `stdin`: команда и `cwd`.
-- **Выход (Output/Report):** если команда совпала, хук создаёт или обновляет маркер `.claude/.qa-gate/passed` со строкой `<HEAD_hash>:<diff_hash>`. Код возврата `0`. Хук учётный: в [конверте hook-response](hook-response.md) его ошибка даёт предупреждение, а не блокировку.
+- **Выход (Output/Report):** если команда совпала, хук создаёт или обновляет маркер `.claude/.qa-gate/passed` со строкой `<HEAD_hash>:<diff_hash>`. Код возврата `0`. Хук учётный: в [ядре hooks](hook-response.md) его ошибка даёт предупреждение, а не блокировку.
 ## Источник
 
-[mark-qa-gate-passed.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/mark-qa-gate-passed.sh), [qa-gate-state.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/qa-gate-state.py)
+[qa_gate_state.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/qa_gate_state.py)

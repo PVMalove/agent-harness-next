@@ -38,22 +38,22 @@ These checks block in every profile, including `minimal`:
 
 | Hook | Event | What it blocks |
 | --- | --- | --- |
-| `protect-hook-policy.sh` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the hooks settings and directories, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file |
-| `block-direct-master.sh` | `PreToolUse(Bash)`; in Claude Code also the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch |
-| `block-pr-merge.sh` | `PreToolUse(Bash)` | A command that merges a PR/MR, also through the API |
-| `block-public-attribution.sh` | `PreToolUse(Bash)` | Forbidden information in commit messages, in PR/MR titles and bodies, and in files passed as the body |
-| `check-branch-name.sh` | `PreToolUse(Bash)` | Creation of a branch whose name does not match `branch_pattern` |
-| `check-worktree-branch-name.sh` | `PreToolUse(EnterWorktree)` | The same name rule for the worktree tool |
-| `block-scratch-outside-docs-tasks.sh` | `PreToolUse(Write, Edit)` | Temporary artifacts outside the allowed directories; the PR title and comments — only through a file in an allowed location |
-| `require-qa-gate.sh` | `PreToolUse(Bash)` | PR/MR creation if QA did not run or failed for the current tree |
-| `require-bounded-check.sh` | `PreToolUse(Bash)` | A full run of the check suite without a summary wrapper; a targeted test is not blocked |
-| `block-dangerous-git.sh` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify`, and others (`git_rules.py`) |
-| `impact-first-touch.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: warns about the first touch of a path whose impact is not computed from the graph |
-| `sensitive-path-recheck.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `strict`, reports every edit of a sensitive path and writes an evidence record |
-| `targeted-check-reminder.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Nothing: in `standard` and `strict`, reminds to report targeted checks if files changed after the report |
-| `runtime-autostart.sh` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (Claude Code only) | Nothing: before a coordinator command, starts or reuses `harness-runtime serve`; at the end of a turn, releases the owner; a failure is a warning with the cause and the journal |
-| `count-skill-usage.sh` | `PreToolUse(Skill)` | Nothing: counts how often skills are called |
-| `mark-qa-gate-passed.sh` | `PostToolUse(Bash)` | Nothing: records a QA pass marker for direct command runs |
+| `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the hooks settings and directories, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file |
+| `block-direct-master` | `PreToolUse(Bash)`; in Claude Code also the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch |
+| `block-pr-merge` | `PreToolUse(Bash)` | A command that merges a PR/MR, also through the API |
+| `block-public-attribution` | `PreToolUse(Bash)` | Forbidden information in commit messages, in PR/MR titles and bodies, and in files passed as the body |
+| `check-branch-name` | `PreToolUse(Bash)` | Creation of a branch whose name does not match `branch_pattern` |
+| `check-worktree-branch-name` | `PreToolUse(EnterWorktree)` | The same name rule for the worktree tool |
+| `block-scratch-outside-docs-tasks` | `PreToolUse(Write, Edit)` | Temporary artifacts outside the allowed directories; the PR title and comments — only through a file in an allowed location |
+| `require-qa-gate` | `PreToolUse(Bash)` | PR/MR creation if QA did not run or failed for the current tree |
+| `require-bounded-check` | `PreToolUse(Bash)` | A full run of the check suite without a summary wrapper; a targeted test is not blocked |
+| `block-dangerous-git` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify`, and others (`git_rules.py`) |
+| `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: warns about the first touch of a path whose impact is not computed from the graph |
+| `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `strict`, reports every edit of a sensitive path and writes an evidence record |
+| `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Nothing: in `standard` and `strict`, reminds to report targeted checks if files changed after the report |
+| `runtime-autostart` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (Claude Code only) | Nothing: before a coordinator command, starts or reuses `harness-runtime serve`; at the end of a turn, releases the owner; a failure is a warning with the cause and the journal |
+| `count-skill-usage` | `PreToolUse(Skill)` | Nothing: counts how often skills are called |
+| `mark-qa-gate-passed` | `PostToolUse(Bash)` | Nothing: records a QA pass marker for direct command runs |
 
 Separately, a project with the test-author role enabled gets a guard for the test zone
 (`test-author-guard.py`, wired in the agent frontmatter): it does not allow changing tests from the implementing role. It is not part of the standard installation.

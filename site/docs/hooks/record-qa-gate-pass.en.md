@@ -8,7 +8,7 @@
 Recording a successful QA Gate pass
 ```
 ## 2. Full description
-The `qa-gate` skill calls the `record-qa-gate-pass.sh` script directly (see `SKILL.md`) as its last step, right after all commands from `qa_gate_commands` succeed. The skill runs in an isolated (forked) context and cannot rely on the `mark-qa-gate-passed.sh` hook (PostToolUse) firing reliably for tool calls inside that fork. So the skill writes the marker of a successful test pass itself. The `qa-gate` and `to-pull-requests` skills take the script path from `CLAUDE_PROJECT_DIR`. If the variable is not set (second runtime), they take it from the main worktree: the first entry of `git worktree list --porcelain` where `.claude/hooks/` is installed.
+The `qa-gate` skill calls the `record-qa-gate-pass.sh` script directly (see `SKILL.md`) as its last step, right after all commands from `qa_gate_commands` succeed. The skill runs in an isolated (forked) context and cannot rely on the `mark-qa-gate-passed` hook (PostToolUse) firing reliably for tool calls inside that fork. So the skill writes the marker of a successful test pass itself. The `qa-gate` and `to-pull-requests` skills take the script path from `CLAUDE_PROJECT_DIR`. If the variable is not set (second runtime), they take it from the main worktree: the first entry of `git worktree list --porcelain` where `.claude/hooks/` is installed.
 
 The `to-pull-requests` skill calls the same script from the PR branch checkout after `coordinator.py qa evidence` has confirmed the current SHA. The script writes the coordinator's accepted QA evidence to the marker without a repeated QA-gate run.
 

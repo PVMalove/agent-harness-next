@@ -8,7 +8,7 @@
 Запись успешного прохождения QA Gate
 ```
 ## 2. Полное описание
-Скрипт `record-qa-gate-pass.sh` записывает маркер успешного QA-гейта. Навык `qa-gate` (см. его `SKILL.md`) вызывает скрипт последним шагом, сразу после того как все команды из `qa_gate_commands` прошли. Навык работает в изолированном контексте (fork), и хук `mark-qa-gate-passed.sh` (PostToolUse) для вызовов внутри fork может не сработать. Поэтому навык пишет маркер сам. Путь к скрипту навыки `qa-gate` и `to-pull-requests` берут из `CLAUDE_PROJECT_DIR`. Если переменная не задана (второй runtime), они берут его из основного worktree: первой записи `git worktree list --porcelain`, где установлен `.claude/hooks/`.
+Скрипт `record-qa-gate-pass.sh` записывает маркер успешного QA-гейта. Навык `qa-gate` (см. его `SKILL.md`) вызывает скрипт последним шагом, сразу после того как все команды из `qa_gate_commands` прошли. Навык работает в изолированном контексте (fork), и хук `mark-qa-gate-passed` (PostToolUse) для вызовов внутри fork может не сработать. Поэтому навык пишет маркер сам. Путь к скрипту навыки `qa-gate` и `to-pull-requests` берут из `CLAUDE_PROJECT_DIR`. Если переменная не задана (второй runtime), они берут его из основного worktree: первой записи `git worktree list --porcelain`, где установлен `.claude/hooks/`.
 
 Навык `to-pull-requests` вызывает тот же скрипт из checkout ветки PR, когда `coordinator.py qa evidence` уже подтвердил текущий SHA. Так принятое QA-доказательство coordinator попадает в маркер без повторного прогона QA-гейта.
 

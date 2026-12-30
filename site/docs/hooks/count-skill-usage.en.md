@@ -23,4 +23,4 @@ Internal logic:
 - **Output (Output/Report):** Always returns `exit 0`. Creates or updates the file `.claude/.skill-usage.json` and saves the updated skill statistics.
 ## Source
 
-[count-skill-usage.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/count-skill-usage.sh)
+[skill_usage.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/skill_usage.py)

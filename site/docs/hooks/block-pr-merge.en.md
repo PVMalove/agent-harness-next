@@ -26,4 +26,4 @@ The hook's responsibility is to stop the AI agent from completing the lifecycle 
   - **Failure (Block):** Return code `2` and a text message in `stderr` that explains the reason for the ban, if the command starts a merge, if Python is not found, or if `pr_commands.py` gave no decision.
 ## Source
 
-[block-pr-merge.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-pr-merge.sh), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+[pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)

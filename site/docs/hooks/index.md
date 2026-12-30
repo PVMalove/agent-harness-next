@@ -47,8 +47,8 @@
 
 | Документ | Тип | Назначение |
 | --- | --- | --- |
-| [hook-response](hook-response.md) | общий модуль | Конверт ответа управляемых hooks: JSON-вердикт, код возврата и профиль политики. |
-| [install-and-update](install-and-update.md) | установка | Слияние управляемых записей файла настроек и адаптер второго runtime. |
+| [hook-response](hook-response.md) | ядро | Единый вход `guard.sh`: таблица правил, адаптер каждого ИИ, JSON-вердикт и профиль политики. |
+| [install-and-update](install-and-update.md) | установка | Слияние управляемых записей в настройках каждого ИИ и проверка `hooks.policy`. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Учёт вызовов скиллов, best-effort, никогда не блокирует. |
 
 ## Связанные документы

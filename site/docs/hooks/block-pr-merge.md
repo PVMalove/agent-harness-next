@@ -25,4 +25,4 @@
   - **Отказ (Блокировка):** код `2` и сообщение в `stderr` с причиной запрета, если команда запускает слияние, если Python не найден или `pr_commands.py` не дал решения.
 ## Источник
 
-[block-pr-merge.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-pr-merge.sh), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+[pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)

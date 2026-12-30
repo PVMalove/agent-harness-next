@@ -1,7 +1,7 @@
 # require-qa-gate
 
 ## 1. Name and localization
-- **English name:** require-qa-gate.sh
+- **English name:** require-qa-gate
 - **Translation / Gist:**
 
 ```text
@@ -24,10 +24,10 @@ The branch selection is no narrower than in the previous version: if the text co
 
 Exactly one linked worktree must correspond to the branch found; otherwise the call is blocked.
 
-The hook recognizes PR/MR creation on the parsed command (`pr_commands.creates_pr`), not on its text (#1321). Only a simple command that runs `gh pr create`/`gh pr new`, `glab mr create`/`glab mr new` or a `glab api` POST to `merge_requests` starts the check, also inside `bash -c`, `&&` chains and `$(…)` substitutions. The same text as an argument of `grep`, `rg` or `echo`, in a heredoc body a program reads as data, in a commit message or in the code of `python -c` does not start it. The hook passes a command that the parser cannot read (an unclosed quote) and text piped to a shell (`… | bash`). The merge ban in `block-pr-merge.sh` does not affect this recognition. Ambiguous cases are also blocked: more than one different branch (from create commands and the global `--head` parse), a branch flag without a value, and create text that cannot be parsed into tokens and contains a branch flag. Any hook error gives exit code `2`, including a missing, incomplete, or syntactically broken `pr_commands.py` next to the hook.
+The hook recognizes PR/MR creation on the parsed command (`pr_commands.creates_pr`), not on its text (#1321). Only a simple command that runs `gh pr create`/`gh pr new`, `glab mr create`/`glab mr new` or a `glab api` POST to `merge_requests` starts the check, also inside `bash -c`, `&&` chains and `$(…)` substitutions. The same text as an argument of `grep`, `rg` or `echo`, in a heredoc body a program reads as data, in a commit message or in the code of `python -c` does not start it. The hook passes a command that the parser cannot read (an unclosed quote) and text piped to a shell (`… | bash`). The merge ban in `block-pr-merge` does not affect this recognition. Ambiguous cases are also blocked: more than one different branch (from create commands and the global `--head` parse), a branch flag without a value, and create text that cannot be parsed into tokens and contains a branch flag. Any hook error gives exit code `2`, including a missing, incomplete, or syntactically broken `pr_commands.py` next to the hook.
 ## 3. Contracts
 - **Input (Input/Brief):** The input stream (stdin) with the bash command and `cwd`. The current git repository state (HEAD and uncommitted changes) of the checkout of the published branch.
 - **Output (Output/Report):** Exit code `0` (the command may run) or exit code `2` with an error message in `stderr` (the command is blocked).
 ## Source
 
-[require-qa-gate.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/require-qa-gate.sh), [qa-gate-state.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/qa-gate-state.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+[qa_gate_state.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/qa_gate_state.py), [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)

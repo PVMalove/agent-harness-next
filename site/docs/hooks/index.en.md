@@ -47,7 +47,7 @@ of the project; the profile does not turn critical guards off.
 
 | Document | Type | Purpose |
 | --- | --- | --- |
-| [hook-response](hook-response.md) | shared module | The response envelope of managed hooks: a JSON verdict, a return code, and the policy profile. |
+| [hook-response](hook-response.md) | core | The single entry `guard.sh`: the rule table, the adapter of every AI, a JSON verdict, and the policy profile. |
 | [install-and-update](install-and-update.md) | installation | The merge of the managed entries of the settings file and the second-runtime adapter. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Accounting of skill calls, best-effort, never blocks. |
 

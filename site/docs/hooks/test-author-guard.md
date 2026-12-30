@@ -11,7 +11,7 @@
 Это hook события `PreToolUse` для `Write`, `Edit` и `Bash`, но в `settings.local.json` его нет:
 установка копирует его в `.claude/hooks/`, а подключает только frontmatter агента
 `.claude/agents/test-author.md`. Поэтому guard действует только на вызовы субагента test-author.
-Project-wide hooks (`block-scratch-outside-docs-tasks.sh`, `require-bounded-check.sh` и остальные)
+Project-wide hooks (`block-scratch-outside-docs-tasks`, `require-bounded-check` и остальные)
 остаются в силе и срабатывают так же, как для любого агента.
 
 Guard разрешает ровно три вида вызовов:

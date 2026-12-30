@@ -1,14 +1,14 @@
 # block-dangerous-git
 
 ## 1. Name and localization
-- **English name:** block-dangerous-git.sh
+- **English name:** block-dangerous-git
 - **Translation / Essence:**
 
 ```text
 Blocking of dangerous Git commands
 ```
 ## 2. Full description
-This hook script (type `PreToolUse(Bash)`) blocks destructive Git commands. It intercepts commands that lose work: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop`, and `git stash clear`. The table below gives the full list. It also blocks `--no-verify` of the commands that create or send commits. Such an operation needs an explicit request from the user. The script is adapted from "git-guardrails-claude-code", but it intentionally does not block an ordinary `git push` (protection of pushes to main branches is handled separately in `block-direct-master.sh`).
+This hook script (type `PreToolUse(Bash)`) blocks destructive Git commands. It intercepts commands that lose work: `git reset --hard`, `git clean -f`, `git branch -D`, `git checkout .`, `git restore .`, `git push --force`, `git stash drop`, and `git stash clear`. The table below gives the full list. It also blocks `--no-verify` of the commands that create or send commits. Such an operation needs an explicit request from the user. The script is adapted from "git-guardrails-claude-code", but it intentionally does not block an ordinary `git push` (protection of pushes to main branches is handled separately in `block-direct-master`).
 
 | Operation | Why it is blocked |
 | --- | --- |
@@ -39,7 +39,7 @@ The message for `git branch -D` names the remedy: `harness branch-delete <repo> 
 Known limitations: the hook does not see a command that another interpreter runs (`python -c "os.system(...)"`), nor the content of a file passed to a shell (`cat x | sh`, `bash script.sh`). Branch rules on the server give the final ban of an overwrite of a shared branch. The hook does not know a value that the command computes at run time, so `git $(cat x)` passes. For a heredoc, any word `sh`/`bash`/`zsh`/`dash`/`ksh` on its line counts as a shell, so a rare command such as `grep bash <<EOF` with a dangerous string in the body is blocked.
 ## 3. Contracts
 - **Input (Input/Brief):** The tool-call JSON through stdin; the command is in the field `tool_input.command`.
-- **Output (Output/Report):** Returns code `0` if no dangerous patterns are found. Returns code `2` and a message in `stderr` with the matched pattern if the command is blocked. Through the [hook-response envelope](hook-response.md) the verdict gets `reason_code` `dangerous-git`, and for `git branch -D` it gets `branch-force-delete` with the FMEA entry `hook-branch-force-delete`: delete the merged branch with `harness branch-delete <repo> <branch>`, then retry. If Python 3.9+ is not found, or an intact `git_rules.py`, `pr_commands.py`, or `shell_parser.py` is missing, the hook blocks any command with code `2`.
+- **Output (Output/Report):** Returns code `0` if no dangerous patterns are found. Returns code `2` and a message in `stderr` with the matched pattern if the command is blocked. Through the [hook core](hook-response.md) the verdict gets `reason_code` `dangerous-git`, and for `git branch -D` it gets `branch-force-delete` with the FMEA entry `hook-branch-force-delete`: delete the merged branch with `harness branch-delete <repo> <branch>`, then retry. If Python 3.9+ is not found, or an intact `git_rules.py`, `pr_commands.py`, or `shell_parser.py` is missing, the hook blocks any command with code `2`.
 ## Source
 
-[block-dangerous-git.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-dangerous-git.sh)
+[git_rules.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_rules.py)
