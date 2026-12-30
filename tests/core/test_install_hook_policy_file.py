@@ -20,6 +20,7 @@ GOLDEN = (
 )
 # The critical rows of the hook matrix, ADR 0024 section 2a.
 CRITICAL_GUARDS = [
+    "block-dangerous-commands",
     "block-dangerous-git",
     "block-direct-master",
     "block-pr-merge",
@@ -27,7 +28,9 @@ CRITICAL_GUARDS = [
     "block-scratch-outside-docs-tasks",
     "check-branch-name",
     "check-worktree-branch-name",
+    "protect-files",
     "protect-hook-policy",
+    "protect-secrets",
     "require-qa-gate",
     "test-author-guard",
 ]

@@ -28,14 +28,15 @@ USER_HOOK = {"type": "command", "command": "bash scripts/own-check.sh"}
 # Файл ИИ, раздел hooks и записи harness: событие ИИ -> (инструменты, событие правил). Имена взяты
 # из документации ИИ и записаны заново: по ним видно адаптер, который перестал понимать свой ИИ.
 SHELL = "Bash|PowerShell|Monitor"
-FILES = "Write|Edit|MultiEdit|NotebookEdit"
+FILES = "Write|Edit|MultiEdit|NotebookEdit|Read|Grep"
+WEB = "WebFetch|WebSearch"
 ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
     "claude": (
         SETTINGS,
         "hooks",
         {
             "PreToolUse": (
-                f"^({SHELL}|{FILES}|EnterWorktree|Skill|mcp__.*)$",
+                f"^({SHELL}|{FILES}|{WEB}|EnterWorktree|Skill|mcp__.*)$",
                 "PreToolUse",
             ),
             "PostToolUse": (f"^({SHELL})$", "PostToolUse"),
@@ -57,7 +58,8 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         "hooks",
         {
             "BeforeTool": (
-                "^(run_shell_command|write_file|replace|activate_skill|mcp_.*)$",
+                "^(run_shell_command|write_file|replace|read_file|read_many_files|grep_search"
+                "|search_file_content|web_fetch|google_web_search|activate_skill|mcp_.*)$",
                 "PreToolUse",
             ),
             "AfterAgent": ("", "Stop"),
@@ -68,14 +70,14 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         "agent-harness-guards",
         {
             "PreToolUse": (
-                "^(run_command|write_file|edit_file|call_mcp_tool|mcp_.*)$",
+                "^(run_command|write_file|edit_file|read_file|search_web|call_mcp_tool|mcp_.*)$",
                 "PreToolUse",
             ),
             "Stop": ("", "Stop"),
         },
     ),
 }
-CRITICAL = {"claude": 9, "codex": 8, "gemini": 8, "antigravity": 8}
+CRITICAL = {"claude": 12, "codex": 11, "gemini": 11, "antigravity": 11}
 # Срок hook-а в единицах ИИ и ИИ, которые запрещают действие, если hook не запустился.
 TIMEOUTS = {"claude": 60, "codex": 60, "gemini": 60000, "antigravity": 30}
 FAILS_CLOSED = {"claude", "codex"}

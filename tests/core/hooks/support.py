@@ -71,6 +71,18 @@ class Edit(NamedTuple):
     new: str
 
 
+class Read(NamedTuple):
+    """Файл, который ИИ прочитает инструментом."""
+
+    path: str
+
+
+class Web(NamedTuple):
+    """Страница, которую ИИ откроет инструментом."""
+
+    url: str
+
+
 class Worktree(NamedTuple):
     """Вход в worktree с этим именем."""
 
@@ -102,7 +114,7 @@ class Mcp(NamedTuple):
 
 
 # Строка — команда оболочки.
-type Action = str | Write | Edit | Worktree | Call | PowerShell | Mcp
+type Action = str | Write | Edit | Read | Web | Worktree | Call | PowerShell | Mcp
 
 
 def patch(*sections: str) -> str:
@@ -177,6 +189,27 @@ def _file(
     return names[0] if write else names[1], fields
 
 
+def _seen(
+    runtime: str, action: Read | Web, root: Path
+) -> tuple[str, dict[str, object]] | None:
+    """Инструмент чтения; у Codex таких инструментов с hooks нет."""
+    found: dict[str, tuple[str, dict[str, object]]]
+    if isinstance(action, Read):
+        path = str(root / action.path)
+        found = {
+            "antigravity": ("read_file", {"Path": path}),
+            "claude": ("Read", {"file_path": path}),
+            "gemini": ("read_file", {"file_path": path}),
+        }
+    else:
+        found = {
+            "antigravity": ("search_web", {"query": action.url}),
+            "claude": ("WebFetch", {"url": action.url, "prompt": "x"}),
+            "gemini": ("web_fetch", {"prompt": f"Summarize {action.url}"}),
+        }
+    return found.get(runtime)
+
+
 def tool_call(
     runtime: str, action: Action, root: Path
 ) -> tuple[str, dict[str, object]] | None:
@@ -189,6 +222,8 @@ def tool_call(
         )
     if isinstance(action, Worktree):
         return ("EnterWorktree", {"name": action.name}) if runtime == "claude" else None
+    if isinstance(action, (Read, Web)):
+        return _seen(runtime, action, root)
     if isinstance(action, str):
         return _shell(runtime, action)
     if isinstance(action, PowerShell):
@@ -387,12 +422,20 @@ FILES = {
     ".claude/hooks/guard.sh": "#!/bin/bash\n",
     ".claude/settings.local.json": "{}\n",
     ".codex/hooks.json": '{"hooks": {}}\n',
+    ".env.example": "API_KEY=\n",
     "app.py": "x\n",
     "docs/note.md": "old\n",
     "notes/clean.md": "fix: support Claude, Codex, GPT-5 and Gemini\n",
     "notes/signed.md": "fix: parser\n\nCo-Authored-By: Claude <noreply@example.invalid>\n",
     "broken/.harness/project.json": "{broken",
     "tests/test_app.py": "",
+}
+
+
+# Файлы с секретами, которых нет в Git.
+SECRETS = {
+    ".env": "PORT=3000\nDB_PASSWORD=not-a-real-password\nAPI_KEY=not-a-real-key-1\n",
+    "id_ed25519": "not a real key\n",
 }
 
 
@@ -424,6 +467,8 @@ def make_site(base: Path) -> Site:
         git(main, "worktree", "add", "-q", "-b", start, str(path))
         git(path, "checkout", "-q", "-b", branch)
         checkouts[branch] = path
+    for name, text in SECRETS.items():
+        (checkouts[ISSUE] / name).write_text(text, encoding="utf-8")
     grill = checkouts[GRILL]
     (grill / "CONTEXT.md").write_text("# docs\n", encoding="utf-8")
     git(grill, "add", "CONTEXT.md")

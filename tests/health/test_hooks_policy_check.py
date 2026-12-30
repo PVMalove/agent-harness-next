@@ -88,10 +88,10 @@ def test_an_installed_project_is_protected_for_every_ai(repo: Path) -> None:
     message = result["message"]
     assert "профиль standard (.harness/project.json)" in message
     for runtime, critical in (
-        ("claude", "9/9"),
-        ("codex", "8/8"),
-        ("gemini", "8/8"),
-        ("antigravity", "8/8"),
+        ("claude", "12/12"),
+        ("codex", "11/11"),
+        ("gemini", "11/11"),
+        ("antigravity", "11/11"),
     ):
         assert f"{runtime}: критических hooks подключено {critical}" in message
     # Чего ИИ не сообщает hook-у, названо вместе с проверкой, которая это заменяет.
@@ -316,7 +316,7 @@ def test_a_changed_hook_file_or_entry_is_drift(repo: Path) -> None:
     assert f"--force-seed-file {HOOKS_DIR}/skill_usage.py" in message
     assert "дрейф: конфликтов managed hooks 1 (claude)" in message
     # Изменённая запись всё ещё подключает hooks.
-    assert "claude: критических hooks подключено 9/9" in message
+    assert "claude: критических hooks подключено 12/12" in message
     assert ".harness/.sandboxes/seed-backups/" in result["fix"]["text"]
 
 

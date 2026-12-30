@@ -141,6 +141,9 @@ def test_an_acp_worker_asks_the_project_hooks_before_it_grants_a_permission(
     assert "[agent-config-edit]" in asked("write_file", rawInput={path: settings["path"]})
     assert "[agent-config-edit]" in asked("write_file", locations=[settings])
     assert "allowed" in asked("write_file", locations=[{"path": "src/a.py"}])
+    secret = tmp_path / ".env"
+    secret.write_text("API_KEY=not-a-real-key-1\n", encoding="utf-8")
+    assert "[secret-access]" in asked("read_file", locations=[{"path": str(secret)}])
     # A core that cannot answer opens nothing.
     broken = tmp_path / "guard.py"
     broken.write_text("raise SystemExit(3)\n", encoding="utf-8")
@@ -153,7 +156,8 @@ def test_an_acp_worker_asks_the_project_hooks_before_it_grants_a_permission(
 def test_a_gemini_worker_hands_the_project_hooks_what_the_real_request_states(
     tmp_path: Path,
 ) -> None:
-    """The directory of the command and the text of the edit come from the request of Gemini CLI."""
+    """The directory of a command, the text of an edit and what a search looks for come from the
+    request of Gemini CLI."""
     brief, folder = _sample_brief(tmp_path), tmp_path / "a b"
     folder.mkdir()
 
@@ -178,6 +182,12 @@ def test_a_gemini_worker_hands_the_project_hooks_what_the_real_request_states(
     assert given("replace", call) == [
         {"file_path": path, "old_string": "x", "new_string": "y"}
     ]
+    assert given("read_file", {"locations": [{"path": path}]}) == [{"file_path": path}]
+    for title, stated in {
+        "'TOKEN' within ./": {"pattern": "TOKEN", "dir_path": "./"},
+        "'it's' in *.env": {"pattern": "it's", "include_pattern": "*.env"},
+    }.items():
+        assert given("grep_search", {"title": title}) == [stated]
 
 
 def test_codex_worker_redacts_secrets_in_errors_and_writes_receipt_atomically(

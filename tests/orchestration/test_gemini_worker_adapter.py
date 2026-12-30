@@ -431,6 +431,10 @@ def test_dry_run_emits_policy_and_command_without_yolo(tmp_path: Path) -> None:
         'argsPattern = "command"\n'
         in payload["policy_toml"]
     )
+    # The project hooks check what the model reads, not only what it changes.
+    for tool in ("read_file", "grep_search"):
+        rule = f'toolName = "{tool}"\ndecision = "ask_user"\npriority = 800'
+        assert rule in payload["policy_toml"]
     assert "Retry handoff line" in payload["prompt"]
     assert "worker_write_probe.py" in payload["probe"]
 

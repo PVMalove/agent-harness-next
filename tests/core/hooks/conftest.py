@@ -10,6 +10,8 @@ import pytest
 from .support import Site, make_site
 
 SESSION_VARIABLES = ("CLAUDE", "GEMINI_", "GIT_", "HARNESS_", "HOOK_", "SANDBOX_")
+# В контейнере разработчика и рядом с локальным кластером правила разрешают больше.
+PLACES = ("CODESPACES", "DEVCONTAINER", "KUBECONFIG", "REMOTE_CONTAINERS")
 
 
 @pytest.fixture(scope="package", autouse=True)
@@ -17,8 +19,12 @@ def environment() -> Iterator[None]:
     """Hooks и git видят только то, что задал тест."""
     with pytest.MonkeyPatch.context() as patch:
         for name in list(os.environ):
-            if name.startswith(SESSION_VARIABLES):
+            if name.startswith(SESSION_VARIABLES + PLACES):
                 patch.delenv(name)
+        # Домашнего каталога нет: файлы в нём только называют. Временный каталог правила разрешают.
+        for name in ("HOME", "USERPROFILE"):
+            patch.setenv(name, os.path.abspath("/home/nobody-x"))
+        patch.setenv("DEMO_API_TOKEN", "value-of-the-demo-token")
         patch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
         patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         for role in ("AUTHOR", "COMMITTER"):

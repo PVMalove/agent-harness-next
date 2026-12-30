@@ -94,6 +94,7 @@ FAKE_OBSERVABLE_ACP = textwrap.dedent(
             })
         elif method == "session/prompt":
             if scenario == "interactive_permissions":
+                ask("req-shows", "run_shell_command", {"command": "cat README.md | head -n 1"})
                 ask("req-allow", "run_shell_command", {"command": "pytest -q"})
                 ask("req-deny", "write_file", {"file_path": "a.py"})
                 ask("req-disallowed", "web_fetch", {"url": "https://example.invalid"})
@@ -338,6 +339,7 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
     outcomes = {item["id"]: item["optionId"] for item in trace["permission_outcomes"]}
     assert outcomes == {
+        "req-shows": "proceed_once",
         "req-allow": "proceed_once",
         "req-deny": "cancel",
         "req-disallowed": "cancel",
@@ -350,6 +352,7 @@ def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(
         .read_text(encoding="utf-8")
         .splitlines()
     ]
+    # Nobody is asked about a command that only shows something.
     assert [(d["request_id"], d["behavior"]) for d in decisions] == [
         ("req-allow", "allow"),
         ("req-deny", "deny"),

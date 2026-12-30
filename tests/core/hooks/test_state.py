@@ -472,9 +472,10 @@ def test_a_throwaway_repository_commits_on_any_branch(
     demo = make_project(tmp_path / "demo", {"a.txt": "a\n"})
     fresh = tmp_path / "fresh"
     git(root, "init", "-q", "-b", "master", str(fresh))
-    direct = rule_module("direct_commits")
-    temporary = {tmp_path.resolve()}
-    monkeypatch.setattr(direct, "_temp_dirs", lambda: temporary)
+    temporary = tmp_path.resolve()
+    monkeypatch.setattr(
+        rule_module("checkouts"), "temporary", lambda path: temporary in path.parents
+    )
 
     def commit(where: Path, action: str = "commit -m x") -> str:
         command = f"git -C {where.as_posix()} {action}"
@@ -490,7 +491,7 @@ def test_a_throwaway_repository_commits_on_any_branch(
     assert commit(root) == "block"
     # Вне системного каталога временных файлов репозиторий — чья-то работа.
     git(demo, "remote", "remove", "origin")
-    temporary = {(tmp_path / "other").resolve()}
+    temporary = tmp_path.resolve() / "other"
     assert commit(demo) == "block"
 
 
