@@ -77,7 +77,7 @@ class _Op:
         self.kind = kind
         self.path = path
         self.move_to: Optional[str] = None
-        self.content = ""
+        self.content: List[str] = []
         self.chunks: List[Dict[str, object]] = []
 
 
@@ -176,7 +176,7 @@ class _Parser:
             if self._headers(trimmed):
                 return
             if self.mode == "add" and line.startswith("+"):
-                self.ops[-1].content += line[1:] + "\n"
+                self.ops[-1].content.append(line[1:] + "\n")
                 return
             raise PatchError("a line is not a valid hunk header")
         elif self.mode == "update":
@@ -251,7 +251,7 @@ class _Parser:
                     op.kind,
                     op.path,
                     op.move_to,
-                    op.content if op.kind == "add" else None,
+                    "".join(op.content) if op.kind == "add" else None,
                     tuple(
                         Chunk(
                             chunk["context"],  # type: ignore[arg-type]

@@ -43,13 +43,15 @@ TOKEN = re.compile(
     + r"|(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
 )
 # Адрес с паролем: `scheme://user:password@host`.
-URL_PASSWORD = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s/:@]*:)([^\s/@]+)(?=@)")
+URL_PASSWORD = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,30}://[^\s/:@]*:)([^\s/@]+)(?=@)")
 SECRET_NAME = (
     r"token|secret|password|passwd|pwd|passphrase|api[_-]?key|access[_-]?key|private[_-]?key"
     r"|key[_-]?data|credential|authorization|(?<![\w-])auth(?![\w-])"
 )
+# Имя ищется с начала слова и ограничено: иначе длинная строка без пробелов (base64, сжатый код)
+# проверялась бы минутами.
 NAMED = re.compile(
-    rf"(?i)([\w.-]*(?:{SECRET_NAME})[\w-]*"
+    rf"(?i)(?<![\w.-])([\w.-]{{0,100}}?(?:{SECRET_NAME})[\w-]{{0,100}}"
     r"[\"']?\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?[\"']?)([^\s,;&\"'}]+)"
 )
 # Значение, которое не секрет: заглушка, ссылка на переменную, путь, адрес, число, признак.
