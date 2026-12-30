@@ -36,10 +36,10 @@ hints and repeated checks, not whether a dangerous action is forbidden.
 
 ## The same rules for every AI
 
-One rule table checks Claude Code, Codex, Gemini CLI, and Antigravity. An adapter translates the event of
-its AI into a common form, so the decision does not depend on how the action is done: a Bash or PowerShell
-command, an ordinary write, a patch, or an MCP call. The same rules check workers: a worker does not start
-without installed hooks.
+One rule table checks Claude Code, Codex, Gemini CLI, Antigravity, and Grok Build: the `grok` terminal and
+the app, formerly Cursor. An adapter translates the event of its AI into a common form, so the decision does
+not depend on how the action is done: a Bash or PowerShell command, an ordinary write, a patch, or an MCP
+call. The same rules check workers: a worker does not start without installed hooks.
 
 **Scripts are checked too.** A rule sees the command of the model, while `make release` hides the real
 actions. So Git itself also checks a commit and a push to a protected branch: the Git hooks work for any
@@ -48,9 +48,11 @@ AI, in a script, and for a person, but they ask the person instead of stopping t
 push around the hooks: they are on in Claude Code and for workers, and the other AIs need a start with
 `harness run <AI>`.
 
-If the hooks of an AI are not connected, the runtime and coordinator process checks provide the critical protection,
-and `harness health` reports this with a warning — so the absence of hooks is visible and
-not masked.
+**`harness health` shows whether the hooks work.** The command runs the hooks of every AI on a trial copy,
+shows how many actions they stopped in a week, and names the AIs whose hooks
+[have never run](../hooks/install-and-update.md#hooks-activity): usually such an AI does not trust the
+project folder. While the hooks of an AI are not connected, the runtime and coordinator process checks
+provide the critical protection.
 
 ## When you need the stopped action
 

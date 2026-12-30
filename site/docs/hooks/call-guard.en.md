@@ -20,7 +20,7 @@ The [Git hooks](block-direct-master.md) check commits. The wrapper passes comman
 **How the wrappers get into `PATH`.**
 - In Claude Code, the `session-start` rule adds them: it writes the directory to `CLAUDE_ENV_FILE`, the environment of the session commands.
 - A Codex, Gemini CLI, or Antigravity worker gets its `PATH` from its adapter.
-- Start an ordinary session of these AIs from the project directory with `harness run codex` (`gemini`, `antigravity`). The AI gets everything after its name: `harness run codex --model <model>`.
+- Start an ordinary session of any AI except Claude Code from the project directory with `harness run codex` (`gemini`, `antigravity`, `grok`, `cursor`). A window of the Grok Build app that is already open does not get the new `PATH`, so close it first. The AI gets everything after its name: `harness run codex --model <model>`.
 
 **When you need the call.** If a person allowed the command of the model, the wrapper passes the same call inside it. The permission ends when the AI starts the next command. Nobody can be asked about a call of a script that nobody saw beforehand, so the answer suggests that the model runs this step as a separate command: the hook asks a person about that one. A person can also run the script in their own terminal, where the wrappers stop nothing.
 

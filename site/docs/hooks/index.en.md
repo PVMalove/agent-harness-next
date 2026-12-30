@@ -62,7 +62,7 @@ refusal of `protect-secrets` to send a secret are final.
 | Document | Type | Purpose |
 | --- | --- | --- |
 | [hook-response](hook-response.md) | core | The single entry `guard.sh`: the rule table, the adapter of every AI, a JSON verdict, and the policy profile. |
-| [install-and-update](install-and-update.md) | installation | The merge of the managed entries of the settings file and the second-runtime adapter. |
+| [install-and-update](install-and-update.md) | installation | The merge of the managed entries in the settings of every AI and the checks `hooks.policy` and `hooks.activity`. |
 | [session-start](call-guard.md) | `SessionStart` | Claude Code only: the wrappers of `git`, `gh`, and `glab` in the `PATH` of the session. |
 | [session-context](session-context.md) | `SessionStart`, `SubagentStart`, `PreCompact` | A memo for the model about the branch, the issue, and the bans, the open errors after a compaction of the context, and a message to a person about gaps in the protection. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Accounting of skill calls, best-effort, never blocks. |

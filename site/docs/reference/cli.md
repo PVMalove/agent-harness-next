@@ -33,7 +33,7 @@
 | `worktree-remove` | Удаляет управляемый worktree, сохраняя ветку | да |
 | `branch-delete` | Удаляет локальную ветку слитого тикета: ветка соответствует `branch_pattern`, не извлечена ни в одном worktree, а её вершина достижима из `refs/remotes/origin/*` или совпадает с head слитого PR/MR; при отказе называет невыполненное условие | да |
 | `allow` | Показывает действие, которое остановил hook, и спрашивает, разрешить ли его один раз; `<code>` называет ответ hook. Отвечает только человек в своём терминале, `<repo>` не нужен | да, в каталоге состояния пользователя |
-| `run` | Запускает ИИ (`codex`, `gemini`, `antigravity`) в текущем проекте так, чтобы hooks проверяли и вызовы `git`, `gh`, `glab` внутри его скриптов ([call-guard](../hooks/call-guard.md)). Остальные аргументы получает ИИ, `<repo>` не нужен | нет |
+| `run` | Запускает ИИ (`codex`, `gemini`, `antigravity`, `grok`, `cursor`) в текущем проекте так, чтобы hooks проверяли и вызовы `git`, `gh`, `glab` внутри его скриптов ([call-guard](../hooks/call-guard.md)). Остальные аргументы получает ИИ, `<repo>` не нужен | нет |
 | `worktree-venv` | Связывает `.harness/.venv` worktree задачи с venv основного checkout, если `uv.lock` и `pyproject.toml` совпадают | да |
 | `worktree-skills` | Направляет ссылки `.claude/skills` и `.agents/skills` worktree пользователя на профиль `interactive` main checkout; `--clear` возвращает исходные ссылки | да, в worktree |
 | `worktree-profile` | Даёт worktree отдельные управляемые ссылки ресурсов профиля из `.harness/flows.json` (`--profile`), возвращает полный набор (`--reset`) или завершает прерванное переключение (`--recover`) | да, в worktree |

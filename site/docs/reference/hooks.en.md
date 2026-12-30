@@ -83,7 +83,8 @@ Every decision of a hook, a wrapper, and a Git hook is a line in the file
 `.harness/.sandboxes/logs/hook-decisions.jsonl` of the main checkout: the time, the AI, the event, the tool, the
 session, and the decision. For a stopped action and for a remark, the line also names the rule, the reason, the action
 itself without secrets, and the answer of a person. So the journal shows what the hooks stopped and who allowed it.
-The prompt of a person does not get into the journal, and the agent cannot change the journal.
+The prompt of a person does not get into the journal, and the agent cannot change the journal. [`harness health`](../hooks/install-and-update.md#hooks-activity)
+shows the totals of a week.
 
 ## Policy and audit
 

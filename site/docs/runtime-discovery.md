@@ -29,17 +29,21 @@ Runtime не загружает полный текст скилла в кажд
 
 Hooks проекта подключаются не через ссылки на `.harness/skills/`. `harness init`, `adopt` и `update`
 дописывают управляемые записи в `.claude/settings.local.json` для Claude Code, в `.codex/hooks.json`
-для Codex, в `.gemini/settings.json` для Gemini CLI и в `.agents/hooks.json` для Antigravity. Записи
-пользователя они не трогают. Каждая запись вызывает одну и ту же команду `guard.sh`, поэтому команды,
-правки файлов и вызовы MCP во всех ИИ проверяет одна таблица правил (ADR 0059).
+для Codex, в `.gemini/settings.json` для Gemini CLI, в `.agents/hooks.json` для Antigravity, в
+`.grok/hooks/agent-harness.json` для терминала `grok` и в `.cursor/hooks.json` для приложения Grok Build,
+которое раньше называлось Cursor. Записи пользователя они не трогают. Каждая запись вызывает одну и ту же
+команду `guard.sh`, поэтому команды, правки файлов и вызовы MCP во всех ИИ проверяет одна таблица правил
+(ADR 0059).
 
 ИИ запускает hooks проекта только после доверия:
 
 - Codex — слою `.codex/` и каждой записи по хэшу;
 - Gemini CLI — каталогу проекта в `~/.gemini/trustedFolders.json` со статусом `TRUST_FOLDER`;
-- Antigravity — каталогу проекта.
+- Antigravity и приложение Grok Build — каталогу проекта;
+- `grok` — каталогу проекта: команда `/hooks-trust` или запуск с `--trust`.
 
-Проверка `hooks.policy` в `harness health` показывает подключённые и отсутствующие hooks каждого ИИ.
+Проверка `hooks.policy` в `harness health` показывает подключённые и отсутствующие hooks каждого ИИ, а
+`hooks.activity` — отвечают ли они и в каких ИИ ещё ни разу не запускались.
 Подробности: [install-and-update](hooks/install-and-update.md).
 
 Если в CLI есть маршрут для другого runtime, это ещё не подтверждает совместимость. Здесь описаны

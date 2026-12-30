@@ -22,7 +22,7 @@ An example key from documentation, a placeholder such as `your-api-key`, the nam
 
 The hook warns about the same prompt once per session. The harness records neither the prompt nor the key: the [decision journal](hook-response.md) keeps only the fact of the warning, and the hook recognizes a repetition by the digest of the prompt.
 ## 3. Contracts
-- **Input (Input/Brief):** The JSON of the event through stdin with the text of the prompt. The event is called `UserPromptSubmit` in Claude Code and Codex, `BeforeAgent` in Gemini CLI, and `PreInvocation` in Antigravity.
+- **Input (Input/Brief):** The JSON of the event through stdin with the text of the prompt. The event is called `UserPromptSubmit` in Claude Code and Codex, `BeforeAgent` in Gemini CLI, and `PreInvocation` in Antigravity. The rule is not wired in Grok Build: it shows the answer of a hook to a prompt only when the hook stopped that prompt.
 - **Output (Output/Report):** code `0`. A found secret gives the verdict `warn` with the `reason_code` `secret-in-prompt`. The message shows `<секрет>` instead of the value.
 ## Source
 

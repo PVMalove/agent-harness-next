@@ -46,6 +46,8 @@ CLI трекера.
 | `this repository is in the file-ledger epoch` | Проект ещё не переведён на runtime store, а команде нужен новый epoch | Один раз выполните `harness-runtime migrate` по [руководству миграции](upgrade-2-0.md) и повторите команду |
 | `this repository has no orchestration state, and the coordinator does not create a file ledger` | У нового проекта ещё нет runtime store | Один раз выполните `harness-runtime init` с approval человека по [руководству миграции](upgrade-2-0.md), запустите `serve` и повторите команду |
 | `[internal-error] hooks: guard.py завершился с кодом …` или `Python 3.9+ не найден` на любом действии | Ядро hooks повреждено либо в `PATH` нет Python 3.9+ | Человек выполняет `harness update <repo>` в своём терминале: команда вернёт недостающие файлы. Изменённый файл заменяет `--force-seed-file <путь>`, прежние байты останутся в `.harness/.sandboxes/seed-backups/`. Затем перезапустите сессию ИИ |
+| `hooks отвечают неверно: <ИИ> (…)` в `harness health` | Настройки на месте, но hook не остановил опасную команду или остановил обычную | Человек выполняет `harness update <repo>` в своём терминале и перезапускает сессию ИИ |
+| `ещё ни разу не запускались: <ИИ>` в `harness health` | В журнале нет ни одного решения для этого ИИ: в проекте им не пользовались или он не доверяет каталогу проекта | Если вы в нём работаете, [подтвердите доверие](../runtime-discovery.md) и начните новую сессию |
 | `ledger validate` находит расхождение аудиторской цепочки | Состояние правили в обход CLI или цепочка повреждена | Не редактируйте `.harness/orchestration/state/` вручную. Прочитайте отчёт и выберите маршрут восстановления |
 
 Ни один профиль hooks не блокирует команды восстановления: `ledger lock-status`, `qa clear-stale-lease`,

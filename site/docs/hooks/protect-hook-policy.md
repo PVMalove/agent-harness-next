@@ -20,16 +20,18 @@
 | Codex: `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks/`, `.codex/rules/` | Любая правка | `agent-config-edit` |
 | Gemini CLI: `.gemini/settings.json`, `.gemini/trustedFolders.json`, `.gemini/hooks/`, `.gemini/policies/` | Любая правка | `agent-config-edit` |
 | Antigravity: `.agents/hooks.json`, `.gemini/antigravity-cli/settings.json` | Любая правка | `agent-config-edit` |
+| Grok Build, терминал: в `.grok/` файлы `config.toml`, `hooks/`, `hooks-paths`, `disabled-hooks`, `managed_config.toml`, `requirements.toml`, `sandbox.toml`, `trusted_folders.toml` | Любая правка | `agent-config-edit` |
+| Grok Build, приложение: в `.cursor/` файлы `hooks.json`, `hooks/`, `permissions.json`, `sandbox.json`, `cli.json`, `cli-config.json` | Любая правка | `agent-config-edit` |
 | Git: `.git/config`, `.git/config.worktree` и `.git/hooks/`, в том числе у submodule и worktree | Любая правка | `agent-config-edit` |
 | Подключение hooks: `.harness/runtime-events.json`, `.claude/agents/test-author.md` | Любая правка | `agent-config-edit` |
 | `.harness/project.json` | Изменение ключа `hook_policy` | `hook-policy-changed` |
 | `.harness/project.json` | Изменение ключа `quality_metrics.mutation` | `hook-policy-protected` |
 | `.harness/mutation-waivers.json` | Любая правка | `hook-policy-protected` |
 | [Журнал решений](hook-response.md) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Любая правка | `hook-policy-protected` |
-| `.mcp.json`: программы, которые ИИ запустит сам | Правка без одобрения | `mcp-config-edit` |
+| `.mcp.json` и `.cursor/mcp.json`: программы, которые ИИ запустит сам | Правка без одобрения | `mcp-config-edit` |
 | Каталог запросов `~/.local/state/harness/approvals` | Любая правка | `self-approval` |
 
-Правку `.mcp.json` человек может [разрешить один раз](../concepts/hooks.md#_4), остальные отказы окончательны.
+Правку списка серверов MCP человек может [разрешить один раз](../concepts/hooks.md#_4), остальные отказы окончательны.
 
 Путь hook разрешает через `realpath` относительно `cwd` payload и сравнивает по хвосту. Поэтому symlink на защищаемый файл, каталог-symlink, другой checkout или worktree и домашний каталог решение не меняют. Регистр имён hook не различает. Исключение — проект во временном каталоге, например пробный репозиторий в `/tmp`: его создал сам агент, поэтому и настройки в нём свободны.
 

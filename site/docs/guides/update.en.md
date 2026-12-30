@@ -108,7 +108,9 @@ On `fail`, the command prints the cause and the fix command. The [CLI reference]
 lists the flags, and [Troubleshooting](troubleshooting.md) explains common messages.
 
 Codex runs project hooks only after you confirm them. If `update` changed `.codex/hooks.json`, confirm
-them again.
+them again. The other AIs must trust the project folder. The line
+`ещё ни разу не запускались` (have never run) in `harness health` names the AIs whose hooks have not worked
+yet ([details](../hooks/install-and-update.md#hooks-activity)).
 
 ## 5. Update the runtime {#runtime}
 

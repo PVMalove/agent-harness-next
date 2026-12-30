@@ -49,9 +49,9 @@ store — источник истины.
 Новый worktree получает из основного checkout то, без чего ИИ работал бы в нём без правил проекта:
 `.claude/` (`hooks`, `agents`, `rules`, `skills`, `settings.local.json`), `.agents`, `.harness` без
 состояния и настройки hooks остальных ИИ (`.codex/hooks.json`, `.gemini/settings.json`,
-`.agents/hooks.json`). Копируется только то, что Git игнорирует: остальное `worktree.commit` добавил бы
-в коммит. Для worktree, созданного другой командой, hooks основного checkout находит сама команда
-запуска hook (ADR 0059).
+`.agents/hooks.json`, `.cursor/hooks.json`, `.grok/hooks/agent-harness.json`). Копируется только
+то, что Git игнорирует: остальное `worktree.commit` добавил бы в коммит. Для worktree, созданного
+другой командой, hooks основного checkout находит сама команда запуска hook (ADR 0059).
 
 ### 2. Граница доверия
 

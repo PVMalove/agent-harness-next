@@ -35,8 +35,10 @@ What the model of every AI gets:
 | Codex | the memo | the memo and the errors | the memo | — | the memo and the errors |
 | Gemini CLI | the memo | the memo and the errors | — | — | — |
 | Antigravity | the memo | the memo | — | — | — |
+| Grok Build, the `grok` terminal | — | — | the memo | — | — |
+| Grok Build, the app | the memo | — | — | — | — |
 
-A dash means that the AI does not let a hook pass text to the model at that moment. A worker does not get the memo, because its brief sets the terms of the task, but it learns about the open errors like an ordinary session.
+A dash means that the AI does not let a hook pass text to the model at that moment. A person sees the message about the protection in every AI except the Grok Build app: there only `harness health` tells about it. A worker does not get the memo, because its brief sets the terms of the task, but it learns about the open errors like an ordinary session.
 ## 3. Contracts
 - **Input (Input/Brief):** The JSON of the event through stdin: the directory `cwd`, the session `session_id`, and the reason of the start `source` (`startup`, `resume`, `clear`, or `compact`).
 - **Output (Output/Report):** code `0`. The model gets the memo, and a person gets the message about the protection. Outside a Git repository the hook says nothing.

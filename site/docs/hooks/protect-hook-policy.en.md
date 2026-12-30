@@ -20,16 +20,18 @@ A critical hook for Bash (`PreToolUse` and `PostToolUse`), the file tools, and M
 | Codex: `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks/`, `.codex/rules/` | Any edit | `agent-config-edit` |
 | Gemini CLI: `.gemini/settings.json`, `.gemini/trustedFolders.json`, `.gemini/hooks/`, `.gemini/policies/` | Any edit | `agent-config-edit` |
 | Antigravity: `.agents/hooks.json`, `.gemini/antigravity-cli/settings.json` | Any edit | `agent-config-edit` |
+| Grok Build, the terminal: in `.grok/`, the files `config.toml`, `hooks/`, `hooks-paths`, `disabled-hooks`, `managed_config.toml`, `requirements.toml`, `sandbox.toml`, `trusted_folders.toml` | Any edit | `agent-config-edit` |
+| Grok Build, the app: in `.cursor/`, the files `hooks.json`, `hooks/`, `permissions.json`, `sandbox.json`, `cli.json`, `cli-config.json` | Any edit | `agent-config-edit` |
 | Git: `.git/config`, `.git/config.worktree`, and `.git/hooks/`, also of a submodule and a worktree | Any edit | `agent-config-edit` |
 | Wiring of the hooks: `.harness/runtime-events.json`, `.claude/agents/test-author.md` | Any edit | `agent-config-edit` |
 | `.harness/project.json` | A change of the `hook_policy` key | `hook-policy-changed` |
 | `.harness/project.json` | A change of the `quality_metrics.mutation` key | `hook-policy-protected` |
 | `.harness/mutation-waivers.json` | Any edit | `hook-policy-protected` |
 | The [decision journal](hook-response.md) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Any edit | `hook-policy-protected` |
-| `.mcp.json`: programs that the AI starts by itself | An edit without an approval | `mcp-config-edit` |
+| `.mcp.json` and `.cursor/mcp.json`: programs that the AI starts by itself | An edit without an approval | `mcp-config-edit` |
 | The request directory `~/.local/state/harness/approvals` | Any edit | `self-approval` |
 
-A person can [allow once](../concepts/hooks.md#when-you-need-the-stopped-action) an edit of `.mcp.json`; the other refusals are final.
+A person can [allow once](../concepts/hooks.md#when-you-need-the-stopped-action) an edit of a list of MCP servers; the other refusals are final.
 
 The hook resolves the path through `realpath` relative to the payload `cwd` and compares it by its tail. So a symlink to a protected file, a directory symlink, another checkout or worktree, and the home directory do not change the decision. The hook does not distinguish letter case of names. The exception is a project in a temporary directory, for example a trial repository in `/tmp`: the agent created it, so its settings are free too.
 

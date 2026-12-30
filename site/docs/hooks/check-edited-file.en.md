@@ -26,13 +26,13 @@ After an edit and after a command that wrote files, the hook reads the changed f
 - it is a Jinja, Helm, or ERB template;
 - a merge, a rebase, a cherry-pick, or a revert is in progress;
 - the project uses a newer Python than the one that runs the hook;
-- the language has no program or library here, and only the bundler of the project parses a file with JSX.
+- the language has no program or library here, and only the bundler of the project parses a file with JSX. The hook looks for the `yaml` library in Python itself, not in the virtual environment of the project, because the AI can rewrite that environment.
 
 The hook does not read a file larger than 512 KB, and it checks at most ten files after one action.
 
 The check works in the `standard` and `strict` profiles. It finds only parse errors, so the `qa_gate_commands` still check types, style, and tests.
 ## 3. Contracts
-- **Input (Input/Brief):** The JSON of the `PostToolUse` event through stdin (`AfterTool` in Gemini CLI): an edit of a file, a patch, or a shell command.
+- **Input (Input/Brief):** The JSON of the `PostToolUse` event through stdin (`AfterTool` in Gemini CLI, `postToolUse` in the Grok Build app): an edit of a file, a patch, or a shell command.
 - **Output (Output/Report):** code `0`. A file with an error gives the verdict `warn` with the `reason_code` `edited-file-broken`, and the model gets the name of the file, the line, and the reason together with the result of the action.
 ## Source
 

@@ -107,7 +107,9 @@ harness health /path/to/repository
 [Troubleshooting](troubleshooting.md).
 
 Codex запускает hooks проекта только после подтверждения. Если `update` изменил `.codex/hooks.json`,
-подтвердите их заново.
+подтвердите их заново. Остальные ИИ должны доверять каталогу проекта. Строка
+`ещё ни разу не запускались` в `harness health` называет ИИ, у которых hooks пока не работали
+([подробнее](../hooks/install-and-update.md#hooks-activity)).
 
 ## 5. Обновите runtime {#runtime}
 

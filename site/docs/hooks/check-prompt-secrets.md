@@ -22,7 +22,7 @@
 
 Об одном и том же запросе hook предупреждает один раз за сессию. Harness не записывает ни запрос, ни ключ: в [журнале решений](hook-response.md) остаётся только факт предупреждения, а повтор hook узнаёт по отпечатку запроса.
 ## 3. Контракты
-- **Вход (Input/Brief):** JSON события через stdin с текстом запроса. Событие называется `UserPromptSubmit` в Claude Code и Codex, `BeforeAgent` в Gemini CLI и `PreInvocation` в Antigravity.
+- **Вход (Input/Brief):** JSON события через stdin с текстом запроса. Событие называется `UserPromptSubmit` в Claude Code и Codex, `BeforeAgent` в Gemini CLI и `PreInvocation` в Antigravity. В Grok Build правило не подключено: он показывает ответ hook-а на запрос, только если hook этот запрос остановил.
 - **Выход (Output/Report):** код `0`. Найденный секрет даёт вердикт `warn` с `reason_code` `secret-in-prompt`. В сообщении вместо значения стоит `<секрет>`.
 ## Источник
 

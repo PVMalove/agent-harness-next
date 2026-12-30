@@ -30,17 +30,21 @@ pointer, not automatic loading or enforcement (ADR 0039).
 
 Project hooks connect to the same runtimes, but not through links to `.harness/skills/`:
 `harness init`, `adopt`, and `update` merge the managed entries into `.claude/settings.local.json` for
-Claude Code, `.codex/hooks.json` for Codex, `.gemini/settings.json` for Gemini CLI, and
-`.agents/hooks.json` for Antigravity, and they do not touch user entries. Every entry runs the same
-command, `guard.sh`, so one rule table checks commands, file edits, and MCP calls in every AI (ADR 0059).
+Claude Code, `.codex/hooks.json` for Codex, `.gemini/settings.json` for Gemini CLI,
+`.agents/hooks.json` for Antigravity, `.grok/hooks/agent-harness.json` for the `grok` terminal, and
+`.cursor/hooks.json` for the Grok Build app, formerly Cursor, and they do not touch user entries. Every
+entry runs the same command, `guard.sh`, so one rule table checks commands, file edits, and MCP calls in
+every AI (ADR 0059).
 
 An AI runs the project hooks only after it trusts them:
 
 - Codex: the `.codex/` layer and each entry by hash;
 - Gemini CLI: the project folder in `~/.gemini/trustedFolders.json` with the status `TRUST_FOLDER`;
-- Antigravity: the project folder.
+- Antigravity and the Grok Build app: the project folder;
+- `grok`: the project folder, with the command `/hooks-trust` or a start with `--trust`.
 
-The `hooks.policy` check in `harness health` shows the connected and missing hooks of every AI.
+The `hooks.policy` check in `harness health` shows the connected and missing hooks of every AI, and
+`hooks.activity` shows whether they answer and in which AIs they have never run.
 For details, see [install-and-update](hooks/install-and-update.md).
 
 The CLI and the sources may contain routes for other runtimes. They are not part of the declared
