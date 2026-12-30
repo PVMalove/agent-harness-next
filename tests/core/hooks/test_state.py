@@ -20,6 +20,7 @@ from .support import (
     FILES,
     ISSUE,
     RUNTIMES,
+    TOKEN,
     Action,
     Call,
     Edit,
@@ -352,6 +353,143 @@ def test_parallel_identical_events_give_one_advice(tmp_path: Path) -> None:
     assert sum(finding is not None for finding in found) == 1
 
 
+# --- события вокруг действия ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_every_ai_hears_about_the_project_and_its_own_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: str
+) -> None:
+    root = _project(tmp_path)
+    (root / ".harness/.sandboxes").mkdir()
+    git(root, "switch", "-q", "-c", ISSUE)
+
+    def told(event: str, action: Action | None = None, **extra: object) -> list[str]:
+        """Что ответ hook-а передал модели и человеку."""
+        outcome = judge(runtime, action, root, event, extra)
+        assert outcome is not None and not outcome.stopped
+        found = json.loads(outcome.answer.stdout or b"{}")
+        if runtime == "antigravity":
+            texts = [
+                text for step in found.get("injectSteps", []) for text in step.values()
+            ]
+            model, person = (
+                "".join(text.get(name, "") for text in texts)
+                for name in ("systemMessage", "userMessage")
+            )
+            return [model or found.get("overwriteResult", ""), person]
+        model = found.get("hookSpecificOutput", {}).get("additionalContext", "")
+        return [model, found.get("systemMessage", "")]
+
+    model, person = told("SessionStart", source="startup")
+    assert f"{ISSUE}, тикет #1" in model and "develop, master" in model
+    # Git-hooks в этом проекте не установлены.
+    assert "harness health" in person
+    if runtime in ("claude", "codex"):
+        assert told("SubagentStart", agent_id="agent-2") == [model, ""]
+
+    asked = f"вот ключ {TOKEN}"
+    model, person = told("UserPromptSubmit", prompt=asked, lastUserInput=asked)
+    assert "Не повторяй" in model and "смените" in person
+    assert TOKEN not in model + person
+    assert told("UserPromptSubmit", prompt=asked, lastUserInput=asked) == ["", ""]
+
+    edit, app = Write("app.py", "def f(:\n"), root / "app.py"
+    app.write_text(edit.text, encoding="utf-8")
+    assert "Файл app.py" in told("PostToolUse", edit, result="ok")[0]
+    refused = judge(runtime, f"npm publish --otp {TOKEN}", root)
+    assert refused is not None and refused.stopped
+
+    # После сжатия модель забыла свои ошибки: о неисправленных напоминает hook.
+    remind = {"source": "resume" if runtime in ("antigravity", "gemini") else "compact"}
+    model = told("SessionStart", **remind)[0]
+    assert "app.py: строка 1" in model and "npm publish --otp <секрет>" in model
+    if runtime == "claude":
+        summary = judge(runtime, None, root, "PreCompact", {"trigger": "auto"})
+        assert summary is not None and summary.answer.stdout.decode().endswith(model)
+    app.write_text("x = 1\n", encoding="utf-8")
+    assert "app.py" not in told("SessionStart", **remind)[0]
+    assert told("PostToolUse", edit, result="ok") == ["", ""]
+
+    # Условия задачи worker-у ставит его brief.
+    monkeypatch.setenv("HARNESS_DISPATCH_ID", "dispatch-1")
+    assert told("SessionStart", source="startup") == ["", ""]
+
+
+CONFLICT = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n"
+# Файл после правки: имя, текст и ошибка; "" — ошибки нет или о ней нельзя судить.
+EDITED = [
+    ("a.py", "def f(:\n", "строка 1"),
+    ("b.py", "return 1\n", "строка 1"),
+    ("c.json", '{"a": 1,}\n', "строка 1"),
+    ("d.toml", "a = \n", "line 1"),
+    ("e.csproj", "<Project>\n<A>\n</Project>\n", "строка 3"),
+    ("f.txt", CONFLICT, "маркеры"),
+    ("g.py", "type X = int\nprint(f'{\"a\"}')\n", ""),
+    ("h.py", "{% if x %}\nimport a\n{% endif %}\n", ""),
+    ("tsconfig.json", '{\n// x\n"a": [1,], /* y */\n}\n', ""),
+    ("i.json", '{"a": "http://x/y", "b": "/* no */"}', ""),
+    ("j.config", "key: value\n", ""),
+    ("k.md", CONFLICT, ""),
+    ("l.zz", "def f(:\n", ""),
+]
+if os.name != "nt":
+    EDITED += [("m.sh", "if true; then\n", "строка 2")]
+    EDITED += [("n.sh", "#!/bin/zsh\nif [[ x ]] { echo }\n", "")]
+
+
+def test_only_a_file_that_cannot_work_is_called_broken(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    broken = rule_module("edited_files").broken
+
+    for name, text, expected in EDITED:
+        (root / name).write_text(text, encoding="utf-8")
+        found = broken(root / name)
+        assert expected in found if expected else not found, name
+
+    # Ошибка, которая уже была в коммите, и слияние, которое ещё идёт, — не вина правки.
+    (root / ".git/MERGE_HEAD").write_text("", encoding="utf-8")
+    assert not broken(root / "a.py")
+    (root / ".git/MERGE_HEAD").unlink()
+    assert broken(root / "a.py")
+    git(root, "add", "a.py")
+    git(root, "commit", "-q", "-m", "x")
+    assert not broken(root / "a.py")
+
+
+# Запрос человека, в котором есть секрет, и запрос, который о секретах только говорит.
+WITH_A_SECRET = [
+    "пароль от базы: Qwerty12345",
+    "Пароль к серверу prod — Zx9!kdlsQ2",
+    '{"password": "Qwerty12345"}',
+    "password is hunter2hunter2",
+    "подключись к postgres://app:S3cretPass@db.corp.example-shop.ru/x",
+    "Authorization: Bearer 9f8a7b6c5d4e3f2a1b0c",
+    "мой api key: 9f8a7b6c5d4e3f2a1b0c9d8e",
+]
+ABOUT_SECRETS = [
+    "почему тест test_token_2 падает?",
+    "пароль должен быть не короче 12345678 символов",
+    "секрет хранится в secrets/prod-v2.yaml",
+    "password = os.environ['DB_PASSWORD_2']",
+    "password: settings.db.password1",
+    "token: ${GITHUB_TOKEN_2}",
+    "max_tokens: 64000",
+    "пароль: changeme123here",
+    "auth: feature/issue-1698-hook-gaps",
+    "коммит e9b8a9d4ee9421af3778cc521bd5827d6ad21438 сломал авторизацию",
+]
+
+
+def test_a_secret_is_told_from_words_about_secrets(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+
+    for texts, expected in ((WITH_A_SECRET, "warn"), (ABOUT_SECRETS, "allow")):
+        for text in texts:
+            outcome = _judge(root, None, "UserPromptSubmit", prompt=text)
+            assert outcome.of("check-prompt-secrets")[0] == expected, text
+
+
 # --- снимок защищённых настроек ------------------------------------------------------------------
 
 POLICY = "protect-hook-policy"
@@ -387,8 +525,7 @@ def test_a_command_that_changed_a_protected_value_stops_the_work_once(
         (".agents/hooks.json", "{}"),
     ):
         write(path, text)
-        if runtime == "claude":
-            assert run("PostToolUse") == ("block", CHANGED), path
+        assert run("PostToolUse") == ("block", CHANGED), path
         # Подтвердить изменение может человек; ИИ без такого вопроса получает отказ.
         asked = "ask" if runtime == "claude" else "block"
         assert run() == (asked, CHANGED), path
@@ -586,15 +723,28 @@ def test_the_journal_keeps_a_refusal_and_its_recovery_without_the_command(
     (root / ".harness/.sandboxes").mkdir()
     worktree = tmp_path / "worktree"
     git(root, "worktree", "add", "-q", "-b", ISSUE, str(worktree))
-    assert guard.FMEA_JOURNAL == triggers.JOURNAL_REL
-    assert guard.FMEA_JOURNAL_BYTES == triggers.JOURNAL_BYTES
+    journal = rule_module("journal")
+    assert journal.FMEA == triggers.JOURNAL_REL
+    assert journal.FMEA_BYTES == triggers.JOURNAL_BYTES
 
     # Hook в worktree отчитывается в основном checkout: там его читает `harness health`.
-    refused = _judge(worktree, BAD_NAME)
+    refused = _judge(worktree, f"{BAD_NAME} && echo {TOKEN}")
     for _ in range(2):
         _judge(root, "git status")
 
-    text = (root / guard.FMEA_JOURNAL).read_text(encoding="utf-8")
+    # Команду помнит только журнал решений: остановленную и без секретов.
+    log = (root / journal.DECISIONS).read_text(encoding="utf-8")
+    stopped, *others = [json.loads(line) for line in log.splitlines()]
+    assert stopped["decision"] == "block" and stopped["cwd"] == str(worktree)
+    assert stopped["action"] == f"{BAD_NAME} && echo <секрет>"
+    assert [finding["reason_code"] for finding in stopped["findings"]] == [
+        "branch-name"
+    ]
+    assert [set(item) for item in others] == [
+        {"at", "decision", "runtime", "event", "tool", "session"}
+    ] * 2
+
+    text = (root / journal.FMEA).read_text(encoding="utf-8")
     trigger, recovery = [json.loads(line) for line in text.splitlines()]
     assert {**trigger, "at": ""} == {
         "kind": "trigger",
@@ -610,7 +760,7 @@ def test_the_journal_keeps_a_refusal_and_its_recovery_without_the_command(
     }
     assert set(recovery) == {"kind", "source", "hook_id", "fmea", "runtime", "at"}
     assert (recovery["kind"], recovery["fmea"]) == ("recovery", trigger["fmea"])
-    seen = (root / guard.OBSERVATIONS / f"{BRANCH}.json").read_text(encoding="utf-8")
+    seen = (root / journal.OBSERVATIONS / f"{BRANCH}.json").read_text(encoding="utf-8")
     assert "secret-branch-name" not in text + seen
     assert json.loads(seen)["decision"] == "allow"
 
@@ -619,19 +769,19 @@ def test_the_journal_is_bounded_and_never_changes_the_decision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _project(tmp_path)
-    journal = root / guard.FMEA_JOURNAL
+    module = rule_module("journal")
     # Без каталога песочниц harness наблюдений нет.
     assert _judge(root, BAD_NAME).stopped
     assert not (root / ".harness/.sandboxes").exists()
 
     (root / ".harness/.sandboxes").mkdir()
-    monkeypatch.setattr(guard, "FMEA_JOURNAL_BYTES", 10)
+    monkeypatch.setattr(module, "FMEA_BYTES", 10)
+    monkeypatch.setattr(module, "DECISIONS_BYTES", 10)
     for _ in range(3):
         assert _judge(root, BAD_NAME).stopped
-    rotated = journal.with_name(f"{journal.name}.1")
-    for path in (journal, rotated):
-        assert len(path.read_text(encoding="utf-8").splitlines()) == 1
-
-    journal.unlink()
-    journal.mkdir()
+    for journal in (root / module.FMEA, root / module.DECISIONS):
+        for path in (journal, journal.with_name(f"{journal.name}.1")):
+            assert len(path.read_text(encoding="utf-8").splitlines()) == 1
+        journal.unlink()
+        journal.mkdir()
     assert _judge(root, BAD_NAME).stopped

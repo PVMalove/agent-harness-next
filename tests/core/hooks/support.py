@@ -34,6 +34,9 @@ ISSUE = "feature/issue-1-demo"
 RELEASE = "release/2.2"
 NEW_RELEASE = "release/3.0"
 GRILL = "integration/grill"
+LEAK = "feature/issue-2-leak"
+# Собран здесь, чтобы проверки репозитория не приняли его за настоящий.
+TOKEN = "ghp_" + "kX3vQ9mZ2rT7bN5c" + "W8jL1hF4dS6gP0aYeUiO"
 
 CONFIG: dict[str, object] = {
     "language": "en",
@@ -234,7 +237,15 @@ def tool_call(
     return _file(runtime, action, root)
 
 
-NATIVE_EVENTS = {"gemini": {"PreToolUse": "BeforeTool", "Stop": "AfterAgent"}}
+NATIVE_EVENTS = {
+    "antigravity": {"UserPromptSubmit": "PreInvocation"},
+    "gemini": {
+        "PreToolUse": "BeforeTool",
+        "PostToolUse": "AfterTool",
+        "Stop": "AfterAgent",
+        "UserPromptSubmit": "BeforeAgent",
+    },
+}
 
 
 def payload(
@@ -245,16 +256,16 @@ def payload(
     extra: Mapping[str, object] | None = None,
 ) -> bytes:
     """Событие ИИ байтами, как его получает hook."""
+    native = NATIVE_EVENTS.get(runtime, {}).get(event, event)
     if runtime == "antigravity":
         document: dict[str, object] = {
-            "hookEventName": event,
+            "hookEventName": native,
             "conversationId": SESSION,
             "workspacePaths": [cwd],
         }
         if call:
             document["toolCall"] = {"name": call[0], "args": call[1]}
     else:
-        native = NATIVE_EVENTS.get(runtime, {}).get(event, event)
         document = {"session_id": SESSION, "cwd": cwd, "hook_event_name": native}
         if call:
             document |= {"tool_name": call[0], "tool_input": call[1]}
@@ -460,7 +471,7 @@ def make_site(base: Path) -> Site:
     for branch in ("integration/existing", RELEASE):
         git(main, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
     checkouts = {MAIN: main}
-    for branch in (ISSUE, RELEASE, NEW_RELEASE, GRILL):
+    for branch in (ISSUE, RELEASE, NEW_RELEASE, GRILL, LEAK):
         path = main / ".harness/.sandboxes/worktrees" / branch.replace("/", "-")
         # Ветка до переключения защищённая: на неё возвращает `git checkout -`.
         start = f"integration/before-{len(checkouts)}"
@@ -472,4 +483,6 @@ def make_site(base: Path) -> Site:
     grill = checkouts[GRILL]
     (grill / "CONTEXT.md").write_text("# docs\n", encoding="utf-8")
     git(grill, "add", "CONTEXT.md")
+    (checkouts[LEAK] / "app.py").write_text(f"KEY = '{TOKEN}'\n", encoding="utf-8")
+    git(checkouts[LEAK], "add", "app.py")
     return Site(base, main, checkouts)

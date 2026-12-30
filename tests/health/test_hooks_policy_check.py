@@ -284,7 +284,8 @@ def test_a_removed_entry_or_settings_file_is_named(repo: Path) -> None:
     save(repo, SETTINGS, document)
     message = check(repo)["message"]
     assert (
-        f"{SETTINGS}: PostToolUse (Bash, PowerShell, Monitor) не подключён к guard.sh"
+        f"{SETTINGS}: PostToolUse (Bash, PowerShell, Monitor, Write, Edit, MultiEdit, "
+        "NotebookEdit) не подключён к guard.sh"
     ) in message
     assert "не работают критические hooks: protect-hook-policy" in message
     assert f"{SETTINGS}: Stop не подключён к guard.sh, не работают hooks:" in message

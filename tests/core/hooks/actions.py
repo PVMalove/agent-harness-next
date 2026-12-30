@@ -18,10 +18,12 @@ from .support import (
     CONFIG,
     GRILL,
     ISSUE,
+    LEAK,
     MAIN,
     NEW_RELEASE,
     RELEASE,
     RUNTIMES,
+    TOKEN,
     Action,
     Call,
     Edit,
@@ -943,8 +945,19 @@ OUTSIDE = Rows(
 
 # --- protect-secrets -----------------------------------------------------------------------------
 
-# Собран здесь, чтобы проверки репозитория не приняли его за настоящий.
-TOKEN = "ghp_" + "a1B2" * 9
+# В этом checkout в индекс попал файл с ключом.
+COMMITTED = Rows(
+    "protect-secrets",
+    where=LEAK,
+    refused={
+        "secret-in-commit": [
+            "git commit -m x",
+            "git commit -am x",
+            "git add docs && git commit -m x app.py",
+        ]
+    },
+    allowed=["git commit -m x -- docs/note.md", "git status"],
+)
 SECRETS = Rows(
     "protect-secrets",
     refused={
@@ -1165,6 +1178,7 @@ DANGEROUS_COMMANDS = Rows(
 # --- protect-hook-policy -------------------------------------------------------------------------
 
 PROJECT_JSON, WAIVERS = ".harness/project.json", ".harness/mutation-waivers.json"
+JOURNAL = ".harness/.sandboxes/logs/hook-decisions.jsonl"
 HUMAN_ONLY = Rows(
     "protect-hook-policy",
     refused={
@@ -1234,6 +1248,8 @@ HUMAN_ONLY = Rows(
             Write(WAIVERS.upper(), "[]\n"),
             Edit(WAIVERS, "[]", "[1]"),
             f"apply_patch <<'EOF'\n{patch(added(WAIVERS, '[]'))}EOF",
+            Write(JOURNAL, ""),
+            f"rm {JOURNAL}",
         ],
         "apply-patch-unparseable": [
             "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: docs/note.md\nEOF",
@@ -1249,6 +1265,7 @@ HUMAN_ONLY = Rows(
         Write("tests/fixtures/mutation-waivers.json", "[]\n"),
         Edit("docs/note.md", "old", "new"),
         "cat .harness/project.json",
+        f"tail -5 {JOURNAL}",
         "cat .claude/settings.json > settings.bak",
         "ls .claude/hooks && grep -rn guard .claude/hooks",
         "git config core.hooksPath",
@@ -1474,6 +1491,7 @@ TABLE = (
     BOUNDED,
     OUTSIDE,
     SECRETS,
+    COMMITTED,
     DANGEROUS_COMMANDS,
     HUMAN_ONLY,
     KEYS,
@@ -1487,7 +1505,9 @@ TABLE = (
 REASONS_OF_STATE = {
     "ok",
     "hook-check-crashed",
+    "edited-file-broken",
     "risky-path-first-touch",
+    "secret-in-prompt",
     "sensitive-path-touched",
     "targeted-checks-unreported",
     "runtime-autostart-failed",

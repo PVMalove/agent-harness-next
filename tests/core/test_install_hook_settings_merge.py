@@ -28,7 +28,8 @@ USER_HOOK = {"type": "command", "command": "bash scripts/own-check.sh"}
 # Файл ИИ, раздел hooks и записи harness: событие ИИ -> (инструменты, событие правил). Имена взяты
 # из документации ИИ и записаны заново: по ним видно адаптер, который перестал понимать свой ИИ.
 SHELL = "Bash|PowerShell|Monitor"
-FILES = "Write|Edit|MultiEdit|NotebookEdit|Read|Grep"
+FILES = "Write|Edit|MultiEdit|NotebookEdit"
+READS = "Read|Grep"
 WEB = "WebFetch|WebSearch"
 ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
     "claude": (
@@ -36,13 +37,16 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         "hooks",
         {
             "PreToolUse": (
-                f"^({SHELL}|{FILES}|{WEB}|EnterWorktree|Skill|mcp__.*)$",
+                f"^({SHELL}|{FILES}|{READS}|{WEB}|EnterWorktree|Skill|mcp__.*)$",
                 "PreToolUse",
             ),
-            "PostToolUse": (f"^({SHELL})$", "PostToolUse"),
+            "PostToolUse": (f"^({SHELL}|{FILES})$", "PostToolUse"),
             "Stop": ("", "Stop"),
             "SubagentStop": ("", "SubagentStop"),
             "SessionStart": ("", "SessionStart"),
+            "UserPromptSubmit": ("", "UserPromptSubmit"),
+            "SubagentStart": ("", "SubagentStart"),
+            "PreCompact": ("", "PreCompact"),
         },
     ),
     "codex": (
@@ -50,8 +54,12 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         "hooks",
         {
             "PreToolUse": ("^(Bash|apply_patch|Write|Edit|mcp__.*)$", "PreToolUse"),
+            "PostToolUse": ("^(Bash|apply_patch|Write|Edit)$", "PostToolUse"),
             "Stop": ("", "Stop"),
             "SubagentStop": ("", "SubagentStop"),
+            "SessionStart": ("", "SessionStart"),
+            "UserPromptSubmit": ("", "UserPromptSubmit"),
+            "SubagentStart": ("", "SubagentStart"),
         },
     ),
     "gemini": (
@@ -63,7 +71,10 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
                 "|search_file_content|web_fetch|google_web_search|activate_skill|mcp_.*)$",
                 "PreToolUse",
             ),
+            "AfterTool": ("^(run_shell_command|write_file|replace)$", "PostToolUse"),
             "AfterAgent": ("", "Stop"),
+            "SessionStart": ("", "SessionStart"),
+            "BeforeAgent": ("", "UserPromptSubmit"),
         },
     ),
     "antigravity": (
@@ -74,7 +85,10 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
                 "^(run_command|write_file|edit_file|read_file|search_web|call_mcp_tool|mcp_.*)$",
                 "PreToolUse",
             ),
+            "PostToolUse": ("^(run_command|write_file|edit_file)$", "PostToolUse"),
             "Stop": ("", "Stop"),
+            "SessionStart": ("", "SessionStart"),
+            "PreInvocation": ("", "UserPromptSubmit"),
         },
     ),
 }

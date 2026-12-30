@@ -350,12 +350,15 @@ def test_the_watchdog_answers_for_every_rule_that_is_left() -> None:
 
     # Осталось некритичное правило: действие проходит с предупреждением.
     progress.waiting = [rules["require-bounded-check"], rules["count-skill-usage"]]
-    answer = guard.late(claude, "PreToolUse", progress)
+    event = rule_module("adapters.base").Event(
+        "claude", "PreToolUse", "", "", {}, "", ""
+    )
+    answer, _ = guard.late(claude, event, progress)
     assert answer.code == 0 and "require-bounded-check" in answer.stderr.decode("utf-8")
     # Критичное правило не ответило, а решённое к этому моменту не потеряно.
     progress.waiting.append(rules["block-pr-merge"])
     progress.verdicts = [guard.Verdict("x", "block", "dangerous-git", "уже запрещено")]
-    answer = guard.late(claude, "PreToolUse", progress)
+    answer, _ = guard.late(claude, event, progress)
     assert answer.code == 2
     for text in ("уже запрещено", "block-pr-merge"):
         assert text in answer.stderr.decode("utf-8")
