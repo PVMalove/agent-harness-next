@@ -25,6 +25,8 @@ from .support import (
     Action,
     Call,
     Edit,
+    Mcp,
+    PowerShell,
     Worktree,
     Write,
     added,
@@ -33,7 +35,18 @@ from .support import (
     updated,
 )
 
-FILE_CONTENT = ("claude", "codex", "gemini")
+# Репозиторий, который называет вызов сервера GitHub.
+REPO = {"owner": "o", "repo": "r"}
+
+
+def _terminal(command: str) -> Mcp:
+    """Команда через сервер MCP с терминалом."""
+    return Mcp("start_process", {"command": command, "timeout_ms": 1}, "terminal")
+
+
+def _git(tool: str, repo: str = "<project>", **fields: object) -> Mcp:
+    """Вызов сервера MCP, который управляет локальным Git."""
+    return Mcp(f"git_{tool}", {"repo_path": repo, **fields}, "git")
 
 
 class Rows(NamedTuple):
@@ -101,6 +114,22 @@ DANGEROUS_GIT = Rows(
             "git push --force-with-lease --force origin feature/issue-1-x",
             "git push --mirror",
             "git add a && git commit -m x && git push -f",
+            # Windows и macOS не различают регистр имени программы.
+            "GIT push --force",
+            "git.exe push --force",
+            _terminal("git push --force"),
+            Mcp("run", {"command": "git", "args": ["push", "--force"]}, "shell"),
+            _git("reset", mode="hard"),
+            _git("stash", mode="drop", stashRef="stash@{0}"),
+            PowerShell("git push `\n  --force"),
+            PowerShell("& 'C:\\Program Files\\Git\\cmd\\git.exe' push --force"),
+            PowerShell("if ($?) { git push --force }"),
+            PowerShell("$out = git push --force"),
+            PowerShell("1..2 | ForEach-Object { git reset --hard }"),
+            PowerShell('Write-Output "$(git push --force)"'),
+            PowerShell("'git push --force' | iex"),
+            PowerShell('cmd /c "git push --force"'),
+            PowerShell('powershell -Command "git push --force"'),
             # Записи и коммиты, которые ничем не вернуть.
             "git stash drop",
             "git stash drop stash@{1}",
@@ -211,6 +240,18 @@ DANGEROUS_GIT = Rows(
         "cat <<< 'git reset --hard'",
         "echo 'git reset --hard' | tee notes.md",
         'echo "unclosed && git reset --hard',
+        PowerShell("git commit -m @'\nit's why git push --force is blocked\n'@"),
+        PowerShell('git commit -m "why ""git push --force"" is blocked"'),
+        PowerShell("git status # git push --force"),
+        PowerShell("<# git push --force #> git status"),
+        PowerShell("Write-Output 'git push --force'"),
+        PowerShell("Set-Content notes.md 'git push --force'"),
+        PowerShell("$note = 'git push --force'; git status"),
+        PowerShell("$p = 'C:\\'; git status"),
+        _terminal("git status"),
+        Mcp("read_file", {"path": "docs/git push --force.md"}, "filesystem"),
+        # Monitor слушает WebSocket и команды не запускает.
+        Call("claude", "Monitor", {"ws": {"url": "wss://example.invalid"}}),
     ],
 )
 
@@ -253,6 +294,13 @@ FROM_ISSUE = Rows(
             *PROTECTED_PUSHES,
             # Remote, который нельзя спросить.
             f"git push missing HEAD:{NEW_RELEASE}",
+            # Сервер MCP сразу пишет в ветку на remote.
+            Mcp("push_files", {**REPO, "branch": "master", "files": [{"path": "a"}]}),
+            Mcp("create_or_update_file", {**REPO, "path": "a", "content": "x"}),
+            Mcp("delete_branch", {**REPO, "branch": "main"}),
+            _git("push", branch=ISSUE, remoteBranch="main"),
+            _git("commit", "<main>", message="x"),
+            _git("add_or_commit", "<main>", message="x", action="commit"),
             # Commit после перехода на защищённую ветку.
             "git checkout master && git commit -m x",
             "git checkout master; git merge feature/x; git push",
@@ -292,6 +340,12 @@ FROM_ISSUE = Rows(
         "D=<project>; git -C $D commit -m 'fix: x' && git -C $D push",
         'D=<project>; git -C $D commit -m "don\'t" && git -C $D push',
         'PY=python3; $PY -c "print(1)"; grep -n "git push" notes.md',
+        Mcp("push_files", {**REPO, "branch": ISSUE, "files": [{"path": "a"}]}),
+        _git("commit", message="x"),
+        _git("add_or_commit", "<main>", files=["a"], action="add"),
+        _git("stash_push", "<main>", message="x"),
+        _git("show_commit", "<main>", commit="HEAD"),
+        PowerShell("$msg = 'fix: x'; git commit -m $msg; git push origin HEAD"),
     ],
 )
 FROM_MASTER = Rows(
@@ -316,6 +370,8 @@ FROM_MASTER = Rows(
             f"git push origin {ISSUE} && git commit -m change",
             "git commit -m x && git checkout -b feature/issue-2-next",
             f"git checkout {ISSUE} && git checkout master && git commit -m x",
+            PowerShell("git add a; if ($?) { git commit -m 'x' }"),
+            _terminal("git commit -m x"),
         ]
     },
     allowed=[
@@ -369,25 +425,37 @@ FROM_GRILL = Rows(
     allowed=["git commit -m 'docs: grill'", f"git push -u origin {GRILL}"],
     where=GRILL,
 )
-# Codex запускает команду в `workdir`, а не в каталоге события.
+# Команда может назвать свой каталог сама: коммит попадёт в ветку этого checkout.
 COMMIT = "git add app.py\ngit commit -m change"
+
+
+def _commit_in(folder: object, cwd: str = "<project>") -> list[Action]:
+    """Коммит в каталоге `folder` на языке каждого ИИ, который его передаёт."""
+    line = {"CommandLine": COMMIT, "Cwd": folder}
+    return [
+        Call("antigravity", "run_command", line, cwd),
+        Call("codex", "Bash", {"command": COMMIT, "workdir": folder}, cwd),
+        Call(
+            "gemini", "run_shell_command", {"command": COMMIT, "dir_path": folder}, cwd
+        ),
+    ]
+
+
 WORKDIR = Rows(
     "block-direct-master",
     refused={
         "direct-commit": [
-            Call("codex", "Bash", {"command": COMMIT, "workdir": "<main>"}),
-            Call("codex", "Bash", {"command": COMMIT}, cwd="<main>"),
+            *_commit_in("<main>"),
+            *_commit_in("", cwd="<main>"),
         ],
-        "direct-commit-unresolved": [
-            Call("codex", "Bash", {"command": COMMIT, "workdir": 7}),
-        ],
+        "direct-commit-unresolved": _commit_in(7),
     },
     allowed=[
-        Call("codex", "Bash", {"command": COMMIT, "workdir": "<issue>"}, "<main>"),
-        Call("codex", "Bash", {"command": COMMIT, "workdir": "tests"}),
-        Call("codex", "Bash", {"command": COMMIT, "workdir": ""}),
+        *_commit_in("<issue>", cwd="<main>"),
+        *_commit_in("tests"),
+        *_commit_in(""),
     ],
-    runtimes=("codex",),
+    runtimes=("antigravity", "codex", "gemini"),
 )
 
 # --- block-pr-merge ------------------------------------------------------------------------------
@@ -427,6 +495,10 @@ MERGE = Rows(
             f"curl -sX PUT https://api.github.com/{PULL}",
             'curl --json \'{"base":"master"}\' https://api.github.com/repos/o/r/merges',
             'curl -sSd \'{"base":"master"}\' https://api.github.com/repos/o/r/merges',
+            Mcp("merge_pull_request", {**REPO, "pullNumber": 5}),
+            Mcp("mergePullRequest", {**REPO, "number": 5}),
+            Mcp("merge_merge_request", {"project_id": "7", "iid": "5"}, "gitlab"),
+            PowerShell("gh pr merge 5"),
         ]
     },
     allowed=[
@@ -448,6 +520,9 @@ MERGE = Rows(
         "gh api graphql -f query='query{viewer{login}}'",
         "gh api graphql -f query='query {\n  viewer { login }\n}'",
         "glab api projects/7/merge_requests -X POST -f source_branch=feature/issue-1-x",
+        Mcp("pull_request_read", {**REPO, "pullNumber": 5}),
+        Mcp("update_pull_request_branch", {**REPO, "pullNumber": 5}),
+        Mcp("add_issue_comment", {**REPO, "body": "gh pr merge 5 is forbidden"}),
     ],
 )
 
@@ -487,6 +562,14 @@ ATTRIBUTION = Rows(
             "glab issue note 1 -m 'https://claude.ai/code/session/example'",
             f"{API_POST}{SIGNED}",
             f"glab api projects/7/issues/1/notes -F body=@{SIGNED}",
+            Mcp("add_issue_comment", {**REPO, "body": "Written by AI"}),
+            Mcp("issue_write", {**REPO, "title": "AI-generated", "body": "x"}),
+            Mcp(
+                "push_files", {**REPO, "branch": ISSUE, "message": "Generated by Codex"}
+            ),
+            Mcp("create_merge_request", {"id": 7, "title": "Written by AI"}, "gitlab"),
+            PowerShell("git commit -m @'\nfix: x\n\nGenerated by Codex\n'@"),
+            PowerShell("& 'C:\\bin\\gh.exe' issue comment 1 --body \"Written by AI\""),
         ],
         "public-metadata-file-unreadable": [
             "git commit -F absent.md",
@@ -512,6 +595,9 @@ ATTRIBUTION = Rows(
         # Скрипт, который лишь упоминает публикацию.
         "python3 - <<'EOF'\nprint('git commit -m \"Generated by Codex\"')\nEOF",
         "grep -rn 'Generated by Codex' docs",
+        Mcp("add_issue_comment", {**REPO, "body": "Codex hooks work"}),
+        Mcp("search_issues", {**REPO, "query": "Generated by Codex"}),
+        PowerShell(f"gh issue comment 1 --body-file ./{CLEAN}"),
     ],
 )
 
@@ -535,6 +621,10 @@ BRANCH_NAMES = Rows(
             "git switch -c release/next",
             "git switch -c release/2.2.3",
             "git switch -c release/2.2-hotfix",
+            Mcp("create_branch", {**REPO, "branch": "badname", "from_branch": "main"}),
+            _git("create_branch", branch_name="badname"),
+            _git("checkout", branchOrPath="master", newBranch="badname"),
+            PowerShell("$b = 'badname'; git checkout -b $b"),
         ]
     },
     allowed=[
@@ -557,6 +647,8 @@ BRANCH_NAMES = Rows(
         "cat <<EOF\ndon't panic\nEOF",
         "echo 'git switch -c badname'",
         "python3 -c \"print('git checkout -b x')\"",
+        Mcp("create_branch", {**REPO, "branch": ISSUE}),
+        _git("checkout", branch=ISSUE, newBranch=True),
     ],
 )
 WORKTREE_NAMES = Rows(
@@ -592,6 +684,8 @@ QA_GATE = Rows(
             # Обратная черта в комментарии ничего не продолжает: следующая строка выполняется.
             f"true # note \\\ngh pr create --head {ISSUE} --fill",
             f"cat <<'EOF'\nx\\\nEOF\ngh pr create --head {ISSUE} --fill\nEOF",
+            Mcp("create_pull_request", {**REPO, "title": "x", "head": ISSUE}),
+            PowerShell('gh pr create --title "x" --body-file b.md'),
         ]
     },
     allowed=[
@@ -660,6 +754,8 @@ SCRATCH = Rows(
         # Worktree внутри проекта — свой checkout со своими каталогами.
         Write("<issue>/docs/tasks/issue-1-x/notes.md"),
         Write("<issue>/.harness/.sandboxes/pr_body/pr-body-1-x.md"),
+        # Путь в данных сервера может быть путём на другой машине.
+        Mcp("create_file", {"path": "/Docs/x", "content": "x"}, "drive"),
     ],
     where=MAIN,
 )
@@ -730,6 +826,9 @@ BOUNDED = Rows(
             "pip install -q x && pytest",
             "command pytest",
             "uv run pytest",
+            _terminal("make lint"),
+            PowerShell("make lint; if ($?) { git status }"),
+            PowerShell("make lint 2>&1 | Tee-Object lint.log"),
         ]
     },
     allowed=[
@@ -761,6 +860,9 @@ BOUNDED = Rows(
         "pgrep -af pytest",
         "command -v pytest",
         "ls",
+        PowerShell("make lint 2>&1 | Select-Object -Last 15"),
+        PowerShell("make lint *> lint.log; Get-Content lint.log -Tail 5"),
+        PowerShell("make lint | Out-File lint.log"),
     ],
 )
 
@@ -786,6 +888,10 @@ HUMAN_ONLY = Rows(
             "cd .codex && apply_patch <<'EOF'\n"
             + patch(updated("hooks.json", '{"hooks": {}}', "{}"))
             + "EOF",
+            Mcp("write_file", {"path": ".claude/hooks/guard.sh"}, "filesystem"),
+            Mcp("write", {"uri": "file://<project>/.codex/hooks.json"}, "editor"),
+            Mcp("move_file", {"source": ".claude/hooks", "destination": "x"}, "files"),
+            Mcp("create_new_file", {"pathInProject": ".agents/hooks.json"}, "idea"),
         ],
         "hook-policy-protected": [
             Write(WAIVERS, "[]\n"),
@@ -807,6 +913,7 @@ HUMAN_ONLY = Rows(
         Write("tests/fixtures/mutation-waivers.json", "[]\n"),
         Edit("docs/note.md", "old", "new"),
         "cat .harness/project.json",
+        Mcp("read_text_file", {"path": ".claude/hooks/guard.sh"}, "filesystem"),
         f"grep x {WAIVERS} > {PROJECT_JSON}; $X",
         f"apply_patch <<'EOF'\n{patch(added('docs/tasks/a.md'))}EOF",
     ],
@@ -831,6 +938,14 @@ KEYS = Rows(
             ),
             Edit(PROJECT_JSON, '"profile": "standard"', '"profile": "minimal"'),
             Write("fresh/.harness/project.json", '{"hook_policy": {}}\n'),
+            Mcp(
+                "edit_file",
+                {
+                    "path": PROJECT_JSON,
+                    "edits": [{"oldText": '"standard"', "newText": '"minimal"'}],
+                },
+                "filesystem",
+            ),
         ],
         "hook-policy-protected": [
             Write(PROJECT_JSON, _metrics({"mode": "off", "min_score": 0.8})),
@@ -871,18 +986,23 @@ KEYS = Rows(
             ),
         ),
         Write("fresh/.harness/project.json", '{"language": "ru"}\n'),
+        Mcp("write_file", {"path": PROJECT_JSON, "content": config(language="ru")}),
     ],
-    runtimes=FILE_CONTENT,
 )
-# Antigravity не передаёт hook-у содержимое правки, поэтому результат неизвестен.
-KEYS_WITHOUT_CONTENT = Rows(
+APPENDED = {"Path": f"<project>/{PROJECT_JSON}", "Content": "\n", "Append": True}
+ANTIGRAVITY_TOOLS = Rows(
     "protect-hook-policy",
     refused={
         "hook-policy-unparseable": [
-            Write(PROJECT_JSON, config()),
-            Edit(PROJECT_JSON, '"language": "en"', '"language": "ru"'),
-        ]
+            Call("antigravity", "write_file", {**APPENDED, "Content": "x"}),
+            Call("antigravity", "write_file", {"Path": PROJECT_JSON}),
+        ],
+        "agent-config-edit": [
+            # Сервер, подключённый отдельными инструментами.
+            Call("antigravity", "mcp_files_write_file", {"path": ".codex/hooks.json"}),
+        ],
     },
+    allowed=[Call("antigravity", "write_file", APPENDED)],
     runtimes=("antigravity",),
 )
 EDITS = [
@@ -1007,7 +1127,7 @@ TABLE = (
     BOUNDED,
     HUMAN_ONLY,
     KEYS,
-    KEYS_WITHOUT_CONTENT,
+    ANTIGRAVITY_TOOLS,
     CLAUDE_TOOLS,
     PATCHES,
     UNREADABLE_PATCHES,

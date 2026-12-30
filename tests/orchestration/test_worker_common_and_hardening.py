@@ -7,11 +7,18 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 from unittest import mock
 
 import pytest
 
-from harness.adapters import codex_worker, gemini_worker, worker_common
+from harness.adapters import (
+    antigravity_worker,
+    codex_worker,
+    gemini_worker,
+    worker_common,
+)
+from tests.core.hooks.support import install_hooks
 
 
 def _sample_brief(tmp_path: Path, *, role: str = "developer") -> worker_common.Brief:
@@ -30,6 +37,18 @@ def _sample_brief(tmp_path: Path, *, role: str = "developer") -> worker_common.B
     }
 
 
+def _gemini_shell(command: str, details: str) -> dict[str, object]:
+    """The shell call of a ``session/request_permission`` of Gemini CLI 0.74."""
+    text = {"type": "content", "content": {"type": "text", "text": details}}
+    return {
+        "toolCallId": "run_shell_command__call_0",
+        "title": command,
+        "content": [text],
+        "locations": [],
+        "kind": "execute",
+    }
+
+
 def test_gemini_evaluate_permission_never_trusts_display_title_for_tool_or_shell_command(
     tmp_path: Path,
 ) -> None:
@@ -41,10 +60,11 @@ def test_gemini_evaluate_permission_never_trusts_display_title_for_tool_or_shell
         {"toolCall": {"title": "read_file README.md"}},
         brief,
         tmp_path,
+        install_hooks(tmp_path),
     )
     assert allow_title_only is False
 
-    # Probe turn with matching title but missing rawInput.command -> must deny (fail closed).
+    # A matching title without the directory text of a shell call is only a label -> deny.
     allow_probe_title, _, _ = gemini_worker.evaluate_permission(
         {
             "toolCall": {
@@ -55,9 +75,20 @@ def test_gemini_evaluate_permission_never_trusts_display_title_for_tool_or_shell
         },
         brief,
         tmp_path,
+        install_hooks(tmp_path),
         probe_command=probe_cmd,
     )
     assert allow_probe_title is False
+
+    # The command as `gemini --acp` states it: the title and the directory next to it -> allowed.
+    allow_probe_stated, _, _ = gemini_worker.evaluate_permission(
+        {"toolCall": _gemini_shell(probe_cmd, f"[current working directory {tmp_path}] (probe)")},
+        brief,
+        tmp_path,
+        install_hooks(tmp_path),
+        probe_command=probe_cmd,
+    )
+    assert allow_probe_stated is True
 
     # Structured rawInput.command matches -> allowed.
     allow_probe_structured, _, _ = gemini_worker.evaluate_permission(
@@ -69,9 +100,77 @@ def test_gemini_evaluate_permission_never_trusts_display_title_for_tool_or_shell
         },
         brief,
         tmp_path,
+        install_hooks(tmp_path),
         probe_command=probe_cmd,
     )
     assert allow_probe_structured is True
+
+
+@pytest.mark.parametrize(
+    ("worker", "shell", "command", "path"),
+    [
+        (gemini_worker, "run_shell_command", "command", "file_path"),
+        (antigravity_worker, "run_command", "CommandLine", "Path"),
+    ],
+)
+def test_an_acp_worker_asks_the_project_hooks_before_it_grants_a_permission(
+    tmp_path: Path, worker: ModuleType, shell: str, command: str, path: str
+) -> None:
+    """ACP runs no project hooks: the adapter gives their answer itself (ADR 0059)."""
+    brief, project = _sample_brief(tmp_path), install_hooks(tmp_path)
+
+    def asked(name: str, guard: Path = project, **call: object) -> str:
+        allowed, _, reason = worker.evaluate_permission(
+            {"toolCall": {"name": name, **call}}, brief, tmp_path, guard
+        )
+        assert allowed is ("allowed" in reason)
+        return str(reason)
+
+    assert "allowed" in asked(shell, rawInput={command: "git status"})
+    refused = asked(shell, rawInput={command: "git reset --hard"})
+    assert "[dangerous-git]" in refused and "hook_id" not in refused
+    # The target may be named only by the location or the diff of the call.
+    settings = {"path": str(tmp_path / ".claude/settings.json")}
+    assert "[agent-config-edit]" in asked("write_file", rawInput={path: settings["path"]})
+    assert "[agent-config-edit]" in asked("write_file", locations=[settings])
+    assert "allowed" in asked("write_file", locations=[{"path": "src/a.py"}])
+    # A core that cannot answer opens nothing.
+    broken = tmp_path / "guard.py"
+    broken.write_text("raise SystemExit(3)\n", encoding="utf-8")
+    assert "exit code 3" in asked(shell, broken, rawInput={command: "git status"})
+    bare = tmp_path / "project-without-hooks"
+    with pytest.raises(ValueError, match="harness update"):
+        worker_common.project_guard(bare, bare)
+
+
+def test_a_gemini_worker_hands_the_project_hooks_what_the_real_request_states(
+    tmp_path: Path,
+) -> None:
+    """The directory of the command and the text of the edit come from the request of Gemini CLI."""
+    brief, folder = _sample_brief(tmp_path), tmp_path / "a b"
+    folder.mkdir()
+
+    def given(tool: str, call: dict[str, object]) -> list[object]:
+        events = gemini_worker.hook_events(call, tool, brief, tmp_path)
+        return [event["tool_input"] for event in events]
+
+    command = {"command": "git status"}
+    for details, expected in {
+        f"[current working directory {tmp_path}] (Check [it] (now)) [background]": command,
+        f"[in {folder}]": {**command, "dir_path": str(folder)},
+        f"[in {folder}] (Check [it] (now))": {**command, "dir_path": str(folder)},
+        # Nothing in the text tells one directory from the other.
+        "[in x] (y] (z)": {},
+        "Shows the status": {},
+    }.items():
+        assert given("run_shell_command", _gemini_shell("git status", details)) == [expected]
+    path = str(tmp_path / "a.py")
+    diff = {"type": "diff", "path": path, "oldText": "x", "newText": "y"}
+    call: dict[str, object] = {"content": [diff], "locations": [{"path": path}]}
+    assert given("write_file", call) == [{"file_path": path, "content": "y"}]
+    assert given("replace", call) == [
+        {"file_path": path, "old_string": "x", "new_string": "y"}
+    ]
 
 
 def test_codex_worker_redacts_secrets_in_errors_and_writes_receipt_atomically(

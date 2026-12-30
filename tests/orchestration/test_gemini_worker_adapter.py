@@ -31,6 +31,7 @@ from harness.orchestration.core.worker_contract import (
     ROLES_RELATIVE as CONTRACT_ROLES_RELATIVE,
     RULES_RELATIVE as CONTRACT_RULES_RELATIVE,
 )
+from tests.core.hooks.support import install_hooks
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER_PATH = ROOT / "harness/adapters/gemini_worker.py"
@@ -159,8 +160,13 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
                     "perm-probe",
                     {
                         "toolCallId": "run_shell_command__p1",
-                        "name": "run_shell_command",
-                        "rawInput": {"command": probe_cmd},
+                        "title": probe_cmd,
+                        "content": [{"type": "content", "content": {
+                            "type": "text",
+                            "text": f"[current working directory {os.getcwd()}] (Probe)",
+                        }}],
+                        "locations": [],
+                        "kind": "execute",
                     },
                 )
                 if outcome == "proceed_once":
@@ -338,6 +344,7 @@ def _make_fixture(
     worktree = tmp_path / "worktree"
     _init_git_repo(repo)
     _init_git_repo(worktree)
+    install_hooks(repo)
     incoming = repo / ".harness/.sandboxes/scratch/inbox"
     incoming.mkdir(parents=True, exist_ok=True)
     staging = incoming / "dispatch-1446.json"
@@ -420,7 +427,8 @@ def test_dry_run_emits_policy_and_command_without_yolo(tmp_path: Path) -> None:
         in payload["policy_toml"]
     )
     assert (
-        'toolName = "run_shell_command"\ndecision = "ask_user"\npriority = 800'
+        'toolName = "run_shell_command"\ndecision = "ask_user"\npriority = 800\n'
+        'argsPattern = "command"\n'
         in payload["policy_toml"]
     )
     assert "Retry handoff line" in payload["prompt"]

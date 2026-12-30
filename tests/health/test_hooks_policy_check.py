@@ -147,7 +147,7 @@ def test_health_explains_a_hook_and_shows_its_last_decision(
     [binding] = codex["bindings"]
     assert (binding["event"], binding["tools"], binding["managed"]) == (
         "PreToolUse",
-        ["Bash"],
+        ["Bash", "mcp__.*"],
         True,
     )
 
@@ -260,7 +260,8 @@ def test_an_action_that_the_settings_hide_from_the_hooks_fails(repo: Path) -> No
         document = load(repo, adapter.config)
         native = adapter.events["PreToolUse"]
         [group] = document[adapter.hooks_key][native]
-        lost, _, group["matcher"] = str(group["matcher"]).partition("|")
+        lost = adapter.tools[0].native
+        group["matcher"] = str(group["matcher"]).replace(f"({lost}|", "(")
         save(repo, adapter.config, document)
 
         result = check(repo)
@@ -282,7 +283,9 @@ def test_a_removed_entry_or_settings_file_is_named(repo: Path) -> None:
     del document["hooks"]["PostToolUse"], document["hooks"]["Stop"]
     save(repo, SETTINGS, document)
     message = check(repo)["message"]
-    assert f"{SETTINGS}: PostToolUse (Bash) не подключён к guard.sh" in message
+    assert (
+        f"{SETTINGS}: PostToolUse (Bash, PowerShell, Monitor) не подключён к guard.sh"
+    ) in message
     assert "не работают критические hooks: protect-hook-policy" in message
     assert f"{SETTINGS}: Stop не подключён к guard.sh, не работают hooks:" in message
     assert "добавить 2, заменить 0, убрать 0 (claude)" in message

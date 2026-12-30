@@ -15,6 +15,7 @@ import tomllib
 
 import pytest
 
+from tests.core.hooks.support import install_hooks
 from tests.orchestration import test_claude_adapter as claude_adapter
 from tests.orchestration import test_recovery as recovery_tests
 
@@ -63,6 +64,7 @@ def dispatch(tmp_path: Path) -> tuple[Path, Path, dict[str, object]]:
     repo = tmp_path / "main"
     incoming = repo / ".harness/.sandboxes/scratch/inbox"
     incoming.mkdir(parents=True)
+    install_hooks(repo)
     brief: dict[str, object] = {
         "dispatch_id": "dispatch-test",
         "role": "developer",
@@ -833,8 +835,10 @@ def fake_app_server(
     changes: dict[str, object] | None = None,
     after_turn: str = TURN_COMPLETES_LATER,
     probe_exit: int = 0,
+    hooks_run: bool = True,
 ) -> Path:
-    """A fake `codex app-server`; `after_turn` runs once the turn/start answer is sent."""
+    """A fake `codex app-server`; `after_turn` runs once the turn/start answer is sent. Without
+    `hooks_run` the thread ignores the trust of the session hooks."""
     return fake_runtime(
         repo,
         f"""import json, os, signal, sys, time
@@ -850,7 +854,14 @@ for line in sys.stdin:
     method = request.get('method')
     if method == 'initialize':
         result = {{}}
+    elif method == 'hooks/list':
+        status = 'trusted' if 'threadId' in request['params'] and trusted else 'untrusted'
+        hook = {{'key': 'flags:0', 'source': 'sessionFlags', 'eventName': 'preToolUse',
+                 'currentHash': 'sha256:1', 'trustStatus': status, 'enabled': True}}
+        result = {{'data': [{{'cwd': os.getcwd(), 'hooks': [hook]}}]}}
     elif method == 'thread/start':
+        state = request['params']['config']['hooks.state']
+        trusted = {hooks_run} and state == {{'flags:0': {{'trusted_hash': 'sha256:1'}}}}
         result = {{'thread': {{'id': 'thread-observed'}}, 'model': 'test-model',
                    'cwd': {str(worker)!r}, 'reasoningEffort': 'high',
                    'activePermissionProfile': {{'id': 'harness-worker'}}}}
@@ -872,6 +883,20 @@ for line in sys.stdin:
     if method == 'turn/start':
 {after_turn}""",
     )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake executable and process session")
+def test_codex_refuses_to_send_the_task_to_a_thread_without_the_project_hooks(
+    dispatch: tuple[Path, Path, dict[str, object]],
+) -> None:
+    repo, worker, _ = dispatch
+    binary = fake_app_server(repo, worker, hooks_run=False)
+
+    result = invoke(dispatch, "--codex-bin", str(binary), runtime="codex")
+
+    assert result.returncode == 1
+    assert "without the project hooks" in result.stderr
+    assert not (repo / "native-session.json").exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executable and process session")
@@ -943,7 +968,10 @@ def test_codex_native_probe_respects_role_and_sibling_worktree(
         for path in (worker, sibling)
     )
     server = codex_worker.AppServer(
-        codex_worker.worker_command(brief, repo, worker), worker
+        codex_worker.worker_command(
+            brief, repo, worker, shared_artifacts=tuple(check_dirs), hooks={}
+        ),
+        worker,
     )
 
     try:

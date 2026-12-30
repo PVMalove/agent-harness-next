@@ -752,7 +752,8 @@ def check_hook_settings_merge(pv_project: Path) -> None:
         settings = pv_project / adapter.config
         before[settings] = settings.read_bytes()
         text = settings.read_text(encoding="utf-8")
-        if text.count(f"{adapter.runtime} PreToolUse") != 1:
+        command = json.dumps(adapter.handler("PreToolUse")["command"])
+        if text.count(command) != 1:
             sys.exit(f"update did not restore the hook entry of {adapter.config} once")
         if text.count(own["command"]) != 1:
             sys.exit(f"update dropped or duplicated a user hook of {adapter.config}")

@@ -20,6 +20,7 @@ from harness.orchestration import runtime_permissions
 from harness.orchestration.adapters import antigravity as agy_adapter
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.worker_observation import PROTOCOL
+from tests.core.hooks.support import install_hooks
 
 FAKE_OBSERVABLE_AGY = textwrap.dedent(
     """\
@@ -161,6 +162,7 @@ def _setup_repo_and_brief(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True
     ).strip()
 
+    install_hooks(repo)
     inbox = repo / ".harness/.sandboxes/scratch/inbox"
     inbox.mkdir(parents=True)
     staging = inbox / "dispatch-1519.json"

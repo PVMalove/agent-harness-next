@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,13 +21,17 @@ from harness.orchestration.hook_policy import parse_hook_response
 from harness.project.hooks import guard
 
 from .support import (
+    HOOKS,
     ISSUE,
     RULES,
+    Action,
+    Write,
     RUNTIMES,
     adapter,
     config,
     environment,
     git,
+    install_hooks,
     make_project,
     payload,
     rule_module,
@@ -34,7 +39,6 @@ from .support import (
     tool_call,
 )
 
-HOOKS = Path(guard.__file__).parent
 BASH = shutil.which("bash") or ""
 pytestmark = pytest.mark.skipif(not BASH, reason="hooks запускает bash")
 Launch = subprocess.CompletedProcess[bytes]
@@ -43,8 +47,7 @@ Launch = subprocess.CompletedProcess[bytes]
 def _install(root: Path) -> Path:
     """Проект с hooks на ветке задачи."""
     make_project(root, {".harness/project.json": config(), "docs/note.md": "x\n"})
-    ignored = shutil.ignore_patterns("__pycache__")
-    shutil.copytree(HOOKS, root / ".claude/hooks", ignore=ignored)
+    install_hooks(root)
     git(root, "switch", "-q", "-c", ISSUE)
     return root
 
@@ -129,6 +132,57 @@ def test_the_command_of_the_settings_answers_the_ai(
     assert allowed.returncode == 0 and not _stopped(runtime, allowed)
     assert b"Error" not in allowed.stderr and b"error" not in allowed.stderr
     assert not list((installed / ".claude/hooks").rglob("__pycache__"))
+
+
+@pytest.mark.parametrize("runtime", [ai for ai in RUNTIMES if ai != "claude"])
+def test_a_worktree_without_hooks_is_checked_by_the_main_checkout(
+    installed: Path, tmp_path: Path, runtime: str
+) -> None:
+    """Worktree, созданный руками: `.claude/` проекта обычно не в git."""
+    worktree = tmp_path / "worktree"
+    branch = f"feature/issue-2-{runtime}"
+    git(installed, "worktree", "add", "-q", "-b", branch, str(worktree))
+    assert not (worktree / ".claude").exists()
+
+    def refused(action: Action) -> bool:
+        raw = payload(
+            runtime,
+            "PreToolUse",
+            str(worktree),
+            tool_call(runtime, action, worktree),
+        )
+        done = _launch(runtime, worktree, raw, cwd=worktree / "docs")
+        return _stopped(runtime, done)
+
+    assert refused("git reset --hard")
+    assert refused(Write("../notes.md"))
+    # Каталог проекта — сам worktree, а не checkout, из которого взяты hooks.
+    assert not refused(Write("docs/note.md"))
+    assert not refused("git commit -m x")
+
+
+def test_a_managed_worktree_receives_the_hook_settings_of_every_ai() -> None:
+    """`worktree create` копирует настройки по своему списку: новый ИИ должен в него попасть."""
+    crate = Path(__file__).parents[3] / "native/harness-runtime/crates/ipc/src"
+    source = (crate / "worktree.rs").read_text(encoding="utf-8")
+    listed = re.search(
+        r"const SEEDED_HOOK_SETTINGS: .*?= \[(.*?)\];", source, re.DOTALL
+    )
+    assert listed is not None
+    # Каталог `.claude` копируется отдельным списком.
+    others = {adapter(runtime).config for runtime in RUNTIMES if runtime != "claude"}
+    assert set(re.findall(r'"([^"]+)"', listed[1])) == others
+
+
+def test_hooks_that_are_not_there_refuse_the_action(
+    environment: None, tmp_path: Path
+) -> None:
+    root = make_project(tmp_path / "project", {"docs/note.md": "x\n"})
+    for runtime in RUNTIMES:
+        if adapter(runtime).handler("PreToolUse").get("onFailure") == "block":
+            continue  # Действие запрещает сам ИИ.
+        done = _launch(runtime, root, _event(runtime, root, "git status"))
+        assert _stopped(runtime, done), (runtime, done)
 
 
 def _cut(text: str) -> str:

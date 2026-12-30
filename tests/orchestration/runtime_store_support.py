@@ -44,6 +44,7 @@ from harness.orchestration.ledger.lifecycle import (
 )
 
 from harness.storage import ORCHESTRATION_STATE_REL
+from tests.core.hooks.support import install_hooks
 
 from .fake_clock import SITE, FakeClock
 from .legacy_state import seed_file_ledger
@@ -927,18 +928,11 @@ class RuntimeHandle(Protocol):
     def stop(self) -> None: ...
 
 
-HOOKS = ROOT / "harness" / "project" / "hooks"
-
-
 def install_project_hooks(project: Path) -> Path:
     """The project hooks and the Claude Code settings of the template in ``project``: the files
     ``harness init`` installs into ``.claude/``, and ``.harness/health/runtime_build.py`` that the
     ``runtime-autostart`` hook loads; the settings document."""
-    shutil.copytree(
-        HOOKS,
-        project / ".claude" / "hooks",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    install_hooks(project)
     health = project / ".harness" / "health"
     health.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(
@@ -1394,7 +1388,14 @@ for line in sys.stdin:
     method, params = request.get("method"), request.get("params", {})
     if method == "initialize":
         result = {}
+    elif method == "hooks/list":
+        # The hooks of the session flags run only when the thread trusts their hash.
+        status = "trusted" if "threadId" in params and trusted else "untrusted"
+        hook = {"key": "flags:0", "source": "sessionFlags", "eventName": "preToolUse",
+                "currentHash": "sha256:1", "trustStatus": status, "enabled": True}
+        result = {"data": [{"cwd": os.getcwd(), "hooks": [hook]}]}
     elif method == "thread/start":
+        trusted = params["config"]["hooks.state"] == {"flags:0": {"trusted_hash": "sha256:1"}}
         result = {"thread": {"id": "thread-supervised"}, "model": params["model"],
                   "cwd": params["cwd"],
                   "reasoningEffort": params.get("config", {}).get("model_reasoning_effort"),
@@ -1600,7 +1601,9 @@ class Supervised:
 
     def use_adapter(self, runtime: str, **plan: object) -> None:
         """Send through the real ``harness/adapters/<runtime>_worker.py`` (claude or codex)
-        with a fake binary that follows ``plan`` (``FAKE_WORKER``)."""
+        with a fake binary that follows ``plan`` (``FAKE_WORKER``). The adapter starts no worker
+        without the hooks of the project."""
+        install_hooks(self.repo)
         binary = self.control / f"fake-{runtime}"
         script = FAKE_CLAUDE if runtime == "claude" else FAKE_CODEX
         binary.write_text(

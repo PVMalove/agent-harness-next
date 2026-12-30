@@ -12,6 +12,7 @@ from .support import (
     RULES,
     RUNTIMES,
     Action,
+    Mcp,
     Site,
     config,
     delivered,
@@ -39,6 +40,8 @@ def _wrong(runtime: str, rows: Rows, site: Site) -> list[str]:
         if not delivered(runtime, action, root):
             wrong.append(f"настройки ИИ не отдают действие hook-у: {action!r}")
         found = outcome.of(rows.rule)
+        if isinstance(action, Mcp) and decision == "allow" and not found[1]:
+            continue  # Вызов ничего не меняет: правилам нечего проверять.
         if found != (decision, reason):
             wrong.append(f"{found} вместо {(decision, reason)}: {action!r}")
         refused = any(v.decision == "block" for v in outcome.verdicts.values())

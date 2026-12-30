@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -26,14 +27,18 @@ USER_HOOK = {"type": "command", "command": "bash scripts/own-check.sh"}
 
 # Файл ИИ, раздел hooks и записи harness: событие ИИ -> (инструменты, событие правил). Имена взяты
 # из документации ИИ и записаны заново: по ним видно адаптер, который перестал понимать свой ИИ.
-FIRST = "Bash|Write|Edit|MultiEdit|NotebookEdit|EnterWorktree|Skill"
+SHELL = "Bash|PowerShell|Monitor"
+FILES = "Write|Edit|MultiEdit|NotebookEdit"
 ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
     "claude": (
         SETTINGS,
         "hooks",
         {
-            "PreToolUse": (FIRST, "PreToolUse"),
-            "PostToolUse": ("Bash", "PostToolUse"),
+            "PreToolUse": (
+                f"^({SHELL}|{FILES}|EnterWorktree|Skill|mcp__.*)$",
+                "PreToolUse",
+            ),
+            "PostToolUse": (f"^({SHELL})$", "PostToolUse"),
             "Stop": ("", "Stop"),
             "SubagentStop": ("", "SubagentStop"),
         },
@@ -42,7 +47,7 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         ".codex/hooks.json",
         "hooks",
         {
-            "PreToolUse": ("Bash|apply_patch|Write|Edit", "PreToolUse"),
+            "PreToolUse": ("^(Bash|apply_patch|Write|Edit|mcp__.*)$", "PreToolUse"),
             "Stop": ("", "Stop"),
             "SubagentStop": ("", "SubagentStop"),
         },
@@ -52,7 +57,7 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         "hooks",
         {
             "BeforeTool": (
-                "run_shell_command|write_file|replace|activate_skill",
+                "^(run_shell_command|write_file|replace|activate_skill|mcp_.*)$",
                 "PreToolUse",
             ),
             "AfterAgent": ("", "Stop"),
@@ -62,12 +67,18 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
         ".agents/hooks.json",
         "agent-harness-guards",
         {
-            "PreToolUse": ("run_command|write_file|edit_file", "PreToolUse"),
+            "PreToolUse": (
+                "^(run_command|write_file|edit_file|call_mcp_tool|mcp_.*)$",
+                "PreToolUse",
+            ),
             "Stop": ("", "Stop"),
         },
     ),
 }
 CRITICAL = {"claude": 9, "codex": 8, "gemini": 8, "antigravity": 8}
+# Срок hook-а в единицах ИИ и ИИ, которые запрещают действие, если hook не запустился.
+TIMEOUTS = {"claude": 60, "codex": 60, "gemini": 60000, "antigravity": 30}
+FAILS_CLOSED = {"claude", "codex"}
 
 
 @pytest.fixture(scope="module")
@@ -117,7 +128,7 @@ def wiring(repo: Path, runtime: str) -> dict[str, tuple[str, str]]:
     for event, matcher, handler in handlers(repo, runtime):
         _, called, arguments = handler["command"].partition("guard.sh")
         if called:
-            named, rule_event, *_ = arguments.strip('"').split()
+            named, rule_event = re.findall(r"\w+", arguments)[:2]
             assert named == runtime
             assert event not in found, "у события одна запись harness"
             found[event] = (matcher, rule_event)
@@ -140,6 +151,10 @@ def test_every_ai_gets_its_own_settings(repo: Path) -> None:
     assert {adapter.runtime for adapter in runtimes()} == set(ENTRIES)
     for runtime, (_, _, expected) in ENTRIES.items():
         assert wiring(repo, runtime) == expected, runtime
+        for event, _, handler in handlers(repo, runtime):
+            assert handler["timeout"] == TIMEOUTS[runtime]
+            blocks = runtime in FAILS_CLOSED and event == "PreToolUse"
+            assert handler.get("onFailure") == ("block" if blocks else None), event
         assert recorded(repo, runtime) == sorted(
             entry_digest(*triple) for triple in handlers(repo, runtime)
         )

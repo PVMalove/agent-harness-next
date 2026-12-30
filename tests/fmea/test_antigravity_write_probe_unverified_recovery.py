@@ -13,6 +13,7 @@ from harness.adapters import antigravity_worker, worker_write_probe
 from harness.adapters.worker_common import Brief
 from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
+from tests.core.hooks.support import install_hooks
 
 
 def _brief(tmp_path: Path) -> Brief:
@@ -126,6 +127,7 @@ def test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers(
         "prompt": "do task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     fail_code = antigravity_worker.serve_turn(fail_job, emit=None, receipt=fail_receipt)
     err_text = capsys.readouterr().err
@@ -148,6 +150,7 @@ def test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers(
         "prompt": "do task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     ok_code = antigravity_worker.serve_turn(
         ok_job, emit=events.append, receipt=ok_receipt

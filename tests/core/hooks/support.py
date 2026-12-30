@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import shutil
 import subprocess
 from collections.abc import Mapping
 from contextlib import chdir
@@ -16,12 +17,15 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, NamedTuple
 
+import pytest
+
 from harness.project.hooks import guard
 
 if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Adapter, Answer
     from harness.project.hooks.guard_rules import Rule
 
+HOOKS = Path(guard.__file__).parent
 RUNTIMES = ("antigravity", "claude", "codex", "gemini")
 SESSION = "session-1"
 MAIN = "master"
@@ -81,8 +85,23 @@ class Call(NamedTuple):
     cwd: str = "<project>"
 
 
+class PowerShell(NamedTuple):
+    """Команда PowerShell: у Claude Code для неё есть инструмент, у остальных ИИ это оболочка
+    Windows."""
+
+    command: str
+
+
+class Mcp(NamedTuple):
+    """Вызов инструмента сервера MCP."""
+
+    tool: str
+    arguments: Mapping[str, object]
+    server: str = "github"
+
+
 # Строка — команда оболочки.
-type Action = str | Write | Edit | Worktree | Call
+type Action = str | Write | Edit | Worktree | Call | PowerShell | Mcp
 
 
 def patch(*sections: str) -> str:
@@ -123,6 +142,17 @@ def _shell(runtime: str, command: str) -> tuple[str, dict[str, object]]:
     }
 
 
+def _mcp(runtime: str, action: Mcp) -> tuple[str, dict[str, object]]:
+    if runtime == "antigravity":
+        return "call_mcp_tool", {
+            "ServerName": action.server,
+            "ToolName": action.tool,
+            "Arguments": dict(action.arguments),
+        }
+    link = "_" if runtime == "gemini" else "__"
+    return link.join(("mcp", action.server, action.tool)), dict(action.arguments)
+
+
 def _file(
     runtime: str, action: Write | Edit, root: Path
 ) -> tuple[str, dict[str, object]]:
@@ -130,7 +160,13 @@ def _file(
     if runtime == "codex":
         return "apply_patch", {"command": _patched(action, root)}
     if runtime == "antigravity":
-        return ("write_file" if write else "edit_file"), {"Path": path}
+        if isinstance(action, Write):
+            return "write_file", {"Path": path, "Content": action.text}
+        return "edit_file", {
+            "Path": path,
+            "Target": action.old,
+            "Replacement": action.new,
+        }
     fields: dict[str, object] = {"file_path": path}
     if isinstance(action, Write):
         fields["content"] = action.text
@@ -154,6 +190,11 @@ def tool_call(
         return ("EnterWorktree", {"name": action.name}) if runtime == "claude" else None
     if isinstance(action, str):
         return _shell(runtime, action)
+    if isinstance(action, PowerShell):
+        tool, fields = _shell(runtime, action.command)
+        return ("PowerShell" if runtime == "claude" else tool), fields
+    if isinstance(action, Mcp):
+        return _mcp(runtime, action)
     return _file(runtime, action, root)
 
 
@@ -247,8 +288,15 @@ def judge(
     if action is not None and call is None:
         return None
     cwd = action.cwd if isinstance(action, Call) else "<project>"
+    if runtime == "gemini" and isinstance(action, Mcp):
+        # В имени `mcp_<сервер>_<инструмент>` граница не видна: её называет событие.
+        named = {"server_name": action.server, "tool_name": action.tool}
+        extra = {"mcp_context": named, **(extra or {})}
     raw = payload(runtime, event, cwd.replace("<project>", str(root)), call, extra)
-    with chdir(root):
+    with chdir(root), pytest.MonkeyPatch.context() as patched:
+        # Язык команд задаёт строка таблицы, а не система, на которой идёт тест.
+        windows = isinstance(action, PowerShell)
+        patched.setattr(rule_module("adapters.base"), "WINDOWS", windows)
         answer, verdicts = guard.handle(
             adapter(runtime),
             event,
@@ -286,6 +334,14 @@ def git(cwd: Path, *args: str) -> str:
         capture_output=True,
         text=True,
     ).stdout.strip()
+
+
+def install_hooks(root: Path) -> Path:
+    """Hooks в `.claude/hooks` проекта, как их ставит harness; путь к ядру."""
+    target = root / ".claude/hooks"
+    caches = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(HOOKS, target, ignore=caches, dirs_exist_ok=True)
+    return target / "guard.py"
 
 
 class Site(NamedTuple):
