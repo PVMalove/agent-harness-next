@@ -32,13 +32,8 @@ EXCLUDED_FROM_GATE = frozenset(
         "scripts/test_clean_room.py",
         "tests/orchestration/test_docker_smoke.py",
         "tests/orchestration/test_podman_smoke.py",
-        "harness/project/hooks/qa-gate-state.py",
-        "harness/project/hooks/tracker-issue.py",
-        "harness/project/hooks/pr_commands.py",
-        "harness/project/hooks/direct_commits.py",
+        "harness/project/hooks/tracker_issue.py",
         "harness/project/hooks/git_hook.py",
-        "harness/project/hooks/hook_response.py",
-        "harness/project/hooks/protect_hook_policy.py",
     }
 )
 # The clean-room scenarios `scripts/test_clean_room.py` runs, split into their own package.

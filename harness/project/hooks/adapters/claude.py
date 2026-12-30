@@ -1,0 +1,71 @@
+"""Claude Code: `.claude/settings.local.json`, события и инструменты под своими именами."""
+
+from __future__ import annotations
+
+from typing import Dict, Mapping, Sequence
+
+from .base import MODIFY, SHELL, SKILL, WORKTREE, Adapter, Tool
+
+COORDINATOR = "Bash(python .harness/orchestration/coordinator.py --repo * "
+
+
+class Claude(Adapter):
+    runtime = "claude"
+    config = ".claude/settings.local.json"
+    integration_id = "engineering-suite-hooks"
+    verify = (
+        "Open a fresh Claude Code session and confirm a guarded action "
+        "(e.g. a direct commit to the base branch) is blocked by the wired hooks."
+    )
+    events = {
+        "PreToolUse": "PreToolUse",
+        "PostToolUse": "PostToolUse",
+        "Stop": "Stop",
+        "SubagentStop": "SubagentStop",
+    }
+    tools = (
+        Tool("Bash", "Bash", SHELL),
+        Tool("Write", "Write", MODIFY),
+        Tool("Edit", "Edit", MODIFY),
+        Tool("MultiEdit", "MultiEdit", MODIFY),
+        Tool("NotebookEdit", "NotebookEdit", MODIFY),
+        Tool("EnterWorktree", "EnterWorktree", WORKTREE),
+        Tool("Skill", "Skill", SKILL),
+    )
+    launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"'
+    project_variables = ("CLAUDE_PROJECT_DIR",)
+
+    def asks(self, env: Mapping[str, str]) -> bool:
+        return bool(env.get("CLAUDE_PROJECT_DIR"))
+
+    def settings(
+        self, wanted: Mapping[str, Sequence[str]], hooks_dir: str
+    ) -> Dict[str, object]:
+        return {
+            "attribution": {"commit": "", "pr": ""},
+            # Git-hooks проекта работают в каждой команде git этой сессии.
+            "env": {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "gc.auto",
+                "GIT_CONFIG_VALUE_0": "0",
+                "GIT_CONFIG_KEY_1": "core.hooksPath",
+                "GIT_CONFIG_VALUE_1": hooks_dir,
+            },
+            "permissions": {
+                "allow": [
+                    f"{COORDINATOR}{action}*)"
+                    for action in (
+                        "dispatch wait",
+                        "dispatch status",
+                        "batch auto-decide",
+                        "batch auto-report",
+                        "batch decision-packet",
+                        "ledger validate",
+                    )
+                ]
+            },
+            **super().settings(wanted, hooks_dir),
+        }
+
+
+ADAPTER = Claude()

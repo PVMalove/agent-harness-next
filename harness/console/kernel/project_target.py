@@ -225,7 +225,7 @@ def installation_blockers(target: ProjectTarget, capability: str) -> tuple[str, 
 class CapabilityContents:
     """What installing one capability brings, as its resolved install plan (`extends`,
     `overrides`, `additions` and `resources` of harness/CAPABILITIES.json) lists it: the managed
-    files harness.lock tracks, the skills, and the hook scripts the runtime settings wire."""
+    files harness.lock tracks, the skills, and the rules the hooks of every runtime check."""
 
     files: int
     skills: int
@@ -237,47 +237,17 @@ _CONTENTS: dict[tuple[object, ...], dict[str, CapabilityContents]] = {}
 
 
 def _contents_key() -> tuple[object, ...]:
-    """What changes the contents: the harness version, the catalog and the hook templates."""
-    from harness.health.hook_settings import ADAPTERS
-    from harness.package_snapshot import (
-        CAPABILITIES_FILE,
-        PROJECT_TEMPLATE_DIR,
-        version,
-    )
+    """What changes the contents: the harness version and the catalog."""
+    from harness.package_snapshot import CAPABILITIES_FILE, version
 
-    files = (
-        CAPABILITIES_FILE,
-        *(PROJECT_TEMPLATE_DIR / item.template for item in ADAPTERS),
-    )
-    return (
-        version(),
-        *((stat.st_mtime_ns, stat.st_size) for stat in map(Path.stat, files)),
-    )
-
-
-def _wired_hooks() -> int:
-    """The hook scripts the runtime settings templates wire, counted once across the runtimes."""
-    from harness.health.hook_settings import ADAPTERS, script_name
-    from harness.package_snapshot import PROJECT_TEMPLATE_DIR
-
-    wired: set[str] = set()
-    for adapter in ADAPTERS:
-        document: object = json.loads(
-            (PROJECT_TEMPLATE_DIR / adapter.template).read_text(encoding="utf-8")
-        )
-        hooks = document.get("hooks") if isinstance(document, dict) else None
-        for groups in hooks.values() if isinstance(hooks, dict) else []:
-            for group in groups if isinstance(groups, list) else []:
-                handlers = group.get("hooks") if isinstance(group, dict) else None
-                for handler in handlers if isinstance(handlers, list) else []:
-                    if (name := script_name(handler)) is not None:
-                        wired.add(name)
-    return len(wired)
+    stat = CAPABILITIES_FILE.stat()
+    return version(), stat.st_mtime_ns, stat.st_size
 
 
 def _resolve_contents() -> tuple[dict[str, CapabilityContents], bool]:
     """The contents of every catalog capability, read from the package without writing; the flag
     is False when a capability could not be resolved and is left out."""
+    from harness.health.hook_catalog import rules
     from harness.health.project_files import SEED_CAPABILITIES
     from harness.package_snapshot import (
         capabilities,
@@ -286,7 +256,7 @@ def _resolve_contents() -> tuple[dict[str, CapabilityContents], bool]:
     )
 
     catalog = capabilities()
-    hooks = _wired_hooks()
+    hooks = sum(1 for rule in rules() if not rule.agent)
     found: dict[str, CapabilityContents] = {}
     for name in catalog:
         try:
@@ -303,8 +273,8 @@ def _resolve_contents() -> tuple[dict[str, CapabilityContents], bool]:
 
 def capability_contents() -> dict[str, CapabilityContents]:
     """The files, skills and hooks each catalog capability installs, by name. The result is kept
-    until the harness version or the mtime of CAPABILITIES.json or a hook template changes; a
-    capability the package cannot resolve is absent and is retried on the next call."""
+    until the harness version or the mtime of CAPABILITIES.json changes; a capability the package
+    cannot resolve is absent and is retried on the next call."""
     try:
         key = _contents_key()
         cached = _CONTENTS.get(key)

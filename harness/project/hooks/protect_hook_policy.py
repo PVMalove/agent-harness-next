@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """protect-hook-policy: критичный guard политики hooks и конфигурации hooks (issue #794).
 
-`python protect_hook_policy.py < payload.json` печатает `allow` и завершается с кодом 0 либо пишет
-причину в stderr с префиксом `[reason_code]` и завершается с кодом 2. Код 3 — отказ, который человек
-снимает подтверждением: конверт `hook_response.py` превращает его в вердикт `ask` там, где runtime
-это понимает, и в блок в остальных случаях. Решение не зависит ни от профиля, ни от роли.
+Решение не зависит ни от профиля, ни от роли.
 
 Инструменты файлов (Write, Edit, MultiEdit, NotebookEdit, apply_patch) называют путь и содержимое,
 поэтому правка проверяется до записи:
@@ -17,8 +14,8 @@
 
 Bash: текст команды не разбирается, проверяется её результат. У сессии один снимок защищённых значений
 (`_snapshot`) корня проекта и каждого checkout, из которого она запускала команды. После команды
-(PostToolUse) hook сравнивает его с файлами. Изменение — код 2: команда уже выполнена, сообщение
-получает агент. Следующая команда один раз спрашивает человека (код 3), и дальше исходным считается
+(PostToolUse) hook сравнивает его с файлами. Изменение — отказ: команда уже выполнена, сообщение
+получает агент. Следующая команда один раз спрашивает человека (`ask`), и дальше исходным считается
 новое состояние. Перед каждой командой сравнение то же, поэтому изменение находится и после неудачной
 или фоновой команды, и в runtime без PostToolUse. Файлы hook не откатывает.
 
@@ -45,6 +42,10 @@ from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Tuple
 sys.dont_write_bytecode = True
 if TYPE_CHECKING:
     from harness.project.hooks import apply_patch_payload
+    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.guard_rules import Finding
+else:
+    from guard_rules import Finding
 
 PROJECT = "project"
 CONFIG = "config"
@@ -68,7 +69,7 @@ class Refusal(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
-        # Отказ, который человек может снять ручным подтверждением (код возврата 3).
+        # Отказ, который человек может снять ручным подтверждением.
         self.ask = ask
 
 
@@ -254,13 +255,8 @@ def _read_text(real: str) -> Optional[str]:
 
 
 def _patch_adapter() -> ModuleType:
-    """Адаптер apply_patch: импортируется только для патча, первый runtime его не требует."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    return importlib.import_module(
-        "apply_patch_payload"
-    )  # sibling in the hooks directory
+    """Разбор apply_patch: импортируется только для патча, первый runtime его не требует."""
+    return importlib.import_module("apply_patch_payload")
 
 
 def check_patch_op(op: "apply_patch_payload.FileOp") -> None:
@@ -489,51 +485,20 @@ def check_shell_state(payload: Dict[str, object], root: str, cwd: str) -> None:
         raise _state_refusal(list(dict.fromkeys(names)), ask=not after)
 
 
-def decide(payload: object, root: str) -> None:
-    """Проверить payload PreToolUse или PostToolUse; отказ — `Refusal`."""
-    tool_input = payload.get("tool_input") if isinstance(payload, dict) else None
-    if not isinstance(payload, dict) or not isinstance(tool_input, dict):
-        raise Refusal(
-            DEFAULT_REASON,
-            "payload hook не содержит tool_input: вызов нельзя проверить.",
-        )
-    cwd = payload.get("cwd")
-    cwd = cwd if isinstance(cwd, str) and cwd else os.getcwd()
-    if payload.get("tool_name") == "apply_patch":
-        check_apply_patch(payload)
-        return
-    command = tool_input.get("command")
-    if isinstance(command, str):
-        if payload.get("hook_event_name") != "PostToolUse":
-            check_bash_patch(payload, command)
-        check_shell_state(payload, root, cwd)
-    elif any(isinstance(tool_input.get(field), str) for field in PATH_FIELDS):
-        tool = payload.get("tool_name")
-        check_file_tool(tool if isinstance(tool, str) else "Write", tool_input, cwd)
-    else:
-        raise Refusal(
-            DEFAULT_REASON,
-            "в вызове нет ни command, ни пути файла: вызов нельзя проверить.",
-        )
-
-
-def main() -> int:
-    """Прочитать payload из stdin и вынести решение: код 0 и `allow` либо код 2 и причина."""
+def check(event: Event) -> Optional[Finding]:
+    """Правило hook-а: агент не меняет настройки, от которых зависит защита."""
+    payload = event.payload
+    tool_input = payload["tool_input"]
+    assert isinstance(tool_input, dict)
     try:
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
-    except ValueError:
-        payload = None
-    root = str(Path(__file__).resolve().parents[2])
-    try:
-        decide(payload, root)
+        if event.tool == "apply_patch":
+            check_apply_patch(payload)
+        elif event.profile == "shell":
+            if event.name == "PreToolUse":
+                check_bash_patch(payload, event.field("command"))
+            check_shell_state(payload, event.root, event.text("cwd"))
+        else:
+            check_file_tool(event.tool, tool_input, event.text("cwd"))
     except Refusal as refusal:
-        print(
-            f"[{refusal.code}] protect-hook-policy: {refusal.message}", file=sys.stderr
-        )
-        return 3 if refusal.ask else 2
-    print("allow")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+        return Finding(refusal.message, refusal.code, refusal.ask)
+    return None

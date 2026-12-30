@@ -6,10 +6,8 @@
 понятнее на прямой вызов и остаётся единственной локальной проверкой в runtime, которые не передают
 командам `core.hooksPath`.
 
-`python direct_commits.py < payload.json` печатает `allow` и завершается с кодом 0, если ни один
-вызов commit/push не идёт из защищённой ветки (`master`, `main`, `base_branch`, `integration/*`,
-`release/*`) и ни один push не обновляет защищённый реф. Иначе причина выводится в stderr, код — 2.
-Исключения: push, у которого все refspec явно задают незащищённые целевые ветки (не зависящие от
+Правило запрещает commit/push из защищённой ветки (`master`, `main`, `base_branch`,
+`integration/*`, `release/*`) и push, который обновляет защищённый реф. Исключения: push, у которого все refspec явно задают незащищённые целевые ветки (не зависящие от
 `HEAD`, включая удаление незащищённой ветки), push, который только создаёт отсутствующие на remote
 `integration/*` (/publish-epic) или `release/X.Y` (release-ветка линии), и отдельный коммит
 документов прожарки в ещё не опубликованную `integration/*`.
@@ -20,8 +18,8 @@
 `git checkout|switch <ветка>` раньше в команде меняет ветку, в которую попадёт commit/push. Команду,
 которую разбор не понял, и вызов, checkout или ветку которого не определить, hook пропускает.
 Коммит во временном репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой
-ветке. Payload, в котором команда или `workdir` не строка, блокируется, как и коммит или push, если git
-не ответил или `.harness/project.json` не читается.
+ветке. Вызов, в котором `workdir` не строка, блокируется, как и коммит или push, если git не ответил
+или `.harness/project.json` не читается.
 """
 
 from __future__ import annotations
@@ -39,10 +37,13 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from harness.project.hooks import pr_commands
+    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.guard_rules import Finding
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    from guard_rules import Finding
 
     if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
         raise ImportError("pr_commands.py is truncated")
@@ -50,9 +51,6 @@ else:
 PROJECT_JSON = Path(".harness") / "project.json"
 GUIDE = "(.harness/instructions/git-workflow.md)"
 ISSUE_BRANCH = f"работай на issue-ветке {GUIDE}."
-# Префикс проанализированного режима отказа direct-commit (каталог FMEA, ADR 0041).
-DIRECT_COMMIT = "[direct-commit] "
-CALL_TEXT = re.compile(r"\bgit\b[\s\S]*\b(?:commit|push)\b")
 # Environment variables that point git at a repository other than its working directory's.
 GIT_ENV = re.compile(r"\bGIT_(?:DIR|WORK_TREE)\b")
 DIR_COMMANDS = frozenset({"cd", "pushd", "popd"})
@@ -83,12 +81,9 @@ RELEASE_LINE = re.compile(r"release/[0-9]+\.[0-9]+")
 # Bound of every git call, `ls-remote` included.
 GIT_TIMEOUT_SECONDS = 20
 UNRESOLVED = (
-    "[direct-commit-unresolved] Zero Direct Commits: в payload вызова команда или workdir не строка — "
-    "checkout неизвестен, команда заблокирована. Выполни commit или push отдельной простой "
-    f"командой {GUIDE}."
+    "Zero Direct Commits: workdir вызова не строка — checkout неизвестен, команда заблокирована. "
+    f"Выполни commit или push отдельной простой командой {GUIDE}."
 )
-
-
 NO_BASE_BRANCH = (
     "base_branch неизвестна: .harness/project.json не читается как JSON-объект. Исправь файл и "
     "повтори команду"
@@ -520,8 +515,8 @@ def _throwaway(call: Call, project: Path) -> bool:
     )
 
 
-def block_reason(command: str, start: Path, project: Path) -> str:
-    """Причина запретить команду, запущенную в `start`; "" — команду можно выполнить."""
+def refusal(command: str, start: Path, project: Path) -> Finding | None:
+    """Причина запретить команду, запущенную в `start`; None — команду можно выполнить."""
     command = pr_commands.expand_literals(command)
     base_branch = project_base_branch(project)
     switches: list[Call] = []
@@ -530,30 +525,30 @@ def block_reason(command: str, start: Path, project: Path) -> str:
             switches.append(call)
             continue
         if base_branch is None:
-            return f"Zero Direct Commits: {NO_BASE_BRANCH} {GUIDE}."
+            return Finding(f"Zero Direct Commits: {NO_BASE_BRANCH} {GUIDE}.")
         if call.action == "push":
             reason = _push_block_reason(call, base_branch)
             if reason:
-                return reason
+                return Finding(reason)
             if _explicit_destinations(call):
                 continue
         branch = _switched_to(call, switches, base_branch)
         if not branch:
             head = _git(call, "symbolic-ref", "--quiet", "--short", "HEAD")
             if head is None and call.cwd is not None:
-                return GIT_NO_ANSWER
+                return Finding(GIT_NO_ANSWER)
             branch = head.stdout.strip() if head and not head.returncode else ""
         if (
             is_protected(branch, base_branch)
             and not _grill_docs_commit(command, call, branch)
             and not _throwaway(call, project)
         ):
-            return (
-                f"{DIRECT_COMMIT}Zero Direct Commits: коммит/push в защищённую ветку "
-                f"'{branch}' запрещён — "
-                f"{ISSUE_BRANCH}"
+            return Finding(
+                f"Zero Direct Commits: коммит/push в защищённую ветку '{branch}' запрещён — "
+                f"{ISSUE_BRANCH}",
+                "direct-commit",
             )
-    return ""
+    return None
 
 
 def project_base_branch(project: Path) -> str | None:
@@ -571,18 +566,16 @@ def project_base_branch(project: Path) -> str | None:
     return branch if isinstance(branch, str) else ""
 
 
-def command_start(data: object, project: Path) -> Path | None:
-    """Каталог запуска команды из payload: `exec_command.workdir`, `cwd` payload, проект.
+def command_start(event: Event) -> Path | None:
+    """Каталог запуска команды: `exec_command.workdir`, иначе `cwd` события.
 
-    `exec_command` второго runtime может выполнить команду не в `cwd` payload, поэтому явный
-    `workdir` важнее. Относительный `workdir` разрешается от `cwd` payload; пустой — как
-    отсутствующий. None — `workdir` есть, но он не строка: фактический checkout неизвестен.
+    `exec_command` второго runtime может выполнить команду не в `cwd` события, поэтому явный
+    `workdir` важнее. Относительный `workdir` разрешается от `cwd`; пустой — как отсутствующий.
+    None — `workdir` есть, но он не строка: фактический checkout неизвестен.
     """
-    payload = data if isinstance(data, dict) else {}
-    tool_input = payload.get("tool_input")
+    tool_input = event.payload.get("tool_input")
     workdir = tool_input.get("workdir") if isinstance(tool_input, dict) else None
-    cwd = payload.get("cwd")
-    base = Path(cwd) if isinstance(cwd, str) and cwd else project
+    base = Path(event.text("cwd"))
     if workdir is None or workdir == "":
         return base
     if not isinstance(workdir, str):
@@ -591,32 +584,9 @@ def command_start(data: object, project: Path) -> Path | None:
     return path if path.is_absolute() else base / path
 
 
-def main() -> int:
-    """CLI для shell-хука: `direct_commits.py < payload.json`.
-
-    Разрешение — код 0 и слово `allow` в stdout: частичная копия модуля, которая завершается
-    без решения, слова не печатает, и хук блокирует команду.
-    """
-    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    try:
-        data: object = json.loads(raw) if raw.strip() else {}
-    except ValueError:
-        data = None
-    tool_input = data.get("tool_input") if isinstance(data, dict) else None
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    project = Path(os.environ.get("CLAUDE_PROJECT_DIR", "."))
-    if isinstance(command, str):
-        start = command_start(data, project)
-        reason = UNRESOLVED if start is None else block_reason(command, start, project)
-    else:
-        # A payload without a string command is checked by its raw text (fail closed).
-        reason = UNRESOLVED if CALL_TEXT.search(raw) else ""
-    if reason:
-        print(reason, file=sys.stderr)
-        return 2
-    print("allow")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+def check(event: Event) -> Finding | None:
+    """Правило hook-а: commit и push не идут в защищённую ветку."""
+    start = command_start(event)
+    if start is None:
+        return Finding(UNRESOLVED, "direct-commit-unresolved")
+    return refusal(event.field("command"), start, Path(event.project))

@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Необратимые git-команды: таблица правил hook-а `block-dangerous-git`.
 
-`python git_rules.py < payload.json` печатает `allow` и завершается с кодом 0, если команда не
-запускает ни одной из этих операций. Иначе причина выводится в stderr, код — 2.
-
 Вызовы git находит общий разбор `shell_parser.runs`, тот же, что у остальных hooks: цепочки,
 `bash -c`, `eval`, подстановки, heredoc оболочки, переменные с буквальным значением. Текст в
 аргументе, сообщении или коде другого интерпретатора — данные. Опции распознаются и в сокращённом
@@ -20,17 +17,19 @@
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from typing import TYPE_CHECKING, Callable, Optional
 
 if TYPE_CHECKING:
     from harness.project.hooks import pr_commands
+    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.guard_rules import Finding
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    from guard_rules import Finding
 
     if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
         raise ImportError("pr_commands.py is truncated")
@@ -83,8 +82,6 @@ REMEDIES = {
     "git restore .": SAVE_FIRST,
     "git rm -rf .": SAVE_FIRST,
 }
-# Prefix of the analysed failure mode branch-force-delete (FMEA catalogue, ADR 0041).
-BRANCH_DELETE = "[branch-force-delete] "
 
 # These variables carry `core.hooksPath` of the session: `GIT_CONFIG_COUNT=0` takes it away.
 HOOKS_VARIABLE = re.compile(
@@ -329,33 +326,14 @@ def dangerous(command: str) -> str:
     return ""
 
 
-def refusal(command: str) -> Optional[str]:
-    """Причина запретить команду; None — команду можно выполнить."""
-    found = dangerous(command)
+def check(event: Event) -> Optional[Finding]:
+    """Правило hook-а: команда не запускает необратимую операцию."""
+    found = dangerous(event.field("command"))
     if not found:
         return None
-    prefix = BRANCH_DELETE if found == "git branch -D" else ""
     default = NO_HOOKS if found.endswith("--no-verify") else ASK_USER
     remedy = REMEDIES.get(found, default)
-    return f"{prefix}Заблокировано: команда матчит деструктивный паттерн '{found}' — {remedy}"
-
-
-def main() -> int:
-    """CLI для shell-hook-а: разрешение — код 0 и слово `allow`, отказ — код 2 и причина."""
-    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    try:
-        data: object = json.loads(raw)
-    except ValueError:
-        data = None
-    tool_input = data.get("tool_input") if isinstance(data, dict) else None
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    reason = refusal(command) if isinstance(command, str) else None
-    if reason:
-        print(reason, file=sys.stderr)
-        return 2
-    print("allow")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return Finding(
+        f"Заблокировано: команда матчит деструктивный паттерн '{found}' — {remedy}",
+        "branch-force-delete" if found == "git branch -D" else "",
+    )

@@ -16,11 +16,11 @@ as of the last fetch, never fetched.
 Every commit carries three delivery checks, each `passed`, `failed` or `unknown`:
 - `tests_before_commit`: the tests passed for the commit's tree. A pass is a completed report of
   a batch dispatch whose `checks_run` all pass at its `commit_sha`, a qa-gate pass the hook
-  `qa-gate-state.py` journaled for the tree, or the qa-gate marker of the worktree for a clean
+  `qa_gate_state.py` journaled for the tree, or the qa-gate marker of the worktree for a clean
   HEAD; a report whose checks did not all pass is a failure. Any pass of the tree outweighs a
   failure, and a tree without either is `unknown`, never `passed`.
 - `no_attribution`: the commit message has no assistant attribution, by the pattern the hook
-  `block-public-attribution.sh` and the CI check share (`harness.public_metadata`).
+  `block-public-attribution` and the CI check share (`harness.public_metadata`).
 - `branch_pattern`: the batch branch matches `branch_pattern` of `.harness/project.json` as a
   whole; `unknown` without a branch or a valid pattern."""
 

@@ -6,28 +6,31 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from harness.json_types import JsonObject
 
 from ..context import HealthContext
-from ..hook_settings import (
-    ADAPTERS,
-    HOOK_CATALOG,
+from ..hook_catalog import (
     HOOKS_DIR,
+    HooksUnavailable,
+    rule as find_rule,
+    rules,
+    runtimes,
+    settings,
+)
+from ..hook_settings import (
     HOOKS_PATH_KEY,
-    HookSpec,
-    RuntimeAdapter,
+    bindings,
     critical_wiring,
-    envelope_hook_ids,
+    delivered,
+    entry_digest,
     git_settings,
-    installed_bindings,
-    is_wired,
     matcher_covers,
     merge_hooks,
-    script_envelope_id,
-    script_name,
-    supported_tools,
     template_digests,
+    undelivered,
+    unwired,
 )
 from ..model import CheckResult, Fix, Status
 from ..project_files import (
@@ -38,7 +41,6 @@ from ..project_files import (
     JSON_READ_ERRORS,
     hook_policy_problems,
 )
-from ..runtime_contract import OBSERVED_HOOK_RUNTIMES, RUNTIME_HOOK_DRIVER_BY_RUNTIME
 from .test_author import (
     ISOLATED_AUTHOR_RUNTIMES as ISOLATED_AUTHOR_RUNTIMES,
     check_test_author as check_test_author,
@@ -51,14 +53,17 @@ from .test_author import (
     fix_test_author_config as fix_test_author_config,
 )
 
+if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Adapter
+    from harness.project.hooks.guard_rules import Rule
+
 GROUP = "hooks"
 CHECK_ID = "hooks.policy"
 HOOK_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
 # Git-hooks, которые запрещают коммит и push в защищённую ветку (`git_hook.py`).
 GIT_GUARDS = ("pre-commit", "pre-merge-commit", "pre-push", "reference-transaction")
-ENVELOPE_REL = f"{HOOKS_DIR}/hook_response.py"
-ENVELOPE_SOURCE_REL = f"{HOOKS_DIR}/hook-envelope.sh"
-TEST_AUTHOR_AGENT = ".claude/agents/test-author.md"
+# Единый вход hooks и его ядро: без них не работает ни одно правило.
+GUARD = ("guard.sh", "guard.py")
 DEFAULT_SOURCE = "по умолчанию"
 PROJECT_JSON_SOURCE = ".harness/project.json"
 
@@ -80,49 +85,22 @@ def recorded_managed_entries(repo: Path, identifier: str) -> list[str] | None:
     return None
 
 
-def unregistered_envelope_scripts(repo: Path) -> tuple[str, ...] | None:
-    """Скрипты `.claude/hooks/*.sh`, чей hook_id не зарегистрирован в установленном конверте.
-
-    Нет конверта — `()`: скрипты тогда работают без него. Конверт не разбирается — None."""
-    hooks_dir = repo / HOOKS_DIR
-    envelope = repo / ENVELOPE_REL
-    if not envelope.is_file():
-        return ()
-    try:
-        known = envelope_hook_ids(envelope.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError):
-        known = None
-    if known is None:
-        return None
-    unknown: list[str] = []
-    for script in sorted(hooks_dir.glob("*.sh")):
-        try:
-            hook_id = script_envelope_id(script.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError):
-            continue
-        if hook_id is not None and hook_id not in known:
-            unknown.append(script.name)
-    return tuple(unknown)
-
-
 def _result(
     context: HealthContext,
     fails: list[str],
     warns: list[str],
     advisory: list[str],
     notes: list[str],
-    fix: Fix | None = None,
 ) -> CheckResult:
     """Собрать результат: fail важнее warn, warn важнее ok; части сообщения разделены `; `.
-
-    `fix` заменяет общую подсказку `harness update`, когда находку чинит другая команда.
 
     `advisory` — предупреждения, которые `harness update` не исправляет (у runtime нет события):
     они дают статус warn, но не подсказку исправления. Первая заметка — профиль. Символ без
     UTF-8 формы (одиночный суррогат из project.json) попадает в сообщение как escape `\\udXXX`,
     чтобы вывод отчёта не падал."""
     status: Status = "fail" if fails else "warn" if warns or advisory else "ok"
-    if fix is None and (fails or warns):
+    fix = None
+    if fails or warns:
         fix = Fix(
             text="верните managed hooks: harness update восстановит недостающие файлы и записи; "
             "изменённый файл после просмотра заменяет --force-seed-file <путь>, "
@@ -186,13 +164,13 @@ def _escalation_text(item: JsonObject) -> str:
     return f"{item['profile']}: {'; '.join(parts)}"
 
 
-def _script_problem(repo: Path, script: str) -> str | None:
-    """Причина, по которой скрипт hook-а непригоден: нет файла или нет бита исполнения."""
-    relative = f"{HOOKS_DIR}/{script}"
+def _file_problem(repo: Path, name: str, *, executable: bool = False) -> str | None:
+    """Причина, по которой файл hooks непригоден: его нет или у него нет бита исполнения."""
+    relative = f"{HOOKS_DIR}/{name}"
     path = repo / relative
     if not path.is_file():
         return f"{relative}: файл отсутствует"
-    if os.name != "nt" and not os.access(path, os.X_OK):
+    if executable and os.name != "nt" and not os.access(path, os.X_OK):
         return f"{relative}: нет бита исполнения"
     return None
 
@@ -210,63 +188,81 @@ def _git_hooks_problem(repo: Path, document: JsonObject) -> str | None:
     # Git пропускает файл без бита исполнения, и защита веток молча отключается.
     # Настройки worktree могут вести к hooks основного checkout: проверяются оба каталога.
     problems = [
-        _script_problem(checkout, name)
+        _file_problem(checkout, name, executable=True)
         for checkout in (repo, directory.parents[1])
         for name in GIT_GUARDS
     ]
     return "; ".join(dict.fromkeys(filter(None, problems))) or None
 
 
-def _agent_wiring_problem(repo: Path, spec: HookSpec) -> str | None:
-    """Подключён ли hook во frontmatter установленного агента; None — подключён или агента нет."""
-    agent = repo / TEST_AUTHOR_AGENT
-    if not agent.is_file():
-        return None
+def _agent_matcher(repo: Path, rule: Rule) -> str | None:
+    """Matcher, с которым frontmatter агента запускает своё правило; None — правило не подключено."""
     try:
-        text = agent.read_text(encoding="utf-8")
+        text = (repo / rule.agent).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return f"{TEST_AUTHOR_AGENT} не читается"
+        return None
     frontmatter = text.split("---", 2)[1] if text.startswith("---") else ""
-    if spec.script not in frontmatter:
-        return (
-            f"не подключён критический hook {spec.hook_id} (агент {TEST_AUTHOR_AGENT})"
-        )
-    return None
+    if rule.module not in frontmatter:
+        return None
+    found = re.search(r'matcher:\s*"?([^"\n]*)', frontmatter)
+    return found.group(1).strip() if found else ""
 
 
-def _lacking(adapter: RuntimeAdapter) -> tuple[list[str], list[str]]:
-    """(без проверки вне hook, остальные): hooks, чьих событий или payload у runtime нет."""
-    unprotected: list[str] = []
-    others: list[str] = []
-    for spec in HOOK_CATALOG:
-        if spec.wiring == "agent" or adapter.runtime not in spec.runtimes:
-            continue  # hook не поставляется этому runtime: не применимо
-        delivered = supported_tools(spec, adapter.support)
-        missing = tuple(tool for tool in spec.tools if tool not in delivered)
-        if not missing:
+def _files_part(context: HealthContext, fails: list[str], warns: list[str]) -> None:
+    """Файлы hooks: единый вход, ядро, модули правил и, если известны шаблоны, всё остальное.
+
+    Модули импортируют друг друга, поэтому отсутствие любого из них — fail: правило без него
+    отвечает отказом. Модуль, который нужен только некритичным правилам, и остальные файлы —
+    warn."""
+    repo = context.repo
+    absent = {
+        rule.module
+        for rule in rules()
+        if rule.agent and not (repo / rule.agent).is_file()
+    }
+    entries = {"guard.sh", *(rule.module for rule in rules() if rule.agent)}
+    needed = dict.fromkeys(GUARD, True)
+    for rule in rules():
+        needed[rule.module] = needed.get(rule.module, False) or rule.critical
+    for relative in context.hook_templates or {}:
+        if relative.startswith(HOOKS_DIR + "/"):
+            name = relative.removeprefix(HOOKS_DIR + "/")
+            needed.setdefault(name, name.endswith(".py"))
+    for name, critical in needed.items():
+        if name in absent:
             continue
-        detail = [] if not delivered else [", ".join(missing)]
-        if spec.out_of_hook is not None:
-            detail.append(f"вне hook: {spec.out_of_hook}")
-        elif spec.critical:
-            detail.append("нет проверки вне hook")
-        text = spec.hook_id + (f" ({'; '.join(detail)})" if detail else "")
-        if spec.critical and spec.out_of_hook is None:
-            unprotected.append(text)
-        else:
-            others.append(text)
-    return unprotected, others
+        if problem := _file_problem(repo, name, executable=name in entries):
+            (fails if critical else warns).append(problem)
+
+
+def _wiring_part(
+    adapter: Adapter, document: JsonObject, fails: list[str], warns: list[str]
+) -> None:
+    """Действия, о которых настройки ИИ не сообщают `guard.sh`, и правила, которые из-за этого
+    не работают."""
+    lost: dict[tuple[str, tuple[str, ...]], list[Rule]] = {}
+    for rule in rules():
+        for name, tools in unwired(document, adapter, rule).items():
+            lost.setdefault((name, tools), []).append(rule)
+    for (name, tools), stopped in lost.items():
+        critical = any(rule.critical for rule in stopped)
+        where = f"{adapter.events[name]} ({', '.join(tools)})" if tools else name
+        (fails if critical else warns).append(
+            f"{adapter.config}: {where} не подключён к guard.sh, не работают "
+            f"{'критические ' if critical else ''}hooks: "
+            + ", ".join(rule.hook_id for rule in stopped)
+        )
 
 
 def _runtime_parts(
     context: HealthContext,
-    adapter: RuntimeAdapter,
+    adapter: Adapter,
     fails: list[str],
     warns: list[str],
     advisory: list[str],
     notes: list[str],
 ) -> None:
-    """Проводка, нехватка событий и дрейф файла hooks одного runtime."""
+    """Проводка, нехватка событий и дрейф файла hooks одного ИИ."""
     repo = context.repo
     path = repo / adapter.config
     if not path.is_file():
@@ -290,63 +286,45 @@ def _runtime_parts(
 
     if adapter.runtime == "claude" and (problem := _git_hooks_problem(repo, document)):
         fails.append(f"{adapter.config}: {problem}")
-    wired, total, missing = critical_wiring(
-        document, adapter.support, runtime=adapter.runtime
-    )
+    wired, total, _ = critical_wiring(document, adapter)
     notes.append(f"{adapter.runtime}: критических hooks подключено {wired}/{total}")
-    for spec in HOOK_CATALOG:
-        if spec.wiring == "agent":
-            if adapter.runtime == "claude" and (
-                problem := _agent_wiring_problem(repo, spec)
-            ):
-                fails.append(problem)
-            continue
-        tools = supported_tools(spec, adapter.support, adapter.runtime)
-        if not tools or all(
-            is_wired(document, spec, tool, runtime=adapter.runtime) for tool in tools
-        ):
-            continue
-        if spec.critical:
-            problem = (
-                f"не подключён критический hook {spec.hook_id} ({adapter.runtime})"
-            )
-            if problem not in fails:
-                fails.append(problem)
-        elif (
-            text := f"не подключён hook {spec.hook_id} ({adapter.runtime})"
-        ) not in warns:
-            warns.append(text)  # hook нескольких событий называется один раз
+    _wiring_part(adapter, document, fails, warns)
 
-    unprotected, others = _lacking(adapter)
-    lacking = [*unprotected, *others]
-    if lacking:
+    unprotected: list[str] = []
+    others: list[str] = []
+    for rule in rules():
+        lacking = undelivered(rule, adapter)
+        if not lacking:
+            continue
+        detail = f"{rule.hook_id} ({', '.join(lacking)}; вне hook: "
+        detail += f"{rule.out_of_hook or 'нет проверки'})"
+        if rule.critical and not rule.out_of_hook and not delivered(rule, adapter):
+            unprotected.append(rule.hook_id)
+        others.append(detail)
+    if others:
         notes.append(
-            f"{adapter.runtime}: нет события или payload: {', '.join(lacking)}"
+            f"{adapter.runtime}: нет события или действия: {', '.join(others)}"
         )
     if unprotected:
         advisory.append(
             f"ограничение адаптера {adapter.runtime}: критический hook без события "
-            "и без проверки вне hook: "
-            + ", ".join(item.split(" (")[0] for item in unprotected)
+            f"и без проверки вне hook: {', '.join(unprotected)}"
         )
-    if context.hook_templates is None:
-        return
-    template = context.hook_templates.get(adapter.config)
-    if template is None:
-        return
-    template_document = json.loads(template.decode("utf-8"))
-    baseline = set(template_digests(template_document)) | set(
+
+    template = settings(adapter, repo)
+    baseline = set(template_digests(template, adapter)) | set(
         recorded_managed_entries(repo, adapter.integration_id) or []
     )
-    merge = merge_hooks(document, template_document, baseline)
+    merge = merge_hooks(document, adapter, template, baseline)
     if merge.conflicts:
         warns.append(
             f"дрейф: конфликтов managed hooks {len(merge.conflicts)} ({adapter.runtime})"
         )
-    if merge.added or merge.replaced:
+    if merge.added or merge.replaced or merge.retired:
         warns.append(
-            "дрейф: managed hooks отличаются от шаблона: "
-            f"добавить {merge.added}, заменить {merge.replaced} ({adapter.runtime})"
+            "дрейф: managed hooks отличаются от настроек harness: добавить "
+            f"{merge.added}, заменить {merge.replaced}, убрать {merge.retired} "
+            f"({adapter.runtime})"
         )
 
 
@@ -405,85 +383,6 @@ def _policy_file(
         )
 
 
-def _wired_scripts(repo: Path) -> set[str]:
-    """Имена скриптов `.claude/hooks/`, подключённых в любом файле hooks runtime."""
-    wired: set[str] = set()
-    for adapter in ADAPTERS:
-        try:
-            document: object = json.loads(
-                (repo / adapter.config).read_text(encoding="utf-8")
-            )
-        except JSON_READ_ERRORS:
-            continue
-        hooks = document.get("hooks") if isinstance(document, dict) else None
-        for groups in hooks.values() if isinstance(hooks, dict) else []:
-            for group in groups if isinstance(groups, list) else []:
-                handlers = group.get("hooks") if isinstance(group, dict) else None
-                for handler in handlers if isinstance(handlers, list) else []:
-                    if (name := script_name(handler)) is not None:
-                        wired.add(name)
-    return wired
-
-
-def _envelope_files_part(repo: Path, fails: list[str], warns: list[str]) -> None:
-    """Файлы конверта, которых нет, хотя скрипты hooks его вызывают: такой скрипт молча отвечает
-    без JSON-конверта и политики hooks. `hook_response.py` нужен каждому скрипту с hook_id,
-    `hook-envelope.sh` — скриптам, которые его подключают. Подключённый скрипт даёт fail."""
-    users: dict[str, list[str]] = {ENVELOPE_REL: [], ENVELOPE_SOURCE_REL: []}
-    for script in sorted((repo / HOOKS_DIR).glob("*.sh")):
-        try:
-            source = script.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        if script_envelope_id(source) is None:
-            continue
-        users[ENVELOPE_REL].append(script.name)
-        if '/hook-envelope.sh"' in source:
-            users[ENVELOPE_SOURCE_REL].append(script.name)
-    wired = _wired_scripts(repo)
-    for relative, scripts in users.items():
-        if not scripts or (repo / relative).is_file():
-            continue
-        text = (
-            f"{relative}: файл отсутствует, скрипты hooks ({len(scripts)}) отвечают "
-            "без JSON-конверта"
-        )
-        (fails if wired.intersection(scripts) else warns).append(text)
-
-
-def _envelope_part(
-    context: HealthContext, fails: list[str], warns: list[str]
-) -> Fix | None:
-    """Скрипты hooks, чей hook_id не регистрирует установленный конверт; Fix — его замена."""
-    repo = context.repo
-    unknown = unregistered_envelope_scripts(repo)
-    if unknown == ():
-        return None
-    if unknown is None:
-        fails.append("hook_response.py: HOOKS не читается")
-    else:
-        wired = _wired_scripts(repo)
-        for script in unknown:
-            hook_id = script_envelope_id(
-                (repo / HOOKS_DIR / script).read_text(encoding="utf-8")
-            )
-            text = f"{ENVELOPE_REL} не регистрирует hook_id {hook_id} ({script}"
-            if script in wired:
-                fails.append(f"{text}, подключён)")
-            else:
-                warns.append(f"{text})")
-    return Fix(
-        text=f"замените конверт шаблоном: {ENVELOPE_REL} перезапишется, прежние байты "
-        "сохранятся в .harness/.sandboxes/seed-backups/<UTC-время>/, затем update подключит hooks",
-        command=context.harness_command(
-            "update", str(repo), "--force-seed-file", ENVELOPE_REL
-        ),
-    )
-
-
-OBSERVED_RUNTIMES = OBSERVED_HOOK_RUNTIMES
-
-
 def last_hook_observation(repo: Path, hook_id: str) -> JsonObject | None:
     """Return the latest local envelope verdict, if available."""
     path = repo / f".harness/.sandboxes/logs/hook-observations/{hook_id}.json"
@@ -527,7 +426,9 @@ def last_hook_observation(repo: Path, hook_id: str) -> JsonObject | None:
         if isinstance(tool, str) and re.fullmatch(r"[A-Za-z_]+", tool)
         else None,
         # A record written before the field existed names no runtime.
-        "runtime": runtime if runtime in OBSERVED_RUNTIMES else None,
+        "runtime": runtime
+        if runtime in {item.runtime for item in runtimes()}
+        else None,
     }
 
 
@@ -559,107 +460,90 @@ def observation_stale(
     return True
 
 
-def describe_hook(repo: Path, hook_id: str) -> JsonObject:
-    """Show a single managed hook's source, configured bindings and observed verdict."""
-    specs = tuple(spec for spec in HOOK_CATALOG if spec.hook_id == hook_id)
-    if not specs:
-        raise ValueError(f"неизвестный hook_id: {hook_id}")
-    spec = specs[0]
-    runtimes: JsonObject = {}
-    for adapter in ADAPTERS:
-        declared = {
-            item.event: supported_tools(item, adapter.support, adapter.runtime)
-            for item in specs
-        }
-        bindings: list[JsonObject] = []
-        config = repo / adapter.config
-        config_state = "missing"
-        if spec.wiring == "agent":
-            config_state = "unsupported"
-            if adapter.runtime == "claude":
-                config = repo / TEST_AUTHOR_AGENT
-                config_state = "available" if config.is_file() else "missing"
-                if config_state == "available" and not _agent_wiring_problem(
-                    repo, spec
-                ):
-                    bindings = [
-                        {"event": event, "matcher": tool, "tools": [tool]}
-                        for event, tools in declared.items()
-                        for tool in tools
-                    ]
-        elif config.is_file():
-            try:
-                document = json.loads(config.read_text(encoding="utf-8"))
-                if not isinstance(document, dict):
-                    raise ValueError("hook settings must be an object")
-                configured = installed_bindings(document, spec.script)
-            except JSON_READ_ERRORS:
-                config_state = "invalid"
-                configured = []
-            else:
-                config_state = "available"
-            managed = set(recorded_managed_entries(repo, adapter.integration_id) or ())
-            driver = RUNTIME_HOOK_DRIVER_BY_RUNTIME.get(adapter.runtime)
-            for event, matcher, digest in configured:
-                tools = [
-                    tool
-                    for canonical_event, declared_tools in declared.items()
-                    for tool in declared_tools
-                    if (
-                        (
-                            native := driver.native_event_tool(canonical_event, tool)
-                            if driver is not None
-                            else (canonical_event, tool)
-                        )
-                        and native[0] == event
-                        and matcher_covers(matcher, native[1])
-                    )
+def _described(repo: Path, rule: Rule, adapter: Adapter) -> JsonObject:
+    """Подключение одного правила у одного ИИ."""
+    config = repo / adapter.config
+    declared = delivered(rule, adapter)
+    state = "missing"
+    found: list[JsonObject] = []
+    if rule.agent:
+        # Правило субагента подключает его frontmatter, и только у ИИ, которым оно поставляется.
+        state = "unsupported"
+        if adapter.runtime in rule.runtimes:
+            config = repo / rule.agent
+            state = "available" if config.is_file() else "missing"
+            matcher = _agent_matcher(repo, rule)
+            declared = {
+                name: tuple(t.name for t in adapter.tools if t.profile in profiles)
+                for name, profiles in rule.on.items()
+            }
+            if matcher is not None:
+                tools = matcher.split("|")
+                found = [
+                    {"event": name, "matcher": matcher, "tools": tools}
+                    for name in rule.on
                 ]
-                if (
-                    adapter.runtime == "codex"
-                    and (event, "apply_patch") in (adapter.support or ())
-                    and any(item.event == event and item.apply_patch for item in specs)
-                    and (
-                        any(tool in ("Write", "Edit") for tool in tools)
-                        or matcher_covers(matcher, "apply_patch")
-                    )
-                ):
-                    tools.append("apply_patch")
-                bindings.append(
-                    {
-                        "event": event,
-                        "matcher": matcher,
-                        "tools": tools,
-                        "managed": digest in managed,
-                    }
-                )
-        runtimes[adapter.runtime] = {
-            "config": config.relative_to(repo).as_posix(),
-            "config_state": config_state,
-            "integration": adapter.integration_id,
-            "supported": {event: list(tools) for event, tools in declared.items()},
-            "bindings": bindings,
-        }
+    elif config.is_file():
+        try:
+            document = json.loads(config.read_text(encoding="utf-8"))
+            if not isinstance(document, dict):
+                raise ValueError("hook settings must be an object")
+            present = bindings(document, adapter)
+        except JSON_READ_ERRORS:
+            state, present = "invalid", []
+        else:
+            state = "available"
+        managed = set(recorded_managed_entries(repo, adapter.integration_id) or ())
+        for name, matcher, handler in present:
+            if name not in declared:
+                continue
+            tools = [tool for tool in declared[name] if matcher_covers(matcher, tool)]
+            if declared[name] and not tools:
+                continue
+            digest = entry_digest(adapter.events[name], matcher, handler)
+            found.append(
+                {
+                    "event": name,
+                    "matcher": matcher,
+                    "tools": tools,
+                    "managed": digest in managed,
+                }
+            )
+    return {
+        "config": config.relative_to(repo).as_posix(),
+        "config_state": state,
+        "integration": adapter.integration_id,
+        "supported": {name: list(tools) for name, tools in declared.items()},
+        "bindings": found,
+    }
+
+
+def describe_hook(repo: Path, hook_id: str) -> JsonObject:
+    """Источник одного правила, его подключение у каждого ИИ и последнее решение."""
+    rule = find_rule(hook_id)
+    described: JsonObject = {
+        adapter.runtime: _described(repo, rule, adapter) for adapter in runtimes()
+    }
     profile, problem = _profile_part(repo)
-    script = f"{HOOKS_DIR}/{spec.script}"
+    script = f"{HOOKS_DIR}/{rule.module}"
     installed = (repo / script).is_file()
     observation = last_hook_observation(repo, hook_id)
     if observation is not None:
-        observation["stale"] = observation_stale(observation, installed, runtimes)
+        observation["stale"] = observation_stale(observation, installed, described)
     return {
         "hook_id": hook_id,
-        "source": f"harness/project/hooks/{spec.script}",
+        "source": f"harness/project/hooks/{rule.module}",
         "script": script,
         "installed": installed,
         "profile": profile,
         "profile_problem": problem,
-        "runtimes": runtimes,
+        "runtimes": described,
         "last_observation": observation,
     }
 
 
 def check_policy(context: HealthContext) -> CheckResult:
-    """Профиль hooks и его источник, эскалации, скрипты, проводка по runtime, нехватка событий и дрейф."""
+    """Профиль hooks и его источник, эскалации, файлы, проводка по ИИ, нехватка событий и дрейф."""
     if context.lock is None:
         return CheckResult(
             id=CHECK_ID,
@@ -684,26 +568,25 @@ def check_policy(context: HealthContext) -> CheckResult:
         fails.append(problem)
     notes.append(profile)
 
-    checked: set[str] = set()
-    for spec in HOOK_CATALOG:
-        if spec.wiring == "agent" and not (context.repo / TEST_AUTHOR_AGENT).is_file():
-            continue
-        if spec.script in checked:
-            continue  # один скрипт на нескольких событиях проверяется один раз
-        checked.add(spec.script)
-        script_problem = _script_problem(context.repo, spec.script)
-        if script_problem is None:
-            continue
-        (fails if spec.critical else warns).append(script_problem)
-
-    for adapter in ADAPTERS:
-        _runtime_parts(context, adapter, fails, warns, advisory, notes)
+    try:
+        _files_part(context, fails, warns)
+        for rule in rules():
+            if (
+                rule.agent
+                and (context.repo / rule.agent).is_file()
+                and _agent_matcher(context.repo, rule) is None
+            ):
+                fails.append(
+                    f"не подключён критический hook {rule.hook_id} (агент {rule.agent})"
+                )
+        for adapter in runtimes():
+            _runtime_parts(context, adapter, fails, warns, advisory, notes)
+    except HooksUnavailable as exc:
+        fails.append(f"hooks не установлены: {exc}")
 
     if context.hook_templates is None:
         notes.append("дрейф не проверен (нет шаблонов проекта)")
     else:
         _script_drift(context, warns)
     _policy_file(context, problem is not None, fails, warns)
-    _envelope_files_part(context.repo, fails, warns)
-    envelope_fix = _envelope_part(context, fails, warns)
-    return _result(context, fails, warns, advisory, notes, envelope_fix)
+    return _result(context, fails, warns, advisory, notes)

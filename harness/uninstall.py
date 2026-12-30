@@ -20,7 +20,7 @@ from typing import TypedDict
 from harness import runtime_events, skill_profiles
 from harness.cleanup import _active_worktrees, _clear_read_only, _git
 from harness.runtime_adapters import ADAPTER_ROOT, adapter_problem
-from harness.health.hook_settings import ADAPTERS, render_settings
+from harness.health.hook_catalog import runtimes, settings_bytes
 from harness.health.project_files import (
     DISCOVERY_LINKS,
     HOOK_POLICY_REL,
@@ -51,6 +51,7 @@ SEED_FOLDERS: tuple[tuple[str, str, frozenset[str]], ...] = (
     ("instructions", ".harness/instructions", frozenset({".md"})),
     # Git runs its hooks by a name without a suffix: `pre-commit`, `pre-push`.
     ("hooks", ".claude/hooks", frozenset({".sh", ".py", ""})),
+    ("hooks/adapters", ".claude/hooks/adapters", frozenset({".py"})),
     ("rules", ".claude/rules", frozenset({".md"})),
     ("agents", ".claude/agents", frozenset({".md"})),
 )
@@ -92,6 +93,7 @@ _NO_BACKUP_FILES = {
 }
 # Directories removed at the end when the uninstall left them empty.
 _PRUNE_DIRS = (
+    ".claude/hooks/adapters",
     ".claude/hooks",
     ".claude/rules",
     ".claude/agents",
@@ -141,9 +143,8 @@ def seed_templates(repo: Path) -> dict[str, bytes | None]:
     for folder, target, suffixes in SEED_FOLDERS:
         for source in seed_sources(PROJECT_TEMPLATE_DIR, folder, suffixes):
             seeds[f"{target}/{source.name}"] = source.read_bytes()
-    for adapter in ADAPTERS:
-        template = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
-        seeds[adapter.config] = render_settings(template, repo)
+    for adapter in runtimes():
+        seeds[adapter.config] = settings_bytes(adapter, repo)
     seeds["CLAUDE.md"] = CLAUDE_MD_SEED.encode("utf-8")
     seeds["GEMINI.md"] = GEMINI_MD_SEED.encode("utf-8")
     seeds["AGENTS.md"] = None

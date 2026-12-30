@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Сохранение свидетельств QA в том checkout, чья ветка тестируется или публикуется."""
+"""Сохранение свидетельств QA в том checkout, чья ветка тестируется или публикуется.
+
+Правило `require-qa-gate` (`require`) требует свидетельство перед созданием PR/MR, учёт
+`mark-qa-gate-passed` (`mark`) записывает его после последней QA-команды проекта.
+`qa_gate_state.py record` записывает его из skill qa-gate (`record-qa-gate-pass.sh`).
+"""
 
 from __future__ import annotations
 
@@ -16,19 +21,16 @@ from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from harness.project.hooks import pr_commands
+    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.guard_rules import Finding
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
-    try:
-        import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    from guard_rules import Finding
 
-        if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
-            raise ImportError("pr_commands.py is truncated")
-    except Exception as exc:
-        # A missing or partial copy (SyntaxError, any import-time failure) must block, not
-        # fail open; missing names fail later inside main(), which also exits 2.
-        print(f"qa-gate: {exc}", file=sys.stderr)
-        raise SystemExit(2) from exc
+    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
+        raise ImportError("pr_commands.py is truncated")
 
 
 EVIDENCE_TIMEOUT_SECONDS = 60
@@ -39,6 +41,7 @@ GIT_TIMEOUT_SECONDS = 60
 # `.1` at the cap, written only beside an existing `.harness/.sandboxes`.
 PASS_JOURNAL = Path(".harness/.sandboxes/logs/qa-gate-passes.jsonl")
 PASS_JOURNAL_BYTES = 64 * 1024
+MARKER = Path(".claude/.qa-gate/passed")
 
 
 def git(checkout: Path, *args: str, input_bytes: bytes | None = None) -> bytes:
@@ -69,26 +72,6 @@ def worktrees(project: Path) -> list[tuple[Path, str]]:
                 entries.append((path, branch))
             path, branch = None, ""
     return entries
-
-
-def payload() -> dict[str, object]:
-    """Прочитать и распарсить входную JSON-полезную нагрузку хука из sys.stdin."""
-    raw = sys.stdin.read()
-    if not raw.strip():
-        return {}
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise ValueError("hook input is not a JSON object")
-    return cast(dict[str, object], parsed)
-
-
-def command_of(data: dict[str, object]) -> str:
-    """Извлечь выполняемую команду из полезной нагрузки вызова инструмента."""
-    tool_input = data.get("tool_input")
-    if not isinstance(tool_input, dict):
-        return ""
-    command = tool_input.get("command")
-    return command if isinstance(command, str) else ""
 
 
 # The flag before a shell's command string: `bash -lc '<cmd>'`, `sh -c`, `powershell -Command`.
@@ -155,33 +138,28 @@ def head_of(command: str) -> str | None:
     return "" if len(heads) > 1 else next(iter(heads), None)
 
 
-def checkout_for(project: Path, data: dict[str, object], command: str) -> Path:
-    """Определить подходящий checkout проекта на основе переданной команды и контекста."""
+class NoCheckout(ValueError):
+    """Checkout, чья ветка тестируется или публикуется, не определить."""
+
+
+def checkout_for(project: Path, command: str, start: str) -> Path:
+    """Checkout проекта, чью ветку публикует команда; `start` — каталог её запуска."""
     available = worktrees(project)
     head = head_of(command)
     if head == "":
-        raise ValueError("cannot resolve PR/MR head branch")
+        raise NoCheckout("cannot resolve PR/MR head branch")
     if head:
         matches = [path for path, branch in available if branch == head]
         if len(matches) != 1:
-            raise ValueError(f"branch {head!r} has no unique linked checkout")
+            raise NoCheckout(f"branch {head!r} has no unique linked checkout")
         return matches[0]
-    tool_input = data.get("tool_input")
-    tool_cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
-    payload_cwd = data.get("cwd")
-    cwd = payload_cwd if isinstance(payload_cwd, str) else tool_cwd
-    # Hooks may omit cwd: prefer the hook's own checkout, then CLAUDE_PROJECT_DIR.
-    candidates = [Path(cwd)] if isinstance(cwd, str) else [Path(os.getcwd()), project]
-    for candidate in candidates:
-        requested = candidate.resolve()
-        matches = [
-            path
-            for path, _ in available
-            if path == requested or path in requested.parents
-        ]
-        if matches:
-            return max(matches, key=lambda path: len(path.parts))
-    raise ValueError("command cwd is not a checkout of this project")
+    requested = Path(start).resolve()
+    matches = [
+        path for path, _ in available if path == requested or path in requested.parents
+    ]
+    if not matches:
+        raise NoCheckout("command cwd is not a checkout of this project")
+    return max(matches, key=lambda path: len(path.parts))
 
 
 def state(checkout: Path) -> str:
@@ -326,43 +304,64 @@ def coordinator_evidence(project: Path, checkout: Path) -> bool:
         return False
 
 
-def main() -> int:
-    """Точка входа хука проверки и фиксации состояния QA-gate."""
-    mode = sys.argv[1]
-    project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
-    data = {} if mode == "record" else payload()
-    command = command_of(data)
-    if mode == "require" and not pr_commands.creates_pr(command):
-        return 0
-    checkout = checkout_for(project, data, command)
-    if mode == "mark":
-        commands = qa_gate_commands(project, checkout)
-        if not commands or not runs_qa_command(command, commands[-1]):
-            return 0
-    marker = checkout / ".claude" / ".qa-gate" / "passed"
+def save(project: Path, checkout: Path, mode: str) -> None:
+    """Записать свидетельство QA для текущего состояния checkout."""
     current = state(checkout)
-    if mode == "require":
-        if (
-            not marker.is_file()
-            or marker.read_text(encoding="utf-8").strip() != current
-        ) and not coordinator_evidence(project, checkout):
-            # Проанализированный режим отказа qa-gate-missing (каталог FMEA, ADR 0041).
-            print(
-                "[qa-gate-missing] qa-gate: сначала запусти skill qa-gate для checkout ветки PR/MR",
-                file=sys.stderr,
-            )
-            return 2
-    else:
-        # Before the marker: the tree is the work the QA commands ran on.
-        journal_pass(project, checkout, mode, current.partition(":")[0])
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(current + "\n", encoding="utf-8")
+    # Before the marker: the tree is the work the QA commands ran on.
+    journal_pass(project, checkout, mode, current.partition(":")[0])
+    marker = checkout / MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(current + "\n", encoding="utf-8")
+
+
+def require(event: Event) -> Finding | None:
+    """Правило hook-а: PR/MR создаётся после зелёного QA ровно этого состояния checkout."""
+    command = event.field("command")
+    if not pr_commands.creates_pr(command):
+        return None
+    project = Path(event.project).resolve()
+    try:
+        checkout = checkout_for(project, command, event.text("cwd"))
+    except NoCheckout as exc:
+        return Finding(f"qa-gate: {exc}")
+    marker = checkout / MARKER
+    if (
+        marker.is_file()
+        and marker.read_text(encoding="utf-8").strip() == state(checkout)
+    ) or coordinator_evidence(project, checkout):
+        return None
+    return Finding(
+        "qa-gate: сначала запусти skill qa-gate для checkout ветки PR/MR",
+        "qa-gate-missing",
+    )
+
+
+def mark(event: Event) -> None:
+    """Учёт: последняя QA-команда проекта прошла."""
+    command = event.field("command")
+    project = Path(event.project).resolve()
+    try:
+        checkout = checkout_for(project, command, event.text("cwd"))
+    except NoCheckout:
+        return
+    commands = qa_gate_commands(project, checkout)
+    if commands and runs_qa_command(command, commands[-1]):
+        save(project, checkout, "mark")
+
+
+def main(argv: list[str]) -> int:
+    """`record`: skill qa-gate прошёл все команды в текущем checkout."""
+    if argv != ["record"]:
+        print("usage: qa_gate_state.py record", file=sys.stderr)
+        return 2
+    project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
+    try:
+        save(project, checkout_for(project, "", os.getcwd()), "record")
+    except Exception as exc:  # the skill must see that nothing was recorded
+        print(f"qa-gate: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception as exc:  # any failure must block (exit 2), never fail open
-        print(f"qa-gate: {exc}", file=sys.stderr)
-        sys.exit(2)
+    sys.exit(main(sys.argv[1:]))

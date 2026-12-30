@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """Разбор Bash-команды PreToolUse-хуков: merge-блок и ветка создаваемого PR/MR.
 
-`python pr_commands.py merge` читает payload хука из stdin и завершается с кодом 2, если команда
-запускает merge PR/MR: `gh pr merge`, `glab mr merge|accept` или вызов API (`merge_blocked`). Текст
-о merge в аргументах, сообщениях и heredoc командой не считается; команду, которую разбор не понял,
-hook пропускает.
-`qa-gate-state.py` импортирует модуль, чтобы найти ветку создаваемого PR/MR (`create_heads`),
+Правило `check` запрещает команду, которая запускает merge PR/MR: `gh pr merge`,
+`glab mr merge|accept` или вызов API (`merge_blocked`). Текст о merge в аргументах, сообщениях и
+heredoc командой не считается; команду, которую разбор не понял, hook пропускает: последнее слово за
+правилами веток на сервере.
+`qa_gate_state.py` импортирует модуль, чтобы найти ветку создаваемого PR/MR (`create_heads`),
 `direct_commits.py` — чтобы найти вызовы `git commit`/`git push` (`parse`, `strict_steps`).
 """
 
 from __future__ import annotations
 
-import json
 import re
 import shlex
 import sys
@@ -19,6 +18,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.shell_parser import (
         ARITHMETIC_CONTEXTS as ARITHMETIC_CONTEXTS,
         ASSIGNMENT as ASSIGNMENT,
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
         variable_steps as variable_steps,
     )
 elif __package__:
+    from .guard_rules import Finding
     from .shell_parser import (
         ARITHMETIC_CONTEXTS as ARITHMETIC_CONTEXTS,
         ASSIGNMENT as ASSIGNMENT,
@@ -95,6 +97,7 @@ else:
     _HOOKS_DIR = str(Path(__file__).resolve().parent)
     if _HOOKS_DIR not in sys.path:
         sys.path.insert(0, _HOOKS_DIR)
+    from guard_rules import Finding
     from shell_parser import (  # type: ignore[import-not-found]
         ARITHMETIC_CONTEXTS as ARITHMETIC_CONTEXTS,
         ASSIGNMENT as ASSIGNMENT,
@@ -134,8 +137,11 @@ else:
 if _SHELL_PARSER_COMPLETE is not True:
     raise ImportError("shell_parser.py is truncated")
 
-# The merge text of a payload without a string command.
-MERGE_FLOOR = re.compile(r"gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept)")
+MERGE_REFUSAL = (
+    "Zero Auto-Merge: 'gh pr merge', 'glab mr merge'/'accept' и слияние через API (gh api, glab api, "
+    "curl) запрещены агенту — мердж в основную ветку выполняет только разработчик вручную "
+    "(.harness/instructions/git-workflow.md)."
+)
 # The same merge through the API: the endpoint of a PR/MR or of a branch merge, and the mutations.
 API_CLIENTS = frozenset({"curl", "gh", "glab", "wget"})
 API_ENDPOINT_TEXT = (
@@ -378,40 +384,10 @@ def _legacy_head(command: str) -> str | None:
     return None
 
 
-def merge_exit_code(raw: str) -> int:
-    """Код merge-блока для payload хука: 2 — запрет, 0 — разрешение.
-
-    Решает `tool_input.command`; payload без строковой команды проверяется по сырому тексту,
-    чтобы нераспознанный ввод с merge-текстом блокировался (fail closed).
-    """
-    try:
-        data: object = json.loads(raw)
-    except ValueError:
-        data = None
-    tool_input = data.get("tool_input") if isinstance(data, dict) else None
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str):
-        return 2 if MERGE_FLOOR.search(raw) else 0
-    return 2 if merge_blocked(command) else 0
-
-
-def main(argv: list[str]) -> int:
-    """CLI для shell-хуков: `pr_commands.py merge < payload.json`.
-
-    Разрешение — код 0 и слово `allow` в stdout: частичная копия модуля, которая завершается
-    без решения, слова не печатает, и хук блокирует команду.
-    """
-    if argv[1:] != ["merge"]:
-        print("usage: pr_commands.py merge < hook-payload.json", file=sys.stderr)
-        return 2
-    code = merge_exit_code(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
-    if not code:
-        print("allow")
-    return code
+def check(event: Event) -> Finding | None:
+    """Правило hook-а: PR/MR сливает только человек."""
+    return Finding(MERGE_REFUSAL) if merge_blocked(event.field("command")) else None
 
 
 # Sentinel at the bottom of the module so importers fail closed on a truncated copy.
 MODULE_COMPLETE = True
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))

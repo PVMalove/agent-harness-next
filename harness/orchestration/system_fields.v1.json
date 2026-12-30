@@ -1502,7 +1502,7 @@
       ]
     },
     "hook.id": {
-      "description": "Identifier of a managed project hook, written in the hook_id of its JSON verdict (hook_response.py); a critical hook blocks on an internal error, a behavioral, advisory or accounting one only warns.",
+      "description": "Identifier of a managed project hook, written in the hook_id of its JSON verdict (guard.py); a critical hook blocks on an internal error, a behavioral, advisory or accounting one only warns.",
       "automatic_decisions": true,
       "unrecognized": "reject",
       "values": {

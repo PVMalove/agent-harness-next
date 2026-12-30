@@ -45,7 +45,7 @@ STORE_READ_SECONDS = 2
 GIT_TIMEOUT_SECONDS = 5.0
 REMOTE = "origin"
 _SHA = re.compile(r"[0-9a-f]{7,64}")
-# Written by the hook `qa-gate-state.py` (record, mark): one generation rotated to `.1`.
+# Written by the hook module `qa_gate_state.py` (record, mark): one generation rotated to `.1`.
 QA_PASS_JOURNAL = ".harness/.sandboxes/logs/qa-gate-passes.jsonl"
 QA_GATE_MARKER = ".claude/.qa-gate/passed"
 # The most bytes read of one journal generation, of the marker and of the project config.

@@ -2,7 +2,7 @@
 """Общий разбор Bash-команд для PreToolUse-хуков (общий лексер и строгий лексер подмножества).
 
 Модуль stdlib-only: поставляется в `.claude/hooks/` рядом с `pr_commands.py`, `direct_commits.py`
-и `qa-gate-state.py` без зависимости от пакета `harness`.
+и `qa_gate_state.py` без зависимости от пакета `harness`.
 """
 
 from __future__ import annotations

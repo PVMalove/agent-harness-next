@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from harness.health.hook_settings import ADAPTERS
+from harness.health.hook_catalog import HOOKS_DIR, RETIRED_HOOKS, runtimes
 from harness.health.model import JsonObject
 from harness.health.project_files import (
     LOCK_REL,
@@ -75,14 +75,13 @@ def read_seed_baseline(lock: JsonObject | None) -> dict[str, str | None] | None:
 
 
 def hook_template_files() -> dict[str, bytes]:
-    """Эталоны hooks проекта для проверки дрейфа: скрипты и настройки runtime."""
-    configs = {adapter.config for adapter in ADAPTERS}
+    """Эталоны файлов `.claude/hooks/` для проверки дрейфа."""
     return {
         relative: source.read_bytes()
         for relative, source in seed_template_sources(
             orchestration_enabled=False
         ).items()
-        if relative in configs or relative.startswith(".claude/hooks/")
+        if relative.startswith(f"{HOOKS_DIR}/")
     }
 
 
@@ -90,7 +89,7 @@ def baselined_seed_files(
     repo: Path, *, orchestration_enabled: bool
 ) -> dict[str, bytes]:
     """Seed-файлы с baseline в lock: все seed-шаблоны, кроме файлов hooks runtime."""
-    configs = {adapter.config for adapter in ADAPTERS}
+    configs = {adapter.config for adapter in runtimes()}
     return {
         relative: content
         for relative, content in seed_template_files(
@@ -163,6 +162,7 @@ def moved_section_notices(relative: str) -> list[str]:
 
 FORCED_REASON = "перезаписан по флагу"
 OUTDATED_REASON = "устарел по версии"
+MIGRATED_REASON = "переведён на единый вход guard.sh, прежняя версия с ним не работает"
 SEED_BACKUP_REL = Path(".harness/.sandboxes/seed-backups")
 
 
@@ -206,7 +206,10 @@ class SeedInstall:
     Равный своему baseline-хэшу, но не шаблону, — устарел по версии: заменяется с бэкапом.
     С baseline (хэш или null), не равный ни ему, ни шаблону, — изменён локально; без записи в
     lock и не равный шаблону — без baseline. Оба остаются как есть, пока их не выбрал force-флаг.
-    Нет файла — он создаётся. Каждая запись файла ставит baseline хэша шаблона."""
+    Нет файла — он создаётся. Каждая запись файла ставит baseline хэша шаблона.
+
+    Исключение — проект с прежними hooks (`RETIRED_HOOKS`): модули нового ядра зависят друг от
+    друга, поэтому `.claude/hooks/` один раз заменяется целиком. Прежние байты остаются в бэкапе."""
 
     def __init__(
         self, repo: Path, args: argparse.Namespace, *, orchestration_enabled: bool
@@ -231,6 +234,11 @@ class SeedInstall:
                 "--force-seed-file: not a seed file of this project: "
                 + ", ".join(sorted(unknown))
             )
+        self.retired = [
+            f"{HOOKS_DIR}/{name}"
+            for name in sorted(RETIRED_HOOKS)
+            if (repo / HOOKS_DIR / name).is_file()
+        ]
         self.modified: list[str] = []
         self.unbaselined: list[str] = []
         self.backup = SeedBackup(repo)
@@ -292,13 +300,16 @@ class SeedInstall:
                 if executable:  # Git and the runtime skip a hook without the bit
                     target.chmod(target.stat().st_mode | 0o111)
                 return None
+            current = self.baseline.get(relative) == digest(target.read_bytes())
             if self.forced(relative):
                 self.overwrite(relative, FORCED_REASON)
+            elif current:
+                self.overwrite(relative, OUTDATED_REASON)
+            elif self.retired and relative.startswith(f"{HOOKS_DIR}/"):
+                self.overwrite(relative, MIGRATED_REASON)
             elif relative not in self.baseline:
                 self.unbaselined.append(relative)
                 return None
-            elif self.baseline[relative] == digest(target.read_bytes()):
-                self.overwrite(relative, OUTDATED_REASON)
             else:
                 self.modified.append(relative)
                 return None
@@ -308,6 +319,23 @@ class SeedInstall:
             target.chmod(target.stat().st_mode | 0o111)
         self.baseline[relative] = digest(data)
         return str(target)
+
+    def retire_hooks(self) -> None:
+        """Убрать прежние скрипты hooks: настройки ИИ на них больше не ссылаются."""
+        for name in RETIRED_HOOKS:
+            self.baseline.pop(f"{HOOKS_DIR}/{name}", None)
+        for relative in self.retired:
+            self.backup.save(relative)
+            (self.repo / relative).unlink()
+        if self.retired:
+            print(
+                f"\n[INFO] Прежние скрипты hooks удалены ({len(self.retired)}): их правила "
+                f"выполняет {HOOKS_DIR}/guard.sh. Копии — в {self.backup.label()}"
+            )
+            print(
+                "[WARNING] Перезапустите открытые сессии ИИ в этом проекте: до перезапуска они "
+                "вызывают прежние hooks, которых больше нет, и работают без защиты"
+            )
 
     def record(self) -> None:
         """Записать baseline seed-файлов в `seed_files` lock; снимок `files` не меняется."""
@@ -333,7 +361,7 @@ def seed_groups(repo: Path) -> dict[str, list[str]]:
         repo, orchestration_enabled=(repo / ".harness/orchestration.json").exists()
     )
     baseline = read_seed_baseline(load_lock(repo)) or {}
-    configs = {adapter.config for adapter in ADAPTERS}
+    configs = {adapter.config for adapter in runtimes()}
     groups: dict[str, list[str]] = {name: [] for name in SEED_GROUP_LABELS}
     for relative, content in sorted(templates.items()):
         path = repo / relative

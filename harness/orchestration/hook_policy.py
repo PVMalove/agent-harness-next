@@ -25,7 +25,7 @@ from pathlib import Path, PurePosixPath
 
 from ..errors import PolicyError
 from ..fmea.catalog import find_entry
-from ..health.hook_settings import HOOK_CATALOG
+from ..health.hook_catalog import rules
 from ..health.project_files import HOOK_PROFILES, hook_policy_problems
 from .contract import ContractError
 from .core.system_fields import enum_problem, enum_remedy, load_registry
@@ -390,9 +390,7 @@ def effective_policy(
         "schema": POLICY_FILE_SCHEMA,
         "policy": dict(policy),
         "hook_policy_sha256": hook_policy_sha256(policy),
-        "critical_guards": sorted(
-            {spec.hook_id for spec in HOOK_CATALOG if spec.critical}
-        ),
+        "critical_guards": sorted(rule.hook_id for rule in rules() if rule.critical),
         "hook_versions": {
             relative: hashlib.sha256(content).hexdigest()
             for relative, content in sorted(hook_templates.items())
@@ -439,7 +437,7 @@ def parse_hook_response(text: str) -> dict[str, object]:
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         raise _contract_error(
-            "is empty", "run the hook through hook_response.py and pass its output"
+            "is empty", "run the hook through guard.sh and pass its output"
         )
     try:
         data = json.loads(lines[-1])

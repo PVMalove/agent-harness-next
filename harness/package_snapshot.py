@@ -21,7 +21,7 @@ from pathlib import Path
 
 from harness import skill_invocation
 from harness.errors import HarnessError
-from harness.health.hook_settings import ADAPTERS, render_settings
+from harness.health.hook_catalog import runtimes, settings_bytes
 from harness.health.model import JsonObject
 from harness.health.project_files import (
     JSON_READ_ERRORS,
@@ -537,17 +537,14 @@ config-versions/
 
 
 def seed_template_sources(*, orchestration_enabled: bool) -> dict[str, Path]:
+    """Путь seed-файла в проекте -> его источник в пакете.
+
+    Настроек ИИ здесь нет: их собирают адаптеры hooks (`seed_template_files`)."""
     sources = {
         f"{target}/{source.name}": source
         for folder, target, suffixes in SEED_FOLDERS
         for source in seed_sources(PROJECT_TEMPLATE_DIR, folder, suffixes)
     }
-    sources.update(
-        {
-            adapter.config: PROJECT_TEMPLATE_DIR / adapter.template
-            for adapter in ADAPTERS
-        }
-    )
     sources[".harness/project.schema.json"] = (
         PROJECT_TEMPLATE_DIR / "project.schema.json"
     )
@@ -564,8 +561,9 @@ def seed_template_files(repo: Path, *, orchestration_enabled: bool) -> dict[str,
             orchestration_enabled=orchestration_enabled
         ).items()
     }
-    for adapter in ADAPTERS:
-        files[adapter.config] = render_settings(files[adapter.config], repo)
+    files.update(
+        {adapter.config: settings_bytes(adapter, repo) for adapter in runtimes()}
+    )
     scratch = storage_path(repo, "scratch", ".gitignore")
     # A linked checkout shares scratch with its main checkout. Seeding this worker must not
     # turn a shared path into a ../ write or fail while relativizing that outside path.

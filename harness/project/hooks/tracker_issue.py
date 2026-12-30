@@ -3,10 +3,8 @@
 
 Трекер и проект берутся из резолвера `.harness/health/project_tracker.py` (docs/adr/0011), и
 `gh`/`glab` получают явный `-R`, поэтому self-hosted GitLab с портом и подгруппами адресуется
-верно. Код 2 с сообщением в stderr - отказ; код 0 - issue найдена или проверить нечем: нет
-резолвера, трекер локальный, путь проекта неизвестен или CLI трекера не установлен.
-
-Вызов: tracker-issue.py <каталог проекта> <ID> <имя ветки или worktree>
+верно. Имя принимается, если issue найдена или проверить нечем: нет резолвера, трекер локальный,
+путь проекта неизвестен или CLI трекера не установлен.
 """
 
 from __future__ import annotations
@@ -43,9 +41,10 @@ def load_tracker_tools(
     """Резолвер трекера и run_tool из поставленного пакета `.harness/health`; None без него."""
     root = repo / ".harness"
     try:
-        spec = importlib.machinery.ModuleSpec("harness", None, is_package=True)
-        spec.submodule_search_locations = [str(root)]
-        sys.modules["harness"] = importlib.util.module_from_spec(spec)
+        if "harness" not in sys.modules:
+            spec = importlib.machinery.ModuleSpec("harness", None, is_package=True)
+            spec.submodule_search_locations = [str(root)]
+            sys.modules["harness"] = importlib.util.module_from_spec(spec)
         tracker = importlib.import_module("harness.health.project_tracker")
         process = importlib.import_module("harness.health.process")
     except Exception:
@@ -96,25 +95,25 @@ def gitlab_404_reason(run: Run, executable: str, address: str) -> Reason:
     return "missing"
 
 
-def main(repo_dir: str, issue_id: str, name: str) -> int:
-    repo = Path(repo_dir)
+def problem(repo: Path, issue_id: str, name: str) -> str:
+    """Почему имя `name` нельзя связать с issue `issue_id`; "" — issue есть или проверить нечем."""
     tools = load_tracker_tools(repo)
     if tools is None:
-        return 0
+        return ""
     resolve, run = tools
     tracker = resolve(repo).effective
     kind, host, project = tracker.type, tracker.host, tracker.project
     if kind not in TRACKERS or host is None or project is None:
-        return 0
+        return ""
     tool, address_format = TRACKERS[kind]
     executable = shutil.which(tool)
     if executable is None:
-        return 0
+        return ""
     address = address_format.format(host=host, project=project)
     argv = [executable, "issue", "view", issue_id, "-R", address]
     result = run(argv)
     if result is not None and result.returncode == 0:
-        return 0
+        return ""
 
     command = f"{tool} issue view {issue_id} -R {address}"
     subject = f"issue #{issue_id} из имени '{name}'"
@@ -140,9 +139,4 @@ def main(repo_dir: str, issue_id: str, name: str) -> int:
         )
     else:
         message = messages[reason]
-    sys.stderr.write(f"{RULE}: {message}\n")
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:4]))
+    return f"{RULE}: {message}"

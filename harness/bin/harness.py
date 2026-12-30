@@ -20,6 +20,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 # Captured read-only before `_bootstrap_cli()` reconfigures streams in CLI mode so `harness health`
 # can still warn about the console's own encoding (harness.health.checks.environment.check_output_encoding).
@@ -121,21 +122,13 @@ from harness.health import registry as health_registry
 from harness.health import render as health_render
 from harness.health import report_json as health_report_json
 from harness.health import worktree_profile
-from harness.health.checks.hooks import (
-    ENVELOPE_REL,
-    describe_hook,
-    recorded_managed_entries,
-    unregistered_envelope_scripts,
-)
+from harness.health.checks.hooks import describe_hook, recorded_managed_entries
+from harness.health.hook_catalog import runtimes, settings, to_bytes
 from harness.health.hook_settings import (
-    ADAPTERS,
-    RuntimeAdapter,
     critical_wiring,
     merge_git_settings,
     merge_hooks,
-    render_settings,
     template_digests,
-    without_scripts,
 )
 from harness.health.model import JsonObject
 from harness.health.project_files import (
@@ -190,6 +183,9 @@ from harness.package_snapshot import (
     snapshot_diff as snapshot_diff,
     version as version,
 )
+
+if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Adapter
 
 # Bound of each local git probe (`rev-parse`); git that does not answer counts as unavailable.
 GIT_TIMEOUT_SECONDS = 10
@@ -809,32 +805,20 @@ def _matching_arg(pattern: str, rule: str) -> Callable[[str], str]:
 
 
 def _install_hook_config(
-    repo: Path, adapter: RuntimeAdapter, seeds: SeedInstall
+    repo: Path, adapter: Adapter, seeds: SeedInstall
 ) -> list[str]:
-    """Записать или слить файл hooks runtime, напечатать отчёт и зарегистрировать интеграцию.
+    """Записать или слить файл hooks одного ИИ, напечатать отчёт и зарегистрировать интеграцию.
 
-    Нет файла или он forced — байты шаблона. Иначе managed hook-записи сливаются по пути команды
-    скрипта, записи пользователя не меняются; файл, который нельзя разобрать, остаётся как есть.
-    Скрипт, чей hook_id не знает установленный `hook_response.py`, не подключается (новые записи
-    не добавляются и не заменяются), пока конверт не обновлён; существующие записи остаются."""
+    Нет файла или он forced — файл пишется целиком. Иначе записи harness сливаются по пути команды
+    скрипта, записи пользователя не меняются; файл, который нельзя разобрать, остаётся как есть."""
     config = Path(adapter.config)
-    full_bytes = render_settings(
-        (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes(), repo
-    )
-    full_document = json.loads(full_bytes.decode("utf-8"))
-    withheld = unregistered_envelope_scripts(repo) or ()
-    template_document = without_scripts(full_document, withheld)
-    template_bytes = (
-        full_bytes
-        if template_document == full_document
-        else (
-            json.dumps(template_document, indent=2, ensure_ascii=False) + "\n"
-        ).encode("utf-8")
-    )
+    template = settings(adapter, repo)
+    template_bytes = to_bytes(template)
     target = repo / config
     written: list[str] = []
-    recorded = recorded_managed_entries(repo, adapter.integration_id)
-    baseline = set(template_digests(full_document)) | set(recorded or [])
+    baseline = set(template_digests(template, adapter)) | set(
+        recorded_managed_entries(repo, adapter.integration_id) or []
+    )
     if not target.exists() or seeds.forced(adapter.config):
         if target.exists() and target.read_bytes() != template_bytes:
             seeds.overwrite(adapter.config, FORCED_REASON)
@@ -847,14 +831,14 @@ def _install_hook_config(
             document: object = json.loads(target.read_text(encoding="utf-8"))
         except JSON_READ_ERRORS:
             document = None
-        merge = merge_hooks(document, template_document, baseline)
+        merge = merge_hooks(document, adapter, template, baseline)
         if merge.problem is not None or merge.document is None:
             print(
                 f"hooks merge: {adapter.config}: cannot merge: "
                 f"{merge.problem or 'not valid JSON'}"
             )
         else:
-            wanted, present = template_document.get("env"), merge.document.get("env", {})
+            wanted, present = template.get("env"), merge.document.get("env", {})
             env = present
             if isinstance(wanted, dict) and isinstance(present, dict):
                 env = merge_git_settings(present, wanted)
@@ -868,18 +852,14 @@ def _install_hook_config(
                 merge.document["env"] = env
                 print(f"hooks merge: {adapter.config}: env of the template added")
             if merge.changed or env_changed:
-                if merge.document == template_document:
-                    content = template_bytes
-                else:
-                    content = (
-                        json.dumps(merge.document, indent=2, ensure_ascii=False) + "\n"
-                    ).encode("utf-8")
-                target.write_bytes(content)
+                same = merge.document == template
+                target.write_bytes(template_bytes if same else to_bytes(merge.document))
                 written.append(str(target))
             print(
                 f"hooks merge: {adapter.config}: added={merge.added} "
                 f"replaced={merge.replaced} current={merge.current} "
-                f"user={merge.user} conflicts={len(merge.conflicts)}"
+                f"retired={merge.retired} user={merge.user} "
+                f"conflicts={len(merge.conflicts)}"
             )
             if merge.conflicts:
                 print(
@@ -894,25 +874,14 @@ def _install_hook_config(
                     f"После просмотра: --force-seed-file {adapter.config} "
                     "(заменит весь файл шаблоном)"
                 )
-        if target.read_bytes() != template_bytes and not withheld:
+        if target.read_bytes() != template_bytes:
             seeds.modified.append(adapter.config)
-    if template_document != full_document:
-        print(
-            f"[WARNING] {adapter.config}: hooks не подключены, их hook_id не регистрирует "
-            f"{ENVELOPE_REL}: {', '.join(withheld)}"
-        )
-        print(
-            f"Исправление: harness update {repo} --force-seed-file {ENVELOPE_REL} "
-            "(прежний конверт сохранится в .harness/.sandboxes/seed-backups/)"
-        )
     try:
         final: object = json.loads(target.read_text(encoding="utf-8"))
     except JSON_READ_ERRORS:
         final = None
     if isinstance(final, dict):
-        wired, total, missing = critical_wiring(
-            final, adapter.support, runtime=adapter.runtime
-        )
+        wired, total, missing = critical_wiring(final, adapter)
         gaps = f"; missing: {', '.join(missing)}" if missing else ""
         print(f"hooks check: {adapter.config}: critical wired {wired}/{total}{gaps}")
     record_integration(
@@ -1070,8 +1039,9 @@ def scaffold_engineering_extras(
         root_gitignore.write_text(root_gitignore_text, encoding="utf-8", newline="\n")
         written.append(str(root_gitignore))
 
-    for adapter in ADAPTERS:
+    for adapter in runtimes():
         written.extend(_install_hook_config(repo, adapter, seeds))
+    seeds.retire_hooks()
     written.append(str(repo / INTEGRATIONS_REL))
 
     project_json = repo / ".harness/project.json"
@@ -1389,7 +1359,14 @@ def artifact_provenance(repo: Path) -> JsonObject:
     grouped = {
         path: status for status, paths in seed_groups(repo).items() for path in paths
     }
-    hooks = {adapter.config for adapter in ADAPTERS}
+    # Настройки ИИ собирает его адаптер hooks.
+    expected.update(
+        {
+            adapter.config: PROJECT_TEMPLATE_DIR / f"hooks/adapters/{adapter.runtime}.py"
+            for adapter in runtimes()
+        }
+    )
+    hooks = {adapter.config for adapter in runtimes()}
     hooks.update(adapter.config for adapter in NATIVE_ADAPTERS)
     local: set[str] = set()
     for _, target, suffixes in SEED_FOLDERS:

@@ -7,7 +7,7 @@
 
 """Признаки атрибуции AI-ассистента в публичных метаданных Git.
 
-Шаблон совпадает с `scripts/check_public_metadata.py` (CI) и hook `block-public-attribution.sh`;
+Шаблон совпадает с `scripts/check_public_metadata.py` (CI) и hook `block-public-attribution`;
 тест `tests/scripts/test_public_metadata_policy.py` держит копии одинаковыми.
 """
 
