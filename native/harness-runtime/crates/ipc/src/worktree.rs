@@ -400,10 +400,12 @@ fn refused(message: String, remedy: &str) -> ErrorBody {
 const SEEDED_CLAUDE: [&str; 5] = ["hooks", "agents", "rules", "skills", "settings.local.json"];
 /// The settings through which the other AI runtimes start the project hooks: a runtime that finds
 /// no such file in the worktree works there without them.
-const SEEDED_HOOK_SETTINGS: [&str; 3] = [
+const SEEDED_HOOK_SETTINGS: [&str; 5] = [
     ".agents/hooks.json",
     ".codex/hooks.json",
+    ".cursor/hooks.json",
     ".gemini/settings.json",
+    ".grok/hooks/agent-harness.json",
 ];
 /// The entries of `.harness` that are state, caches or backups of the main checkout, never runtime.
 const NOT_SEEDED_HARNESS: [&str; 3] = [".venv", ".sandboxes", "__pycache__"];
@@ -2090,7 +2092,7 @@ mod tests {
         fs::write(
             repo.root.join(".gitignore"),
             ".claude/hooks/\n.claude/agents/\n.claude/skills\n.claude/settings.local.json\n.harness/\n\
-             .codex/\n.agents/hooks.json\n",
+             .codex/\n.agents/hooks.json\n.grok/\n",
         )
         .unwrap();
         git_in(&repo.root, &["add", ".gitignore"]);
@@ -2106,6 +2108,7 @@ mod tests {
         write(".codex/hooks.json", "{}\n");
         write(".codex/log/session.jsonl", "{}\n");
         write(".agents/hooks.json", "{}\n");
+        write(".grok/hooks/agent-harness.json", "{}\n");
         write(".harness/project.json", "{\"test_runner\": \"pytest\"}\n");
         write(".harness/health/test_author.py", "print()\n");
         write(".harness/orchestration/roles/developer.md", "role\n");
@@ -2128,6 +2131,7 @@ mod tests {
             ".claude/settings.local.json",
             ".codex/hooks.json",
             ".agents/hooks.json",
+            ".grok/hooks/agent-harness.json",
             ".harness/project.json",
             ".harness/health/test_author.py",
             ".harness/orchestration/roles/developer.md",

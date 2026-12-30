@@ -13,6 +13,9 @@ __pycache__/
 # repo to test it) — keep only the tool's own source: skills/, harness/,
 # global-skills/, scripts/, bin/. Real templates live under harness/project/.
 /.agents/
+/.cursor/
+/.gemini/
+/.grok/
 /.claude/*
 # The one tracked runtime file: shared project settings with the cloud SessionStart hook
 # (scripts/cloud/session-start.sh) and the repo-local PreToolUse private-terms hook

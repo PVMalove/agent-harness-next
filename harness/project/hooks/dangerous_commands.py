@@ -736,7 +736,7 @@ def _unrestricted(call: Call) -> Optional[Finding]:
 
 
 def _check_call(event: Event) -> Optional[Finding]:
-    """Инструмент MCP, который правила не смогли перевести в команду или правку файла."""
+    """Вызов, который правила не смогли перевести в команду или правку файла."""
     name = mcp_calls.words(event.field("tool"))
     if mcp_calls.READS.search(name):
         return None
@@ -747,7 +747,7 @@ def _check_call(event: Event) -> Optional[Finding]:
     else:
         return None
     return Finding(
-        f"инструмент MCP {does}: `{name}`. Назови человеку, что именно изменится.",
+        f"инструмент `{name}` {does}. Назови человеку, что именно изменится.",
         reason,
     )
 

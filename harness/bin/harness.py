@@ -1019,7 +1019,7 @@ def _install_git_hooks(repo: Path) -> list[str]:
             + ". При коммите или push в защищённую ветку git спросит подтверждение в терминале"
         )
         print(
-            "[INFO] Codex, Gemini CLI и Antigravity запускайте командой `harness run <ИИ>`: тогда "
+            "[INFO] Любой ИИ, кроме Claude Code, запускайте командой `harness run <ИИ>`: тогда "
             "проверяются и вызовы git, gh и glab внутри скриптов"
         )
     if gap := found.gap:
@@ -3058,7 +3058,7 @@ def parser() -> argparse.ArgumentParser:
         help="start an AI in this project so that the git, gh and glab calls of its scripts are "
         "checked too; Claude Code and the workers of harness need no such start",
     )
-    run.add_argument("ai", help="codex, gemini, antigravity or claude")
+    run.add_argument("ai", help="codex, gemini, grok, cursor, antigravity or claude")
     run.add_argument("arguments", nargs=argparse.REMAINDER, help="passed to the AI")
     run.set_defaults(func=cmd_run)
 

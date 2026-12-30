@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Dict, List, Mapping
 
 from .base import (
@@ -131,6 +132,20 @@ class Antigravity(Adapter):
         elif said:
             output = {"decision": said, "reason": decision.message}
         return Answer(to_json(output), self.report(decision), 0)
+
+    def shell_event(self, command: str, project: str) -> Dict[str, object]:
+        return {
+            "hookEventName": self.events["PreToolUse"],
+            "conversationId": "trial",
+            "workspacePaths": [project],
+            "toolCall": {
+                "name": self.shell_tool.native,
+                "args": {"CommandLine": command},
+            },
+        }
+
+    def refused(self, code: int, stdout: bytes) -> bool:
+        return code == 0 and json.loads(stdout).get("decision") == "deny"
 
 
 ADAPTER = Antigravity()

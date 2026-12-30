@@ -438,6 +438,11 @@ def _check_read(event: Event) -> Optional[Finding]:
     return None
 
 
+def _text(fields: Dict[str, object], name: str) -> str:
+    value = fields.get(name)
+    return value if isinstance(value, str) else ""
+
+
 def _replaced(event: Event) -> Dict[str, List[Tuple[str, str]]]:
     """Какой текст правка меняет и на какой, по файлам; пустой старый — файл пишется заново."""
     pairs: Dict[str, List[Tuple[str, str]]] = {}
@@ -459,9 +464,10 @@ def _replaced(event: Event) -> Dict[str, List[Tuple[str, str]]]:
     edits += (
         [e for e in listed if isinstance(e, dict)] if isinstance(listed, list) else []
     )
-    texts = [(str(e.get("old_string")), str(e.get("new_string"))) for e in edits]
+    # Правка по якорям строк старый текст не называет: какой он, неизвестно.
+    texts = [(_text(e, "old_string"), _text(e, "new_string")) for e in edits]
     if not texts and not fields.get("append"):
-        texts = [("", str(fields.get("content")))]
+        texts = [("", _text(fields, "content"))]
     return {effect.path: texts for effect in file_effects.of(event)}
 
 
@@ -489,7 +495,9 @@ def _strings(value: object) -> Iterator[str]:
 
 
 def _check_sent(event: Event) -> Optional[Finding]:
-    """Адрес страницы и данные вызова MCP уходят на чужую машину."""
+    """Адрес страницы и данные вызова сервера MCP уходят на чужую машину."""
+    if event.profile == MCP and not event.remote:
+        return None  # Это инструмент самого ИИ: данные остаются у него.
     sent = event.payload.get("arguments", _fields(event))
     if any(map(secret_patterns.issued, _strings(sent))):
         return Finding(SENDS.format(what="ключ в данных вызова"), LEAK)

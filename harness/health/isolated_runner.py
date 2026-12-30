@@ -60,7 +60,18 @@ TEST_ID_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}")
 ZONE_SUFFIX = "/**"
 GLOB_CHARACTERS = frozenset("*?[]{}\\")
 # Top-level directories that hold the repository, the harness and runtime configuration.
-PROTECTED_TOP_LEVEL = frozenset({".git", ".harness", ".claude", ".agents", ".codex"})
+PROTECTED_TOP_LEVEL = frozenset(
+    {
+        ".git",
+        ".harness",
+        ".agents",
+        ".claude",
+        ".codex",
+        ".cursor",
+        ".gemini",
+        ".grok",
+    }
+)
 # The sandbox's /tmp, as in Bazel's hermetic /tmp: each launch mounts its own fresh, empty
 # directory of the run here (`_launch_tmp`), never the host's /tmp. HOME and TMPDIR of the test
 # point here; the short path keeps database sockets within AF_UNIX's 107-byte limit.

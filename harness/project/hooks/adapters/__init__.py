@@ -1,7 +1,8 @@
 """Адаптеры ИИ: один файл описывает один ИИ — события, инструменты, настройки, ответы.
 
 Чтобы поддержать новый ИИ, положите рядом файл `<имя>.py` с объектом `ADAPTER`. Ядро, установка,
-`harness health` и Console находят его сами.
+`harness health` и Console находят его сами. Если новый ИИ читает и настройки уже описанного,
+назовите в `signature` поля, по которым его события отличаются.
 """
 
 from __future__ import annotations
@@ -29,6 +30,18 @@ def get(name: str) -> Adapter:
     adapter = module.ADAPTER
     assert isinstance(adapter, Adapter)
     return adapter
+
+
+def sender(payload: Mapping[str, object], named: Adapter) -> Adapter:
+    """Адаптер ИИ, который прислал событие; `named` — ИИ из команды запуска.
+
+    Настройки Claude Code читают и другие ИИ: они запускают ту же команду, но событие присылают в
+    своём виде и ответ ждут в своём. Окружению здесь верить нельзя: переменную мог бы задать сам
+    агент."""
+    for ai in map(get, names()):
+        if ai.signature and all(key in payload for key in ai.signature):
+            return ai
+    return named
 
 
 def settings_files() -> Tuple[str, ...]:

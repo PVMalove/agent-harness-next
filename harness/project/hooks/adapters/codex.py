@@ -30,7 +30,7 @@ class Codex(Adapter):
         Tool("Edit", "Edit", MODIFY),
         Tool("mcp__.*", "mcp", MCP),
     )
-    blocks_on_failure = True
+    failure_policy = {"onFailure": "block"}
     windows_dialect = POWERSHELL
     session_variables = ("CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI")
     settings_files = (

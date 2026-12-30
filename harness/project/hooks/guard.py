@@ -3,7 +3,8 @@
 
 `guard.py <ИИ> <событие>` читает событие из stdin. Адаптер (`adapters/<ИИ>.py`) переводит его в общий
 вид, правила таблицы `guard_rules.py` проверяют действие, ядро выбирает самое строгое решение, а
-адаптер отвечает на языке ИИ. Запускает модуль `guard.sh`. Тот, кто его запустил, может пообещать
+адаптер отвечает на языке ИИ. Если hooks из чужих настроек запустил другой ИИ, ядро узнаёт его по
+самому событию и отвечает ему. Запускает модуль `guard.sh`. Тот, кто его запустил, может пообещать
 подождать ответа человека (`--wait <секунды>`) или спросить его сам (`--ask`).
 
 - `block` — действие запрещено; `ask` — его подтверждает человек, а ИИ без такого вопроса получает
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
         Event,
         PayloadError,
         acting,
+        parse,
     )
     from harness.project.hooks.guard_rules import Finding, Rule
 else:
@@ -90,6 +92,7 @@ else:
         Event,
         PayloadError,
         acting,
+        parse,
     )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -124,6 +127,8 @@ SILENCE = (
     "в Console."
 )
 COMMAND = "Команда для терминала человека: `harness allow {code}` — один раз, в течение 10 минут."
+# То же для ИИ, который обрезает причину отказа.
+BRIEF = "Нужно именно это — попроси человека: `harness allow {code}`, затем повтори."
 
 
 class Verdict(NamedTuple):
@@ -172,8 +177,9 @@ class Progress:
         self.waiting: Optional[List[Rule]] = None
         # Когда ответит сторож. Пока ядро ждёт человека, срок сдвинут.
         self.deadline = time.monotonic() + seconds
-        # Действие, каким его назвал ИИ; None — событие ещё не прочитано.
+        # Действие, каким его назвал ИИ, и сам этот ИИ; None — событие ещё не прочитано.
         self.event: Optional[Event] = None
+        self.sender: Optional[Adapter] = None
         # Код запроса на одобрение и ответ человека для журнала.
         self.code = self.human = ""
 
@@ -222,8 +228,9 @@ def read_profile(root: Path) -> str:
 
 
 def general(event: Event) -> Event:
-    """Событие, которое понимают правила: команда PowerShell — в записи Bash, вызов MCP —
-    равнозначным действием. Вызов, действия которого правила не проверяют, остаётся как есть."""
+    """Событие, которое понимают правила: команда PowerShell — в записи Bash, вызов MCP или
+    инструмент без описания — равнозначным действием. Вызов, действия которого правила не
+    проверяют, остаётся как есть."""
     fields = event.payload.get("tool_input")
     if not isinstance(fields, dict):
         return event
@@ -236,9 +243,7 @@ def general(event: Event) -> Event:
             **acting(event.payload, found.tool, found.tool_input),
             "arguments": fields["arguments"],
         }
-        return event._replace(
-            tool=found.tool, profile=found.profile, payload=payload, remote=True
-        )
+        return event._replace(tool=found.tool, profile=found.profile, payload=payload)
     if event.dialect == POWERSHELL:
         command = importlib.import_module("powershell").to_posix(event.field("command"))
         return event._replace(
@@ -308,6 +313,9 @@ def run(rule: Rule, event: Event, profile: str, asks: bool) -> Verdict:
         )
         if finding is None:
             return Verdict(rule.hook_id)
+        # Файл проекта понятен и без пути к самому проекту.
+        inside = os.path.join(event.project, "")
+        finding = finding._replace(message=finding.message.replace(inside, ""))
         return _judge(rule, finding, profile, asks)
     except Exception as exc:  # сбой правила не открывает проход
         return failed(rule, f"{type(exc).__name__}: {exc}")
@@ -379,6 +387,8 @@ def ask_human(
         decision, note, progress.human = "ask", "", "asked"
     elif due and patience:
         note = f"{SILENCE} {command}"
+    elif adapter.reason_limit:
+        note = BRIEF.format(code=found.code)
     else:
         how = ASKS if asks else WAITS if patience else TELLS
         note = f"{how.format(ai=adapter.title)} {command}"
@@ -417,27 +427,51 @@ def strictest(verdicts: List[Verdict]) -> str:
     return max((v.decision for v in verdicts), key=DECISIONS.index, default="allow")
 
 
-def decide(verdicts: List[Verdict], profile: str) -> Decision:
-    """Самое строгое решение со всеми его причинами."""
+def explain(verdicts: List[Verdict], limit: int) -> str:
+    """Причины решения и что делать дальше.
+
+    ИИ покажет модели `limit` символов (0 — все). Длинный текст ядро сокращает по шагам: сначала
+    убирает сценарии каталога FMEA, затем оставляет их вместо причин. Ответ человека или способ его
+    спросить остаётся целиком."""
+    note = "".join(f"\n{v.note}" for v in verdicts if v.note)
+    room = limit - len(note) if limit else sys.maxsize
+    causes = [v.message for v in verdicts]
+    steps = [v.recovery for v in verdicts]
+    told = ""
+    for lines in (
+        [f"{c}\nremedy: {s}" if s else c for c, s in zip(causes, steps)],
+        causes,
+        [f"[{v.reason}] {v.recovery}" if v.recovery else v.message for v in verdicts],
+    ):
+        told = "\n".join(lines)
+        if len(told) <= room:
+            return told + note
+    return f"{told[: room - 1]}…{note}"
+
+
+def decide(verdicts: List[Verdict], profile: str, limit: int = 0) -> Decision:
+    """Самое строгое решение; его причины — не длиннее `limit` символов (0 — любые)."""
     action = strictest(verdicts)
     context = "\n".join(filter(None, (v.context for v in verdicts)))
     notice = "\n".join(filter(None, (v.notice for v in verdicts)))
     if action == "allow":
         return Decision(context=context, notice=notice)
     named = [v for v in verdicts if v.decision == action]
-    lines = []
-    for verdict in named:
-        remedy = verdict.recovery and f"remedy: {verdict.recovery}"
-        lines += [verdict.message, remedy, verdict.note]
     return Decision(
         action,
-        "\n".join(filter(None, lines)),
+        explain(named, limit),
         json.dumps(
             record(named[0], profile), ensure_ascii=False, separators=(",", ":")
         ),
         context,
         notice,
     )
+
+
+def reply(ai: Adapter, event: Event, verdicts: List[Verdict], profile: str) -> Answer:
+    """Ответ на языке ИИ."""
+    limit = ai.reason_limit if event.name in BLOCKING_EVENTS else 0
+    return ai.answer(event, decide(verdicts, profile, limit))
 
 
 def unreadable(name: str, detail: str) -> List[Verdict]:
@@ -512,11 +546,14 @@ def handle(
     root: Path = ROOT,
     caller: Caller = Caller(),
 ) -> Tuple[Answer, List[Verdict]]:
-    """Ответ ИИ на событие и вердикты правил."""
+    """Ответ ИИ на событие и вердикты правил; `adapter` — ИИ, которого назвала команда запуска."""
     profile = read_profile(root)
     progress.event = _unread(adapter, name, root)
     try:
-        native = adapter.event(name, raw, env, str(root), _project(root))
+        given = parse(raw)
+        adapter = progress.sender = adapters.sender(given, adapter)
+        progress.event = _unread(adapter, name, root)
+        native = adapter.event(name, given, env, str(root), _project(root))
         progress.event = native
         if name in BLOCKING_EVENTS and native.profile == SHELL:
             approvals.settle(native, env)
@@ -527,7 +564,7 @@ def handle(
         verdicts = evaluate(event, profile, asks, progress, appeal)
     except PayloadError as error:
         verdicts = unreadable(name, str(error))
-    answer = adapter.answer(progress.event, decide(verdicts, profile))
+    answer = reply(adapter, progress.event, verdicts, profile)
     note(progress.event, verdicts, profile, env, progress.code, progress.human)
     return answer, verdicts
 
@@ -540,7 +577,10 @@ def _unread(adapter: Adapter, name: str, root: Path) -> Event:
 def late(
     adapter: Adapter, event: Event, progress: Progress
 ) -> Tuple[Answer, List[Verdict]]:
-    """Ответ сторожа: что решено к этому моменту и сбой правила, которое не ответило."""
+    """Ответ сторожа: что решено к этому моменту и сбой правила, которое не ответило.
+
+    Срок задаёт ИИ, чьи настройки запустили hook (`adapter`), а отвечает сторож тому, кто прислал
+    событие."""
     seconds = adapter.timeout_seconds - WATCHDOG_MARGIN_SECONDS
     detail = f"проверка не закончилась за {seconds} с"
     if progress.waiting is None:
@@ -551,7 +591,8 @@ def late(
             *progress.verdicts,
             *(failed(rule, detail) for rule in waiting or progress.waiting[:1]),
         ]
-    return adapter.answer(event, decide(verdicts, read_profile(ROOT))), verdicts
+    ai = progress.sender or adapter
+    return reply(ai, event, verdicts, read_profile(ROOT)), verdicts
 
 
 def main(argv: List[str]) -> int:

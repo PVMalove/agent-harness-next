@@ -163,11 +163,12 @@ def _groups(
         if not isinstance(groups, list):
             return f"`{key}.{event}` must be a list"
         for group in groups:
-            if event in adapter.flat_events:
-                if not isinstance(group, dict):
-                    return f"`{key}.{event}` handlers must be objects"
-                continue
-            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            flat = event in adapter.flat_events
+            if flat and not isinstance(group, dict):
+                return f"`{key}.{event}` handlers must be objects"
+            if not flat and not (
+                isinstance(group, dict) and isinstance(group.get("hooks"), list)
+            ):
                 return f"`{key}.{event}` groups must be objects with a `hooks` list"
             if not isinstance(group.get("matcher", ""), str):
                 return f"`{key}.{event}` matcher must be a string"
@@ -180,7 +181,10 @@ def _triples(groups: dict[str, list[JsonObject]], adapter: Adapter) -> list[Trip
     triples: list[Triple] = []
     for event, event_groups in groups.items():
         if event in adapter.flat_events:
-            triples += [(event, "", handler) for handler in event_groups]
+            triples += [
+                (event, str(handler.get("matcher", "")), handler)
+                for handler in event_groups
+            ]
             continue
         triples += [
             (event, str(group.get("matcher", "")), handler)
@@ -241,6 +245,9 @@ def merge_hooks(
     allowed = set(baseline) | set(template_digests(template, adapter))
 
     result = copy.deepcopy(document)
+    if "version" in template:
+        # Файл без версии формата Cursor не читает.
+        result.setdefault("version", template["version"])
     result_groups = _groups(result, adapter)
     assert isinstance(result_groups, dict)
     present: dict[tuple[str, str], list[Triple]] = {}
@@ -391,10 +398,11 @@ def bindings(document: JsonObject, adapter: Adapter) -> list[Triple]:
     if isinstance(groups, str):
         raise ValueError(groups)
     names = {native: name for name, native in adapter.events.items()}
+    called = adapter.launched_as or adapter.runtime
     return [
         (names[event], matcher, handler)
         for event, matcher, handler in _triples(groups, adapter)
-        if event in names and guard_call(handler) == (adapter.runtime, names[event])
+        if event in names and guard_call(handler) == (called, names[event])
     ]
 
 

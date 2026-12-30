@@ -5,7 +5,8 @@
 команды и SQL, читает и пишет файлы. Модуль переводит такой вызов в равнозначное действие — команду
 `gh`, `git` или `psql`, команду оболочки, чтение или правку файлов, — и правила проверяют его, не зная
 о MCP. Имена инструментов и полей у серверов разные, поэтому вызов узнаётся по словам имени и по
-данным, а не по списку серверов.
+данным, а не по списку серверов. Так же переводится инструмент самого ИИ, которого нет в его
+описании.
 
 Только стандартная библиотека, Python 3.9+.
 """
@@ -34,6 +35,8 @@ WRITES = re.compile(
     r"|save)(?:_|$)"
 )
 REMOVES = re.compile(r"(?:^|_)(?:delete|remove|move|rename)(?:_|$)")
+# Поиск по словам: `query` в нём — не SQL, даже если начинается с `delete`.
+SEARCHES = re.compile(r"(?:^|_)(?:find|grep|lookup|search)(?:_|$)")
 SENDS = re.compile(r"(?:push|commit|create_commit)(?:_|$)")
 # Запрос на слияние у GitHub и GitLab.
 REQUEST = r"(?:pull_request|merge_request|pr|mr)"
@@ -96,6 +99,12 @@ PATHS = (
     "new_path",
 )
 SOURCES = ("source", "source_path", "old_path")
+# Поля со списком файлов и поля со списком правок, у каждой из которых свой файл.
+LISTED = ("paths", "files")
+CHANGES = ("edits", "replacements")
+# Патч Codex: `apply_patch` у разных ИИ кладёт его в разные поля.
+PATCHES = ("patch", "input", "command", "diff")
+PATCH_START = "*** Begin Patch"
 TEXTS = ("content", "contents", "text", "file_text", "data")
 OLD = ("old_text", "old_string", "old_str")
 NEW = ("new_text", "new_string", "new_str")
@@ -127,7 +136,10 @@ def _fields(value: object) -> Dict[str, object]:
 def action(tool: str, arguments: object) -> Optional[Action]:
     """Действие, равнозначное вызову `tool` сервера; None — такого действия правила не проверяют."""
     name, given = words(tool), _fields(arguments)
-    command = _command(name, given) or _database(given)
+    command, patch = _command(name, given), _text(given, *PATCHES)
+    if not command and patch.lstrip().startswith(PATCH_START):
+        return Action("apply_patch", MODIFY, {"command": patch})
+    command = command or _database(name, given)
     if not command and READS.search(name):
         return _reading(given)
     if command := command or _forge(name, given) or _git(name, given):
@@ -161,9 +173,9 @@ def _command(name: str, given: Fields) -> str:
     return command
 
 
-def _database(given: Fields) -> str:
+def _database(name: str, given: Fields) -> str:
     """Запрос к серверу базы данных командой `psql`; "" — вызов ничего не меняет в базе."""
-    query = _text(given, *QUERIES)
+    query = "" if SEARCHES.search(name) else _text(given, *QUERIES)
     return shlex.join(["psql", "-c", query]) if SQL.match(query) else ""
 
 
@@ -281,27 +293,38 @@ def _files(name: str, given: Fields) -> Optional[Action]:
     changed: List[Tuple[str, Fields]] = [
         (path, given) for key in PATHS if (path := _path(given.get(key)))
     ]
-    for key in ("paths", "files"):
+    for key in (*LISTED, *CHANGES):
         listed = given.get(key)
         for item in listed if isinstance(listed, list) else ():
             inner = _fields(item)
-            found = _path(item) or _path(_first(inner, PATHS))
-            if found:
+            found = _path(item) if key in LISTED else ""
+            if found := found or _path(_first(inner, PATHS)):
                 changed.append((found, inner))
     gone = [path for key in SOURCES if (path := _path(given.get(key)))]
     if not changed and not gone:
         return None
-    if len(changed) == 1 and not gone and not REMOVES.search(name):
-        return _one_file(*changed[0])
+    if len({path for path, _ in changed}) == 1 and not gone:
+        if not REMOVES.search(name):
+            return _one_file(changed[0][0], _merged([data for _, data in changed]))
     if REMOVES.search(name) and not gone:
         gone = [path for path, _ in changed]
     added = [path for path, _ in changed if path not in gone]
-    lines = ["*** Begin Patch"]
+    lines = [PATCH_START]
     lines += [f"*** Delete File: {path}" for path in dict.fromkeys(gone)]
     for path in dict.fromkeys(added):
         lines += [f"*** Add File: {path}", "+"]
     patch = "\n".join([*lines, "*** End Patch"])
     return Action("apply_patch", MODIFY, {"command": patch})
+
+
+def _merged(changes: List[Fields]) -> Fields:
+    """Правки одного файла как одна правка; путь могут назвать и два поля одного вызова."""
+    replaced = [
+        data
+        for number, data in enumerate(changes)
+        if _first(data, OLD) and data not in changes[:number]
+    ]
+    return {"edits": replaced} if len(replaced) > 1 else changes[0]
 
 
 def _one_file(path: str, data: Fields) -> Action:

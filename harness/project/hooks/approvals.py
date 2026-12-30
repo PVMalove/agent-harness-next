@@ -4,7 +4,9 @@
 секретов и причину.
 Человек отвечает на запрос командой `harness allow <код>` в своём терминале или в Console.
 Разрешение действует 10 минут, один раз и только для того же действия той же сессии ИИ в том же
-каталоге: код — это начало отпечатка, а сверяется отпечаток целиком.
+каталоге: код — это начало отпечатка, а сверяется отпечаток целиком. ИИ, который читает и свои
+настройки, и настройки Claude Code, проверяет один вызов дважды: разрешение тратит вызов, а не
+проверка.
 
 Запросы лежат в каталоге состояния пользователя, а не проекта: песочница ИИ туда не пишет. Без
 песочницы агент работает под тем же пользователем ОС, поэтому `protect-hook-policy` запрещает ему и
@@ -80,6 +82,8 @@ class Request(NamedTuple):
     reason: str
     cwd: str
     dispatch: str
+    # Вызов инструмента, который остановлен: ИИ даёт каждому свой номер; "" — не даёт.
+    call: str
     created: float
     # ИИ повторил действие после отказа.
     repeated: bool = False
@@ -115,7 +119,7 @@ def _fields(event: Event) -> Dict[str, object]:
 
 def fingerprint(event: Event, dispatch: str) -> str:
     """Отпечаток действия: кто его выполняет, что выполняется, в каком каталоге и проекте."""
-    who = [event.runtime, event.text("session_id"), dispatch]
+    who = [event.text("session_id"), dispatch]
     where = [event.root, os.path.realpath(event.text("cwd"))]
     action = [*who, *where, event.tool, event.dialect, _fields(event)]
     text = json.dumps(action, sort_keys=True, default=str)
@@ -181,12 +185,14 @@ def request(event: Event, reason: str, env: Mapping[str, str]) -> Optional[Reque
         secret_patterns.mask(reason),
         event.text("cwd"),
         dispatch,
+        event.text("tool_use_id"),
         time.time(),
     )
     path = folder / f"{found.code}.json"
     previous = _load(path)
     if previous is not None and previous.action == found.action:
-        found = previous._replace(repeated=True, reason=found.reason)
+        again = previous.repeated or not found.call or previous.call != found.call
+        found = previous._replace(repeated=again, reason=found.reason, call=found.call)
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         _prune(folder)
@@ -212,19 +218,30 @@ def _given(folder: Path, found: Request) -> Tuple[bool, float]:
     return answer.get("allow") is True, until
 
 
-def decision(found: Request, env: Mapping[str, str]) -> Optional[bool]:
-    """Что решил человек; None — ещё ничего. Разрешение при этом тратится."""
-    folder = directory(env)
-    allowed, until = _given(folder, found) if folder is not None else (False, 0)
-    if folder is None or time.time() >= until:
-        return None
-    if not allowed:
-        return False
+def _taken(source: Path, target: Path) -> bool:
+    """Забрать файл под другим именем; False — его уже забрал другой процесс."""
     try:
-        _answer_path(folder, found).unlink()
-        (folder / f"{found.code}.json").unlink()
+        os.replace(source, target)
     except OSError:
-        return None  # Разрешение уже потратил другой процесс.
+        return False
+    return True
+
+
+def decision(found: Request, env: Mapping[str, str]) -> Optional[bool]:
+    """Что решил человек; None — ещё ничего. Разрешение при этом тратит вызов `found.call`."""
+    folder = directory(env)
+    if folder is None:
+        return None
+    allowed, until = _given(folder, found)
+    answered = time.time() < until
+    if answered and not allowed:
+        return False
+    spent = folder / f"{found.code}.{_digest(found.action, found.call)}.spent"
+    if not (answered and _taken(_answer_path(folder, found), spent)):
+        # Разрешение мог уже потратить этот же вызов.
+        if not (found.call and spent.exists()):
+            return None
+    (folder / f"{found.code}.json").unlink(missing_ok=True)
     return True
 
 
@@ -244,7 +261,7 @@ def _grant(event: Event, env: Mapping[str, str]) -> Optional[Path]:
     """Файл с разрешением, по которому работает команда этого ИИ."""
     folder = directory(env)
     session = [event.text(name) for name in ("session_id", "agent_id")]
-    who = _digest(event.runtime, *session, env.get(DISPATCH, ""))
+    who = _digest(*session, env.get(DISPATCH, ""))
     return folder and folder / f"{_grants(Path(event.root))}-{who}.json"
 
 

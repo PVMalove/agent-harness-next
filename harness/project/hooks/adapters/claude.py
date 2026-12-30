@@ -59,7 +59,7 @@ class Claude(Adapter):
         Tool("Skill", "Skill", SKILL),
         Tool("mcp__.*", "mcp", MCP),
     )
-    blocks_on_failure = True
+    failure_policy = {"onFailure": "block"}
     launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh" {}'
     project_variables = ("CLAUDE_PROJECT_DIR",)
     session_variables = ("CLAUDECODE",)

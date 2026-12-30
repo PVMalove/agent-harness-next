@@ -51,9 +51,8 @@ REMEDIES = {
         "origin или в слитом PR/MR."
     ),
     "git push --force": (
-        "безусловная перезапись стирает чужие коммиты в удалённой ветке. Свою issue-ветку "
-        "перезаписывает 'git push --force-with-lease': он откажет, если в ней появились новые "
-        "коммиты."
+        "она стирает чужие коммиты на сервере. Свою issue-ветку перезаписывает "
+        "'git push --force-with-lease': он откажет, если в ней появились новые коммиты."
     ),
     "git push --mirror": (
         "она перезаписывает и удаляет все ветки на сервере. Отправь одну ветку явно: "
@@ -331,6 +330,6 @@ def check(event: Event) -> Optional[Finding]:
     default = NO_HOOKS if found.endswith("--no-verify") else NEEDS_PERSON
     remedy = REMEDIES.get(found, default)
     return Finding(
-        f"Заблокировано: команда матчит деструктивный паттерн '{found}' — {remedy}",
+        f"операция '{found}' запрещена: {remedy}",
         "branch-force-delete" if found == "git branch -D" else "",
     )
