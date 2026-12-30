@@ -7,6 +7,7 @@ adapters in ``.harness/adapters/`` never import the ``harness`` package.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, NamedTuple, NotRequired, Protocol, TypedDict
 
@@ -369,6 +370,20 @@ def project_guard(repo: Path, worktree: Path) -> Path:
         "run `harness update <repo>`, then repeat the launch; a container also needs a worktree "
         "from `coordinator.py worktree create`, which copies the hooks"
     )
+
+
+@contextlib.contextmanager
+def checked_programs(repo: Path, worktree: Path) -> Iterator[None]:
+    """Put the wrappers of `git`, `gh` and `glab` first on PATH: the hooks see the command of the
+    model, and the wrappers see what a script inside that command runs (ADR 0059)."""
+    path = os.environ.get("PATH", "")
+    if os.name != "nt":  # there a program is found by `.exe`, so a wrapper is never found
+        wrappers = project_guard(repo, worktree).parent / "wrappers"
+        os.environ["PATH"] = f"{wrappers}{os.pathsep}{path}"
+    try:
+        yield
+    finally:
+        os.environ["PATH"] = path
 
 
 def run_guard(

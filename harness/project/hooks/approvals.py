@@ -23,21 +23,34 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+)
 
 if TYPE_CHECKING:
-    from harness.project.hooks import adapters, secret_patterns
+    from harness.project.hooks import adapters, checkouts, secret_patterns
     from harness.project.hooks.adapters.base import SHELL, Event
 elif __package__:
-    from . import adapters, secret_patterns
+    from . import adapters, checkouts, secret_patterns
     from .adapters.base import SHELL
 else:
     import adapters
+    import checkouts
     import secret_patterns
     from adapters.base import SHELL
 
 REQUEST_SECONDS = 24 * 3600
 ANSWER_SECONDS = 600
+# Столько вопрос, который ИИ задаёт сам, ждёт человека вместе с командой.
+GRANT_SECONDS = 3600
 POLL_SECONDS = 0.5
 SHOWN_CHARS = 4000
 # Так runtime помечает процесс worker-а, а container executor — контейнер.
@@ -213,6 +226,65 @@ def decision(found: Request, env: Mapping[str, str]) -> Optional[bool]:
     except OSError:
         return None  # Разрешение уже потратил другой процесс.
     return True
+
+
+# --- разрешённая команда ---
+
+
+def _digest(*parts: str) -> str:
+    text = "\0".join(parts).encode("utf-8", "surrogatepass")
+    return hashlib.sha256(text).hexdigest()[:16]
+
+
+def _grants(project: Path) -> str:
+    return f"granted-{_digest(str(checkouts.main(project)))}"
+
+
+def _grant(event: Event, env: Mapping[str, str]) -> Optional[Path]:
+    """Файл с разрешением, по которому работает команда этого ИИ."""
+    folder = directory(env)
+    session = [event.text(name) for name in ("session_id", "agent_id")]
+    who = _digest(event.runtime, *session, env.get(DISPATCH, ""))
+    return folder and folder / f"{_grants(Path(event.root))}-{who}.json"
+
+
+def grant(event: Event, reasons: Iterable[str], env: Mapping[str, str]) -> None:
+    """Команду ИИ разрешил человек, или ИИ спросит его перед запуском.
+
+    Команда запускает и другие программы: их видят Git-hooks и обёртки `git`, `gh`, `glab`. Пока она
+    работает, об этих причинах они второй раз не спрашивают."""
+    path = _grant(event, env)
+    if path is not None:
+        until = time.time() + GRANT_SECONDS
+        try:
+            _write(path, {"reasons": sorted(reasons), "until": until})
+        except OSError:
+            pass  # Тогда команду остановит обёртка.
+
+
+def settle(event: Event, env: Mapping[str, str]) -> None:
+    """ИИ начинает следующую команду: разрешение прежней больше не действует."""
+    path = _grant(event, env)
+    if path is not None:
+        try:
+            path.unlink()
+        except OSError:
+            pass  # Обычно разрешения и не было.
+
+
+def granted(project: Path, env: Mapping[str, str]) -> Set[str]:
+    """Причины отказа, которые человек снял для команд, работающих сейчас в этом проекте."""
+    folder = directory(env)
+    found: Set[str] = set()
+    for path in folder.glob(f"{_grants(project)}-*.json") if folder else ():
+        document = _read(path)
+        until, reasons = document.get("until"), document.get("reasons")
+        if isinstance(until, float) and time.time() < until:
+            found.update(map(str, reasons if isinstance(reasons, list) else ()))
+    return found
+
+
+# --- worker и Console ---
 
 
 def wait(found: Request, env: Mapping[str, str], seconds: float) -> Optional[bool]:

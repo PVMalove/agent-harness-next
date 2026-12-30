@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from harness.json_types import JsonObject
 
+from .. import git_hooks
 from ..context import HealthContext
 from ..hook_catalog import (
     HOOKS_DIR,
@@ -61,7 +62,7 @@ GROUP = "hooks"
 CHECK_ID = "hooks.policy"
 HOOK_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
 # Git-hooks, которые запрещают коммит и push в защищённую ветку (`git_hook.py`).
-GIT_GUARDS = ("pre-commit", "pre-merge-commit", "pre-push", "reference-transaction")
+GIT_GUARDS = git_hooks.GIT_HOOKS
 # Единый вход hooks и его ядро: без них не работает ни одно правило.
 GUARD = ("guard.sh", "guard.py")
 DEFAULT_SOURCE = "по умолчанию"
@@ -195,6 +196,18 @@ def _git_hooks_problem(repo: Path, document: JsonObject) -> str | None:
     return "; ".join(dict.fromkeys(filter(None, problems))) or None
 
 
+def _repository_hooks(repo: Path, warns: list[str], notes: list[str]) -> None:
+    """Git-hooks в `.git/hooks`: их получают остальные ИИ, скрипты и человек."""
+    found = git_hooks.state(repo)
+    if found is None:
+        return
+    if found.stale:
+        names = ", ".join(path.name for path in found.stale)
+        warns.append(f"Git-hooks в {found.folder} не установлены или устарели: {names}")
+    if gap := found.gap:
+        notes.append(gap)
+
+
 def _agent_matcher(repo: Path, rule: Rule) -> str | None:
     """Matcher, с которым frontmatter агента запускает своё правило; None — правило не подключено."""
     try:
@@ -231,7 +244,9 @@ def _files_part(context: HealthContext, fails: list[str], warns: list[str]) -> N
     for name, critical in needed.items():
         if name in absent:
             continue
-        if problem := _file_problem(repo, name, executable=name in entries):
+        # Без бита исполнения оболочка молча возьмёт из PATH саму программу, а не обёртку.
+        runs = name in entries or name.startswith("wrappers/")
+        if problem := _file_problem(repo, name, executable=runs):
             (fails if critical else warns).append(problem)
 
 
@@ -568,6 +583,7 @@ def check_policy(context: HealthContext) -> CheckResult:
         fails.append(problem)
     notes.append(profile)
 
+    _repository_hooks(context.repo, warns, notes)
     try:
         _files_part(context, fails, warns)
         for rule in rules():

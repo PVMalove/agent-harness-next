@@ -1,8 +1,8 @@
 """Предварительный просмотр и полное удаление харнесса из целевого проекта.
 
 Удаляется всё, что устанавливают `init` и `adopt`: каталог `.harness/`, discovery-ссылки скиллов,
-seed-файлы из шаблонов `harness/project/`, `AGENTS.md`, `CLAUDE.md` и строки харнесса в корневом
-`.gitignore`. Всё, что проект мог изменить или создать сам (изменённые seed-файлы, `project.json`,
+seed-файлы из шаблонов `harness/project/`, `AGENTS.md`, `CLAUDE.md`, файлы харнесса в `.git/hooks` и
+его строки в корневом `.gitignore`. Всё, что проект мог изменить или создать сам (изменённые seed-файлы, `project.json`,
 собственные скиллы, состояние ledger), перед удалением копируется в `.harness-uninstall-backup/`.
 План строится без записи на диск; применение сверяет свежий план с показанным и требует
 подтверждения `UNINSTALL`."""
@@ -20,6 +20,7 @@ from typing import TypedDict
 from harness import runtime_events, skill_profiles
 from harness.cleanup import _active_worktrees, _clear_read_only, _git
 from harness.runtime_adapters import ADAPTER_ROOT, adapter_problem
+from harness.health import git_hooks
 from harness.health.hook_catalog import runtimes, settings_bytes
 from harness.health.project_files import (
     DISCOVERY_LINKS,
@@ -52,6 +53,8 @@ SEED_FOLDERS: tuple[tuple[str, str, frozenset[str]], ...] = (
     # Git runs its hooks by a name without a suffix: `pre-commit`, `pre-push`.
     ("hooks", ".claude/hooks", frozenset({".sh", ".py", ""})),
     ("hooks/adapters", ".claude/hooks/adapters", frozenset({".py"})),
+    # Programs under their own names: `git`, `gh`, `glab`.
+    ("hooks/wrappers", ".claude/hooks/wrappers", frozenset({""})),
     ("rules", ".claude/rules", frozenset({".md"})),
     ("agents", ".claude/agents", frozenset({".md"})),
 )
@@ -94,6 +97,7 @@ _NO_BACKUP_FILES = {
 # Directories removed at the end when the uninstall left them empty.
 _PRUNE_DIRS = (
     ".claude/hooks/adapters",
+    ".claude/hooks/wrappers",
     ".claude/hooks",
     ".claude/rules",
     ".claude/agents",
@@ -325,6 +329,10 @@ def plan_uninstall(repo: Path) -> UninstallPlan:
         remove.append({"kind": "file", "path": relative, "backup": changed})
         if changed:
             backup.append(relative)
+
+    for path in git_hooks.installed(checkout):
+        relative = Path(os.path.relpath(path, checkout)).as_posix()
+        remove.append({"kind": "file", "path": relative, "backup": False})
 
     gitignore = checkout / ".gitignore"
     lines: list[str] = []

@@ -1524,6 +1524,7 @@
         "impact-first-touch": "Advisory: warns on the first touch of a risky path whose impact ChangeImpact cannot compute from the import graph; standard and strict profiles; never blocks.",
         "targeted-check-reminder": "Advisory: at the end of a role turn, reminds to report the targeted checks when files changed after the last report; standard and strict profiles; never blocks or continues the turn.",
         "sensitive-path-recheck": "Advisory: warns on every new edit of a sensitive path and names an evidence record; strict profile only; never blocks.",
+        "session-start": "Accounting, Claude Code only: puts the wrappers of git, gh and glab first on PATH of the session commands, so a call inside a script is checked too; never blocks.",
         "runtime-autostart": "Advisory, Claude Code only: before a coordinator command attaches the session to harness-runtime serve and starts an owned one when none answers; Stop and SubagentStop release the owner; all profiles; never blocks or continues the turn."
       }
     },

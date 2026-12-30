@@ -1219,7 +1219,11 @@ def start(args: argparse.Namespace) -> int:
         "guard": str(worker_common.project_guard(repo, worktree)),
     }
     worker_write_probe.prepare_directories(directories)
-    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
+    with (
+        skill_session.exit_on_sigterm(),
+        modern_web_guidance.cli_environment(mwg_cli),
+        worker_common.checked_programs(repo, worktree),
+    ):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

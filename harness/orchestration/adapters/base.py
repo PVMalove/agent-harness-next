@@ -294,13 +294,14 @@ def run_supervise(
         directory.mkdir(parents=True, mode=0o700)
     with log.open("xb") as output:
         log.chmod(0o600)
-        process = subprocess.Popen(
-            command,
-            cwd=brief["worktree"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        with project_hooks(worker_common.checked_programs, args, brief):
+            process = subprocess.Popen(
+                command,
+                cwd=brief["worktree"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
         receipt: JsonObject = {
             "protocol": PROTOCOL,
             "dispatch_id": brief["dispatch_id"],

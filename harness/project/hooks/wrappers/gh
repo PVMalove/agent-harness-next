@@ -1,0 +1,3 @@
+#!/bin/sh
+# First on PATH of an AI session: call_guard.sh checks the call, then runs the program of this name.
+exec sh "${0%/*}/../call_guard.sh" "$0" "$@"

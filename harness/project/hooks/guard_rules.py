@@ -227,6 +227,13 @@ RULES: Tuple[Rule, ...] = (
         profiles=("standard", "strict"),
         out_of_hook="сверка checks_run",
     ),
+    # Файл с окружением сессии даёт hook-у только Claude Code.
+    Rule(
+        "session-start",
+        "session_start:check",
+        {"SessionStart": ()},
+        runtimes=("claude",),
+    ),
     # Автозапуск runtime (ADR 0031) опирается на переменные сессии Claude Code.
     Rule(
         "runtime-autostart",

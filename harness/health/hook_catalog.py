@@ -11,8 +11,9 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from harness.project.hooks.guard_rules import Rule
 
 HOOKS_DIR = ".claude/hooks"
+# Обёртки `git`, `gh` и `glab`: в PATH сессии ИИ этот каталог стоит первым.
+WRAPPERS_DIR = f"{HOOKS_DIR}/wrappers"
 _PACKAGES = ("harness.project", "harness.project.hooks")
 
 # Файлы `.claude/hooks/`, которые harness ставил до единого входа `guard.sh`: по скрипту на правило и
@@ -54,6 +57,14 @@ RETIRED_HOOKS = frozenset(
         "tracker-issue.py",
     }
 )
+
+
+def call_programs_directly(env: MutableMapping[str, str]) -> None:
+    """Убрать обёртки из PATH: свои вызовы `git`, `gh` и `glab` harness проверяет сам."""
+    path = env.get("PATH", "").split(os.pathsep)
+    own = [item for item in path if Path(item).as_posix().endswith(f"/{WRAPPERS_DIR}")]
+    if own:
+        env["PATH"] = os.pathsep.join(item for item in path if item not in own)
 
 
 class HooksUnavailable(RuntimeError):

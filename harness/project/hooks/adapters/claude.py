@@ -35,6 +35,7 @@ class Claude(Adapter):
         "PostToolUse": "PostToolUse",
         "Stop": "Stop",
         "SubagentStop": "SubagentStop",
+        "SessionStart": "SessionStart",
     }
     tools = (
         Tool("Bash", "Bash", SHELL),

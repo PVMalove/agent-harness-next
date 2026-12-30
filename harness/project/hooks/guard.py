@@ -62,6 +62,7 @@ if TYPE_CHECKING:
         BLOCKING_EVENTS,
         MCP,
         POWERSHELL,
+        SHELL,
         Adapter,
         Answer,
         Decision,
@@ -83,6 +84,7 @@ else:
         BLOCKING_EVENTS,
         MCP,
         POWERSHELL,
+        SHELL,
         Answer,
         Decision,
         PayloadError,
@@ -289,7 +291,8 @@ def _judge(rule: Rule, finding: Finding, profile: str, asks: bool) -> Verdict:
     )
 
 
-def _run(rule: Rule, event: Event, profile: str, asks: bool) -> Verdict:
+def run(rule: Rule, event: Event, profile: str, asks: bool) -> Verdict:
+    """Вердикт одного правила."""
     if profile not in rule.profiles:
         return Verdict(rule.hook_id, executed=False)
     module, _, name = rule.check.partition(":")
@@ -320,13 +323,13 @@ def evaluate(
     progress.waiting = list(rules)
     for rule in rules:
         if rule.guards:
-            progress.verdicts.append(_run(rule, event, profile, asks))
+            progress.verdicts.append(run(rule, event, profile, asks))
             progress.waiting.remove(rule)
     if progress.refused:
         appeal(progress)
     for rule in list(progress.waiting):
         if not progress.refused:
-            progress.verdicts.append(_run(rule, event, profile, asks))
+            progress.verdicts.append(run(rule, event, profile, asks))
         progress.waiting.remove(rule)
     return progress.verdicts
 
@@ -373,6 +376,8 @@ def ask_human(
     else:
         how = ASKS if asks else WAITS if patience else TELLS
         note = f"{how.format(ai=adapter.title)} {command}"
+    if decided or decision == "ask":
+        approvals.grant(event, {verdict.reason for verdict in refused}, env)
     last = refused[-1]
     progress.verdicts = [
         verdict._replace(
@@ -560,6 +565,8 @@ def handle(
     tool = ""
     try:
         native = adapter.event(name, raw, env, str(root), _project(root))
+        if name in BLOCKING_EVENTS and native.profile == SHELL:
+            approvals.settle(native, env)
         event = general(native)
         tool = event.tool if event.profile else ""
         # Человек одобряет действие таким, каким его выполнит ИИ, а не его перевод для правил.

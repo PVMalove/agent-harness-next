@@ -669,7 +669,11 @@ def start(args: argparse.Namespace) -> int:
         "write_probe": write_probe,
     }
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
-    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
+    with (
+        skill_session.exit_on_sigterm(),
+        modern_web_guidance.cli_environment(mwg_cli),
+        worker_common.checked_programs(repo, worktree),
+    ):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

@@ -118,12 +118,15 @@ from harness.standards import (
     validate_standards,
     verify_local_standard,
 )
+from harness.health import git_hooks
 from harness.health import registry as health_registry
 from harness.health import render as health_render
 from harness.health import report_json as health_report_json
 from harness.health import worktree_profile
 from harness.health.checks.hooks import describe_hook, recorded_managed_entries
 from harness.health.hook_catalog import (
+    WRAPPERS_DIR,
+    call_programs_directly,
     project_hooks,
     runtimes,
     settings,
@@ -1004,6 +1007,26 @@ def migrate_legacy_instructions(repo: Path) -> None:
             print(f"  - {relative}")
 
 
+def _install_git_hooks(repo: Path) -> list[str]:
+    """Поставить Git-hooks в `.git/hooks`: они действуют в любом git, а не только в сессии ИИ."""
+    found = git_hooks.install(repo)
+    if found is None:
+        return []
+    if found.stale:
+        print(
+            f"\n[INFO] Git-hooks установлены в {found.folder}: "
+            + ", ".join(path.name for path in found.stale)
+            + ". При коммите или push в защищённую ветку git спросит подтверждение в терминале"
+        )
+        print(
+            "[INFO] Codex, Gemini CLI и Antigravity запускайте командой `harness run <ИИ>`: тогда "
+            "проверяются и вызовы git, gh и glab внутри скриптов"
+        )
+    if gap := found.gap:
+        print(f"\n[INFO] {gap}")
+    return [str(path) for path in found.stale]
+
+
 def scaffold_engineering_extras(
     repo: Path, args: argparse.Namespace, *, orchestration_enabled: bool = False
 ) -> list[str]:
@@ -1015,7 +1038,8 @@ def scaffold_engineering_extras(
     for folder, target, suffixes in SEED_FOLDERS:
         for source in seed_sources(PROJECT_TEMPLATE_DIR, folder, suffixes):
             result = seeds.install(
-                f"{target}/{source.name}", executable=folder == "hooks"
+                f"{target}/{source.name}",
+                executable=folder in ("hooks", "hooks/wrappers"),
             )
             if result:
                 written.append(result)
@@ -1048,6 +1072,7 @@ def scaffold_engineering_extras(
         written.extend(_install_hook_config(repo, adapter, seeds))
     seeds.retire_hooks()
     written.append(str(repo / INTEGRATIONS_REL))
+    written.extend(_install_git_hooks(repo))
 
     project_json = repo / ".harness/project.json"
     if not project_json.exists():
@@ -2209,6 +2234,29 @@ def cmd_allow(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    """Запустить ИИ так, чтобы проверялись и его скрипты: обёртки `git`, `gh`, `glab` в PATH первые."""
+    with project_hooks():
+        from harness.project.hooks import adapters, checkouts
+    if args.ai not in adapters.names():
+        fail(f"неизвестный ИИ {args.ai!r}; есть: {', '.join(adapters.names())}")
+    checkout = checkouts.containing(Path.cwd()) or Path.cwd()
+    roots = (checkouts.main(checkout), checkout)
+    folders = [root / WRAPPERS_DIR for root in roots if (root / WRAPPERS_DIR).is_dir()]
+    if not folders:
+        fail(f"в {checkout} нет hooks harness: их ставит `harness update <repo>`")
+    names = adapters.get(args.ai).programs
+    program = next(filter(None, map(shutil.which, names)), None)
+    if program is None:
+        fail(f"программа не найдена: {', '.join(names)}")
+    command = [program, *args.arguments]
+    if os.name == "nt":
+        print("[INFO] в Windows обёрток нет: скрипты ИИ проверяют только Git-hooks")
+        return subprocess.call(command)
+    path = f"{folders[0]}{os.pathsep}{os.environ.get('PATH', '')}"
+    os.execve(program, command, {**os.environ, "PATH": path})
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     """Вывести отсортированный список имён всех доступных в проекте скиллов."""
     repo = Path(args.repo).expanduser().resolve()
@@ -3005,6 +3053,15 @@ def parser() -> argparse.ArgumentParser:
     allow.add_argument("code", help="the request code from the hook message")
     allow.set_defaults(func=cmd_allow)
 
+    run = commands.add_parser(
+        "run",
+        help="start an AI in this project so that the git, gh and glab calls of its scripts are "
+        "checked too; Claude Code and the workers of harness need no such start",
+    )
+    run.add_argument("ai", help="codex, gemini, antigravity or claude")
+    run.add_argument("arguments", nargs=argparse.REMAINDER, help="passed to the AI")
+    run.set_defaults(func=cmd_run)
+
     list_cmd = commands.add_parser("list")
     list_cmd.add_argument("repo")
     list_cmd.set_defaults(func=cmd_list)
@@ -3036,6 +3093,7 @@ def parser() -> argparse.ArgumentParser:
 def main() -> int:
     """Основная точка входа CLI harness."""
     _bootstrap_cli()
+    call_programs_directly(os.environ)
     root = parser()
     args = root.parse_args()
     _validate_test_options(args, root)
