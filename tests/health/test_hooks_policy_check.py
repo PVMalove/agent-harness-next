@@ -43,11 +43,11 @@ def repo(tmp_path: Path, _installed_template: Path) -> Path:
     return copy_installed_repo(_installed_template, tmp_path / "project")
 
 
-def check(repo: Path) -> JsonObject:
-    """The `hooks.policy` entry of `harness health --json`."""
+def check(repo: Path, check_id: str = "hooks.policy") -> JsonObject:
+    """The entry of a check in `harness health --json`."""
     result = harness("health", str(repo), "--json")
     report = json.loads(result.stdout)
-    found: JsonObject = next(c for c in report["checks"] if c["id"] == "hooks.policy")
+    found: JsonObject = next(c for c in report["checks"] if c["id"] == check_id)
     return found
 
 
@@ -92,6 +92,8 @@ def test_an_installed_project_is_protected_for_every_ai(repo: Path) -> None:
         ("codex", "11/11"),
         ("gemini", "11/11"),
         ("antigravity", "11/11"),
+        ("cursor", "11/11"),
+        ("grok", "11/11"),
     ):
         assert f"{runtime}: критических hooks подключено {critical}" in message
     # Чего ИИ не сообщает hook-у, названо вместе с проверкой, которая это заменяет.
@@ -173,6 +175,25 @@ def test_health_explains_a_hook_and_shows_its_last_decision(
         "stale": False,
     }
     assert "secret-branch" not in json.dumps(after)
+
+    # Пробный запуск отвечает за каждого ИИ и в журнал проекта не попадает.
+    activity = check(repo, "hooks.activity")
+    assert activity == check(repo, "hooks.activity") and activity["status"] == "ok"
+    names = ", ".join(ai.runtime for ai in runtimes())
+    for part in (
+        f"hooks отвечают: {names} (",
+        "решений 1: остановлено 1",
+        "branch-name 1",
+        "последний запуск: codex 2",
+    ):
+        assert part in activity["message"]
+    rule = repo / HOOKS_DIR / "git_rules.py"
+    source = rule.read_bytes()
+    rule.write_text("raise RuntimeError\n", encoding="utf-8")
+    broken = check(repo, "hooks.activity")
+    assert broken["status"] == "fail" and "update" in broken["fix"]["command"]
+    assert "codex («git status» остановлена" in broken["message"]
+    rule.write_bytes(source)
 
     # Наблюдение говорит о подключении, которого больше нет.
     save(repo, CODEX, {"hooks": {}})
@@ -260,8 +281,8 @@ def test_an_action_that_the_settings_hide_from_the_hooks_fails(repo: Path) -> No
         document = load(repo, adapter.config)
         native = adapter.events["PreToolUse"]
         [group] = document[adapter.hooks_key][native]
-        lost = adapter.tools[0].native
-        group["matcher"] = str(group["matcher"]).replace(f"({lost}|", "(")
+        lost, *kept = [tool.native for tool in adapter.tools]
+        group["matcher"] = f"^({'|'.join(kept)})$"
         save(repo, adapter.config, document)
 
         result = check(repo)

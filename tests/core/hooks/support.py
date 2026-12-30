@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import codecs
 import importlib
 import json
 import os
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from harness.project.hooks.guard_rules import Rule
 
 HOOKS = Path(guard.__file__).parent
-RUNTIMES = ("antigravity", "claude", "codex", "gemini")
+RUNTIMES = ("antigravity", "claude", "codex", "cursor", "gemini", "grok")
 SESSION = "session-1"
 MAIN = "master"
 ISSUE = "feature/issue-1-demo"
@@ -93,12 +94,16 @@ class Worktree(NamedTuple):
 
 
 class Call(NamedTuple):
-    """Инструмент одного ИИ с данными как есть; `cwd` — каталог из события."""
+    """Инструмент одного ИИ с данными как есть; `cwd` — каталог из события.
+
+    `known` — есть ли инструмент в описании ИИ. Остальные ядро узнаёт по имени и данным: ИИ
+    ввёл новый инструмент или hook из настроек Claude Code запустил другой ИИ."""
 
     runtime: str
     tool: str
     tool_input: Mapping[str, object]
     cwd: str = "<project>"
+    known: bool = True
 
 
 class PowerShell(NamedTuple):
@@ -118,6 +123,23 @@ class Mcp(NamedTuple):
 
 # Строка — команда оболочки.
 type Action = str | Write | Edit | Read | Web | Worktree | Call | PowerShell | Mcp
+# Инструмент ИИ и его данные; сервера MCP — и строкой JSON.
+type Native = tuple[str, object]
+
+# Оболочка каждого ИИ; у остальных она называется `Bash`.
+SHELLS = {
+    "antigravity": "run_command",
+    "cursor": "Shell",
+    "gemini": "run_shell_command",
+    "grok": "run_terminal_command",
+}
+# Чем ИИ пишет файл и чем заменяет в нём текст, поля с путём и с текстом файла.
+FILE_TOOLS = {
+    "claude": ("Write", "Edit", "file_path", "content"),
+    "cursor": ("Write", "StrReplace", "path", "contents"),
+    "gemini": ("write_file", "replace", "file_path", "content"),
+    "grok": ("write", "search_replace", "file_path", "content"),
+}
 
 
 def patch(*sections: str) -> str:
@@ -150,29 +172,29 @@ def _patched(action: Write | Edit, root: Path) -> str:
     return patch(updated(action.path, action.old, action.new))
 
 
-def _shell(runtime: str, command: str) -> tuple[str, dict[str, object]]:
-    if runtime == "antigravity":
-        return "run_command", {"CommandLine": command}
-    return ("run_shell_command" if runtime == "gemini" else "Bash"), {
-        "command": command
-    }
+def _shell(runtime: str, command: str) -> Native:
+    field = "CommandLine" if runtime == "antigravity" else "command"
+    return SHELLS.get(runtime, "Bash"), {field: command}
 
 
-def _mcp(runtime: str, action: Mcp) -> tuple[str, dict[str, object]]:
+def _mcp(runtime: str, action: Mcp) -> Native:
     if runtime == "antigravity":
         return "call_mcp_tool", {
             "ServerName": action.server,
             "ToolName": action.tool,
             "Arguments": dict(action.arguments),
         }
+    if runtime == "cursor":
+        return f"MCP:{action.tool}", json.dumps(action.arguments)
+    if runtime == "grok":
+        name = f"{action.server}__{action.tool}"
+        return name, {"tool_name": name, "tool_input": dict(action.arguments)}
     link = "_" if runtime == "gemini" else "__"
     return link.join(("mcp", action.server, action.tool)), dict(action.arguments)
 
 
-def _file(
-    runtime: str, action: Write | Edit, root: Path
-) -> tuple[str, dict[str, object]]:
-    write, path = isinstance(action, Write), str(root / action.path)
+def _file(runtime: str, action: Write | Edit, root: Path) -> Native:
+    path = str(root / action.path)
     if runtime == "codex":
         return "apply_patch", {"command": _patched(action, root)}
     if runtime == "antigravity":
@@ -183,39 +205,36 @@ def _file(
             "Target": action.old,
             "Replacement": action.new,
         }
-    fields: dict[str, object] = {"file_path": path}
+    write, replace, where, text = FILE_TOOLS[runtime]
     if isinstance(action, Write):
-        fields["content"] = action.text
-    else:
-        fields |= {"old_string": action.old, "new_string": action.new}
-    names = ("write_file", "replace") if runtime == "gemini" else ("Write", "Edit")
-    return names[0] if write else names[1], fields
+        return write, {where: path, text: action.text}
+    return replace, {where: path, "old_string": action.old, "new_string": action.new}
 
 
-def _seen(
-    runtime: str, action: Read | Web, root: Path
-) -> tuple[str, dict[str, object]] | None:
+def _seen(runtime: str, action: Read | Web, root: Path) -> Native | None:
     """Инструмент чтения; у Codex таких инструментов с hooks нет."""
-    found: dict[str, tuple[str, dict[str, object]]]
+    found: dict[str, Native]
     if isinstance(action, Read):
         path = str(root / action.path)
         found = {
             "antigravity": ("read_file", {"Path": path}),
             "claude": ("Read", {"file_path": path}),
+            "cursor": ("Read", {"path": path}),
             "gemini": ("read_file", {"file_path": path}),
+            "grok": ("read_file", {"target_file": path}),
         }
     else:
         found = {
             "antigravity": ("search_web", {"query": action.url}),
             "claude": ("WebFetch", {"url": action.url, "prompt": "x"}),
+            "cursor": ("WebFetch", {"url": action.url}),
             "gemini": ("web_fetch", {"prompt": f"Summarize {action.url}"}),
+            "grok": ("web_fetch", {"url": action.url}),
         }
     return found.get(runtime)
 
 
-def tool_call(
-    runtime: str, action: Action, root: Path
-) -> tuple[str, dict[str, object]] | None:
+def tool_call(runtime: str, action: Action, root: Path) -> Native | None:
     """Инструмент ИИ и его данные; None — такого действия у этого ИИ нет."""
     if isinstance(action, Call):
         return (
@@ -239,6 +258,13 @@ def tool_call(
 
 NATIVE_EVENTS = {
     "antigravity": {"UserPromptSubmit": "PreInvocation"},
+    "cursor": {
+        "PreToolUse": "preToolUse",
+        "PostToolUse": "postToolUse",
+        "Stop": "stop",
+        "SubagentStop": "subagentStop",
+        "SessionStart": "sessionStart",
+    },
     "gemini": {
         "PreToolUse": "BeforeTool",
         "PostToolUse": "AfterTool",
@@ -252,11 +278,12 @@ def payload(
     runtime: str,
     event: str,
     cwd: str,
-    call: tuple[str, dict[str, object]] | None,
+    call: Native | None,
     extra: Mapping[str, object] | None = None,
 ) -> bytes:
     """Событие ИИ байтами, как его получает hook."""
     native = NATIVE_EVENTS.get(runtime, {}).get(event, event)
+    mark = b""
     if runtime == "antigravity":
         document: dict[str, object] = {
             "hookEventName": native,
@@ -269,14 +296,25 @@ def payload(
         document = {"session_id": SESSION, "cwd": cwd, "hook_event_name": native}
         if call:
             document |= {"tool_name": call[0], "tool_input": call[1]}
-    return json.dumps({**document, **(extra or {})}).encode("utf-8")
+    if runtime == "cursor":
+        # Каталог он называет не всегда, а в Windows ставит перед событием метку BOM.
+        document |= {"cursor_version": "3.9", "workspace_roots": [cwd], "cwd": ""}
+        document["conversation_id"] = document.pop("session_id")
+        mark = codecs.BOM_UTF8
+    if runtime == "grok":
+        # Он шлёт поля дважды: под своими именами и под именами Claude Code.
+        own = re.sub(r"(?<!^)(?=[A-Z])", "_", native).lower()
+        document |= {"hookEventName": own, "sessionId": SESSION, "workspaceRoot": cwd}
+    return mark + json.dumps({**document, **(extra or {})}).encode("utf-8")
 
 
 def environment(runtime: str, root: Path) -> dict[str, str]:
     """Переменные, которыми ИИ называет hook-у каталог проекта."""
     names = {
         "claude": ("CLAUDE_PROJECT_DIR",),
+        "cursor": ("CURSOR_PROJECT_DIR", "CLAUDE_PROJECT_DIR"),
         "gemini": ("GEMINI_PROJECT_DIR", "CLAUDE_PROJECT_DIR"),
+        "grok": ("GROK_WORKSPACE_ROOT", "CLAUDE_PROJECT_DIR"),
     }
     return {name: str(root) for name in names.get(runtime, ())}
 
@@ -316,9 +354,40 @@ def stops(runtime: str, code: int, stdout: bytes) -> bool:
     """Остановит ли ИИ действие после такого ответа hook-а."""
     if runtime == "antigravity":
         return code == 0 and json.loads(stdout).get("decision") == "deny"
+    if runtime == "cursor" and code == 0:
+        return bool(json.loads(stdout).get("permission") == "deny")
     if runtime == "gemini" and code == 0:
         json.loads(stdout)  # Иначе Gemini CLI показывает предупреждение.
     return code == 2
+
+
+def told(runtime: str, outcome: Outcome) -> str:
+    """Причина отказа, какой её увидит модель."""
+    if runtime not in ("antigravity", "cursor", "grok"):
+        return outcome.answer.stderr.decode("utf-8")
+    found = json.loads(outcome.answer.stdout)
+    if runtime == "cursor":
+        return str(found["agent_message"])
+    # `grok` показывает только начало причины.
+    return str(found["reason"])[: 256 if runtime == "grok" else None]
+
+
+def heard(runtime: str, outcome: Outcome) -> tuple[str, str]:
+    """Подсказка модели и сообщение человеку, которые ИИ возьмёт из ответа."""
+    found = json.loads(outcome.answer.stdout or b"{}")
+    if runtime == "antigravity":
+        texts = [
+            text for step in found.get("injectSteps", []) for text in step.values()
+        ]
+        model, person = (
+            "".join(text.get(name, "") for text in texts)
+            for name in ("systemMessage", "userMessage")
+        )
+        return model or found.get("overwriteResult", ""), person
+    if runtime == "cursor":
+        return found.get("additional_context", ""), ""
+    model = found.get("hookSpecificOutput", {}).get("additionalContext", "")
+    return model, found.get("systemMessage", "")
 
 
 def judge(
@@ -369,7 +438,8 @@ def delivered(runtime: str, action: Action, root: Path) -> bool:
     wanted = rule_module("guard_rules").wanted(runtime)
     bound = adapter(runtime).bindings(wanted)
     groups = bound[NATIVE_EVENTS.get(runtime, {}).get("PreToolUse", "PreToolUse")]
-    matchers = [str(g["matcher"]) for g in groups if isinstance(g, dict)]
+    # Запись без `matcher` получает любой инструмент.
+    matchers = [str(g.get("matcher", ".*")) for g in groups if isinstance(g, dict)]
     return call is not None and any(re.fullmatch(m, call[0]) for m in matchers)
 
 

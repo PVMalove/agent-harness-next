@@ -17,10 +17,10 @@ from harness.storage import storage_path
 from scripts.clean_room.support import (
     BASH,
     HARNESS,
-    JsonReport,
     capture_json,
     fail_json,
     find_check,
+    hook_adapter,
     hook_command,
     run_hook,
     run_ok,
@@ -51,37 +51,17 @@ def run(ctx: SimpleNamespace) -> None:
     check_git_hooks(project, settings["env"])
     check_hooks_policy_health(project)
     check_gitignore(project)
-    if list((project / ".claude" / "hooks").rglob("__pycache__")):
-        sys.exit("a hook left __pycache__, which uninstall cannot prune")
-
-
-def shell_event(runtime: str, project: Path, command: str) -> JsonReport:
-    """Событие ИИ перед командой оболочки."""
-    if runtime == "antigravity":
-        return {
-            "hookEventName": "PreToolUse",
-            "conversationId": SESSION,
-            "workspacePaths": [str(project)],
-            "toolCall": {"name": "run_command", "args": {"CommandLine": command}},
-        }
-    gemini = runtime == "gemini"
-    return {
-        "session_id": SESSION,
-        "cwd": str(project),
-        "hook_event_name": "BeforeTool" if gemini else "PreToolUse",
-        "tool_name": "run_shell_command" if gemini else "Bash",
-        "tool_input": {"command": command},
-    }
+    check_bytecode(project)
 
 
 def refused(runtime: str, project: Path, command: str) -> bool:
     """Запретил ли hook команду на языке ИИ."""
-    done = run_hook(project, shell_event(runtime, project, command), runtime=runtime)
-    if runtime == "antigravity":
-        return json.loads(done.stdout).get("decision") == "deny"
+    adapter = hook_adapter(runtime)
+    event = adapter.shell_event(command, str(project))
+    done = run_hook(project, event, runtime=runtime)
     if done.returncode not in (0, 2):
         sys.exit(f"{runtime}: the hook failed on {command!r}: {done.stderr}")
-    return done.returncode == 2
+    return adapter.refused(done.returncode, done.stdout.encode("utf-8"))
 
 
 def check_every_runtime(project: Path) -> None:
@@ -182,6 +162,10 @@ def check_hooks_policy_health(project: Path) -> None:
     for adapter in runtimes():
         if f"{adapter.runtime}: критических hooks подключено" not in message:
             sys.exit(f"hooks.policy did not report {adapter.runtime}: {message}")
+    activity = find_check(capture_json(health), "hooks.activity")
+    answered = f"hooks отвечают: {', '.join(item.runtime for item in runtimes())} "
+    if activity["status"] != "ok" or answered not in str(activity["message"]):
+        sys.exit(f"hooks.activity did not see every AI protected: {activity}")
     script = project / ".claude" / "hooks" / "git_rules.py"
     content = script.read_bytes()
     script.unlink()
@@ -193,6 +177,16 @@ def check_hooks_policy_health(project: Path) -> None:
         broken["message"]
     ):
         sys.exit(f"hooks.policy did not fail on a missing hook file: {broken}")
+
+
+def check_bytecode(project: Path) -> None:
+    """Скомпилированные hooks лежат рядом с исходниками, но в git не попадают."""
+    if not list((project / ".claude/hooks/__pycache__").glob("*.pyc")):
+        sys.exit("the hooks compile on every action: no __pycache__")
+    status = ["git", "status", "--short", "--untracked-files=all", ".claude"]
+    seen = run_step(status, cwd=project, check=True, capture_output=True, text=True)
+    if "__pycache__" in seen.stdout:
+        sys.exit(f"git sees the compiled hooks: {seen.stdout}")
 
 
 def check_gitignore(project: Path) -> None:

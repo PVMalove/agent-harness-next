@@ -9,7 +9,16 @@ import pytest
 
 from .support import Site, make_site
 
-SESSION_VARIABLES = ("CLAUDE", "GEMINI_", "GIT_", "HARNESS_", "HOOK_", "SANDBOX_")
+SESSION_VARIABLES = (
+    "CLAUDE",
+    "CURSOR_",
+    "GEMINI_",
+    "GIT_",
+    "GROK_",
+    "HARNESS_",
+    "HOOK_",
+    "SANDBOX_",
+)
 # В контейнере разработчика и рядом с локальным кластером правила разрешают больше.
 PLACES = ("CODESPACES", "DEVCONTAINER", "KUBECONFIG", "REMOTE_CONTAINERS")
 

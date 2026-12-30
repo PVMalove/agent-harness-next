@@ -25,6 +25,7 @@ from .support import (
     adapter,
     judge,
     rule_module,
+    told,
 )
 
 CODE = re.compile(r"`harness allow ([a-z2-7]{4}-[a-z2-7]{4})`")
@@ -81,10 +82,6 @@ def session(
     return Session(str(request.param), root, tmp_path, monkeypatch)
 
 
-def _told(found: Outcome) -> str:
-    return found.answer.stderr.decode("utf-8")
-
-
 def _asks(found: Outcome) -> bool:
     """Задаёт ли этот ИИ вопрос человеку сам."""
     answer = json.loads(found.answer.stdout or b"{}")
@@ -92,39 +89,52 @@ def _asks(found: Outcome) -> bool:
     return bool(specific.get("permissionDecision") == "ask")
 
 
-def _code(found: Outcome) -> str:
-    named = CODE.search(_told(found))
-    assert found.stopped and named, _told(found)
+def _code(runtime: str, found: Outcome) -> str:
+    assert found.stopped
+    named = CODE.search(told(runtime, found))
+    assert named, told(runtime, found)
     return named[1]
 
 
 def test_a_person_allows_a_refused_action_once(
     session: Session, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = _code(session.attempt(RESET))
+    code = _code(session.runtime, session.attempt(RESET))
     # Повтор: Claude Code спрашивает человека сам, остальные снова называют код.
     repeated = session.attempt(RESET)
     if session.runtime == "claude":
         assert _asks(repeated)
     else:
-        assert _code(repeated) == code
+        assert _code(session.runtime, repeated) == code
 
     assert session.person(code, "да") == 0
     shown = capsys.readouterr().out
     assert "git reset --hard" in shown and "[dangerous-git]" in shown
     assert SECRET not in shown
     # Разрешено это действие, а не похожее, и только один раз.
-    assert _code(session.attempt("git reset --hard")) != code
+    assert _code(session.runtime, session.attempt("git reset --hard")) != code
     allowed = session.attempt(RESET)
     assert not allowed.stopped and not _asks(allowed)
     # О том же не спросят программы, которые запускает команда, пока ИИ не начал следующую.
     assert session.lifted() == {"dangerous-git"}
-    assert _code(session.attempt(RESET)) == code
+    assert _code(session.runtime, session.attempt(RESET)) == code
     assert not session.lifted()
 
     assert session.person(code, "нет") == 0
     refused = session.attempt(RESET)
-    assert refused.stopped and "Человек отказал" in _told(refused)
+    assert refused.stopped and "Человек отказал" in told(session.runtime, refused)
+
+    # Один вызов проверяет и второй hook, если ИИ читает настройки Claude Code: повтором это не
+    # считается, а разрешение у проверок общее. Следующий вызов его не получит.
+    def call(number: int) -> Outcome:
+        session.extra = {"tool_use_id": f"call-{number}"}
+        return session.attempt("git stash drop")
+
+    code = _code(session.runtime, call(1))
+    assert _code(session.runtime, call(1)) == code
+    assert session.person(code, "да") == 0
+    assert not call(2).stopped and not call(2).stopped
+    assert _code(session.runtime, call(3)) == code
 
 
 class Clock:
@@ -199,7 +209,7 @@ def test_a_cleared_environment_does_not_hide_the_ai() -> None:
 def test_the_ai_cannot_answer_and_some_refusals_cannot_be_lifted(
     session: Session, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = _code(session.attempt(RESET))
+    code = _code(session.runtime, session.attempt(RESET))
     session.patch.setattr(approvals, "started_by", lambda env: session.runtime)
     with pytest.raises(SystemExit):
         session.person(code, "да")
@@ -216,4 +226,6 @@ def test_the_ai_cannot_answer_and_some_refusals_cannot_be_lifted(
     ):
         for _ in range(2):
             refused = session.attempt(action)
-            assert refused.stopped and not CODE.search(_told(refused)), action
+            assert refused.stopped and not CODE.search(
+                told(session.runtime, refused)
+            ), action

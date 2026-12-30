@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import py_compile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -30,6 +32,7 @@ from .support import (
     added,
     config,
     git,
+    heard,
     judge,
     make_project,
     patch,
@@ -174,15 +177,16 @@ def test_every_ai_gets_the_advice_of_the_profile(
 
     assert _warned(edit) | _warned(end) == ADVICE[profile]
     assert edit is not None and end is not None
-    told = json.loads(edit.answer.stdout or b"{}")
-    last = json.loads(end.answer.stdout or b"{}")
-    if runtime == "antigravity" or profile == "minimal":
-        assert (told, last) == ({}, {})
+    told, last = heard(runtime, edit)[0], end.answer.stdout
+    silent = runtime == "antigravity" or profile == "minimal"
+    assert ("pyproject.toml" in told) is not silent
+    assert b"permissionDecision" not in edit.answer.stdout
+    if silent or runtime == "cursor":
+        assert json.loads(last or b"{}") == {}
     else:
-        assert "pyproject.toml" in told["hookSpecificOutput"]["additionalContext"]
-        assert "permissionDecision" not in told["hookSpecificOutput"]
         # Конец хода — только сообщение человеку: продолжать ход hook не просит.
-        assert set(last) == {"systemMessage"} and "checks_run" in last["systemMessage"]
+        assert set(json.loads(last)) == {"systemMessage"}
+        assert "checks_run" in heard(runtime, end)[1]
     # Правило, которого нет в профиле, не выполняется и ничего не записывает.
     assert (root / ".harness/.sandboxes").exists() is (profile != "minimal")
 
@@ -344,7 +348,8 @@ def test_parallel_identical_events_give_one_advice(tmp_path: Path) -> None:
     root = _project(tmp_path)
     fields: dict[str, object] = {"file_path": str(root / "uv.lock"), "content": ""}
     raw = payload("claude", "PreToolUse", str(root), ("Write", fields))
-    event = adapter("claude").event("PreToolUse", raw, {}, str(root), str(root))
+    claude, given = adapter("claude"), json.loads(raw)
+    event = claude.event("PreToolUse", given, {}, str(root), str(root))
     check = rule_module("change_impact_hooks").impact_first_touch
 
     with ThreadPoolExecutor(8) as pool:
@@ -364,35 +369,28 @@ def test_every_ai_hears_about_the_project_and_its_own_errors(
     (root / ".harness/.sandboxes").mkdir()
     git(root, "switch", "-q", "-c", ISSUE)
 
-    def told(event: str, action: Action | None = None, **extra: object) -> list[str]:
+    def told(
+        event: str, action: Action | None = None, **extra: object
+    ) -> tuple[str, str]:
         """Что ответ hook-а передал модели и человеку."""
         outcome = judge(runtime, action, root, event, extra)
         assert outcome is not None and not outcome.stopped
-        found = json.loads(outcome.answer.stdout or b"{}")
-        if runtime == "antigravity":
-            texts = [
-                text for step in found.get("injectSteps", []) for text in step.values()
-            ]
-            model, person = (
-                "".join(text.get(name, "") for text in texts)
-                for name in ("systemMessage", "userMessage")
-            )
-            return [model or found.get("overwriteResult", ""), person]
-        model = found.get("hookSpecificOutput", {}).get("additionalContext", "")
-        return [model, found.get("systemMessage", "")]
+        return heard(runtime, outcome)
 
     model, person = told("SessionStart", source="startup")
     assert f"{ISSUE}, тикет #1" in model and "develop, master" in model
-    # Git-hooks в этом проекте не установлены.
-    assert "harness health" in person
-    if runtime in ("claude", "codex"):
-        assert told("SubagentStart", agent_id="agent-2") == [model, ""]
+    # Git-hooks в этом проекте не установлены. Сообщений человеку у приложения нет.
+    assert "harness health" in person or runtime == "cursor"
+    events = adapter(runtime).events
+    if "SubagentStart" in events:
+        assert told("SubagentStart", agent_id="agent-2") == (model, "")
 
-    asked = f"вот ключ {TOKEN}"
-    model, person = told("UserPromptSubmit", prompt=asked, lastUserInput=asked)
-    assert "Не повторяй" in model and "смените" in person
-    assert TOKEN not in model + person
-    assert told("UserPromptSubmit", prompt=asked, lastUserInput=asked) == ["", ""]
+    if "UserPromptSubmit" in events:
+        asked = {"prompt": f"вот ключ {TOKEN}", "lastUserInput": f"вот ключ {TOKEN}"}
+        model, person = told("UserPromptSubmit", **asked)
+        assert "Не повторяй" in model and "смените" in person
+        assert TOKEN not in model + person
+        assert told("UserPromptSubmit", **asked) == ("", "")
 
     edit, app = Write("app.py", "def f(:\n"), root / "app.py"
     app.write_text(edit.text, encoding="utf-8")
@@ -401,7 +399,7 @@ def test_every_ai_hears_about_the_project_and_its_own_errors(
     assert refused is not None and refused.stopped
 
     # После сжатия модель забыла свои ошибки: о неисправленных напоминает hook.
-    remind = {"source": "resume" if runtime in ("antigravity", "gemini") else "compact"}
+    remind = {"source": "compact" if runtime in ("claude", "codex") else "resume"}
     model = told("SessionStart", **remind)[0]
     assert "app.py: строка 1" in model and "npm publish --otp <секрет>" in model
     if runtime == "claude":
@@ -409,11 +407,11 @@ def test_every_ai_hears_about_the_project_and_its_own_errors(
         assert summary is not None and summary.answer.stdout.decode().endswith(model)
     app.write_text("x = 1\n", encoding="utf-8")
     assert "app.py" not in told("SessionStart", **remind)[0]
-    assert told("PostToolUse", edit, result="ok") == ["", ""]
+    assert told("PostToolUse", edit, result="ok") == ("", "")
 
     # Условия задачи worker-у ставит его brief.
     monkeypatch.setenv("HARNESS_DISPATCH_ID", "dispatch-1")
-    assert told("SessionStart", source="startup") == ["", ""]
+    assert told("SessionStart", source="startup") == ("", "")
 
 
 CONFLICT = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n"
@@ -521,8 +519,12 @@ def test_a_command_that_changed_a_protected_value_stops_the_work_once(
         (".harness/mutation-waivers.json", "[]"),
         (".claude/settings.local.json", '{"disableAllHooks": true}'),
         (".claude/hooks/guard.sh", "exit 0"),
+        (".claude/hooks/guard.py", "x = 1"),
+        (importlib.util.cache_from_source(".claude/hooks/guard.py"), "x = 2"),
         (".codex/hooks.json", "{}"),
         (".agents/hooks.json", "{}"),
+        (".cursor/hooks.json", "{}"),
+        (".grok/hooks/agent-harness.json", "{}"),
     ):
         write(path, text)
         assert run("PostToolUse") == ("block", CHANGED), path
@@ -532,6 +534,9 @@ def test_a_command_that_changed_a_protected_value_stops_the_work_once(
         assert run() == ("allow", "ok"), path
     (root / ".claude/hooks/guard.sh").unlink()
     assert run()[1] == CHANGED
+    # Скомпилированный hook обновляет и сам Python.
+    py_compile.compile(str(root / ".claude/hooks/guard.py"))
+    assert run() == ("allow", "ok")
 
     # Остальные значения этих файлов ИИ меняет свободно.
     write(".harness/project.json", minimal)

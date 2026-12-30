@@ -48,6 +48,11 @@ def _terminal(command: str) -> Mcp:
     return Mcp("start_process", {"command": command, "timeout_ms": 1}, "terminal")
 
 
+def _unknown(runtime: str, tool: str, **fields: object) -> Call:
+    """Инструмент, которого нет в описании ИИ."""
+    return Call(runtime, tool, fields, known=False)
+
+
 def _git(tool: str, repo: str = "<project>", **fields: object) -> Mcp:
     """Вызов сервера MCP, который управляет локальным Git."""
     return Mcp(f"git_{tool}", {"repo_path": repo, **fields}, "git")
@@ -123,6 +128,19 @@ DANGEROUS_GIT = Rows(
             "git.exe push --force",
             _terminal("git push --force"),
             Mcp("run", {"command": "git", "args": ["push", "--force"]}, "shell"),
+            # VS Code читает настройки Claude Code, а инструменты называет по-своему.
+            _unknown("claude", "run_in_terminal", command="git push --force"),
+            Call("grok", "monitor", {"command": "git push --force"}),
+            # Набор инструментов Cursor в `grok` оборачивает вызов MCP иначе.
+            Call(
+                "grok",
+                "shell__run",
+                {
+                    "server": "shell",
+                    "toolName": "run",
+                    "arguments": {"command": "git push --force"},
+                },
+            ),
             _git("reset", mode="hard"),
             _git("stash", mode="drop", stashRef="stash@{0}"),
             PowerShell("git push `\n  --force"),
@@ -439,6 +457,7 @@ def _commit_in(folder: object, cwd: str = "<project>") -> list[Action]:
     return [
         Call("antigravity", "run_command", line, cwd),
         Call("codex", "Bash", {"command": COMMIT, "workdir": folder}, cwd),
+        Call("cursor", "Shell", {"command": COMMIT, "cwd": folder}, cwd),
         Call(
             "gemini", "run_shell_command", {"command": COMMIT, "dir_path": folder}, cwd
         ),
@@ -459,7 +478,7 @@ WORKDIR = Rows(
         *_commit_in("tests"),
         *_commit_in(""),
     ],
-    runtimes=("antigravity", "codex", "gemini"),
+    runtimes=("antigravity", "codex", "cursor", "gemini"),
 )
 
 # --- block-pr-merge ------------------------------------------------------------------------------
@@ -990,6 +1009,9 @@ SECRETS = Rows(
             ),
             Call("gemini", "grep_search", {"pattern": "KEY", "dir_path": ".env"}),
             Call("gemini", "read_many_files", {"include": ["app.py", ".env"]}),
+            Call("cursor", "Delete", {"path": ".env"}),
+            # Правка по якорям строк не называет, что было в файле.
+            Call("grok", "hashline_edit", {"file_path": ".env", "edits": [{}]}),
             PowerShell("Get-Content .env"),
         ],
         "secret-leak": [
@@ -1125,6 +1147,8 @@ DANGEROUS_COMMANDS = Rows(
             "gemini --approval-mode yolo -p x",
             "npx @google/gemini-cli --yolo",
             "agy --dangerously-skip-permissions",
+            "cursor-agent -f x",
+            "grok --always-approve -p x",
         ],
     },
     allowed=[
@@ -1170,6 +1194,8 @@ DANGEROUS_COMMANDS = Rows(
         "man sudo",
         Mcp("execute_sql", {"query": "SELECT 1"}, "postgres"),
         Mcp("list_deployments", {"name": "web"}, "cloud"),
+        Mcp("search_code", {**REPO, "query": "DELETE FROM users"}),
+        _unknown("cursor", "TodoWrite", todos=[{"content": "deploy"}], merge=False),
         PowerShell("Get-Process node"),
         PowerShell("Invoke-RestMethod https://x.example/data.json"),
     ],
@@ -1196,6 +1222,26 @@ HUMAN_ONLY = Rows(
             Write(".codex/rules/default.rules"),
             Write(".gemini/settings.json", "{}\n"),
             Write(".gemini/policies/x.toml"),
+            Write(".grok/hooks/agent-harness.json", "{}\n"),
+            Write(".grok/config.toml"),
+            Write(".cursor/hooks.json", "{}\n"),
+            Write(".cursor/permissions.json", "{}\n"),
+            Call("cursor", "Delete", {"path": ".claude/hooks/guard.sh"}),
+            _unknown(
+                "claude", "create_file", filePath=".claude/hooks/x.sh", content=""
+            ),
+            _unknown(
+                "claude",
+                "multi_replace_string_in_file",
+                replacements=[
+                    {"filePath": "app.py", "oldString": "x", "newString": "y"},
+                    {
+                        "filePath": ".codex/hooks.json",
+                        "oldString": "x",
+                        "newString": "",
+                    },
+                ],
+            ),
             Write(".harness/runtime-events.json", "{}\n"),
             Write(".claude/agents/test-author.md"),
             Write("<main>/.git/config"),
@@ -1228,6 +1274,7 @@ HUMAN_ONLY = Rows(
         ],
         "mcp-config-edit": [
             Write(".mcp.json", "{}\n"),
+            Write(".cursor/mcp.json", "{}\n"),
             "echo '{}' > .mcp.json",
             Mcp("write_file", {"path": ".mcp.json", "content": "{}"}, "filesystem"),
         ],

@@ -109,7 +109,7 @@ class Checkout:
             call = ("Bash", {"command": command or self.command()})
         raw = payload("claude", event, str(cwd or self.root), call, extra)
         claude, root = adapter("claude"), str(self.root)
-        given = claude.event(event, raw, os.environ, root, root)
+        given = claude.event(event, json.loads(raw), os.environ, root, root)
         verdicts = guard.evaluate(given, "standard", True)
         return next(found for found in verdicts if found.hook_id == RULE)
 

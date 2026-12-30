@@ -12,12 +12,15 @@ import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import IO, TypedDict, Unpack
+from typing import IO, TYPE_CHECKING, TypedDict, Unpack
 
 from harness.gate_runner.gate_runner import sanitise
 from harness.health.hook_catalog import runtimes
 from harness.seed_links import agents_rules_pointer
 from harness.storage import storage_path
+
+if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Adapter
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = [sys.executable, str(ROOT / "harness" / "bin" / "harness.py")]
@@ -271,9 +274,14 @@ def count_skill_files(skills_dir: Path) -> int:
     return sum(1 for p in skills_dir.rglob("SKILL.md") if p.is_file())
 
 
+def hook_adapter(runtime: str) -> Adapter:
+    """Описание ИИ, по которому harness создаёт его настройки hooks."""
+    return next(item for item in runtimes() if item.runtime == runtime)
+
+
 def hook_command(project: Path, runtime: str, event: str, tool: str = "") -> str:
     """Команда hook-а из настроек ИИ, которые установил harness; "" — событие не подключено."""
-    adapter = next(item for item in runtimes() if item.runtime == runtime)
+    adapter = hook_adapter(runtime)
     document = json.loads((project / adapter.config).read_text(encoding="utf-8"))
     native = adapter.events.get(event, event)
     for group in document[adapter.hooks_key].get(native, []):
@@ -296,15 +304,13 @@ def run_hook(
     event = str(payload.get("hook_event_name") or payload.get("hookEventName"))
     call = payload.get("toolCall")
     tool = call["name"] if isinstance(call, dict) else payload.get("tool_name", "")
-    canonical = {"BeforeTool": "PreToolUse", "AfterAgent": "Stop"}.get(event, event)
-    command = hook_command(project, runtime, canonical, str(tool))
+    command = hook_command(project, runtime, event, str(tool))
     if not command:
         sys.exit(f"{runtime}: {event} of {tool!r} reaches no hook")
     env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR")}
     # The hooks must not ask this machine's user to approve a refused action.
     env["XDG_STATE_HOME"] = os.devnull
-    if runtime in ("claude", "gemini"):
-        env["CLAUDE_PROJECT_DIR"] = str(project)
+    env |= dict.fromkeys(hook_adapter(runtime).project_variables, str(project))
     return run_step(
         [BASH, "-c", command],
         input=json.dumps(payload),

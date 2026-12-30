@@ -743,8 +743,9 @@ def check_hook_settings_merge(pv_project: Path) -> None:
     for adapter in runtimes():
         settings = pv_project / adapter.config
         document = json.loads(settings.read_text(encoding="utf-8"))
-        hooks = document[adapter.hooks_key]
-        hooks[adapter.events["PreToolUse"]] = [{"matcher": "x", "hooks": [own]}]
+        hooks, event = document[adapter.hooks_key], adapter.events["PreToolUse"]
+        entry = own if event in adapter.flat_events else {"hooks": [own]}
+        hooks[event] = [{"matcher": "x", **entry}]
         settings.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
     report = capture(HARNESS + ["update", str(pv_project)])

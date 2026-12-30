@@ -75,9 +75,11 @@ def _launch(
     name: str = "PreToolUse",
     cwd: Path | None = None,
     variables: Mapping[str, str] | None = None,
+    settings: str = "",
 ) -> Launch:
-    """Команда hook-а из настроек ИИ: событие в stdin, каталог сессии — рабочий."""
-    command = str(adapter(runtime).handler(name)["command"])
+    """Команда hook-а из настроек ИИ (`settings` — из чужих): событие в stdin, каталог сессии —
+    рабочий."""
+    command = str(adapter(settings or runtime).handler(name)["command"])
     return subprocess.run(
         [BASH, "-c", command],
         cwd=cwd or root,
@@ -124,6 +126,10 @@ def test_the_command_of_the_settings_answers_the_ai(
         "dangerous-git",
     )
 
+    if runtime == "cursor":
+        # Приложение запускает и hooks Claude Code; ответ ему нужен на его языке.
+        assert _stopped(runtime, _launch(runtime, installed, raw, settings="claude"))
+
     # Чужая кодировка и подкаталог с модулями, которые названы как стандартные.
     shadow = installed / "docs"
     for name in ("ast", "json", "re"):
@@ -137,10 +143,14 @@ def test_the_command_of_the_settings_answers_the_ai(
     allowed = _launch(runtime, installed, raw, cwd=shadow, variables=foreign)
     assert allowed.returncode == 0 and not _stopped(runtime, allowed)
     assert b"Error" not in allowed.stderr and b"error" not in allowed.stderr
-    assert not list((installed / ".claude/hooks").rglob("__pycache__"))
+    # Скомпилированные hooks ускоряют следующий запуск; в Git они не попадают.
+    assert list((installed / ".claude/hooks/__pycache__").glob("guard.*.pyc"))
+    assert "__pycache__" not in git(installed, "status", "--short", "-uall")
 
 
-@pytest.mark.parametrize("runtime", [ai for ai in RUNTIMES if ai != "claude"])
+@pytest.mark.parametrize(
+    "runtime", [ai for ai in RUNTIMES if ai not in ("claude", "grok")]
+)
 def test_a_worktree_without_hooks_is_checked_by_the_main_checkout(
     installed: Path, tmp_path: Path, runtime: str
 ) -> None:
@@ -185,7 +195,7 @@ def test_hooks_that_are_not_there_refuse_the_action(
 ) -> None:
     root = make_project(tmp_path / "project", {"docs/note.md": "x\n"})
     for runtime in RUNTIMES:
-        if adapter(runtime).handler("PreToolUse").get("onFailure") == "block":
+        if adapter(runtime).failure_policy:
             continue  # Действие запрещает сам ИИ.
         done = _launch(runtime, root, _event(runtime, root, "git status"))
         assert _stopped(runtime, done), (runtime, done)
@@ -218,12 +228,30 @@ def test_damaged_hooks_refuse_the_action(tmp_path: Path, damage: str) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PATH собран из ссылок")
-def test_without_python_the_action_is_refused(installed: Path, tmp_path: Path) -> None:
-    for name in ("bash", "dirname", "git"):
+def test_only_a_python_outside_the_project_decides(
+    installed: Path, tmp_path: Path
+) -> None:
+    """Python в `.venv` проекта может подменить ИИ, а старый правила не выполнит."""
+    system, venv = tmp_path / "system", tmp_path / ".venv/bin"
+    for folder, name, code in ((system, "python3", 3), (venv, "python3", 0)):
+        folder.mkdir(parents=True)
+        (folder / name).write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
+        (folder / name).chmod(0o755)
+    (venv.parent / "pyvenv.cfg").touch()
+    for name in ("bash", "git", "readlink"):
         found = shutil.which(name)
         assert found, f"hook-у нужна программа {name}"
-        (tmp_path / name).symlink_to(found)
-    _refused_and_released(installed, {"PATH": str(tmp_path)})
+        (system / name).symlink_to(found)
+    _refused_and_released(installed, {"PATH": str(system)})
+
+    (system / "python").symlink_to(os.path.realpath(sys.executable))
+    path = {"PATH": f"{venv}{os.pathsep}{system}"}
+    for runtime in RUNTIMES:
+        for command, expected in (("gh pr merge 1", True), ("git status", False)):
+            raw = _event(runtime, installed, command)
+            done = _launch(runtime, installed, raw, variables=path)
+            assert _stopped(runtime, done) == expected, (runtime, command, done)
+            assert b"internal-error" not in done.stderr
 
 
 def test_an_unreadable_event_is_refused(installed: Path) -> None:
@@ -289,7 +317,9 @@ def test_a_worker_waits_for_the_answer_from_the_console(
     monkeypatch.setattr(approvals, "started_by", lambda env: "")
     root = _install(tmp_path / "project")
     _hurry(root / ".claude/hooks")
-    workers = {f"dispatch-{index}": ai for index, ai in enumerate(RUNTIMES)}
+    adapters = Path(worker_common.__file__).parent
+    known = [ai for ai in RUNTIMES if (adapters / f"{ai}_worker.py").exists()]
+    workers = {f"dispatch-{index}": ai for index, ai in enumerate(known)}
     status: dict[str, dict[str, object]] = {}
     for dispatch in workers:
         status[dispatch] = {"dispatch_id": dispatch, "state": "working"}

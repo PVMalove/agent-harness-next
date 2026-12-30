@@ -91,13 +91,56 @@ ENTRIES: dict[str, tuple[str, str, dict[str, tuple[str, str]]]] = {
             "PreInvocation": ("", "UserPromptSubmit"),
         },
     ),
+    "cursor": (
+        ".cursor/hooks.json",
+        "hooks",
+        {
+            # Полного списка инструментов приложение не публикует: hook получает каждый.
+            "preToolUse": ("", "PreToolUse"),
+            "postToolUse": (
+                "^(Shell|Write|StrReplace|Edit|EditNotebook)$",
+                "PostToolUse",
+            ),
+            "stop": ("", "Stop"),
+            "subagentStop": ("", "SubagentStop"),
+            "sessionStart": ("", "SessionStart"),
+        },
+    ),
+    "grok": (
+        ".grok/hooks/agent-harness.json",
+        "hooks",
+        {
+            "PreToolUse": (
+                "^(run_terminal_command|monitor|write|search_replace|hashline_edit"
+                "|apply_patch|read_file|hashline_read|grep|hashline_grep|web_fetch"
+                "|web_search|skill|Shell|Write|StrReplace|Edit|EditNotebook|Delete|Read"
+                "|Grep|WebFetch|WebSearch|MCP:.*|.+__.+)$",
+                "PreToolUse",
+            ),
+            "PostToolUse": (
+                "^(run_terminal_command|monitor|write|search_replace|hashline_edit"
+                "|apply_patch|Shell|Write|StrReplace|Edit|EditNotebook)$",
+                "PostToolUse",
+            ),
+            "Stop": ("", "Stop"),
+            "SubagentStop": ("", "SubagentStop"),
+            "SessionStart": ("", "SessionStart"),
+            "SubagentStart": ("", "SubagentStart"),
+        },
+    ),
 }
-CRITICAL = {"claude": 12, "codex": 11, "gemini": 11, "antigravity": 11}
-# Срок hook-а в единицах ИИ и ИИ, которые запрещают действие, если hook не запустился.
-TIMEOUTS = {"claude": 60, "codex": 60, "gemini": 60000, "antigravity": 30}
-FAILS_CLOSED = {"claude", "codex"}
+CRITICAL = {**dict.fromkeys(ENTRIES, 11), "claude": 12}
+# Срок hook-а в единицах ИИ и поле, по которому он запрещает действие, если hook не
+# запустился.
+TIMEOUTS = {**dict.fromkeys(ENTRIES, 60), "gemini": 60000, "antigravity": 30}
+FAILS_CLOSED = {
+    "claude": {"onFailure": "block"},
+    "codex": {"onFailure": "block"},
+    "cursor": {"failClosed": True},
+    "grok": {"failClosed": True},
+}
 # Ещё столько они ждут hook worker-а, пока человек отвечает на его вопрос в Console.
-PATIENCE = {"claude": 300, "codex": 300}
+PATIENCE = {"claude": 300, "codex": 300, "grok": 300}
 
 
 @pytest.fixture(scope="module")
@@ -148,7 +191,7 @@ def wiring(repo: Path, runtime: str) -> dict[str, tuple[str, str]]:
         _, called, arguments = handler["command"].partition("guard.sh")
         if called:
             named, rule_event = re.findall(r"\w+", arguments)[:2]
-            assert named == runtime
+            assert named == ("claude" if runtime == "grok" else runtime)
             assert event not in found, "у события одна запись harness"
             found[event] = (matcher, rule_event)
     return found
@@ -171,14 +214,22 @@ def test_every_ai_gets_its_own_settings(repo: Path) -> None:
     for runtime, (_, _, expected) in ENTRIES.items():
         assert wiring(repo, runtime) == expected, runtime
         for event, _, handler in handlers(repo, runtime):
-            blocking = event in ("PreToolUse", "BeforeTool")
+            blocking = event in ("PreToolUse", "BeforeTool", "preToolUse")
             patience = PATIENCE.get(runtime, 0) if blocking else 0
             assert handler["timeout"] == TIMEOUTS[runtime] + patience, event
-            blocks = runtime in FAILS_CLOSED and blocking
-            assert handler.get("onFailure") == ("block" if blocks else None), event
+            keys = handler.keys() & {"failClosed", "onFailure"}
+            closed = FAILS_CLOSED.get(runtime, {}) if blocking else {}
+            assert {key: handler[key] for key in keys} == closed, event
         assert recorded(repo, runtime) == sorted(
             entry_digest(*triple) for triple in handlers(repo, runtime)
         )
+    # `grok` читает и настройки Claude Code: одинаковую команду из двух файлов он запускает один
+    # раз.
+    claude, grok = (
+        {event: handler["command"] for event, _, handler in handlers(repo, ai)}
+        for ai in ("claude", "grok")
+    )
+    assert grok.items() <= claude.items()
 
 
 @pytest.mark.parametrize("command", ["init", "adopt"])
@@ -198,6 +249,8 @@ def test_install_keeps_the_settings_of_the_project(
         assert wiring(tmp_path, runtime) == expected, runtime
         document = load(tmp_path, path)
         assert document["own"] == {"keep": True}
+        # Файл без версии формата приложение Cursor не читает.
+        assert document.get("version") == (1 if runtime == "cursor" else None)
         assert document[key]["Notification"] == [group]
 
 
@@ -206,11 +259,12 @@ def test_update_restores_removed_and_replaces_outdated_entries(repo: Path) -> No
         document = load(repo, path)
         first, *others = document[key]
         # Первая запись устарела (harness когда-то писал её такой), остальные удалены, а рядом
-        # лежит hook проекта.
+        # лежит hook проекта. У приложения Cursor запись лежит прямо в событии, без группы.
         group = document[key][first][0]
-        group["hooks"][0]["command"] += " --old"
-        digest = entry_digest(first, group["matcher"], group["hooks"][0])
-        group["hooks"].append(USER_HOOK)
+        entries = group.get("hooks", document[key][first])
+        entries[0]["command"] += " --old"
+        digest = entry_digest(first, group.get("matcher", ""), entries[0])
+        entries.append(USER_HOOK)
         for event in others:
             del document[key][event]
         save(repo, path, document)
@@ -247,8 +301,8 @@ def test_an_entry_the_project_changed_is_a_conflict(repo: Path) -> None:
     for runtime, (path, key, _) in ENTRIES.items():
         document = load(repo, path)
         event, (group,) = next(iter(document[key].items()))
-        group["matcher"], tools = "x", group["matcher"]
-        changed[runtime] = (event, tools)
+        group["matcher"] = "x"
+        changed[runtime] = event
         save(repo, path, document)
     before = {path: (repo / path).read_bytes() for path, _, _ in ENTRIES.values()}
 
@@ -258,8 +312,7 @@ def test_an_entry_the_project_changed_is_a_conflict(repo: Path) -> None:
         report = update(repo)
         for runtime, (path, _, _) in ENTRIES.items():
             assert (repo / path).read_bytes() == before[path]
-            event, _ = changed[runtime]
-            assert f"hooks conflict: {path}: {event} [x] guard.sh" in report
+            assert f"hooks conflict: {path}: {changed[runtime]} [x] guard.sh" in report
             assert f"--force-seed-file {path}" in report
             assert f"hooks check: {path}: critical wired 0/{CRITICAL[runtime]}" in (
                 report
@@ -297,9 +350,10 @@ def test_update_moves_a_project_to_the_single_entry_point(repo: Path) -> None:
     for path, key, _ in ENTRIES.values():
         document = load(repo, path)
         entry = {"command": f'bash "{HOOKS_DIR}/block-pr-merge.sh"', "timeout": 5}
-        event = next(iter(document[key]))
+        event, (first,) = next(iter(document[key].items()))
+        group = {"matcher": "Bash", "hooks": [entry, USER_HOOK]}
         document[key] = {
-            event: [{"matcher": "Bash", "hooks": [entry, USER_HOOK]}],
+            event: [group] if "hooks" in first else group["hooks"],
             "Notification": [{"hooks": [entry]}],
         }
         save(repo, path, document)

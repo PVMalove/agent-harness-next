@@ -12,6 +12,7 @@ from .support import (
     RULES,
     RUNTIMES,
     Action,
+    Call,
     Mcp,
     Site,
     config,
@@ -19,6 +20,7 @@ from .support import (
     judge,
     make_project,
     rule_module,
+    told,
 )
 
 
@@ -37,10 +39,12 @@ def _wrong(runtime: str, rows: Rows, site: Site) -> list[str]:
         outcome = judge(runtime, action, root)
         if outcome is None:
             continue
-        if not delivered(runtime, action, root):
+        known = not isinstance(action, Call) or action.known
+        if known and not delivered(runtime, action, root):
             wrong.append(f"настройки ИИ не отдают действие hook-у: {action!r}")
         found = outcome.of(rows.rule)
-        if isinstance(action, Mcp) and decision == "allow" and not found[1]:
+        harmless = isinstance(action, Mcp) or not known
+        if harmless and decision == "allow" and not found[1]:
             continue  # Вызов ничего не меняет: правилам нечего проверять.
         if found != (decision, reason):
             wrong.append(f"{found} вместо {(decision, reason)}: {action!r}")
@@ -76,13 +80,15 @@ def test_the_table_covers_every_ai_and_every_reason() -> None:
 
 
 @pytest.mark.parametrize("runtime", RUNTIMES)
-def test_a_refusal_names_the_way_out(site: Site, runtime: str) -> None:
+def test_a_refusal_names_the_way_out(site: Site, runtime: str, tmp_path: Path) -> None:
     root = site.checkouts[ISSUE]
+    # Рядом с выходом модель видит и команду, которой отказ снимает человек.
+    variables = {"XDG_STATE_HOME": str(tmp_path)}
     for action, way_out in WAYS_OUT:
-        outcome = judge(runtime, site.fill(action, root), root)
+        filled = site.fill(action, root)
+        outcome = judge(runtime, filled, root, variables=variables)
         if outcome is not None:
-            told = outcome.answer.stdout + outcome.answer.stderr
-            assert way_out in told.decode("utf-8"), action
+            assert way_out in told(runtime, outcome), action
 
 
 @pytest.mark.parametrize("runtime", RUNTIMES)
