@@ -16,8 +16,12 @@ class Codex(Adapter):
     )
     events = {
         "PreToolUse": "PreToolUse",
+        "PostToolUse": "PostToolUse",
         "Stop": "Stop",
         "SubagentStop": "SubagentStop",
+        "SessionStart": "SessionStart",
+        "UserPromptSubmit": "UserPromptSubmit",
+        "SubagentStart": "SubagentStart",
     }
     tools = (
         Tool("Bash", "Bash", SHELL),

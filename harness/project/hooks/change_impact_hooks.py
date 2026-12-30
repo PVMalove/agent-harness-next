@@ -268,7 +268,7 @@ class Store:
         return found
 
 
-def _notify(event: Event, hook_id: str, notice: Notice) -> str:
+def notify(event: Event, hook_id: str, notice: Notice) -> str:
     """Создать маркер уведомления и evidence-запись; "" — такое уведомление уже было.
 
     Ключ — (hook_id, событие, digest предмета, операция): повтор того же события молчит, а новый
@@ -300,7 +300,7 @@ def _announce(event: Event, hook_id: str, notices: List[Notice]) -> Optional[Fin
     texts, evidence = [], []
     for notice in notices:
         try:
-            record = _notify(event, hook_id, notice)
+            record = notify(event, hook_id, notice)
         except StoreFull:
             break  # операция заполнена: повторов не отличить, поэтому hook молчит
         if record:

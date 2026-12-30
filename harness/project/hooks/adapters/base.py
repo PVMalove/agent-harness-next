@@ -263,12 +263,12 @@ class Adapter:
         """Спросит ли ИИ человека сам; иначе вопрос остаётся отказом."""
         return False
 
-    def answer(self, name: str, decision: Decision) -> Answer:
+    def answer(self, event: Event, decision: Decision) -> Answer:
         """Ответ в протоколе Claude Code: отказ — код 2 и причина в stderr, остальное — JSON."""
         stderr = self.report(decision)
         if decision.action == "block":
             return Answer(b"", stderr, 2)
-        output = self.output(name, decision)
+        output = self.output(event.name, decision)
         return Answer(to_json(output) if output else b"", stderr, 0)
 
     def output(self, name: str, decision: Decision) -> Dict[str, object]:

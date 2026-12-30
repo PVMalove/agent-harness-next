@@ -186,7 +186,7 @@ def request(event: Event, reason: str, env: Mapping[str, str]) -> Optional[Reque
     path = folder / f"{found.code}.json"
     previous = _load(path)
     if previous is not None and previous.action == found.action:
-        found = previous._replace(repeated=True)
+        found = previous._replace(repeated=True, reason=found.reason)
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         _prune(folder)

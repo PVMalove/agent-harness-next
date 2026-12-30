@@ -1,8 +1,13 @@
 """Секреты в тексте: известные форматы ключей и значения, которые названы секретными.
 
-`mask` прячет секреты перед записью и показом: лишняя замена там не мешает. `find` ищет строки с
-настоящими секретами: заглушку вида `your-api-key` она секретом не считает. Только стандартная
-библиотека, Python 3.9+.
+`mask` прячет секреты перед записью и показом: лишняя замена там не мешает. Остальные функции ищут
+настоящие секреты, а пример из документации и заглушку вида `your-api-key` пропускают:
+
+- `issued` — ключи известных форматов;
+- `evident` — ещё и пароли в адресах чужих машин: секрет в любом тексте, даже в коде;
+- `find` — ещё и всё, что названо секретом: для файлов, в которых секреты и держат (`CONFIGS`).
+
+Только стандартная библиотека, Python 3.9+.
 """
 
 from __future__ import annotations
@@ -11,6 +16,19 @@ import re
 from typing import List, NamedTuple
 
 MASK = "<секрет>"
+# Файлы, в которых бывают секреты: есть ли они там, решает содержимое.
+CONFIGS = re.compile(
+    r"\.env(?:rc|\..+)?|.+\.env|\.?secrets?\.(?:ya?ml|json|toml|txt)|credentials(?:\.(?:json|toml))?"
+    r"|client_secret.*\.json|.*service[-_]?account.*\.json|.+\.(?:pem|key|tfvars)|\.git-credentials"
+    r"|\.npmrc|\.yarnrc\.yml|\.pypirc|\.my\.cnf|\.dockercfg",
+    re.I,
+)
+# Файлы, которые секретны целиком. Ключ отладочной подписи Android одинаков у всех.
+KEYS = re.compile(
+    r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|(?!debug\.keystore).+\.(?:p12|pfx|jks|keystore|kdbx|ppk)"
+    r"|[._]netrc|\.pgpass|\.htpasswd|\.vault-token",
+    re.I,
+)
 # Форматы, которые издатель ключа сделал узнаваемыми: совпадение почти никогда не случайно.
 KEY = (
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
@@ -22,7 +40,8 @@ KEY = (
     r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
     r"|AIza[A-Za-z0-9_-]{35}"
     r"|GOCSPX-[A-Za-z0-9_-]{20,}"
-    r"|sk-(?:ant-|proj-|svcacct-|or-v1-)?[A-Za-z0-9_-]{32,}"
+    # В настоящем ключе есть цифра, а в длинном имени класса CSS её обычно нет.
+    r"|sk-(?=[A-Za-z_-]*\d)(?:ant-|proj-|svcacct-|or-v1-)?[A-Za-z0-9_-]{32,}"
     r"|[rs]k_(?:live|test)_[A-Za-z0-9]{20,}"
     r"|xox[abeoprs]-[A-Za-z0-9-]{20,}"
     r"|xapp-\d-[A-Za-z0-9-]{20,}"
@@ -37,6 +56,12 @@ KEY = (
     r")(?![A-Za-z0-9])"
 )
 ISSUED = re.compile(KEY)
+# Пример ключа из документации: `AKIAIOSFODNN7EXAMPLE`, `ghp_xxxxxxxx`, `sk-1234567890abcdef`.
+SAMPLE = re.compile(r"(?i)example|1234567|abcdef|x{6}")
+SAMPLE_LETTERS = 5
+# Тело приватного ключа: без него заголовок `-----BEGIN` — только слова о ключе.
+BODY = re.compile(r"[A-Za-z0-9+/]{40}")
+BODY_WITHIN = 100
 # JWT живёт недолго и часто встречается в примерах: его прячут, но сам по себе он ничего не запрещает.
 TOKEN = re.compile(
     KEY
@@ -44,6 +69,12 @@ TOKEN = re.compile(
 )
 # Адрес с паролем: `scheme://user:password@host`.
 URL_PASSWORD = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,30}://[^\s/:@]*:)([^\s/@]+)(?=@)")
+HOST = re.compile(r"@([\w.-]*)")
+# Машина разработчика, контейнер или пример: пароль к ним ничего чужого не открывает.
+OWN_HOST = re.compile(
+    r"(?i)[^.]*|127\..+|0\.0\.0\.0|(?:.+\.)?(?:local|localhost|internal|test|example|invalid)"
+    r"|(?:.+\.)?example\.(?:com|net|org)"
+)
 SECRET_NAME = (
     r"token|secret|password|passwd|pwd|passphrase|api[_-]?key|access[_-]?key|private[_-]?key"
     r"|key[_-]?data|credential|authorization|(?<![\w-])auth(?![\w-])"
@@ -76,15 +107,40 @@ def mask(text: str) -> str:
     return NAMED.sub(rf"\1{MASK}", text)
 
 
-def find(text: str) -> List[Secret]:
-    """Настоящие секреты текста; у ключа из нескольких строк секретна каждая."""
-    found: List[Secret] = []
+def issued(text: str) -> List[Secret]:
+    """Ключи известных форматов; ключ из нескольких строк — одна находка."""
+    found = []
     for match in ISSUED.finditer(text):
-        rows = match.group().splitlines()
-        if len(rows) > 1:
-            found += [Secret(row, row) for row in rows if row]
+        value = match.group()
+        if value.startswith("-----"):
+            real = bool(BODY.search(text, match.start(), match.end() + BODY_WITHIN))
         else:
-            found.append(Secret(_line(text, match.start()), match.group()))
+            varied = len(set(value[-20:])) > SAMPLE_LETTERS
+            real = varied and not SAMPLE.search(value)
+        if real:
+            found.append(Secret(_line(text, match.start()), value))
+    return found
+
+
+def evident(text: str) -> List[Secret]:
+    """Секреты, которые видны без имени: ключи и пароли в адресах чужих машин."""
+    found = issued(text)
+    for match in URL_PASSWORD.finditer(text):
+        login, value = match.group(1).rpartition("//")[2][:-1], match.group(2)
+        host = HOST.match(text, match.end())
+        own = host is None or OWN_HOST.fullmatch(host.group(1))
+        if not own and value != login and not PLACEHOLDER.fullmatch(value):
+            found.append(Secret(_line(text, match.start(2)), value))
+    return found
+
+
+def find(text: str) -> List[Secret]:
+    """Все секреты текста; у ключа из нескольких строк секретна каждая."""
+    found: List[Secret] = []
+    for line, value in issued(text):
+        rows = value.splitlines()
+        whole = [Secret(row, row) for row in rows if row]
+        found += whole if len(rows) > 1 else [Secret(line, value)]
     for pattern in (URL_PASSWORD, NAMED):
         for match in pattern.finditer(text):
             if not PLACEHOLDER.fullmatch(match.group(2)):

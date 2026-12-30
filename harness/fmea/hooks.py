@@ -54,6 +54,7 @@ NO_RECOVERY: dict[str, str] = {
     "project-loss": _HUMAN_CONSENT,
     "secret-access": _HUMAN_CONSENT,
     "secret-leak": "only a human sends a secret out of the project",
+    "secret-in-commit": _HUMAN_CONSENT,
     "system-change": _HUMAN_CONSENT,
     "remote-code": _HUMAN_CONSENT,
     "publication": _HUMAN_CONSENT,
@@ -64,6 +65,8 @@ NO_RECOVERY: dict[str, str] = {
         "a reinstalled adapter or another runtime payload is needed; "
         "that is an infrastructure or human action"
     ),
+    "secret-in-prompt": _ADVISORY,
+    "edited-file-broken": _ADVISORY,
     "risky-path-first-touch": _ADVISORY,
     "targeted-checks-unreported": _ADVISORY,
     "sensitive-path-touched": _ADVISORY,

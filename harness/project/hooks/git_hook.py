@@ -20,12 +20,14 @@ harness, если он не временный (`direct_commits.in_temp` и не
   коммит, который уже есть в ней самой или на remote (`pull`, возврат назад); исключение то же.
 - `pre-push` останавливает push, который обновляет или удаляет защищённую ветку. Создать на remote
   отсутствующую `integration/*` или `release/X.Y` можно.
+- `pre-commit` в любой ветке ищет секреты в добавленных строках (`commit_secrets.py`).
 
 ИИ (`approvals.started_by`) получает отказ, и ещё два: `commit-msg` не пропускает его подпись в
 сообщении, а `pre-push` — перезапись коммита, которого нет в этом репозитории, то есть чужого.
-Человеку hook задаёт вопрос в терминале; ответ «да» действует десять минут для той же ветки. Без
-терминала вопрос задать нельзя, поэтому там человек тоже получает отказ. Если ветку не проверить (git
-не ответил, `project.json` не читается), останавливается только ИИ.
+Человеку hook задаёт вопрос в терминале; ответ «да» действует десять минут для той же ветки или тех
+же секретов. Без терминала вопрос задать нельзя, поэтому там человек тоже получает отказ. Если ветку
+не проверить (git не ответил, `project.json` не читается), останавливается только ИИ. Отказ ИИ и ответ
+человека попадают в журнал (`journal.py`).
 
 После проверки запускается hook самого репозитория с тем же именем: из `core.hooksPath` его
 конфигурации или из `.git/hooks`. Код возврата 0 — действие разрешено, 1 — отказ, иначе — код hook
@@ -66,20 +68,23 @@ CONSENTS = Path("harness-hook-state") / "consents.json"
 CONSENT_SECONDS = 600
 YES = frozenset({"y", "yes", "д", "да"})
 RULE = "Zero Direct Commits: "
+STOPPED = f"Git остановил команду: {direct_commits.ISSUE_BRANCH}"
+SEPARATELY = "Если это не секрет, выполни `git commit` отдельной командой: о ней hook спросит человека."
 
 
 class Refusal(NamedTuple):
     """Почему hook останавливает действие."""
 
     reason: str
-    # Действие с веткой, которое подтверждает человек; "" — ему hook не мешает.
+    # Что подтверждает человек: действие с веткой или секреты; "" — ему hook не мешает.
     consent: str = ""
-    # Причина из `guard_rules.APPROVABLE`, если это не о защищённой ветке: ИИ продолжит, когда
-    # человек снял её для этой команды.
-    approvable: str = ""
+    # Причина из `guard_rules`. ИИ продолжит, если человек снял её для этой команды.
+    code: str = "direct-commit"
+    # Что делать ИИ.
+    advice: str = STOPPED
 
 
-NO_ANSWER = Refusal("git не ответил, ветку проверить нельзя")
+NO_ANSWER = Refusal(f"{RULE}git не ответил, ветку проверить нельзя")
 
 
 def _module(name: str) -> ModuleType:
@@ -153,7 +158,19 @@ def commit_refusals(base_branch: str) -> Iterator[Refusal]:
         and not _git("rev-parse", "--verify", "--quiet", "HEAD")[0]
         and not _new_grill_docs(branch, "--cached")
     ):
-        yield Refusal(f"коммит в защищённую ветку '{branch}'", f"commit {branch}")
+        yield Refusal(f"{RULE}коммит в защищённую ветку '{branch}'", f"commit {branch}")
+
+
+def secret_refusals() -> Iterator[Refusal]:
+    """Отказ для коммита, который добавляет в историю секрет."""
+    secrets = _module("commit_secrets")
+    if found := secrets.search():
+        yield Refusal(
+            secrets.describe(found),
+            f"secret {secrets.digest(found)}",
+            secrets.REASON,
+            f"{secrets.ADVICE} {SEPARATELY}",
+        )
 
 
 def move_refusals(base_branch: str, updates: str) -> Iterator[Refusal]:
@@ -179,7 +196,8 @@ def move_refusals(base_branch: str, updates: str) -> Iterator[Refusal]:
             yield NO_ANSWER
         elif own.strip() and not _new_grill_docs(branch, current, new):
             yield Refusal(
-                f"защищённая ветка '{branch}' получает коммит {own[:12]}, которого нет на remote",
+                f"{RULE}защищённая ветка '{branch}' получает коммит {own[:12]}, которого нет на "
+                "remote",
                 f"commit {branch}",
             )
 
@@ -190,7 +208,7 @@ def push_refusals(base_branch: str, updates: str) -> Iterator[Refusal]:
         # The local ref is written as the user typed it and may hold spaces (`x@{1 day ago}`).
         fields = line.rsplit(" ", 3)
         if len(fields) != 4:
-            yield Refusal(f"строку push '{line}' нельзя разобрать")
+            yield Refusal(f"{RULE}строку push '{line}' нельзя разобрать")
             continue
         _, local, remote_ref, remote = fields
         branch = remote_ref[len(HEADS) :]
@@ -201,13 +219,13 @@ def push_refusals(base_branch: str, updates: str) -> Iterator[Refusal]:
             if deletes or not absent or not direct_commits.push_may_create(branch):
                 # Ветку, которой на remote ещё нет, человек отправляет без вопроса.
                 consent = "" if absent else f"push {branch}"
-                yield Refusal(f"push в защищённую ветку '{branch}'", consent)
+                yield Refusal(f"{RULE}push в защищённую ветку '{branch}'", consent)
         elif not absent and not deletes and _git("cat-file", "-e", remote)[0] > 0:
             yield Refusal(
                 f"push сотрёт в ветке '{branch}' коммит {remote[:12]}, которого нет в этом "
-                "репозитории: его отправил кто-то другой. Получи его командой `git fetch` и "
-                "перенеси свою работу поверх: `git rebase`.",
-                approvable="dangerous-git",
+                "репозитории: его отправил кто-то другой",
+                code="dangerous-git",
+                advice="Получи его командой `git fetch` и перенеси свою работу поверх: `git rebase`.",
             )
 
 
@@ -218,7 +236,7 @@ def message_refusals(path: str) -> Iterator[Refusal]:
     message = text.split("\n# ------------------------ >8 ", 1)[0]
     rules = _module("public_attribution")
     if rules.FORBIDDEN.search(message):
-        yield Refusal(rules.METADATA, approvable="public-attribution")
+        yield Refusal(rules.METADATA, code="public-attribution", advice="")
 
 
 def refusals(name: str, args: list[str], updates: str) -> Iterator[Refusal]:
@@ -237,11 +255,13 @@ def refusals(name: str, args: list[str], updates: str) -> Iterator[Refusal]:
         # A broken project.json must not stop the way back from a merge: `merge --abort`.
         yield from move_refusals(base_branch or "", updates)
     elif base_branch is None:
-        yield Refusal(direct_commits.NO_BASE_BRANCH)
+        yield Refusal(f"{RULE}{direct_commits.NO_BASE_BRANCH}")
     elif name == "pre-push":
         yield from push_refusals(base_branch, updates)
     else:
         yield from commit_refusals(base_branch)
+    if name == "pre-commit":
+        yield from secret_refusals()
 
 
 def _consents() -> Path | None:
@@ -271,20 +291,41 @@ def _confirms() -> bool:
         return False
 
 
-def ask(found: Refusal) -> str:
+def _note(name: str, found: Refusal, runtime: str, decision: str, human: str) -> None:
+    """Записать отказ в журнал; сбой записи ничего не меняет."""
+    try:
+        journal, rules = _module("journal"), _module("guard_rules").RULES
+        finding = {
+            "hook_id": next(r.hook_id for r in rules if found.code in r.reasons),
+            "decision": decision,
+            "reason_code": found.code,
+        }
+        dispatch = os.environ.get(_module("approvals").DISPATCH, "")
+        source = journal.Source(
+            runtime, name, "git", dispatch=dispatch, cwd=os.getcwd(), human=human
+        )
+        journal.log(_module("checkouts").main(PROJECT), source, decision, [finding])
+    except Exception:
+        return
+
+
+def ask(name: str, found: Refusal) -> str:
     """Спросить человека, нарочно ли он это делает; "" — да, иначе — почему команда остановлена."""
     record = _consents()
     given = _given(record) if record else {}
     if found.consent in given:
         return ""
     if not sys.stderr.isatty():
+        _note(name, found, "", "block", "")
         return (
-            f"{RULE}{found.reason}. Если это не ошибка, повторите команду в терминале: Git спросит "
+            f"{found.reason}. Если это не ошибка, повторите команду в терминале: Git спросит "
             "подтверждение."
         )
-    print(f"{RULE}{found.reason}.", end="", file=sys.stderr)
+    print(f"{found.reason}.", end="", file=sys.stderr)
     if not _confirms():
+        _note(name, found, "", "block", "denied")
         return "Команда отменена."
+    _note(name, found, "", "warn", "allowed")
     given[found.consent] = time.time() + CONSENT_SECONDS
     try:
         if record:
@@ -295,15 +336,17 @@ def ask(found: Refusal) -> str:
     return ""
 
 
-def stops(found: Refusal) -> str:
+def stops(name: str, found: Refusal) -> str:
     """Что ответить тому, чьё действие останавливает отказ; "" — оно продолжается."""
     approvals = _module("approvals")
-    if not approvals.started_by(os.environ):
-        return ask(found) if found.consent else ""
-    if not found.approvable:
-        return f"{RULE}{found.reason}. Git остановил команду: {direct_commits.ISSUE_BRANCH}"
-    allowed = found.approvable in approvals.granted(PROJECT, os.environ)
-    return "" if allowed else found.reason
+    runtime = approvals.started_by(os.environ)
+    if not runtime:
+        return ask(name, found) if found.consent else ""
+    if found.code in approvals.granted(PROJECT, os.environ):
+        _note(name, found, runtime, "warn", "allowed")
+        return ""
+    _note(name, found, runtime, "block", "")
+    return f"{found.reason.rstrip('.')}. {found.advice}".rstrip()
 
 
 def project_hook(name: str) -> Path | None:
@@ -342,7 +385,7 @@ def main(argv: list[str]) -> int:
     name, args = argv[1], argv[2:]
     data = sys.stdin.buffer.read() if name in STDIN_HOOKS else None
     for found in refusals(name, args, (data or b"").decode("utf-8", "replace")):
-        if reason := stops(found):
+        if reason := stops(name, found):
             print(reason, file=sys.stderr)
             return 1
     return 0 if os.environ.get(ONLY_CHECK) else run_project_hook(name, args, data)

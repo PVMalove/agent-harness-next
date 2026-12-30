@@ -113,7 +113,7 @@ RULES: Tuple[Rule, ...] = (
         "protect-secrets",
         "protect_secrets:check",
         {"PreToolUse": SHELL + MODIFY + READ + WEB + MCP},
-        ("secret-access", "secret-leak"),
+        ("secret-access", "secret-leak", "secret-in-commit"),
         critical=True,
     ),
     Rule(
@@ -201,6 +201,22 @@ RULES: Tuple[Rule, ...] = (
     ),
     Rule("count-skill-usage", "skill_usage:check", {"PreToolUse": ("skill",)}),
     Rule(
+        "check-prompt-secrets",
+        "prompt_secrets:check",
+        {"UserPromptSubmit": ()},
+        ("secret-in-prompt",),
+        advisory=True,
+    ),
+    Rule(
+        "check-edited-file",
+        "edited_files:check",
+        {"PostToolUse": MODIFY + SHELL},
+        ("edited-file-broken",),
+        advisory=True,
+        profiles=("standard", "strict"),
+        out_of_hook="qa_gate_commands",
+    ),
+    Rule(
         "impact-first-touch",
         "change_impact_hooks:impact_first_touch",
         {"PreToolUse": MODIFY},
@@ -226,6 +242,11 @@ RULES: Tuple[Rule, ...] = (
         advisory=True,
         profiles=("standard", "strict"),
         out_of_hook="сверка checks_run",
+    ),
+    Rule(
+        "session-context",
+        "session_context:check",
+        {"SessionStart": (), "SubagentStart": (), "PreCompact": ()},
     ),
     # Файл с окружением сессии даёт hook-у только Claude Code.
     Rule(
@@ -276,6 +297,7 @@ APPROVABLE: FrozenSet[str] = frozenset(
         "remote-code",
         "scratch-location",
         "secret-access",
+        "secret-in-commit",
         "system-change",
         "unbounded-check",
         "unrestricted-agent",

@@ -2,8 +2,8 @@
 
 При коде 0 Gemini CLI ждёт в stdout JSON, поэтому и обычное разрешение отвечает `{}`. Вопрос
 человеку (`ask`) без терминала останавливает `gemini -p`, поэтому его получает только harness, если
-он сам запустил hook, а для Gemini CLI вопрос остаётся отказом. `AfterTool` приходит и после команды
-с ошибкой, поэтому событие не подключено: по нему нельзя судить об успехе проверок.
+он сам запустил hook, а для Gemini CLI вопрос остаётся отказом. О запуске субагента Gemini CLI hook-у
+не сообщает, а контекст перед сжатием дополнить не даёт.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from .base import (
     Adapter,
     Answer,
     Decision,
+    Event,
     Tool,
 )
 
@@ -38,7 +39,13 @@ class Gemini(Adapter):
         "fresh Gemini CLI session and confirm a guarded action (e.g. a direct commit to "
         "the base branch) is blocked."
     )
-    events = {"PreToolUse": "BeforeTool", "Stop": "AfterAgent"}
+    events = {
+        "PreToolUse": "BeforeTool",
+        "PostToolUse": "AfterTool",
+        "Stop": "AfterAgent",
+        "SessionStart": "SessionStart",
+        "UserPromptSubmit": "BeforeAgent",
+    }
     tools = (
         Tool("run_shell_command", "Bash", SHELL, (("workdir", "dir_path"),)),
         Tool("write_file", "Write", MODIFY),
@@ -86,8 +93,8 @@ class Gemini(Adapter):
             return {"decision": "ask", "reason": decision.message}
         return super().output(name, decision)
 
-    def answer(self, name: str, decision: Decision) -> Answer:
-        found = super().answer(name, decision)
+    def answer(self, event: Event, decision: Decision) -> Answer:
+        found = super().answer(event, decision)
         return found if found.code or found.stdout else found._replace(stdout=b"{}\n")
 
     def settings(

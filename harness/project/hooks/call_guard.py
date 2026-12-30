@@ -107,15 +107,14 @@ def main(argv: List[str]) -> int:
     refused = [v for v in verdicts if v.decision == "block" and v.reason in CHECKED]
     allowed = approvals.granted(ROOT, os.environ)
     if all(verdict.reason in allowed for verdict in refused):
+        lifted = [verdict._replace(decision="warn") for verdict in refused]
+        human = "allowed" if lifted else ""
+        guard.note(event, lifted, profile, os.environ, human=human)
         return 0
     if all(verdict.reason in guard_rules.APPROVABLE for verdict in refused):
         refused[-1] = refused[-1]._replace(note=ASK)
     sys.stderr.buffer.write(Adapter.report(guard.decide(refused, profile)))
-    try:
-        main_checkout = checkouts.main(ROOT)
-        guard.observe(main_checkout, runtime, event.name, event.tool, refused, profile)
-    except (OSError, RuntimeError):
-        pass  # Наблюдение не влияет на решение.
+    guard.note(event, refused, profile, os.environ)
     return REFUSED
 
 

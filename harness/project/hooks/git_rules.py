@@ -103,7 +103,8 @@ NO_VERIFY = re.compile(r"--no-verif?y?")
 COMMIT_NO_VERIFY = re.compile(r"-[aeiopqsvz]*n")
 # `git commit` options that take the next word as their value: a message is not an option.
 COMMIT_VALUE = re.compile(
-    r"-[aeiopqsvz]*[CFcmt]|--(?:author|date|file|message|trailer)"
+    r"-[aeiopqsvz]*[CFcmt]|--(?:author|cleanup|date|file|fixup|message|reedit-message|reuse-message"
+    r"|squash|template|trailer)"
 )
 PRUNE_NOW = re.compile(r"--prune=(?:now|all)")
 

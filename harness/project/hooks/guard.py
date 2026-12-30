@@ -17,6 +17,7 @@
   предупреждают. Сторож отвечает раньше, чем истечёт время, которое ИИ отводит hook-у: сам ИИ после
   этого выполнил бы действие.
 - Учёт и подсказки выполняются, только если действие не запрещено.
+- Каждое решение попадает в журнал (`journal.py`); сбой записи на него не влияет.
 
 Профиль берётся только из ключа `hook_policy` файла `.harness/project.json` проекта, где лежит модуль.
 Переменные окружения и данные инструмента на него не влияют. Без ключа или файла действует
@@ -34,7 +35,6 @@ import os
 import sys
 import threading
 import time
-from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import (
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
         checkouts,
         guard_rules,
         hook_fmea,
+        journal,
     )
     from harness.project.hooks.adapters.base import (
         BLOCKING_EVENTS,
@@ -80,6 +81,7 @@ else:
     import checkouts
     import guard_rules
     import hook_fmea
+    import journal
     from adapters.base import (
         BLOCKING_EVENTS,
         MCP,
@@ -87,6 +89,7 @@ else:
         SHELL,
         Answer,
         Decision,
+        Event,
         PayloadError,
         acting,
     )
@@ -105,8 +108,9 @@ ENVELOPE_FIELDS = (
     "evidence_ref",
 )
 REMEDY_LIMIT = 1000
-# Запас сторожа до тайм-аута ИИ: успеть ответить и записать наблюдение.
+# Запас сторожа до тайм-аута ИИ: успеть ответить и записать решение.
 WATCHDOG_MARGIN_SECONDS = 5
+JOURNAL_SECONDS = 1
 MINIMAL_NOTE = "профиль minimal понижает блокировку до предупреждения"
 APPROVED = "Человек разрешил это действие один раз."
 DENIED = "Человек отказал в этом действии: не повторяй его и не ищи обход."
@@ -170,6 +174,10 @@ class Progress:
         self.waiting: Optional[List[Rule]] = None
         # Когда ответит сторож. Пока ядро ждёт человека, срок сдвинут.
         self.deadline = time.monotonic() + seconds
+        # Действие, каким его назвал ИИ; None — событие ещё не прочитано.
+        self.event: Optional[Event] = None
+        # Код запроса на одобрение и ответ человека для журнала.
+        self.code = self.human = ""
 
     @property
     def refused(self) -> List[Verdict]:
@@ -364,13 +372,13 @@ def ask_human(
         progress.deadline += patience
         decided = approvals.wait(found, env, patience)
     command = COMMAND.format(code=found.code)
-    decision = "block"
+    decision, progress.code = "block", found.code
     if decided:
-        decision, note = "warn", APPROVED
+        decision, note, progress.human = "warn", APPROVED, "allowed"
     elif decided is False:
-        note = DENIED
+        note, progress.human = DENIED, "denied"
     elif due and asks:
-        decision, note = "ask", ""
+        decision, note, progress.human = "ask", "", "asked"
     elif due and patience:
         note = f"{SILENCE} {command}"
     else:
@@ -406,9 +414,14 @@ def record(verdict: Verdict, profile: str) -> Dict[str, object]:
     }
 
 
+def strictest(verdicts: List[Verdict]) -> str:
+    """Самое строгое решение правил."""
+    return max((v.decision for v in verdicts), key=DECISIONS.index, default="allow")
+
+
 def decide(verdicts: List[Verdict], profile: str) -> Decision:
     """Самое строгое решение со всеми его причинами."""
-    action = max((v.decision for v in verdicts), key=DECISIONS.index, default="allow")
+    action = strictest(verdicts)
     context = "\n".join(filter(None, (v.context for v in verdicts)))
     notice = "\n".join(filter(None, (v.notice for v in verdicts)))
     if action == "allow":
@@ -437,103 +450,44 @@ def unreadable(name: str, detail: str) -> List[Verdict]:
     return [failed(rule, detail)]
 
 
-# --- наблюдения и журнал FMEA ---
-
-# Формат журнала описан в `harness/fmea/triggers.py`, который этот модуль не импортирует: путь и
-# предел сверяет тест.
-FMEA_JOURNAL = ".harness/.sandboxes/logs/fmea-triggers.jsonl"
-FMEA_JOURNAL_BYTES = 256 * 1024
-OBSERVATIONS = ".harness/.sandboxes/logs/hook-observations"
+# --- журнал ---
 
 
-def _open_fmea(path: Path) -> List[str]:
-    """Режимы отказа прошлого наблюдения, после которых правило ещё не разрешило действие."""
-    try:
-        previous = json.loads(path.read_text(encoding="utf-8"))
-        return [str(item) for item in previous["fmea_open"]]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return []
-
-
-def _journal(root: Path, records: List[Dict[str, object]]) -> None:
-    """Дописать журнал FMEA; полный файл уходит в `.1`."""
-    if not records:
-        return
-    path = root / FMEA_JOURNAL
-    if path.is_file() and path.stat().st_size >= FMEA_JOURNAL_BYTES:
-        path.replace(path.with_name(path.name + ".1"))
-    with path.open("a", encoding="utf-8") as handle:
-        for item in records:
-            handle.write(json.dumps(item, separators=(",", ":")) + "\n")
-
-
-def observe(
-    root: Path,
-    runtime: str,
-    name: str,
-    tool: str,
+def note(
+    event: Event,
     verdicts: List[Verdict],
     profile: str,
+    env: Mapping[str, str],
+    code: str = "",
+    human: str = "",
 ) -> None:
-    """Последнее решение каждого правила: без ввода инструмента, путей и сообщений.
+    """Записать решение о действии: какие правила его остановили и что ответил человек.
 
-    Вердикт с `fmea` открывает срабатывание в журнале, следующее разрешение того же правила его
-    закрывает."""
-    logs = root / ".harness" / ".sandboxes"
-    directory = root / OBSERVATIONS
-    if not logs.is_dir() or directory.resolve() != directory:
+    Разрешённое действие журнал не описывает. Сбой записи на решение не влияет."""
+    kept = ("hook_id", "decision", "reason_code", "evidence_ref")
+    try:
+        findings = [
+            {name: value for name, value in record(v, profile).items() if name in kept}
+            for v in verdicts
+            if v.decision != "allow"
+        ]
+        source = journal.Source(
+            event.runtime,
+            event.name,
+            event.tool if event.profile else "",
+            event.text("session_id"),
+            event.text("agent_id"),
+            env.get(approvals.DISPATCH, ""),
+            event.text("cwd") if findings else "",
+            approvals.shown(event) if findings and event.tool else "",
+            code,
+            human,
+        )
+        checkout = checkouts.main(Path(event.root))
+        journal.observe(checkout, source, verdicts, profile)
+        journal.log(checkout, source, strictest(verdicts), findings)
+    except Exception:
         return
-    directory.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc).isoformat()
-    journal: List[Dict[str, object]] = []
-    for verdict in verdicts:
-        path = directory / f"{verdict.hook_id}.json"
-        opened = _open_fmea(path)
-        common = {"source": "hook", "hook_id": verdict.hook_id}
-        if verdict.fmea:
-            opened = list(dict.fromkeys([*opened, verdict.fmea]))
-            journal.append(
-                {
-                    "kind": "trigger",
-                    **common,
-                    "reason_code": verdict.reason,
-                    "fmea": verdict.fmea,
-                    "decision": verdict.decision,
-                    "runtime": runtime,
-                    "event": name,
-                    "tool": tool or None,
-                    "at": now,
-                }
-            )
-        elif verdict.decision == "allow":
-            journal += [
-                {
-                    "kind": "recovery",
-                    **common,
-                    "fmea": item,
-                    "runtime": runtime,
-                    "at": now,
-                }
-                for item in opened
-            ]
-            opened = []
-        found: Dict[str, object] = {
-            "hook_id": verdict.hook_id,
-            "profile": profile,
-            "decision": verdict.decision,
-            "reason_code": verdict.reason,
-            "observed_at": now,
-            "body_executed": verdict.executed,
-            "runtime": runtime,
-            "event": name,
-            "fmea_open": opened,
-        }
-        if tool:
-            found["tool"] = tool
-        temporary = directory / f".{verdict.hook_id}.{os.getpid()}"
-        temporary.write_text(json.dumps(found), encoding="utf-8")
-        temporary.replace(path)
-    _journal(root, journal)
 
 
 # --- запуск ---
@@ -562,40 +516,44 @@ def handle(
 ) -> Tuple[Answer, List[Verdict]]:
     """Ответ ИИ на событие и вердикты правил."""
     profile = read_profile(root)
-    tool = ""
+    progress.event = _unread(adapter, name, root)
     try:
         native = adapter.event(name, raw, env, str(root), _project(root))
+        progress.event = native
         if name in BLOCKING_EVENTS and native.profile == SHELL:
             approvals.settle(native, env)
         event = general(native)
-        tool = event.tool if event.profile else ""
         # Человек одобряет действие таким, каким его выполнит ИИ, а не его перевод для правил.
         appeal = partial(ask_human, adapter, native, env, caller)
         asks = caller.asks or adapter.asks(env, native.payload)
         verdicts = evaluate(event, profile, asks, progress, appeal)
     except PayloadError as error:
         verdicts = unreadable(name, str(error))
-    answer = adapter.answer(name, decide(verdicts, profile))
-    try:
-        observe(checkouts.main(root), adapter.runtime, name, tool, verdicts, profile)
-    except (OSError, RuntimeError):
-        pass  # Наблюдение не влияет на решение.
+    answer = adapter.answer(progress.event, decide(verdicts, profile))
+    note(progress.event, verdicts, profile, env, progress.code, progress.human)
     return answer, verdicts
 
 
-def late(adapter: Adapter, name: str, progress: Progress) -> Answer:
+def _unread(adapter: Adapter, name: str, root: Path) -> Event:
+    """Событие, о котором известно только имя."""
+    return Event(adapter.runtime, name, "", "", {}, "", str(root))
+
+
+def late(
+    adapter: Adapter, event: Event, progress: Progress
+) -> Tuple[Answer, List[Verdict]]:
     """Ответ сторожа: что решено к этому моменту и сбой правила, которое не ответило."""
     seconds = adapter.timeout_seconds - WATCHDOG_MARGIN_SECONDS
     detail = f"проверка не закончилась за {seconds} с"
     if progress.waiting is None:
-        verdicts = unreadable(name, detail)
+        verdicts = unreadable(event.name, detail)
     else:
         waiting = [rule for rule in progress.waiting if rule.critical]
         verdicts = [
             *progress.verdicts,
             *(failed(rule, detail) for rule in waiting or progress.waiting[:1]),
         ]
-    return adapter.answer(name, decide(verdicts, read_profile(ROOT)))
+    return adapter.answer(event, decide(verdicts, read_profile(ROOT))), verdicts
 
 
 def main(argv: List[str]) -> int:
@@ -623,8 +581,17 @@ def main(argv: List[str]) -> int:
         while (left := progress.deadline - time.monotonic()) > 0:
             time.sleep(left)
         answering.acquire()
-        answer = late(adapter, name, progress)
+        event = progress.event or _unread(adapter, name, ROOT)
+        answer, verdicts = late(adapter, event, progress)
         _write(answer)
+        # Если завис диск, запись не должна задержать ответ.
+        writer = threading.Thread(
+            target=note,
+            args=(event, verdicts, read_profile(ROOT), os.environ),
+            daemon=True,
+        )
+        writer.start()
+        writer.join(JOURNAL_SECONDS)
         os._exit(answer.code)
 
     threading.Thread(target=expire, daemon=True).start()

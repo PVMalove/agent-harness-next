@@ -10,6 +10,7 @@
 - `.harness/mutation-waivers.json` — подтверждённые эквивалентные мутанты ведёт человек;
 - `.harness/project.json` — правка разрешена, если ключи `hook_policy` и `quality_metrics.mutation`
   (issue #1636) до и после неё совпадают; если результат правки не вычислить — отказ;
+- журнал решений (`journal.py`) — его ведут сами hooks;
 - список серверов MCP — человек может одобрить правку один раз;
 - каталог запросов на одобрение (`approvals.py`) — на запрос отвечает только человек.
 
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
         approvals,
         checkouts,
         file_effects,
+        journal,
         pr_commands,
     )
     from harness.project.hooks.adapters.base import Event
@@ -61,6 +63,7 @@ else:
     import approvals
     import checkouts
     import file_effects
+    import journal
     import pr_commands
     from guard_rules import RULES, Finding
 
@@ -68,6 +71,7 @@ PROJECT = "project"
 CONFIG = "config"
 WAIVERS = "waivers"
 SERVERS = "servers"
+JOURNAL = "journal"
 # Защищённые файлы по классам: шаблон сравнивается с хвостом пути, `*` совпадает и с `/`.
 GUARDED: Dict[str, Tuple[str, ...]] = {
     PROJECT: (".harness/project.json",),
@@ -84,6 +88,7 @@ GUARDED: Dict[str, Tuple[str, ...]] = {
         ".git/worktrees/*/config.worktree",
     ),
     SERVERS: adapters.mcp_files(),
+    JOURNAL: (f"{journal.DECISIONS}*",),
 }
 # За ними следит снимок сессии. Настройки Git меняет он сам, список серверов — программы установки.
 WATCHED = tuple(
@@ -171,6 +176,14 @@ def _servers_refusal(real: str) -> Refusal:
     )
 
 
+def _journal_refusal(real: str) -> Refusal:
+    return Refusal(
+        DEFAULT_REASON,
+        f"журнал решений ведут сами hooks: {real}. Читать его можно, а изменить или удалить "
+        "может только человек.",
+    )
+
+
 def _approval_refusal() -> Refusal:
     return Refusal(
         "self-approval",
@@ -194,6 +207,8 @@ def _refuse_human_only(real: str, folders: List[Path]) -> None:
         raise _waivers_refusal()
     if kind == SERVERS:
         raise _servers_refusal(real)
+    if kind == JOURNAL:
+        raise _journal_refusal(real)
 
 
 def _sets_hooks_path(words: List[str]) -> bool:

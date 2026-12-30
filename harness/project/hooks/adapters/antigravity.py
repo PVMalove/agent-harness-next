@@ -1,12 +1,14 @@
 """Antigravity CLI: `.agents/hooks.json`, событие в camelCase.
 
 Любой код кроме 0 Antigravity считает сбоем hook-а и выполняет действие, поэтому отказ — это код 0
-и JSON `{"decision": "deny"}`. Подсказок для модели в ответе нет.
+и JSON `{"decision": "deny"}`. Подсказку модели перед действием и в конце хода передать нечем, после
+действия она дописывается к его результату, а в начале сессии и перед ответом на запрос вставляется
+отдельным сообщением.
 """
 
 from __future__ import annotations
 
-from typing import Dict, Mapping
+from typing import Dict, List, Mapping
 
 from .base import (
     MCP,
@@ -18,6 +20,7 @@ from .base import (
     Adapter,
     Answer,
     Decision,
+    Event,
     Tool,
     to_json,
 )
@@ -33,7 +36,13 @@ class Antigravity(Adapter):
         "a guarded action (e.g. a direct commit to the base branch) is blocked by "
         ".agents/hooks.json."
     )
-    events = {"PreToolUse": "PreToolUse", "Stop": "Stop"}
+    events = {
+        "PreToolUse": "PreToolUse",
+        "PostToolUse": "PostToolUse",
+        "Stop": "Stop",
+        "SessionStart": "SessionStart",
+        "UserPromptSubmit": "PreInvocation",
+    }
     tools = (
         Tool(
             "run_command",
@@ -85,6 +94,7 @@ class Antigravity(Adapter):
             args = call.get("args")
             found["tool_input"] = args if isinstance(args, dict) else {}
         found.setdefault("session_id", payload.get("conversationId"))
+        found.setdefault("prompt", payload.get("lastUserInput"))
         folders = payload.get("workspacePaths")
         if isinstance(folders, list) and folders:
             found.setdefault("cwd", folders[0])
@@ -102,9 +112,24 @@ class Antigravity(Adapter):
             }
         return {"server": "", "tool": native.partition("_")[2], "arguments": fields}
 
-    def answer(self, name: str, decision: Decision) -> Answer:
+    def answer(self, event: Event, decision: Decision) -> Answer:
         said = {"block": "deny", "ask": "ask"}.get(decision.action)
-        output = {"decision": said, "reason": decision.message} if said else {}
+        output: Dict[str, object] = {}
+        if event.name == "PostToolUse":
+            result = event.payload.get("result")
+            told = decision.message if said else decision.context
+            # Ответ заменяет результат действия целиком: другого поля для модели здесь нет.
+            if told and isinstance(result, str):
+                output["overwriteResult"] = f"{result}\n\n{told}"
+        elif event.name in ("SessionStart", "UserPromptSubmit"):
+            steps: List[object] = []
+            if decision.context:
+                steps.append({"systemMessage": {"systemMessage": decision.context}})
+            if decision.notice:
+                steps.append({"errorMessage": {"userMessage": decision.notice}})
+            output = {"injectSteps": steps} if steps else {}
+        elif said:
+            output = {"decision": said, "reason": decision.message}
         return Answer(to_json(output), self.report(decision), 0)
 
 

@@ -8,6 +8,7 @@
 
 - `secret-access` — секрет увидит модель либо пропадёт файл с ним. Человек может это разрешить.
 - `secret-leak` — секрет уйдёт в сеть или в публичный текст. Такое действие человек выполняет сам.
+- `secret-in-commit` — секрет попадёт в историю Git. Человек может это разрешить.
 
 Файл, который читает скрипт на Python или Node, правило не видит. Только стандартная библиотека,
 Python 3.9+.
@@ -16,6 +17,7 @@ Python 3.9+.
 from __future__ import annotations
 
 import glob
+import importlib
 import os
 import re
 import subprocess
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     from harness.project.hooks import (
         adapters,
         apply_patch_payload,
+        direct_commits,
         file_effects,
         public_attribution,
         secret_patterns,
@@ -53,13 +56,14 @@ if TYPE_CHECKING:
         Step,
     )
     from harness.project.hooks.guard_rules import Finding
-    from harness.project.hooks.secret_patterns import Secret
+    from harness.project.hooks.secret_patterns import CONFIGS, KEYS, Secret
     from harness.project.hooks.shell_parser import program
 else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import adapters  # sibling in the installed hooks directory (sys.path[0])
     import apply_patch_payload
+    import direct_commits
     import file_effects
     import public_attribution
     import secret_patterns
@@ -67,24 +71,11 @@ else:
     from adapters.base import MCP, MODIFY, READ, SHELL, WEB
     from file_effects import ADDS, LOCAL, MODE, READS, WRITES
     from guard_rules import Finding
-    from secret_patterns import Secret
+    from secret_patterns import CONFIGS, KEYS, Secret
     from shell_parser import program
 
 ACCESS = "secret-access"
 LEAK = "secret-leak"
-# Файлы, в которых бывают секреты: есть ли они там, решает содержимое.
-CONFIGS = re.compile(
-    r"\.env(?:rc|\..+)?|.+\.env|\.?secrets?\.(?:ya?ml|json|toml|txt)|credentials(?:\.(?:json|toml))?"
-    r"|client_secret.*\.json|.*service[-_]?account.*\.json|.+\.(?:pem|key|tfvars)|\.git-credentials"
-    r"|\.npmrc|\.yarnrc\.yml|\.pypirc|\.my\.cnf|\.dockercfg",
-    re.I,
-)
-# Файлы, которые секретны целиком.
-KEYS = re.compile(
-    r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|.+\.(?:p12|pfx|jks|keystore|kdbx|ppk)|[._]netrc|\.pgpass"
-    r"|\.htpasswd|\.vault-token",
-    re.I,
-)
 # Где программы хранят вход пользователя; входы ИИ называют адаптеры.
 STORES = (
     ".ssh",
@@ -305,9 +296,9 @@ def _uploaded(sends: List[str], step: Step, cwd: str) -> str:
         named, _, value = word.partition("=")
         if option in identity or named in identity:
             continue
-        if key := secret_patterns.ISSUED.search(word):
+        if keys := secret_patterns.issued(word):
             logins = secret_patterns.URL_PASSWORD.findall(word)
-            if not any(key.group() in password for _, password in logins):
+            if not any(keys[0].value in password for _, password in logins):
                 return "ключ в тексте команды"
         file = re.search(r"(?:^(?:-\w)?|=)[@<]([^;]+)", word)
         whole = option in WHOLE_FILES or name not in FORMS
@@ -386,13 +377,32 @@ def _changed(effect: file_effects.Effect, argv: List[str]) -> Optional[Finding]:
     return Finding(message.format(what=effect.path), LEAK if away else ACCESS)
 
 
+def _committed(command: str, cwd: str) -> Optional[Finding]:
+    """Секрет, который попадёт в коммит.
+
+    Git-hook остановит такой коммит и сам, но спросить о нём человека может только hook ИИ."""
+    if "commit" not in command:
+        return None
+    commits = importlib.import_module("commit_secrets")
+    for call in direct_commits.calls(command, Path(cwd)):
+        if call.action != "commit" or call.cwd is None:
+            continue
+        chosen = [word for option in call.location for word in option if word]
+        where = ["-C", str(call.cwd), *chosen]
+        found = commits.search(where, commits.compared(call.args))
+        if found and importlib.import_module("git_hook").guarded_project(where):
+            text = f"{commits.describe(found)}. {commits.ADVICE}"
+            return Finding(text, commits.REASON)
+    return None
+
+
 # --- события ---
 
 
 def _check_command(event: Event) -> Optional[Finding]:
     cwd = event.text("cwd")
     texts = public_attribution.published(event.field("command"), cwd)
-    if any(map(secret_patterns.ISSUED.search, texts)):
+    if any(map(secret_patterns.issued, texts)):
         return Finding(SENDS.format(what="ключ в публикуемом тексте"), LEAK)
     steps = file_effects.steps(event.field("command"), cwd)
     for index, step in enumerate(steps):
@@ -405,7 +415,7 @@ def _check_command(event: Event) -> Optional[Finding]:
         for flow in (*_read(step), *([_printed(argv)] if argv else [])):
             if flow.secrets and (finding := _follow(flow, steps, index)):
                 return finding
-    return None
+    return _committed(event.field("command"), cwd)
 
 
 def _fields(event: Event) -> Dict[str, object]:
@@ -484,7 +494,7 @@ def _strings(value: object) -> Iterator[str]:
 def _check_sent(event: Event) -> Optional[Finding]:
     """Адрес страницы и данные вызова MCP уходят на чужую машину."""
     sent = event.payload.get("arguments", _fields(event))
-    if any(map(secret_patterns.ISSUED.search, _strings(sent))):
+    if any(map(secret_patterns.issued, _strings(sent))):
         return Finding(SENDS.format(what="ключ в данных вызова"), LEAK)
     return None
 

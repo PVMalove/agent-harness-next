@@ -15,6 +15,9 @@ from .base import (
     WEB,
     WORKTREE,
     Adapter,
+    Answer,
+    Decision,
+    Event,
     Tool,
 )
 
@@ -36,6 +39,9 @@ class Claude(Adapter):
         "Stop": "Stop",
         "SubagentStop": "SubagentStop",
         "SessionStart": "SessionStart",
+        "UserPromptSubmit": "UserPromptSubmit",
+        "SubagentStart": "SubagentStart",
+        "PreCompact": "PreCompact",
     }
     tools = (
         Tool("Bash", "Bash", SHELL),
@@ -82,6 +88,13 @@ class Claude(Adapter):
         # Worker работает в режиме `dontAsk`: вопрос в нём сразу становится отказом.
         attended = payload.get("permission_mode") != "dontAsk"
         return attended and bool(env.get("CLAUDE_PROJECT_DIR"))
+
+    def answer(self, event: Event, decision: Decision) -> Answer:
+        found = super().answer(event, decision)
+        if event.name == "PreCompact":
+            # Этот текст, а не JSON, Claude Code добавляет к указаниям для сводки.
+            return found._replace(stdout=decision.context.encode("utf-8"))
+        return found
 
     def settings(
         self, wanted: Mapping[str, Sequence[str]], hooks_dir: str
