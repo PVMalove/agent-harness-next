@@ -760,6 +760,56 @@ def test_a_cancel_of_a_running_execution_is_refused_until_its_stop_is_proven(
     assert repo.status()["state"] == "cancelled"
 
 
+@pytest.mark.parametrize(
+    ("command", "closed"),
+    [
+        (("batch", "abandon"), "abandoned"),
+        (("batch", "not-required"), "cancelled"),
+        (("dispatch", "cancel", "--runtime-stopped"), "cancelled"),
+    ],
+)
+def test_closing_a_dispatch_of_a_running_worker_names_the_worker_and_writes_nothing(
+    supervised: Factory, command: tuple[str, ...], closed: str
+) -> None:
+    repo = supervised()
+    sent(repo.send())
+    target = (
+        ("--batch", repo.batch)
+        if command[0] == "batch"
+        else ("--dispatch", repo.dispatch)
+    )
+    close = (
+        *command,
+        *target,
+        "--approved-by",
+        APPROVAL["approved_by"],
+        "--approved-at",
+        APPROVAL["approved_at"],
+        "--reason",
+        "the work is not needed",
+    )
+    paths = (f"batches/{repo.batch}.json", f"dispatch-status/{repo.dispatch}.json")
+    before = store_records(repo.repo, repo.runtime, *paths)
+
+    refused = repo.run(*close)
+
+    assert refused.returncode == 2
+    assert f"the worker of {repo.dispatch} may still be running" in refused.stderr
+    assert f"dispatch status --dispatch {repo.dispatch}" in refused.stderr
+    assert "CHECK constraint" not in refused.stderr
+    assert store_records(repo.repo, repo.runtime, *paths) == before
+    # The refusal never reaches the store, so the runtime log holds no error for it.
+    logs = repo.repo / ".harness/.sandboxes/logs/runtime"
+    assert "ipc.request_error" not in "".join(
+        log.read_text(encoding="utf-8") for log in logs.glob("*.jsonl")
+    )
+    repo.release()
+    repo.wait_execution("exited", timeout=20)
+    accepted = repo.run(*close)
+    assert accepted.returncode == 0, accepted.stderr
+    assert repo.status()["state"] == closed
+
+
 @pytest.mark.fault_injection
 def test_a_broken_audit_chain_refuses_the_launch_before_any_process_starts(
     supervised: Factory,

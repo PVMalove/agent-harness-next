@@ -1,6 +1,6 @@
 """Решения по причинам блокировки hooks целевого проекта (ADR 0041, issue #1036).
 
-Каждый ``reason_code`` из ``harness/project/hooks/hook_response.py`` записан ровно в одной таблице:
+Каждая причина правил из ``harness/project/hooks/guard_rules.py`` записана ровно в одной таблице:
 ``HOOK_FAILURE_MODES`` связывает проанализированный режим отказа с записью каталога FMEA, у
 которой есть сценарий восстановления и автоматический тест; ``NO_RECOVERY`` называет причину,
 по которой сценария восстановления нет и блокировка остаётся без remedy-шага.
@@ -32,6 +32,7 @@ HOOK_FAILURE_MODES: dict[str, FmeaId] = {
 
 _HUMAN_CONFIG = "the protected configuration belongs to the human; an agent retry would bypass the guard"
 _ADVISORY = "advisory: the hook never blocks, so its hint stays informational"
+_HUMAN_CONSENT = "git cannot undo the action; a person allows it once or the agent takes the safe variant"
 
 # reason_code -> why the block has no recovery scenario.
 NO_RECOVERY: dict[str, str] = {
@@ -47,11 +48,25 @@ NO_RECOVERY: dict[str, str] = {
     "hook-policy-changed": _HUMAN_CONFIG,
     "hook-policy-unparseable": _HUMAN_CONFIG,
     "agent-config-edit": _HUMAN_CONFIG,
-    "project-json-shell-write": "the verdict asks the human, whose decision is not a remedy step",
+    "mcp-config-edit": _HUMAN_CONSENT,
+    "self-approval": "only a human answers the approval request of a hook",
+    "outside-workspace": _HUMAN_CONSENT,
+    "project-loss": _HUMAN_CONSENT,
+    "secret-access": _HUMAN_CONSENT,
+    "secret-leak": "only a human sends a secret out of the project",
+    "secret-in-commit": _HUMAN_CONSENT,
+    "system-change": _HUMAN_CONSENT,
+    "remote-code": _HUMAN_CONSENT,
+    "publication": _HUMAN_CONSENT,
+    "infrastructure-change": _HUMAN_CONSENT,
+    "data-loss": _HUMAN_CONSENT,
+    "unrestricted-agent": _HUMAN_CONSENT,
     "apply-patch-unparseable": (
         "a reinstalled adapter or another runtime payload is needed; "
         "that is an infrastructure or human action"
     ),
+    "secret-in-prompt": _ADVISORY,
+    "edited-file-broken": _ADVISORY,
     "risky-path-first-touch": _ADVISORY,
     "targeted-checks-unreported": _ADVISORY,
     "sensitive-path-touched": _ADVISORY,

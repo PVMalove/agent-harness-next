@@ -14,6 +14,7 @@ Hook проверяет действие агента до того, как он
 | Ограниченный прогон проверок | предупреждение | блокирует | блокирует |
 | Уведомление об изменении влияния при первом касании рискованного пути | нет | предупреждение | предупреждение |
 | Напоминание о неотчитанных точечных проверках | нет | да | да |
+| Проверка файла сразу после правки | нет | предупреждение | предупреждение |
 | Повторная проверка чувствительных путей при каждом касании | нет | нет | да |
 | Отказ на границах высокого риска | нет | нет | да |
 
@@ -31,33 +32,59 @@ Hook проверяет действие агента до того, как он
 - **Merge pull request.** Hook всегда блокирует команду мержа: мержит только человек.
 - **Публичная атрибуция.** Hook блокирует следы автоматизированного исполнителя в сообщениях
   коммитов, заголовках и телах PR/MR. В тексте трекера он блокирует только атрибуцию.
-- **Защита политики.** Hook блокирует запись агента в настройки и каталоги hooks и правку ключа
-  `hook_policy`.
+- **Защита политики.** Hook блокирует запись агента в настройки и каталоги hooks любого ИИ, в
+  Git-hooks и правку ключа `hook_policy`.
+- **Файлы и секреты.** Агент не меняет файлы вне проекта, не удаляет сам проект, не показывает модели
+  значения ключей, не добавляет их в коммит и не отправляет в сеть.
+- **Команды, которые не отменить.** Hook останавливает изменения системы, код из сети, публикацию,
+  правку инфраструктуры, удаление данных и запуск ИИ без ограничений.
+
+Два последних запрета и часть остальных человек может [снять один раз](../concepts/hooks.md#_4). Отправку секрета в сеть не разрешает никто: опубликованный ключ остаётся только отозвать.
 
 ## Таблица hooks
 
 | Hook | Событие | Что блокирует |
 | --- | --- | --- |
-| `protect-hook-policy.sh` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Правку настроек и каталогов hooks, изменение ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json` |
-| `block-direct-master.sh` | `PreToolUse(Bash)` | Коммит и push в защищённую ветку; разрешает только создание новой integration-ветки |
-| `block-pr-merge.sh` | `PreToolUse(Bash)` | Любую команду мержа PR/MR; команду, которую не удалось разобрать, тоже блокирует |
-| `block-public-attribution.sh` | `PreToolUse(Bash)` | Запрещённые сведения в сообщениях коммитов, заголовках и телах PR/MR и в файлах, переданных как тело |
-| `check-branch-name.sh` | `PreToolUse(Bash)` | Создание ветки, имя которой не соответствует `branch_pattern` |
-| `check-worktree-branch-name.sh` | `PreToolUse(EnterWorktree)` | То же правило имени для worktree-инструмента |
-| `block-scratch-outside-docs-tasks.sh` | `PreToolUse(Write, Edit)` | Временные артефакты вне разрешённых каталогов; заголовок PR и комментарии пишутся только через файл в разрешённом месте |
-| `require-qa-gate.sh` | `PreToolUse(Bash)` | Создание PR/MR, если QA не проходил или провалился для текущего дерева |
-| `require-bounded-check.sh` | `PreToolUse(Bash)` | Полный прогон набора проверок без обёртки сводкой; точечный тест не блокируется |
-| `block-dangerous-git.sh` | `PreToolUse(Bash)` | Разрушительные операции: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear` |
-| `impact-first-touch.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: предупреждает о первом касании пути, влияние которого не вычисляется по графу |
-| `sensitive-path-recheck.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: в `strict` сообщает о каждой правке чувствительного пути и пишет запись доказательства |
-| `targeted-check-reminder.sh` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Ничего: в `standard` и `strict` напоминает отчитать точечные проверки, если файлы менялись после отчёта |
-| `runtime-autostart.sh` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (только Claude Code) | Ничего: перед командой coordinator запускает или переиспользует `harness-runtime serve`, в конце хода освобождает владельца; при сбое выводит предупреждение с причиной и журналом |
-| `count-skill-usage.sh` | `PreToolUse(Skill)` | Ничего: считает частоту вызова скиллов |
-| `mark-qa-gate-passed.sh` | `PostToolUse(Bash)` | Ничего: записывает маркер прохождения QA для прямого запуска команд |
+| `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Правку настроек и hooks каждого ИИ, Git-hooks и `.mcp.json`, изменение ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json`, ответ на запрос вместо человека |
+| `block-direct-master` | `PreToolUse(Bash)`; Git-hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | Коммит и push в защищённую ветку; разрешает только создание новой integration- или release-ветки. Человека Git-hooks спрашивают в терминале |
+| `block-pr-merge` | `PreToolUse(Bash)` | Команду, которая сливает PR/MR, в том числе через API |
+| `block-public-attribution` | `PreToolUse(Bash)` | Запрещённые сведения в сообщениях коммитов, заголовках и телах PR/MR и в файлах, переданных как тело |
+| `check-branch-name` | `PreToolUse(Bash)` | Создание ветки, имя которой не соответствует `branch_pattern` |
+| `check-worktree-branch-name` | `PreToolUse(EnterWorktree)` | То же правило имени для worktree-инструмента |
+| `block-scratch-outside-docs-tasks` | `PreToolUse(Write, Edit)` | Временные артефакты вне разрешённых каталогов; заголовок PR и комментарии пишутся только через файл в разрешённом месте |
+| `require-qa-gate` | `PreToolUse(Bash)` | Создание PR/MR, если QA не проходил или провалился для текущего дерева |
+| `require-bounded-check` | `PreToolUse(Bash)` | Полный прогон набора проверок без обёртки сводкой; точечный тест не блокируется |
+| `block-dangerous-git` | `PreToolUse(Bash)` | Разрушительные операции: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify` и другие (`git_rules.py`) |
+| `protect-files` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, MCP | Запись, удаление и смену прав вне проекта и на сервере, удаление checkout, `.git` и чужого worktree |
+| `protect-secrets` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep, WebFetch, WebSearch)`, MCP; Git-hook `pre-commit` | Показ секрета модели, его копию под другим именем, потерю, отправку в сеть или публичный текст и коммит с ним |
+| `block-dangerous-commands` | `PreToolUse(Bash)`, MCP | Изменения системы (`sudo`, `crontab`), код из сети (`curl … \| sh`), публикацию, правку инфраструктуры, удаление данных в базе, запуск ИИ без ограничений |
+| `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: предупреждает о первом касании пути, влияние которого не вычисляется по графу |
+| `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: в `strict` сообщает о каждой правке чувствительного пути и пишет запись доказательства |
+| `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Ничего: в `standard` и `strict` напоминает отчитать точечные проверки, если файлы менялись после отчёта |
+| `check-edited-file` | `PostToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Ничего: в `standard` и `strict` сообщает модели, что изменённый файл не разбирается |
+| `check-prompt-secrets` | `UserPromptSubmit` | Ничего: предупреждает о ключе или пароле в запросе человека |
+| `session-context` | `SessionStart`, `SubagentStart`, `PreCompact` | Ничего: сообщает модели ветку, тикет, запреты и открытые ошибки, а человеку — какая часть защиты не работает |
+| `runtime-autostart` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (только Claude Code) | Ничего: перед командой coordinator запускает или переиспользует `harness-runtime serve`, в конце хода освобождает владельца; при сбое выводит предупреждение с причиной и журналом |
+| `session-start` | `SessionStart` (только Claude Code) | Ничего: ставит [обёртки `git`, `gh` и `glab`](../hooks/call-guard.md) первыми в `PATH` сессии |
+| `count-skill-usage` | `PreToolUse(Skill)` | Ничего: считает частоту вызова скиллов |
+| `mark-qa-gate-passed` | `PostToolUse(Bash)` | Ничего: записывает маркер прохождения QA для прямого запуска команд |
+
+Имена событий взяты из Claude Code, но правила одинаковы для всех ИИ. `PreToolUse(Bash)` включает
+команды PowerShell и вызовы MCP, которые запускают команды или меняют репозиторий, а
+`PreToolUse(Write, Edit)` — правки патчем и запись файлов через MCP.
 
 В проект с включённой ролью test-author отдельно ставится guard тестовой зоны
 (`test-author-guard.py`, подключён во frontmatter агента). Он не даёт реализующей роли менять тесты.
 В стандартную установку guard не входит.
+
+## Журнал решений {#decision-journal}
+
+Каждое решение hook-а, обёртки и Git-hook-а записано строкой в файл
+`.harness/.sandboxes/logs/hook-decisions.jsonl` основного checkout: время, ИИ, событие, инструмент,
+сессия и решение. У остановленного действия и у замечания названы ещё правило, причина, само действие
+без секретов и ответ человека. Поэтому по журналу видно, что hooks остановили и кто это разрешил.
+Запрос человека в журнал не попадает, а менять журнал агент не может. Итоги за неделю показывает
+[`harness health`](../hooks/install-and-update.md#hooks-activity).
 
 ## Политика и аудит
 

@@ -17,6 +17,7 @@ from harness.orchestration.core.constants import STATE_REL
 from harness.seed_links import RULES_POINTER, agents_rules_pointer
 from harness.uninstall import seed_sources
 
+from harness.health.hook_catalog import runtimes
 from scripts.clean_room.support import (
     HARNESS,
     LANGUAGE_RULES,
@@ -735,89 +736,42 @@ def run(ctx: SimpleNamespace) -> None:
 
 
 def check_hook_settings_merge(pv_project: Path) -> None:
-    """`update` сливает managed hook-записи: добавляет недостающую, сохраняет запись пользователя,
-    не трогает правку managed-записи и при повторном запуске ничего не меняет."""
-    config = ".claude/settings.local.json"
-    settings = pv_project / config
-    document = json.loads(settings.read_text(encoding="utf-8"))
-    bash_group = next(
-        group for group in document["hooks"]["PreToolUse"] if group["matcher"] == "Bash"
-    )
-    user_hook = {"type": "command", "command": "bash scripts/user-guard.sh"}
-    bash_group["hooks"] = [
-        hook
-        for hook in bash_group["hooks"]
-        if "block-pr-merge.sh" not in hook["command"]
-    ] + [user_hook]
-    settings.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    """`update` возвращает пропавшую запись hooks каждого ИИ, сохраняет запись пользователя и при
+    повторном запуске ничего не меняет."""
+    own = {"type": "command", "command": "bash scripts/own-check.sh"}
+    before = {}
+    for adapter in runtimes():
+        settings = pv_project / adapter.config
+        document = json.loads(settings.read_text(encoding="utf-8"))
+        hooks, event = document[adapter.hooks_key], adapter.events["PreToolUse"]
+        entry = own if event in adapter.flat_events else {"hooks": [own]}
+        hooks[event] = [{"matcher": "x", **entry}]
+        settings.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
-    first = capture(HARNESS + ["update", str(pv_project)])
-    merged = json.loads(settings.read_text(encoding="utf-8"))
-    commands = [
-        hook["command"]
-        for group in merged["hooks"]["PreToolUse"]
-        for hook in group["hooks"]
-    ]
-    if sum("block-pr-merge.sh" in command for command in commands) != 1:
-        sys.exit("update did not restore the removed managed hook entry once")
-    if commands.count(user_hook["command"]) != 1:
-        sys.exit("update dropped or duplicated a user hook entry")
-    if "added=1 replaced=0" not in first:
-        sys.exit("update did not report the added managed hook entry")
+    report = capture(HARNESS + ["update", str(pv_project)])
+    for adapter in runtimes():
+        settings = pv_project / adapter.config
+        before[settings] = settings.read_bytes()
+        text = settings.read_text(encoding="utf-8")
+        command = json.dumps(adapter.handler("PreToolUse")["command"])
+        if text.count(command) != 1:
+            sys.exit(f"update did not restore the hook entry of {adapter.config} once")
+        if text.count(own["command"]) != 1:
+            sys.exit(f"update dropped or duplicated a user hook of {adapter.config}")
+        if f"hooks merge: {adapter.config}: added=1 replaced=0" not in report:
+            sys.exit(f"update did not report the added entry of {adapter.config}")
 
-    settings_before = settings.read_bytes()
     second = capture(HARNESS + ["update", str(pv_project)])
-    if settings.read_bytes() != settings_before:
+    if any(path.read_bytes() != content for path, content in before.items()):
         sys.exit("a repeated update changed the merged hook settings")
     if "added=0 replaced=0" not in second or "hooks check:" not in second:
         sys.exit("a repeated update did not print the hooks migration and check report")
-
-    changed = json.loads(settings.read_text(encoding="utf-8"))
-    for group in changed["hooks"]["PreToolUse"]:
-        for hook in group["hooks"]:
-            if "block-dangerous-git.sh" in hook["command"]:
-                hook["timeout"] = 5
-    settings.write_text(json.dumps(changed, indent=2) + "\n", encoding="utf-8")
-    conflicted = settings.read_bytes()
-    output = capture(HARNESS + ["update", str(pv_project)])
-    if (
-        f"hooks conflict: {config}: PreToolUse [Bash] block-dangerous-git.sh"
-        not in output
-    ):
-        sys.exit("update did not list the changed managed hook entry as a conflict")
-    if settings.read_bytes() != conflicted:
-        sys.exit("update overwrote a managed hook entry changed by the user")
-    run_ok(
-        HARNESS + ["update", str(pv_project), "--force-seed-file", config], quiet=True
-    )
-
-    second_config = ".codex/hooks.json"
-    second_settings = pv_project / second_config
-    second_document = json.loads(second_settings.read_text(encoding="utf-8"))
-    for group in second_document["hooks"]["PreToolUse"]:
-        group["hooks"] = [
-            hook
-            for hook in group["hooks"]
-            if "block-pr-merge.sh" not in hook["command"]
-        ]
-    second_settings.write_text(
-        json.dumps(second_document, indent=2) + "\n", encoding="utf-8"
-    )
-    output = capture(HARNESS + ["update", str(pv_project)])
-    restored = second_settings.read_text(encoding="utf-8")
-    if restored.count("block-pr-merge.sh") != 1:
-        sys.exit(
-            "update did not restore the removed managed entry of the second runtime"
-        )
-    if f"hooks merge: {second_config}: added=1 replaced=0" not in output:
-        sys.exit("update did not report the second runtime hook merge")
-    inventory = json.loads(
-        (pv_project / ".harness/integrations.json").read_text(encoding="utf-8")
-    )
-    if "engineering-suite-codex-hooks" not in {
-        entry["id"] for entry in inventory["integrations"]
-    }:
-        sys.exit("the second runtime hook adapter is not recorded in the integrations")
+    flags = [
+        flag
+        for adapter in runtimes()
+        for flag in ("--force-seed-file", adapter.config)
+    ]
+    run_ok(HARNESS + ["update", str(pv_project), *flags], quiet=True)
 
 
 def check_tracker_field(pv_project: Path) -> None:

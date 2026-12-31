@@ -51,8 +51,9 @@ MCP не запускает проверки. Размер каждого соо
 
 Выполните `harness runtime-events .`. Поддерживаются `session_start`, `session_end` и
 `stop`. Адаптеры пишут в `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`
-(`SessionStart`, `SessionEnd`, `AfterAgent`) и `.cursor/hooks.json`. Команда получает нативный JSON своего runtime через stdin. Если
-Cursor уже импортирует события Claude Code, выберите одну регистрацию событий для Cursor.
+(`SessionStart`, `SessionEnd`, `AfterAgent`) и `.cursor/hooks.json`. Команда получает нативный JSON своего runtime через stdin.
+`cursor` — это приложение Grok Build, которое раньше называлось Cursor. Если оно уже импортирует события
+Claude Code, выберите для него одну регистрацию событий.
 В Codex откройте `/hooks` и подтвердите новые или изменённые определения хуков.
 Доверие к проекту и подтверждение определения хука проверяются отдельно.
 [Документация Codex по хукам](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)

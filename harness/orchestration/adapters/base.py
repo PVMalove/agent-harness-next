@@ -20,7 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from harness.adapters import modern_web_guidance
+from harness.adapters import modern_web_guidance, worker_common
 from harness.orchestration.core.constants import RUNNER_OWNED_ROLES
 from harness.orchestration.core.developer_skill import (
     DEVELOPER_SKILL_RELATIVE,
@@ -264,6 +264,19 @@ def start_stderr_reader(
     return reader
 
 
+def project_hooks[T](
+    read: Callable[[Path, Path], T], args: argparse.Namespace, brief: JsonObject
+) -> T:
+    """What `read` takes from the project hooks of this worker; without them none may start."""
+    try:
+        return read(Path(args.repo).resolve(), Path(brief["worktree"]))
+    except ValueError as exc:
+        raise CoordinatorError(
+            str(exc),
+            remedy="run the repair command that `harness health <repo>` names, then repeat the launch",
+        ) from exc
+
+
 def run_supervise(
     args: argparse.Namespace,
     brief: JsonObject,
@@ -282,13 +295,14 @@ def run_supervise(
         directory.mkdir(parents=True, mode=0o700)
     with log.open("xb") as output:
         log.chmod(0o600)
-        process = subprocess.Popen(
-            command,
-            cwd=brief["worktree"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        with project_hooks(worker_common.checked_programs, args, brief):
+            process = subprocess.Popen(
+                command,
+                cwd=brief["worktree"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
         receipt: JsonObject = {
             "protocol": PROTOCOL,
             "dispatch_id": brief["dispatch_id"],
@@ -372,6 +386,7 @@ def run_dispatch(
             "adapter access probe refused: " + json.dumps(refused),
             remedy="prepare the named resource in this execution context; do not repeat identical EROFS/EPERM launches",
         )
+    project_hooks(worker_common.project_guard, args, brief)
     executable = shutil.which(args.runtime_executable)
     if executable is None:
         raise CoordinatorError(

@@ -584,6 +584,7 @@
     "Зарегистрировать Context Package": "Register a Context Package",
     "Зафиксировать скиллы проекта": "Lock the project skills",
     "Защита hook-policy": "Hook policy guard",
+    "Защита файлов, секретов и окружения": "File, secret and environment guard",
     "Здоровье": "Health",
     "Здоровье, runtime-store, скиллы и контекст проекта.": "Health, runtime store, skills and project context.",
     "Здоровье, контекст и последние задачи проекта": "Health, context and recent project tasks",
@@ -931,6 +932,7 @@
     "Основа — небольшой набор инструкций и скиллов": "Foundation — a small set of instructions and skills",
     "Оставить мой файл": "Keep my file",
     "Остальные группы": "Remaining groups",
+    "Останавливает то, чего Git не отменит: удаление файлов вне проекта, утечку секретов, код из сети, публикацию и изменение общей инфраструктуры.": "Stops what Git cannot undo: deleting files outside the project, leaking secrets, code from the network, a publication and a change of shared infrastructure.",
     "Остановится:": "Will stop:",
     "Остановлен": "Stopped",
     "Ответ ИИ не прошёл проверку": "The AI answer failed validation",
@@ -1500,6 +1502,7 @@
     "Схема, состояние не проверено": "Diagram; state not checked",
     "Счётчики и список файлов появятся после проверки.": "Counters and the file list appear after the check.",
     "Таймлайн": "Timeline",
+    "Такие действия агент выполняет без вопроса.": "An agent performs such actions without asking.",
     "Текстом (JSON)": "As text (JSON)",
     "Текущий проект": "Current project",
     "Текущий статус": "Current status",
@@ -2405,6 +2408,10 @@
       "en": "A resource profile shows a worktree agent only its resources; a damaged profile or a user entry beside it changes what the agent finds.",
       "ru": "Профиль ресурсов показывает агенту в worktree только его ресурсы; повреждённый профиль или запись пользователя рядом меняют то, что агент находит."
     },
+    "hooks.activity": {
+      "en": "The settings may be in place while the hooks do not answer: no Python, a damaged file, or an AI that does not trust the folder.",
+      "ru": "Настройки могут быть на месте, а hooks — не отвечать: нет Python, повреждён файл, ИИ не доверяет каталогу."
+    },
     "hooks.policy": {
       "en": "Without a recorded hook policy critical checks may differ between runtimes or not run at all.",
       "ru": "Без записанной политики хуков критичные проверки могут расходиться между runtime или не работать вовсе."
@@ -3059,6 +3066,10 @@
     "files.worktree_profile": {
       "en": "Worktree resource profile",
       "ru": "Профиль ресурсов worktree"
+    },
+    "hooks.activity": {
+      "en": "Hook activity",
+      "ru": "Работа хуков"
     },
     "hooks.policy": {
       "en": "Hook policy",

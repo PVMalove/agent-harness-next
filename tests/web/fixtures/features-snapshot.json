@@ -158,23 +158,19 @@
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/check-branch-name.sh"
-        },
-        {
-          "kind": "hook",
-          "path": ".claude/hooks/check-worktree-branch-name.sh"
+          "path": ".claude/hooks/branch_names.py"
         }
       ],
       "requirements": [
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/check-branch-name.sh"
+          "detail": "check-branch-name: .claude/hooks/branch_names.py"
         },
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/check-worktree-branch-name.sh"
+          "detail": "check-worktree-branch-name: .claude/hooks/branch_names.py"
         }
       ],
       "settings": [
@@ -396,41 +392,41 @@
       "sources": [
         {
           "kind": "hook",
-          "path": ".claude/hooks/block-dangerous-git.sh"
+          "path": ".claude/hooks/git_rules.py"
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/block-direct-master.sh"
+          "path": ".claude/hooks/direct_commits.py"
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/block-pr-merge.sh"
+          "path": ".claude/hooks/pr_commands.py"
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/check-branch-name.sh"
+          "path": ".claude/hooks/branch_names.py"
         }
       ],
       "requirements": [
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/block-dangerous-git.sh"
+          "detail": "block-dangerous-git: .claude/hooks/git_rules.py"
         },
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/block-direct-master.sh"
+          "detail": "block-direct-master: .claude/hooks/direct_commits.py"
         },
         {
           "title": "Файл хука отсутствует",
           "state": "err",
-          "detail": ".claude/hooks/block-pr-merge.sh"
+          "detail": "block-pr-merge: .claude/hooks/pr_commands.py"
         },
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/check-branch-name.sh"
+          "detail": "check-branch-name: .claude/hooks/branch_names.py"
         }
       ],
       "settings": [],
@@ -449,14 +445,14 @@
       "sources": [
         {
           "kind": "hook",
-          "path": ".claude/hooks/block-public-attribution.sh"
+          "path": ".claude/hooks/public_attribution.py"
         }
       ],
       "requirements": [
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/block-public-attribution.sh"
+          "detail": "block-public-attribution: .claude/hooks/public_attribution.py"
         }
       ],
       "settings": [],
@@ -475,14 +471,14 @@
       "sources": [
         {
           "kind": "hook",
-          "path": ".claude/hooks/block-scratch-outside-docs-tasks.sh"
+          "path": ".claude/hooks/scratch_location.py"
         }
       ],
       "requirements": [
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/block-scratch-outside-docs-tasks.sh"
+          "detail": "block-scratch-outside-docs-tasks: .claude/hooks/scratch_location.py"
         }
       ],
       "settings": [],
@@ -509,32 +505,28 @@
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/require-qa-gate.sh"
+          "path": ".claude/hooks/qa_gate_state.py"
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/require-bounded-check.sh"
-        },
-        {
-          "kind": "hook",
-          "path": ".claude/hooks/mark-qa-gate-passed.sh"
+          "path": ".claude/hooks/bounded_check.py"
         }
       ],
       "requirements": [
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/require-qa-gate.sh"
+          "detail": "require-qa-gate: .claude/hooks/qa_gate_state.py"
         },
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/require-bounded-check.sh"
+          "detail": "require-bounded-check: .claude/hooks/bounded_check.py"
         },
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/mark-qa-gate-passed.sh"
+          "detail": "mark-qa-gate-passed: .claude/hooks/qa_gate_state.py"
         }
       ],
       "settings": [
@@ -566,23 +558,23 @@
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/protect-hook-policy.sh"
+          "path": ".claude/hooks/protect_hook_policy.py"
         },
         {
           "kind": "hook",
-          "path": ".claude/hooks/sensitive-path-recheck.sh"
+          "path": ".claude/hooks/change_impact_hooks.py"
         }
       ],
       "requirements": [
         {
           "title": "Хук установлен и подключён",
           "state": "ok",
-          "detail": ".claude/hooks/protect-hook-policy.sh"
+          "detail": "protect-hook-policy: .claude/hooks/protect_hook_policy.py"
         },
         {
           "title": "Хук не подключён",
           "state": "warn",
-          "detail": ".claude/hooks/sensitive-path-recheck.sh"
+          "detail": "sensitive-path-recheck: .claude/hooks/change_impact_hooks.py"
         }
       ],
       "settings": [

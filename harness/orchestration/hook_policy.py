@@ -25,7 +25,7 @@ from pathlib import Path, PurePosixPath
 
 from ..errors import PolicyError
 from ..fmea.catalog import find_entry
-from ..health.hook_settings import HOOK_CATALOG
+from ..health.hook_catalog import rules
 from ..health.project_files import HOOK_PROFILES, hook_policy_problems
 from .contract import ContractError
 from .core.system_fields import enum_problem, enum_remedy, load_registry
@@ -108,7 +108,7 @@ def _path_matches(path: str, patterns: Iterable[str]) -> bool:
 
 # Чувствительные пути ADR 0024, раздел 2: фиксированная константа политики, ключа конфигурации нет.
 # Копию держит hook `sensitive-path-recheck` (harness/project/hooks/change_impact_hooks.py), который
-# не видит пакет harness; tests/core/test_change_impact_hooks.py сверяет её с этой функцией.
+# не видит пакет harness; tests/core/hooks/test_state.py сверяет её с этой функцией.
 SENSITIVE_NAMES = frozenset(
     {
         "pyproject.toml",
@@ -139,17 +139,40 @@ SENSITIVE_NAMES = frozenset(
 SENSITIVE_NAME_GLOBS = ("requirements*.txt", "constraints*.txt")
 SENSITIVE_PATH_GLOBS = (
     ".github/*",
+    ".claude/agents/*",
+    ".gemini/agents/*",
+    ".harness/project.json",
+    # The settings of every AI, in the order of its adapter (harness/project/hooks/adapters/). The
+    # list stays here: a batch may run on a pinned copy of `.harness`, which has no hooks beside it.
+    ".agents/hooks.json",
+    ".gemini/antigravity-cli/settings.json",
     ".claude/settings*.json",
     ".claude/hooks/*",
-    ".claude/agents/*",
+    ".claude.json",
+    ".codex/config.toml",
     ".codex/hooks.json",
     ".codex/hooks/*",
-    ".codex/config.toml",
+    ".codex/rules/*",
+    ".cursor/hooks.json",
+    ".cursor/hooks/*",
+    ".cursor/permissions.json",
+    ".cursor/sandbox.json",
+    ".cursor/cli.json",
+    ".cursor/cli-config.json",
     ".gemini/settings.json",
+    ".gemini/trustedFolders.json",
     ".gemini/hooks/*",
-    ".gemini/agents/*",
-    ".agents/hooks.json",
-    ".harness/project.json",
+    ".gemini/policies/*",
+    ".grok/config.toml",
+    ".grok/hooks/*",
+    ".grok/hooks-paths",
+    ".grok/disabled-hooks",
+    ".grok/managed_config.toml",
+    ".grok/requirements.toml",
+    ".grok/sandbox.toml",
+    ".grok/trusted_folders.toml",
+    ".mcp.json",
+    ".cursor/mcp.json",
 )
 # Миграции, auth и права доступа: сравниваются токены сегмента пути и stem файла, а не подстроки.
 SENSITIVE_TOKENS = frozenset(
@@ -390,9 +413,7 @@ def effective_policy(
         "schema": POLICY_FILE_SCHEMA,
         "policy": dict(policy),
         "hook_policy_sha256": hook_policy_sha256(policy),
-        "critical_guards": sorted(
-            {spec.hook_id for spec in HOOK_CATALOG if spec.critical}
-        ),
+        "critical_guards": sorted(rule.hook_id for rule in rules() if rule.critical),
         "hook_versions": {
             relative: hashlib.sha256(content).hexdigest()
             for relative, content in sorted(hook_templates.items())
@@ -439,7 +460,7 @@ def parse_hook_response(text: str) -> dict[str, object]:
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         raise _contract_error(
-            "is empty", "run the hook through hook_response.py and pass its output"
+            "is empty", "run the hook through guard.sh and pass its output"
         )
     try:
         data = json.loads(lines[-1])

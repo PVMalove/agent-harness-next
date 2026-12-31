@@ -6,6 +6,7 @@ import copy
 import json
 import shutil
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -14,6 +15,102 @@ from harness.json_types import JsonObject
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 ROLES = frozenset({"architect", "developer", "code-review"})
+
+
+def _stage(role: str, purpose: str | None = None, **on: str) -> JsonObject:
+    stage: JsonObject = {"kind": "role", "role": role, "on": on}
+    return stage if purpose is None else {**stage, "purpose": purpose}
+
+
+_GUARDED_FLOW: JsonObject = {
+    "dev": _stage("developer", completed="mutate"),
+    "mutate": _stage("mutation-qa", completed="ship", changes_requested="dev"),
+    "ship": _stage("developer", "publish", completed="end"),
+}
+
+
+@pytest.mark.parametrize(
+    ("start", "changes", "unguarded"),
+    [
+        pytest.param("dev", {}, [], id="guarded"),
+        pytest.param("ship", {}, ["ship"], id="starts-with-publish"),
+        pytest.param(
+            "dev",
+            {"dev": _stage("developer", completed="mutate", blocked="ship")},
+            ["ship"],
+            id="blocked-edge",
+        ),
+        pytest.param(
+            "dev",
+            {"dev": _stage("developer", completed="mutate", failed="ship")},
+            ["ship"],
+            id="failed-edge",
+        ),
+        pytest.param(
+            "dev",
+            {
+                "mutate": _stage("mutation-qa", completed="ship", failed="hotfix"),
+                "hotfix": _stage("developer", completed="ship_fix"),
+                "ship_fix": _stage("developer", "publish", completed="end"),
+            },
+            ["ship_fix"],
+            id="only-the-unguarded-one-of-two",
+        ),
+        pytest.param(
+            "dev",
+            {
+                "ship": _stage("developer", "publish", completed="end", failed="repair"),
+                "repair": _stage("developer", completed="ship"),
+            },
+            ["ship"],
+            id="fix-after-publish",
+        ),
+        pytest.param(
+            "dev",
+            {
+                "mutate": _stage("mutation-qa", completed="note"),
+                "note": _stage("code-review", completed="ship"),
+            },
+            [],
+            id="read-only-stage-after-the-guard",
+        ),
+        pytest.param(
+            "dev",
+            {"mutate": _stage("mutation-qa", completed="ship", failed="ship")},
+            ["ship"],
+            id="failed-guard",
+        ),
+        pytest.param(
+            "dev",
+            {
+                "mutate": _stage("mutation-qa", completed="ship", changes_requested="waive"),
+                "waive": {
+                    "kind": "gate",
+                    "gate": "human-approval",
+                    "on": {"approved": "ship", "rejected": "dev"},
+                },
+            },
+            ["ship"],
+            id="red-guard-waived-by-a-human",
+        ),
+    ],
+)
+def test_unguarded_publish_stages(start: str, changes: JsonObject, unguarded: list[str]) -> None:
+    stages = cast(dict[str, JsonObject], {**_GUARDED_FLOW, **changes})
+
+    assert flows.unguarded_publish_stages(start, stages, "mutation-qa", {"developer"}) == unguarded
+
+
+@pytest.mark.parametrize(
+    ("stage_id", "on_cycle"),
+    [("plan", False), ("dev", True), ("mutate", True), ("ship", False)],
+)
+def test_is_on_cycle(stage_id: str, on_cycle: bool) -> None:
+    stages = cast(
+        dict[str, JsonObject], {"plan": _stage("architect", completed="dev"), **_GUARDED_FLOW}
+    )
+
+    assert flows.is_on_cycle(stage_id, stages) is on_cycle
 
 
 def test_flows_rejects_unslop_profile_isolation_violations() -> None:
@@ -875,6 +972,24 @@ def test_documented_frontend_flow_is_valid_and_publishes_a_verified_candidate(
     assert stages["publish"]["purpose"] == "publish"
     assert stages["publish"]["role"] == stages["dev"]["role"]
     assert stages["publish"]["on"] == {"completed": "end"}
+
+
+def test_documented_frontend_flow_takes_the_mutation_stage_the_guide_describes() -> None:
+    flow = _documented_frontend_config("custom-flows.md")["flows"]["frontend"]
+    stages = flow["stages"]
+
+    def unguarded() -> list[str]:
+        return flows.unguarded_publish_stages(
+            flow["start"], stages, "mutation-qa", {"frontend-developer"}
+        )
+
+    assert unguarded() == ["publish"]
+    stages["qa"]["on"]["completed"] = "mutation-qa"
+    stages["mutation-qa"] = {
+        **_stage("mutation-qa", completed="pr-preparation", changes_requested="fix"),
+        "max_visits": 3,
+    }
+    assert unguarded() == []
 
 
 def _write_role(path: Path, body: str) -> None:

@@ -10,13 +10,13 @@
 `test-author-guard.py` is a `PreToolUse` event hook for `Write`, `Edit`, and `Bash`, but it is not in
 `settings.local.json`: the installation copies it to `.claude/hooks/`, and only the
 frontmatter of the agent `.claude/agents/test-author.md` connects it. Therefore the guard acts on the calls of the
-test-author subagent, while the project-wide hooks (`block-scratch-outside-docs-tasks.sh`, `require-bounded-check.sh`,
+test-author subagent, while the project-wide hooks (`block-scratch-outside-docs-tasks`, `require-bounded-check`,
 and the others) remain in force and fire in the same way as for any agent.
 
 The guard allows exactly three kinds of calls:
 
 - `Write` and `Edit` — the path after normalization lies inside `test_paths`; a symlink that leads outside
-  the zone, and paths under `.git`, `.harness`, `.claude`, `.agents`, `.codex` are rejected;
+  the zone, and paths under `.git`, `.harness`, `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.grok` are rejected;
 - `apply_patch` of the second runtime — each path of the patch from the headers `*** Add File:`,
   `*** Update File:`, `*** Delete File:`, and `*** Move to:` (absolute from the payload `cwd`, parsed by the
   `apply_patch_payload.py` adapter) passes the same check as a `Write`/`Edit` path; a patch with at least

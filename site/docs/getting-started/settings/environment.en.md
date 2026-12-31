@@ -9,120 +9,65 @@ service or container can see it.
 ??? quote ah-skill-text "Agent prompt: host tools"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Read installed host requirements and inspect executable paths/versions without dumping env.
     Check Python/Git/uv and the tracker-specific glab minimum only when GitLab applies.
     Ask which OS/shell/user owns the process; propose missing-tool installation for review instead
     of executing it automatically. Project toolchain dependencies are separate from harness tools.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: runtime environment"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Locate the actual harness-runtime binary and process user/PATH/IPC directory. Rust is required
     to build from source, not to use a prebuilt executable. Ask about service versus interactive
     launch. Migration needs its own human approval; restart only after user authorization and do
     not create a second runtime. Keep authentication values out of diagnostics.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: container and worker image"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Ask whether containers are required at all. Read supported engine modes and check runtime-user
     access to a local engine. Distinguish distrobox/agent tools from host runtime/engine visibility.
     Verify worker /bin/sh, adapter interpreter, CLI and project tools from image/build metadata;
     image builds and live containers require separate approval. Do not mount the engine socket to workers.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: console environment"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Ask whether the console is needed and inspect its documented uv launch path. Explain first-run
     network downloads and the bootstrap URL's credential status. Propose launch/environment changes
     for review; never print the token-bearing URL in reports or start a server without consent.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: project dependencies and QA"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Derive project install/QA commands from manifests and CI; do not assume harness installs them.
     .harness/.venv is the development environment of this toolkit, not every target application's env.
     Agree on separate host, worker-image and clean-room QA dependencies/preparation. Ask before
     running installation, network probes or full QA; report commands not actually exercised.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ## Host tools
@@ -189,7 +134,7 @@ runtime sets the entrypoint, user, and working directory; `HOME` is a tmpfs. See
 
 The launcher uses `uv` to run the console with pinned Python dependencies. They are downloaded on
 first launch, so network access is required. The availability of `uv` is checked separately from
-package registry access. See the [quick start](../index.md) for launch commands.
+package registry access. See the [CLI reference](../../reference/cli.md#console) for launch commands.
 
 ## Project dependencies and QA preparation
 

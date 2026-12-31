@@ -96,7 +96,7 @@ Windows — usage и код 2). Ответ — одна строка JSON в std
 
 ### 5. Hook `runtime-autostart` (только Claude Code)
 
-- Подключение: `PreToolUse` (matcher `Bash`), `Stop`, `SubagentStop` в `settings.local.json.tmpl`.
+- Подключение: `PreToolUse` (matcher `Bash`), `Stop`, `SubagentStop` в настройках Claude Code.
   `.codex/hooks.json` hook не получает (раздел 6).
 - `PreToolUse`: команда без `.harness/orchestration/coordinator.py` — тишина. Корень: путь
   coordinator из команды (относительный — от `cwd` payload), его третий родитель, затем
@@ -136,9 +136,9 @@ Windows — usage и код 2). Ответ — одна строка JSON в std
   предупреждение «hook исполняется в песочнице агента, запустите serve вручную».
 - `Stop` — `release --session S`, `SubagentStop` — `release --session S --agent A`. Оба молчат,
   никогда не блокируют и не продлевают ход.
-- Конверт `hook_response.py`: `runtime-autostart` активен во всех профилях, внутренняя ошибка
-  разрешает, тайм-аут тела — `INNER_TIMEOUT_SECONDS` (50 с), что больше 40 с ожидания ensure и
-  меньше 60 с тайм-аута hook-а.
+- Ядро hooks (ADR 0059): `runtime-autostart` активен во всех профилях, внутренняя ошибка
+  разрешает, предел ожидания — `RUNTIME_TIMEOUT_SECONDS` (50 с), что больше 40 с ожидания ensure и
+  меньше срока, после которого отвечает сторож. Запрещённая команда runtime не запускает.
 
 Основания для Claude Code проверены по исполняемому бинарнику приложения 2.1.322 (тот же код в
 CLI 2.1.309): локальный hook запускается прямым spawn без обёртки песочницы; окружение hook-а —
@@ -150,8 +150,7 @@ CLI 2.1.309): локальный hook запускается прямым spawn 
 
 Для Codex в репозитории нет первичного источника о том, где исполняются hooks и какой
 `session_id` получают субагенты, поэтому автозапуск для Codex не поставляется:
-`codex-hooks.json.tmpl` не меняется, а `HookSpec.runtimes` ограничивает строку каталога hooks
-Claude Code. На Windows автозапуска нет. В обоих случаях remedy ошибки `[runtime_unavailable]`
+`Rule.runtimes` ограничивает строку таблицы правил Claude Code. На Windows автозапуска нет. В обоих случаях remedy ошибки `[runtime_unavailable]`
 говорит запустить `harness-runtime serve --repo <repo>` вне песочницы агента.
 
 ## Операционные последствия

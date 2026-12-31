@@ -252,7 +252,7 @@ def test_instructions_name_publish_epic_as_the_epic_owner() -> None:
     assert "`/publish-epic` applies `status::specs`" in labels
     assert "`/publish-epic`, `/to-tickets`" in labels
     assert "/publish-epic, /to-tickets" in (
-        ROOT / "harness/project/hooks/tracker-issue.py"
+        ROOT / "harness/project/hooks/tracker_issue.py"
     ).read_text(encoding="utf-8")
     assert "`/publish-epic` and then `/to-tickets`" in _text(
         ENGINEERING / "to-spec/SKILL.md"

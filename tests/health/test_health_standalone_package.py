@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import shutil
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -44,10 +45,19 @@ def _install_shipped_only_tree(tmp_path: Path) -> Path:
     return installed
 
 
-def _forget_harness_modules(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Удалить загруженные модули harness из sys.modules для изоляции импорта."""
-    for name in [n for n in sys.modules if n == "harness" or n.startswith("harness.")]:
-        monkeypatch.delitem(sys.modules, name, raising=False)
+def _take_harness_modules() -> dict[str, ModuleType]:
+    """Выгрузить модули harness из процесса и вернуть их."""
+    names = [n for n in sys.modules if n == "harness" or n.startswith("harness.")]
+    return {name: sys.modules.pop(name) for name in names}
+
+
+@pytest.fixture
+def no_harness() -> Iterator[None]:
+    """Тест загружает свою копию harness, а после него в процессе снова только прежние модули."""
+    before = _take_harness_modules()
+    yield
+    _take_harness_modules()
+    sys.modules.update(before)
 
 
 def _load_standalone_health(installed: Path) -> ModuleType:
@@ -65,12 +75,12 @@ def _load_standalone_health(installed: Path) -> ModuleType:
     return module
 
 
+@pytest.mark.usefixtures("no_harness")
 def test_registry_runs_from_a_copied_health_only_tree_with_no_bin_harness(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """Проверить, что реестр проверок запускается из изолированной копии без harness.py."""
     installed = _install_shipped_only_tree(tmp_path)
-    _forget_harness_modules(monkeypatch)
 
     _load_standalone_health(installed)
     registry = importlib.import_module("harness.health.registry")
@@ -104,14 +114,34 @@ def test_registry_runs_from_a_copied_health_only_tree_with_no_bin_harness(
     assert snapshot.status == "skipped"
 
 
-def test_registry_runs_without_crashing_even_with_a_lock_file_present(
+@pytest.mark.usefixtures("no_harness")
+def test_the_copied_health_reads_the_hooks_of_its_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверить, что изолированная копия берёт правила и описания ИИ из `.claude/hooks`."""
+    installed = _install_shipped_only_tree(tmp_path)
+    hooks = installed.parent / ".claude/hooks"
+    ignored = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(_REPO_ROOT / "harness/project/hooks", hooks, ignore=ignored)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if Path(p) != _REPO_ROOT])
+
+    _load_standalone_health(installed)
+    catalog = importlib.import_module("harness.health.hook_catalog")
+
+    assert {item.runtime for item in catalog.runtimes()} >= {"claude", "codex"}
+    guard = catalog.rule("test-author-guard")
+    assert sys.modules[type(guard).__module__].__file__ == str(hooks / "guard_rules.py")
+    assert not list(hooks.rglob("__pycache__"))
+
+
+@pytest.mark.usefixtures("no_harness")
+def test_registry_runs_without_crashing_even_with_a_lock_file_present(
+    tmp_path: Path,
 ) -> None:
     """Проверить, что реестр проверок выполняется без ошибок при наличии файла harness.lock."""
     import json
 
     installed = _install_shipped_only_tree(tmp_path)
-    _forget_harness_modules(monkeypatch)
 
     _load_standalone_health(installed)
     registry = importlib.import_module("harness.health.registry")
@@ -189,6 +219,7 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "environment.symlinks",
         "environment.hook_bash",
         "hooks.policy",
+        "hooks.activity",
         "hooks.test_author",
         "hooks.test_author_config",
         "hooks.test_author_root",
@@ -249,6 +280,8 @@ def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports()
         elif target.is_dir():
             provided_top.add(rel.split("/")[0])
             shipped_py.extend(sorted(target.rglob("*.py")))
+    # `harness.project.hooks` устанавливается в `.claude/hooks`: его открывает `hook_catalog.py`.
+    provided_top.add("project")
 
     missing: list[str] = []
     for path in sorted(shipped_py):
@@ -274,14 +307,14 @@ def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports()
     assert missing == [], f"unshipped harness imports in CAPABILITIES.json: {missing}"
 
 
+@pytest.mark.usefixtures("no_harness")
 def test_standalone_health_validates_release_and_warns_on_ambiguous_version_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """Проверить, что автономный health проверяет release и предупреждает о неоднозначности."""
     import json
 
     installed = _install_shipped_only_tree(tmp_path)
-    _forget_harness_modules(monkeypatch)
 
     _load_standalone_health(installed)
     checks = importlib.import_module("harness.health.checks.files")

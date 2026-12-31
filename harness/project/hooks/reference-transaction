@@ -1,0 +1,20 @@
+#!/bin/sh
+# Git calls this hook several times for every change of a ref, so git_hook.py starts only for a
+# change of a local branch, or when the repository has such a hook of its own to run.
+UPDATES="$(cat)"
+case "$1 $UPDATES" in
+  prepared\ *refs/heads/*) ;;
+  *)
+    [ -z "$HARNESS_ONLY_CHECK" ] || exit 0
+    OWN="$(git rev-parse --git-common-dir 2>/dev/null)/hooks/reference-transaction"
+    { [ -e "$OWN" ] && ! grep -q "^# harness: Git-hook" "$OWN"; } ||
+      [ "$(git config --get-all core.hooksPath 2>/dev/null | wc -l)" -gt 1 ] || exit 0
+    ;;
+esac
+DIR="${0%[/\\]*}"
+. "$DIR/find_python.sh"
+if [ -z "$PY" ]; then
+  echo "Невозможно проверить Git-команду: Python 3.9+ не найден." >&2
+  exit 1
+fi
+printf '%s\n' "$UPDATES" | "$PY" "$DIR/git_hook.py" "${0##*[/\\]}" "$@"

@@ -1,8 +1,8 @@
-# targeted-check-reminder.sh: напоминание о targeted-проверках
+# targeted-check-reminder: напоминание о targeted-проверках
 
 ## 1. Название и локализация
 
-- **Исходный хук:** [`harness/project/hooks/targeted-check-reminder.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/targeted-check-reminder.sh)
+- **Исходный хук:** [`targeted-check-reminder`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   и общее тело [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Русский перевод:** напоминание в конце хода роли отчитать targeted-проверки brief.
 
@@ -65,5 +65,5 @@ Hook никогда не продолжает ход. У `Stop` и `SubagentStop
 
 ## Источник
 
-[targeted-check-reminder.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/targeted-check-reminder.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)

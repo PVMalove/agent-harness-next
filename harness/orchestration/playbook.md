@@ -328,6 +328,12 @@ or `retry`, and it is never inferred from silence, a missing self-report or a ca
 An approved but unsent dispatch has its own cancel path; cancelling that brief is not abandoning the
 whole batch.
 
+While the runtime observes a worker as `launching`, `running` or `unknown`, no command retires its
+dispatch: `batch abandon`, `batch not-required`, `batch decide --decision abandon`, `batch resume` and
+`dispatch cancel` refuse, name the dispatch and write nothing. Wait until `dispatch status --dispatch
+<id>` shows the execution as `exited` or `lost`, or stop the worker through its runtime. Then repeat
+the command.
+
 After a forced abandon, `batch create --supersedes <batch>` with `--approved-by` and
 `--approved-at` (a human; a `policy:` approver is refused) plans a superseding batch for the same
 ticket and issue branch. It refuses, with a remedy and without writing anything, a source that is
@@ -354,10 +360,11 @@ again, only after a human confirms that exact report: `batch create --supersedes
 --architect-confirmed-at <time>`, beside the `--approved-by` and `--approved-at` of the supersede.
 The confirmation is a separate human decision bound to the report bytes; a `policy:` confirmer is
 refused. `batch create` refuses, with a remedy and without writing anything, a missing or partial
-confirmation, a dispatch that is not a `reported` architect of the abandoned batch with outcome
-`completed`, a SHA-256 that is not the recorded `report_sha256`, another Definition of Done, and a
+confirmation, a dispatch that is not an architect of the abandoned batch with a recorded report of
+outcome `completed`, a SHA-256 that is not the recorded `report_sha256`, another Definition of Done, and a
 source with an `abandoned.last_accepted` record (the ordinary supersede resumes from it). The report
-may carry any decision, `retry` or `reject` included: the human confirms its bytes. Under
+may carry any decision, `retry` or `reject` included, or none, when `batch abandon` closed the batch
+before a decision: the human confirms its bytes. Under
 `human_approval_gate: tty` the confirmation is asked for separately from the supersede approval. A
 source that itself carried a confirmed report hands it on: `--carry-architect` names the same
 dispatch, and the reference keeps the batch that holds the report. The
@@ -1149,8 +1156,10 @@ options before launch; another runtime needs its own compatible adapter.
 
 Send from the Harness console to mount the selected worker view before launch. Standalone use
 requires an explicitly selected `--adapter-arg=--visibility=background`; absence of a visible
-console never silently becomes a hidden launch. The adapter retains native `manual` permissions,
-local hooks and the brief's tool list. It adds no auto-approve or permission-bypass flag.
+console never silently becomes a hidden launch. The adapter retains native `manual` permissions
+and the brief's tool list, and connects the project hooks: a worker without them does not start. A
+permission request about an action that a hook refused carries the reason of the refusal. It adds no
+auto-approve or permission-bypass flag.
 `--adapter-arg=--worker-sandbox=disabled` applies only to this invocation and requires the brief's
 already approved `unsandboxed` access plan; it never edits global settings. Required isolation
 still needs a suitable native provider. Prepare a changed mode before propose/approval.
@@ -1207,7 +1216,9 @@ and does not spend another infrastructure attempt. The original stop and retry b
 The Textual worker screen uses the same local reader. Reconnect, filters, history and closing the
 screen neither start/stop a runtime nor call a model. Never add progress prompts, heartbeat summaries,
 extra agents or log copies to model context for display. Native permission requests use the runtime
-control protocol: a human can deny or allow the exact request once; the response preserves input
+control protocol, and a request of a project hook (`hook:<code>`) uses the same list: the hook of a
+background worker waits for the answer inside the tool call. A human can deny or allow the exact
+request once, and an agent never answers for the human; the response preserves input
 and changes no persistent permissions or batch approval. Secret values and thinking blocks are
 excluded before event storage as well as from display; the example bounds its event file to 10 MiB
 and the UI retains 500 lines. Native input is kept only in supervisor memory; the local pending

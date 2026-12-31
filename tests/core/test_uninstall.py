@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+from harness.health import git_hooks
 from harness.uninstall import BACKUP_DIR, CONFIRM_WORD, apply_uninstall, plan_uninstall
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +82,14 @@ def copy_installed_repo(template: Path, destination: Path) -> Path:
         link_path = destination / rel
         link_path.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(target, link_path, target_is_directory=is_dir)
+    # The settings hold the absolute path of the hooks, which `harness update` refreshes after a move.
+    settings = destination / ".claude/settings.local.json"
+    if settings.is_file():
+        moved = settings.read_bytes().replace(
+            template.resolve().as_posix().encode(),
+            destination.resolve().as_posix().encode(),
+        )
+        settings.write_bytes(moved)
     return destination
 
 
@@ -131,6 +140,11 @@ class UninstallTests(unittest.TestCase):
         own_skill.parent.mkdir(parents=True)
         own_skill.write_text("# mine\n", encoding="utf-8")
 
+        self.assertEqual(
+            {path.name for path in git_hooks.installed(self.repo)},
+            set(git_hooks.GIT_HOOKS),
+        )
+
         plan = plan_uninstall(self.repo)
         self.assertIsNone(plan["blocked"])
         self.assertIn(rule.relative_to(self.repo).as_posix(), plan["backup"])
@@ -144,6 +158,7 @@ class UninstallTests(unittest.TestCase):
 
         self.assertEqual(result["failed"], [])
         self.assertEqual(self._project_files(), {".gitignore"})
+        self.assertEqual(git_hooks.installed(self.repo), [])
         self.assertEqual(
             (self.repo / ".gitignore").read_text(encoding="utf-8"), "node_modules/\n"
         )

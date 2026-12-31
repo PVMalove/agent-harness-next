@@ -50,6 +50,9 @@ from harness.orchestration.ledger.lifecycle import (
 
 # The execution states after which the process may still run: no dispatch transition.
 UNSETTLED_EXECUTION_STATES = frozenset({"launching", "running", "stopping", "unknown"})
+# The execution states in which the store refuses a terminal dispatch state: a stop that already
+# began (``stopping``) lets a command close the dispatch.
+OPEN_EXECUTION_STATES = UNSETTLED_EXECUTION_STATES - {"stopping"}
 # The stderr line of harness/adapters/claude_worker.py for background tasks Claude Code stopped
 # after the last turn. The adapter is stdlib-only and installed outside this package, so this
 # repeats its literal; a parity test keeps both equal (#1283).
@@ -100,6 +103,28 @@ def awaits_exit(repo: Path, root: Path, dispatch: JsonObject) -> bool:
     return (
         execution is not None and execution.get("state") in UNSETTLED_EXECUTION_STATES
     )
+
+
+def require_closable(repo: Path, root: Path, dispatch_id: str) -> None:
+    """Refuse to close a dispatch whose worker may still run, before anything is written.
+
+    The store refuses that write too, but only as a broken invariant with the text of its CHECK."""
+    from harness.orchestration.workflow.delivery import observed_execution
+
+    # A file ledger supervises no worker; there abandon also closes a batch that lost a brief.
+    if not open_state_repository(root).capabilities.supports_runtime_supervision:
+        return
+    if not supervised(root, _load_dispatch(root, dispatch_id)):
+        return
+    execution = observed_execution(repo, dispatch_id)
+    state = execution.get("state") if execution is not None else None
+    if state in OPEN_EXECUTION_STATES:
+        raise CoordinatorError(
+            f"the worker of {dispatch_id} may still be running: its execution is {state}",
+            remedy="nothing was written; wait until `dispatch status --dispatch "
+            f"{dispatch_id}` shows the execution as exited or lost, or stop the worker through "
+            "its runtime, then repeat the command",
+        )
 
 
 def hold_report(

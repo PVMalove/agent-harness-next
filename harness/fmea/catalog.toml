@@ -36,63 +36,63 @@ residual_risk = "the harness cannot tell a held lock from a slow disk or remove 
 id = "dc7fd21f-4972-4b26-a137-c3eb5afc0707"
 title = "hook-branch-name"
 mode = "An agent creates a Git branch (`git checkout -b`, `git switch -c`) whose name does not match `branch_pattern` of `.harness/project.json`; the issue branch convention breaks."
-detection = "`check-branch-name.sh` matches the new branch name against `branch_pattern`, prints `[branch-name]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `check-branch-name` (`branch_names.py`) matches the new branch name against `branch_pattern`; `guard.py` answers `block` with the reason `[branch-name]` and this `fmea` id."
 recovery = "create the branch with a name that matches branch_pattern from .harness/project.json, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_branch_name_recovers_with_a_pattern_branch"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a name that matches the pattern can still encode a wrong issue number; the tracker lookup that catches it stays a legacy block without a remedy step."
 
 [[failure_mode]]
 id = "f8ab43bc-46bd-454f-ad0f-3928f8171314"
 title = "hook-worktree-branch-name"
 mode = "An agent enters a new native worktree whose explicit name does not match `branch_pattern` of `.harness/project.json`; the worktree branch breaks the issue branch convention."
-detection = "`check-worktree-branch-name.sh` matches the worktree name against `branch_pattern`, prints `[worktree-branch-name]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `check-worktree-branch-name` (`branch_names.py`) matches the worktree name against `branch_pattern`; `guard.py` answers `block` with the reason `[worktree-branch-name]` and this `fmea` id."
 recovery = "name the worktree and its branch to match branch_pattern from .harness/project.json, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_worktree_branch_name_recovers_with_a_pattern_name"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a name that matches the pattern can still encode a wrong issue number; the tracker lookup that catches it stays a legacy block without a remedy step."
 
 [[failure_mode]]
 id = "9eb5a7c5-8f29-4c95-936c-f9b86dc6b997"
 title = "hook-scratch-location"
 mode = "An agent writes a task artifact outside the project, or into a project scratchpad of another runtime session; the artifact escapes review and cleanup."
-detection = "`block-scratch-outside-docs-tasks.sh` resolves the Write/Edit path against `CLAUDE_PROJECT_DIR`, prints `[scratch-location]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `block-scratch-outside-docs-tasks` (`scratch_location.py`) resolves the path of the file change against the project directory; `guard.py` answers `block` with the reason `[scratch-location]` and this `fmea` id."
 recovery = "write the task artifact under docs/tasks/ of the checkout you work in (the project or its linked worktree), or a temporary file into the runtime scratchpad of this session, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_scratch_location_recovers_inside_docs_tasks"
-residual_risk = "the PR-body, system-temp and unresolvable-path refusals of the same hook stay legacy blocks without a remedy step."
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
+residual_risk = "the PR-body and unresolvable-path refusals of the same hook stay legacy blocks without a remedy step."
 
 [[failure_mode]]
 id = "5bd67a15-0e4d-4b60-9710-35644666e60a"
 title = "hook-qa-gate-missing"
 mode = "An agent opens a PR/MR (`gh pr create`, `glab mr create`) from a checkout whose current state has no passed QA gate; unverified code reaches review."
-detection = "`qa-gate-state.py require` compares the `.claude/.qa-gate/passed` marker with HEAD and the uncommitted diff, finds no coordinator QA evidence, prints `[qa-gate-missing]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `require-qa-gate` (`qa_gate_state.py`) compares the `.claude/.qa-gate/passed` marker with HEAD and the uncommitted diff and finds no coordinator QA evidence; `guard.py` answers `block` with the reason `[qa-gate-missing]` and this `fmea` id."
 recovery = "run the qa-gate skill in the checkout of the PR branch so it records the passed marker, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_qa_gate_missing_recovers_after_the_qa_gate_records_the_checkout"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a head branch without a unique checkout or an unresolvable cwd stays a legacy fail-closed block without a remedy step."
 
 [[failure_mode]]
 id = "f3b171b2-6929-4fb5-89e1-1e08c9aff3b9"
 title = "hook-unbounded-check"
 mode = "An agent runs a full test suite or a `qa_gate_commands` entry without the bounded summary wrapper; the raw output floods the session context."
-detection = "`require-bounded-check.sh` classifies the Bash command with the shared shell parser, prints `[unbounded-check]` and exits 2; `hook_response.py` answers `block`, or `warn` in the `minimal` profile, with this `fmea` id."
+detection = "the hook rule `require-bounded-check` (`bounded_check.py`) classifies the shell command with the shared shell parser; `guard.py` answers `block`, or `warn` in the `minimal` profile, with the reason `[unbounded-check]` and this `fmea` id."
 recovery = "wrap the run in .harness/skills/qa-gate/scripts/test_summary.py or run a single test by its node id, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_unbounded_check_recovers_through_the_bounded_wrapper"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a full run hidden behind a script the parser cannot see still passes; the `minimal` profile only warns."
 
 [[failure_mode]]
 id = "62970d4e-7253-48f4-a563-b79109677b81"
 title = "hook-public-attribution"
 mode = "A commit message, PR/MR text or tracker comment carries automatic assistant attribution or an assistant session link; the text becomes public project history."
-detection = "`block-public-attribution.sh` matches the command metadata, message files and unpushed commit messages against the forbidden patterns, prints `[public-attribution]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `block-public-attribution` (`public_attribution.py`) matches the command metadata, message files and unpushed commit messages against the forbidden patterns; `guard.py` answers `block` with the reason `[public-attribution]` and this `fmea` id."
 recovery = "remove the automatic attribution or the assistant session link from the text, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_public_attribution_recovers_without_the_attribution"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "an unpushed commit that already carries the attribution must be reworded before the push; text from stdin or an unreadable file stays a legacy block without a remedy step."
 
 [[failure_mode]]
 id = "25bb446d-91cd-4b6f-927e-1314cb20f44c"
 title = "hook-direct-commit"
 mode = "An agent commits or pushes while the checkout is on a protected branch; the change bypasses the issue branch and review."
-detection = "`direct_commits.py` resolves the checkout and the push targets of each git commit/push, prints `[direct-commit]` and exits 2 through `block-direct-master.sh`; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `block-direct-master` (`direct_commits.py`) resolves the checkout and the push targets of each git commit/push; `guard.py` answers `block` with the reason `[direct-commit]` and this `fmea` id."
 recovery = "switch to an issue branch that matches branch_pattern, then retry the commit or push"
-test = "tests/fmea/test_hook_recovery.py::test_direct_commit_recovers_on_an_issue_branch"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a push from an issue branch to a protected ref, a push with --all, --mirror or a wildcard refspec, a push to an existing integration branch, an unparsed command, an unresolved checkout or a Git that does not answer stays a legacy fail-closed block without a remedy step; switching branches does not recover them."
 
 [[failure_mode]]
@@ -171,9 +171,9 @@ residual_risk = "uncommitted work of the lost worktree is gone; only commits on 
 id = "7a51d002-8943-4dbb-b7de-6ee4c11d2c9b"
 title = "hook-pr-body-location"
 mode = "An agent writes a PR/MR body or a tracker comment body outside `.harness/.sandboxes/pr_body/` (into `docs/tasks/` or the runtime scratchpad), or writes a file into `pr_body/` whose name has none of `pr-body`, `pr-comment`, `issue-comment`; the one-shot publication text would leak into task artifacts or be rejected later."
-detection = "`block-scratch-outside-docs-tasks.sh` checks the basename and folder of a Write/Edit and exits 2 with the prefix `[pr-body-location]`; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `block-scratch-outside-docs-tasks` (`scratch_location.py`) checks the basename and folder of the changed file; `guard.py` answers `block` with the reason `[pr-body-location]` and this `fmea` id."
 recovery = "write the body to .harness/.sandboxes/pr_body/ of the checkout you work in (the project or its linked worktree) with a name pr-body-<issue>-<slug>.md, pr-comment-<issue>-<slug>.md or issue-comment-<issue>-<slug>.md, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_pr_body_location_recovers_in_the_worktree_pr_body_folder"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a body written under pr_body but never deleted after publication stays in the gitignored folder; the publication step, not the hook, removes it."
 
 [[failure_mode]]
@@ -423,27 +423,27 @@ residual_risk = "the approval values come from a human; an agent that fills in m
 id = "84f48e61-5872-4b03-b520-309fbc38a3e4"
 title = "hook-public-metadata-file-unreadable"
 mode = "A commit message, PR/MR body or tracker comment is passed by a file that the hook cannot read when it checks the command: the path is a shell variable, the text comes from stdin, or the same command writes the file before it publishes; the publication is refused unchecked."
-detection = "`block-public-attribution.sh` finds no file at the path of `-F`/`--file`/`--body-file`/`--description-file`/`-F field=@` or sees stdin, and exits 2 with the prefix `[public-metadata-file-unreadable]`; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `block-public-attribution` (`public_attribution.py`) finds no file at the path of `-F`/`--file`/`--body-file`/`--description-file`/`-F field=@` or sees stdin; `guard.py` answers `block` with the reason `[public-metadata-file-unreadable]` and this `fmea` id."
 recovery = "write the text to a file with a separate tool call first (Write, or its own Bash command), then run the publication alone with that literal path, no shell variable and no stdin, and retry"
-test = "tests/fmea/test_hook_recovery.py::test_public_metadata_file_unreadable_recovers_with_a_written_literal_file"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a literal path of a file that exists but holds stale text passes this check; the hook then checks the stale text, not the one the agent meant."
 
 [[failure_mode]]
 id = "8451d526-0340-407c-b0a0-d4d7a5aede91"
 title = "hook-direct-commit-unresolved"
-mode = "A `git commit` or `git push` comes in a form whose checkout the hook cannot determine (a `cd` chain with `$`, substitutions, pipes or `||`, interpreter code, a command from a variable, `GIT_DIR`/`GIT_WORK_TREE`) or cannot parse; the hook cannot tell a protected branch from an issue branch and refuses the command."
-detection = "`block_reason` in `harness/project/hooks/direct_commits.py` returns `UNPARSED`, `UNRESOLVED` or `WORKDIR_UNRESOLVED` with the prefix `[direct-commit-unresolved]`; `hook_response.py` answers `block` with this `fmea` id."
+mode = "The payload of a `git commit` or `git push` call carries a `command` or a `workdir` that is not a string; the hook cannot tell which checkout the command runs in and refuses it."
+detection = "the hook rule `block-direct-master` (`direct_commits.py`) cannot read the `command` or the `workdir` of the call; `guard.py` answers `block` with the reason `[direct-commit-unresolved]` and this `fmea` id."
 recovery = "run git commit or git push as a single plain command from the directory of the issue checkout (no cd chain, variables, substitutions or pipes), then retry"
-test = "tests/fmea/test_hook_recovery.py::test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkout"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a plain command still runs from the session directory; a session whose directory is the main checkout on a protected branch then gets the direct-commit block instead, and must switch to its issue worktree first."
 
 [[failure_mode]]
 id = "2ce5566e-e89b-46bd-9e48-4c8355d8504e"
 title = "hook-branch-force-delete"
 mode = "An agent force-deletes a local branch with `git branch -D` (or `--delete --force`), usually the issue branch of a merged ticket during cleanup; a forced delete can drop unmerged work, so the hook refuses it."
-detection = "`block-dangerous-git.sh` matches the `git branch -D` pattern and exits 2 with the prefix `[branch-force-delete]`; `hook_response.py` answers `block` with this `fmea` id."
+detection = "the hook rule `block-dangerous-git` (`git_rules.py`) recognises a forced `git branch` deletion; `guard.py` answers `block` with the reason `[branch-force-delete]` and this `fmea` id."
 recovery = "delete the merged issue branch with `harness branch-delete <repo> <branch>`, which checks branch_pattern, that no worktree has it checked out and that origin or a merged PR/MR keeps its tip, then retry"
-test = "tests/fmea/test_hook_recovery.py::test_branch_force_delete_recovers_through_harness_branch_delete"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "`harness branch-delete` refuses a branch whose tip is neither on origin nor the head of a merged PR/MR; such a branch stays, and only the human decides to drop it."
 
 [[failure_mode]]
@@ -713,7 +713,7 @@ title = "qa-hook-bare-python"
 mode = "a qa-gate hook execs bare python and exits 127 where only python3 exists, so the QA lane clean-room step project_hooks fails with could not record primary checkout QA marker"
 detection = "the clean-room project_hooks step checks the exit code of record-qa-gate-pass.sh and fails the QA lane; the qa-gate hooks now resolve python3 before python and exit 2 with a message when neither exists"
 recovery = "resolve python3 before python in the qa-gate hooks (or provide python in the QA image) and retry the QA run"
-test = "tests/scripts/test_qa_gate_record.py::test_record_hook_writes_the_marker_when_path_offers_only_python3"
+test = "tests/core/hooks/test_qa_gate.py::test_record_hook_writes_the_marker_when_path_offers_only_python3"
 residual_risk = "a QA image without any Python 3 interpreter still fails the hooks"
 
 [[failure_mode]]
@@ -764,11 +764,11 @@ residual_risk = "another report that advances `bugfix_stage` without checking `r
 [[failure_mode]]
 id = "7c9646bf-c37d-43e4-a984-a628b9185036"
 title = "hook-check-crashed"
-mode = "The Python code of `require-bounded-check.sh` fails, for example on a damaged helper module, so the hook cannot check the command and refuses every Bash command of the session. Before #1710 a module of the working directory that shadows the standard library caused the same crash, and the verdict named `unbounded-check`."
-detection = "`require-bounded-check.sh` sees an exit code of its Python code other than 0 and 2, prints `[hook-check-crashed]` before the traceback and exits 2; `hook_response.py` answers `block`, or `warn` in the `minimal` profile, with this `fmea` id."
-recovery = "do not rewrite the command; a human runs `harness update <project>` in a terminal to reinstall the hooks, then start a new session from the checkout root and retry"
-test = "tests/fmea/test_hook_recovery.py::test_a_crashed_bounded_check_names_its_own_reason_and_recovers_after_a_reinstall"
-residual_risk = "the other hooks report a crash of their own Python code as `internal-error` or as a legacy block without a remedy step."
+mode = "The check of the hook rule `require-bounded-check` fails with an exception, so the hook cannot classify the command and refuses it. Before #1710 a module of the working directory that shadows the standard library caused the same crash, and the verdict named `unbounded-check`."
+detection = "the hook rule `require-bounded-check` (`bounded_check.py`) catches an exception of its own check; `guard.py` answers `block`, or `warn` in the `minimal` profile, with the reason `[hook-check-crashed]`, the error text and this `fmea` id."
+recovery = "do not rewrite the command; a human runs `harness health <project>` in a terminal and then the repair command it names, then start a new session from the checkout root and retry"
+test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
+residual_risk = "a crash of any other hook rule, a damaged module or a missing Python is reported as `internal-error` without a remedy step."
 
 [[failure_mode]]
 id = "6b85119e-e162-401c-84ec-e83a9e728ebe"

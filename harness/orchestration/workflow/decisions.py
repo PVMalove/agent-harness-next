@@ -37,6 +37,7 @@ from harness.orchestration.core.report_evidence import (
     evidence_is_none,
 )
 from harness.orchestration.core.constants import (
+    BatchState,
     MUTATION_QA_ROLE,
     RUNNER_OWNED_ROLES,
     PLANNING_ROLES,
@@ -99,6 +100,7 @@ from harness.orchestration.workflow.approval import (
     _approval,
 )
 from harness.orchestration.workflow import carried_items, conditions, failure_domains
+from harness.orchestration.workflow import execution_reaction
 from harness.orchestration.workflow.failure_domains import Failure
 from harness.orchestration.workflow import commit_plan as plan_rules
 from harness.orchestration.workflow import rebase
@@ -708,21 +710,12 @@ def _mutation_failure(report: JsonObject) -> Failure | None:
 def _require_mutation_budget(
     batch: JsonObject, dispatch: JsonObject, routing: JsonObject
 ) -> None:
-    """Refuse a repeat of the mutation phase beyond its own budget on one candidate.
-
-    The limit is the one the dispatch pinned, ``operations.mutation_qa.max_infrastructure_retries``;
-    it is apart from the infrastructure retries of qa and from the developer retries.
-    """
+    """Refuse a repeat of the mutation phase beyond its own budget on one candidate."""
     if (
         dispatch.get("role") != MUTATION_QA_ROLE
         or routing.get("next_action") != MUTATION_QA_ROLE
     ):
         return
-    from harness.orchestration.pinned_configuration import read_snapshot
-
-    limit = mutation_phase.operation_limits(
-        read_snapshot(dispatch)["config"]
-    ).max_infrastructure_retries
     used = sum(
         1
         for decision in batch.get("coordinator_decisions", [])
@@ -730,12 +723,41 @@ def _require_mutation_budget(
         and decision["routing"].get("next_action") == MUTATION_QA_ROLE
         and decision["routing"].get("candidate_commit") == routing.get("candidate_commit")
     )
+    _refuse_exhausted_mutation_budget(
+        dispatch, used, f"pass --retry-role {batch_writer_role(batch)}"
+    )
+
+
+def _flow_mutation_repeats(batch: JsonObject, candidate: object) -> int:
+    """How many repeats of the mutation phase a ``retry`` already gave one candidate of a flow."""
+    return sum(
+        1
+        for entry in batch["flow_state"]["history"]
+        if entry.get("outcome") == "stage_retry"
+        and entry.get("decision") == "retry"
+        and entry["gate"]["name"] == MUTATION_QA_ROLE
+        and entry["run_context"]["candidate_commit"] == candidate
+    )
+
+
+def _refuse_exhausted_mutation_budget(dispatch: JsonObject, used: int, to_writer: str) -> None:
+    """Refuse one more repeat of the mutation phase after ``used`` repeats on its candidate.
+
+    The limit is the one the dispatch pinned, ``operations.mutation_qa.max_infrastructure_retries``;
+    it is apart from the infrastructure retries of qa and from the developer retries. ``to_writer``
+    tells the approver how this batch returns the work to its writer.
+    """
+    from harness.orchestration.pinned_configuration import read_snapshot
+
+    limit = mutation_phase.operation_limits(
+        read_snapshot(dispatch)["config"]
+    ).max_infrastructure_retries
     if used >= limit:
         raise CoordinatorError(
             f"the {MUTATION_QA_ROLE} retry budget is exhausted for this candidate: {used} of "
             f"{limit} repeats ran",
-            remedy="fix the cause the report names, then block or abandon this batch, or pass "
-            f"--retry-role {batch_writer_role(batch)} when the code or the tests are at fault",
+            remedy="fix the cause the report names, then block or abandon this batch, or "
+            f"{to_writer} when the code or the tests are at fault",
         )
 
 
@@ -1325,12 +1347,18 @@ def _abandon_routing(stage: str, report: JsonObject, moment: str) -> JsonObject:
 
 
 def _close_open_statuses(
-    ledger: LifecycleLedger, root: Path, batch: JsonObject, state: str, moment: str
+    repo: Path,
+    ledger: LifecycleLedger,
+    root: Path,
+    batch: JsonObject,
+    state: str,
+    moment: str,
 ) -> None:
     """Move every live ``dispatch_status`` of the batch to ``state`` (invariant I2, ADR 0048).
 
     The status row decides, not the batch entry: an entry the batch already counts as settled
     can still have a live status, and a batch closed over it would break the invariant.
+    A worker that may still run is a refusal; only the mark ``deleting`` does not wait for it.
     """
     for entry in batch.get("dispatches", []):
         status_path = (
@@ -1344,12 +1372,14 @@ def _close_open_statuses(
         status = _load_dispatch_status(root, entry["dispatch_id"])
         if status.get("state") not in OPEN_DISPATCH_STATUSES:
             continue
+        if state != BatchState.DELETING.value:
+            execution_reaction.require_closable(repo, root, entry["dispatch_id"])
         status.update({"state": state, "updated_at": moment})
         _replace_record(ledger, DispatchStatusRecord.from_dict(status))
 
 
 def _abandon_open_dispatches(
-    ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
+    repo: Path, ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
 ) -> list[str]:
     """Mark every dispatch that can no longer settle as ``abandoned``; nothing is deleted."""
     abandoned = []
@@ -1358,7 +1388,7 @@ def _abandon_open_dispatches(
             continue
         entry["state"] = "abandoned"
         abandoned.append(entry["dispatch_id"])
-    _close_open_statuses(ledger, root, batch, "abandoned", moment)
+    _close_open_statuses(repo, ledger, root, batch, "abandoned", moment)
     return abandoned
 
 
@@ -2224,6 +2254,12 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     "name": str(report.get("role") or dispatch.get("role") or stage),
                 }
                 if outcome == "stage_retry":
+                    if dispatch.get("role") == MUTATION_QA_ROLE:
+                        _refuse_exhausted_mutation_budget(
+                            dispatch,
+                            _flow_mutation_repeats(batch, dispatch.get("candidate_commit")),
+                            "run 'batch rewind' to the stage that writes the code",
+                        )
                     adv = flow_execution.prepare_stage_retry(
                         batch,
                         moment=decision["approved_at"],
@@ -2512,7 +2548,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 batch["state"] = "awaiting-approval"
         if args.decision == "abandon":
             moment = utils._now()
-            abandoned = _abandon_open_dispatches(ledger, root, batch, moment)
+            abandoned = _abandon_open_dispatches(repo, ledger, root, batch, moment)
             _record_abandon(
                 repo, root, batch, approval, abandon_reason, moment, abandoned
             )

@@ -30,14 +30,76 @@ python3 harness/bin/harness.py diff /path/to/repository
 python3 harness/bin/harness.py update /path/to/repository --capability backend-orchestration
 ```
 
-Без явного флага `update` не перезаписывает изменённые managed files. `--force-managed-files`
-обновляет только managed snapshot и сохраняет seed-документы. `--force-seed-files` перезаписывает
-только seed. `--force` делает и то и другое. После каждого включения или изменения конфигурации
+`--capability` задаёт весь состав, поэтому повторите флаг для стандартов, если они установлены. Если
+управляемые файлы изменены локально, `update` остановится. Флаги перезаписи описаны в
+[руководстве по обновлению](../update.md#update). После каждого включения или изменения конфигурации
 выполните:
 
 ```bash
 python3 harness/bin/harness.py health /path/to/repository
 ```
+
+## Runtime {#runtime}
+
+Раздел нужен, если установлена `backend-orchestration`. Состояние оркестрации хранит runtime
+store, и записывает в него только процесс `harness-runtime serve`. Новый проект получает store
+одной командой. Её выполняет человек и сам указывает approval:
+
+```bash {.ah-code-wrap}
+harness-runtime init --repo /path/to/repository \
+  --approved-by <человек> --approved-at <время RFC 3339> --reason <текст>
+```
+
+Проекту с ledger установки 1.x нужна однократная миграция `harness-runtime migrate`, тоже с
+одобрения человека. Порядок описан в [руководстве по миграции на 2.0](../upgrade-2-0.md).
+
+После `init` или миграции `serve` должен работать всё время, пока вы пользуетесь оркестрацией.
+Запускайте его вне песочницы агента:
+
+```bash {.ah-code-wrap}
+harness-runtime serve --repo /path/to/repository
+python3 .harness/orchestration/coordinator.py --repo . runtime status
+```
+
+`runtime status` печатает pid, версию и протокол запущенного runtime. Если runtime не запущен, отказывают:
+
+- `coordinator.py` команды `batch`, `dispatch`, `qa` и `recovery`: код 2 и `[runtime_unavailable]`;
+- `harness cleanup`: worktree остаются с причиной «runtime does not answer»;
+- `harness worktree-remove`: та же причина отказа.
+
+Состояние runtime показывают `harness health` (проверка `orchestration.runtime` со строкой «Как
+исправить») и веб-консоль: индикатор «Runtime» в заголовке и команда запуска на страницах
+оркестрации. В Claude Code runtime запускает hook
+[автозапуска](operations.md#runtime-autostart). В Codex и на Windows
+запускайте процесс сами: в отдельном терминале или как пользовательский сервис. Пример для
+`systemd --user`:
+
+```ini {.ah-code-wrap}
+# ~/.config/systemd/user/harness-runtime.service
+[Unit]
+Description=harness-runtime serve
+
+[Service]
+ExecStart=/abs/path/to/harness-runtime serve --repo /path/to/repository
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash {.ah-code-wrap}
+systemctl --user daemon-reload
+systemctl --user enable --now harness-runtime.service
+```
+
+Сервис получает своё окружение, а не окружение вашего shell:
+
+- **`PATH`.** В `ExecStart` укажите абсолютный путь к `harness-runtime`. Для контейнерного
+  исполнителя добавьте в `Environment=PATH=` каталог `docker` или `podman`.
+- **`XDG_RUNTIME_DIR`.** systemd задаёт сервису `/run/user/<uid>`. Клиенты ищут сокет в том же
+  каталоге, поэтому в shell, где работают агент и coordinator, задайте то же значение. Если
+  в shell переменной нет, клиент ищет сокет в `/tmp/harness-<uid>` и не находит runtime.
 
 ## Настройка `.harness/orchestration.json` {#2-harnessorchestrationjson}
 

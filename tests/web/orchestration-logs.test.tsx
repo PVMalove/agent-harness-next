@@ -158,6 +158,33 @@ describe("Orchestration Logs tab", () => {
     expect(document.querySelectorAll("#orch-logs-list .ds-orch-log-row")).toHaveLength(3);
   });
 
+  test("the JSON of a row is coloured by kind and prints the line breaks of a string as lines", () => {
+    const socket = renderLogs("?tab=logs&batch=b-887");
+    const detail = "CHECK failed: state IS NULL OR (\n        state IN ('lost')\n        AND NOT (\n            state = 'x,'\n        ))";
+    sendLogs(socket, [makeLog({ properties: { detail, path: "C:\\new", attempt: 2, retry: false } })]);
+    const row = document.querySelector("#orch-logs-list .ds-orch-log-row") as HTMLElement;
+    act(() => fireEvent.click(within(row).getByRole("button", { name: "JSON" })));
+
+    const lines = [...row.querySelectorAll(".ds-orch-log-pre .ds-cf-j-line")].map((line) => line.textContent);
+    expect(lines).toEqual([
+      "{",
+      '  "detail": "CHECK failed: state IS NULL OR (',
+      "    state IN ('lost')",
+      "    AND NOT (",
+      "        state = 'x,'",
+      '    ))",',
+      '  "path": "C:\\\\new",',
+      '  "attempt": 2,',
+      '  "retry": false',
+      "}",
+    ]);
+    const words = (kind: string) => [...row.querySelectorAll(`.ds-cf-j-${kind}`)].map((word) => word.textContent);
+    expect(words("key")).toEqual(['"detail"', '"path"', '"attempt"', '"retry"']);
+    expect(words("num")).toEqual(["2"]);
+    expect(words("bool")).toEqual(["false"]);
+    expect(words("str")).toHaveLength(6);
+  });
+
   const SAGA = "aabbccdd0123456789abcdef0123456789abcdef0123456789abcdef00009a43";
   const rows = () => [...document.querySelectorAll<HTMLElement>("#orch-logs-list .ds-orch-log-row")];
   const seqs = () => rows().map((row) => Number(row.dataset.seq));

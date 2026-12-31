@@ -20,6 +20,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 # Captured read-only before `_bootstrap_cli()` reconfigures streams in CLI mode so `harness health`
 # can still warn about the console's own encoding (harness.health.checks.environment.check_output_encoding).
@@ -117,23 +118,25 @@ from harness.standards import (
     validate_standards,
     verify_local_standard,
 )
+from harness.health import git_hooks
 from harness.health import registry as health_registry
 from harness.health import render as health_render
 from harness.health import report_json as health_report_json
 from harness.health import worktree_profile
-from harness.health.checks.hooks import (
-    ENVELOPE_REL,
-    describe_hook,
-    recorded_managed_entries,
-    unregistered_envelope_scripts,
+from harness.health.checks.hooks import describe_hook, recorded_managed_entries
+from harness.health.hook_catalog import (
+    WRAPPERS_DIR,
+    call_programs_directly,
+    project_hooks,
+    runtimes,
+    settings,
+    to_bytes,
 )
 from harness.health.hook_settings import (
-    ADAPTERS,
-    RuntimeAdapter,
     critical_wiring,
+    merge_git_settings,
     merge_hooks,
     template_digests,
-    without_scripts,
 )
 from harness.health.model import JsonObject
 from harness.health.project_files import (
@@ -188,6 +191,9 @@ from harness.package_snapshot import (
     snapshot_diff as snapshot_diff,
     version as version,
 )
+
+if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Adapter
 
 # Bound of each local git probe (`rev-parse`); git that does not answer counts as unavailable.
 GIT_TIMEOUT_SECONDS = 10
@@ -806,46 +812,21 @@ def _matching_arg(pattern: str, rule: str) -> Callable[[str], str]:
     return parse
 
 
-def _missing_env(document: JsonObject, template: JsonObject) -> JsonObject | None:
-    """The document's `env` plus the template's, when the document sets none of its variables.
-
-    The template sets `gc.auto=0` for the git of every agent command (#1189); a project that
-    already sets one of these variables keeps its own value and gets nothing.
-    """
-    wanted = template.get("env")
-    present = document.get("env", {})
-    if not isinstance(wanted, dict) or not wanted or not isinstance(present, dict):
-        return None
-    if any(name in present for name in wanted):
-        return None
-    return {**present, **wanted}
-
-
 def _install_hook_config(
-    repo: Path, adapter: RuntimeAdapter, seeds: SeedInstall
+    repo: Path, adapter: Adapter, seeds: SeedInstall
 ) -> list[str]:
-    """Записать или слить файл hooks runtime, напечатать отчёт и зарегистрировать интеграцию.
+    """Записать или слить файл hooks одного ИИ, напечатать отчёт и зарегистрировать интеграцию.
 
-    Нет файла или он forced — байты шаблона. Иначе managed hook-записи сливаются по пути команды
-    скрипта, записи пользователя не меняются; файл, который нельзя разобрать, остаётся как есть.
-    Скрипт, чей hook_id не знает установленный `hook_response.py`, не подключается (новые записи
-    не добавляются и не заменяются), пока конверт не обновлён; существующие записи остаются."""
+    Нет файла или он forced — файл пишется целиком. Иначе записи harness сливаются по пути команды
+    скрипта, записи пользователя не меняются; файл, который нельзя разобрать, остаётся как есть."""
     config = Path(adapter.config)
-    full_bytes = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
-    full_document = json.loads(full_bytes.decode("utf-8"))
-    withheld = unregistered_envelope_scripts(repo) or ()
-    template_document = without_scripts(full_document, withheld)
-    template_bytes = (
-        full_bytes
-        if template_document == full_document
-        else (
-            json.dumps(template_document, indent=2, ensure_ascii=False) + "\n"
-        ).encode("utf-8")
-    )
+    template = settings(adapter, repo)
+    template_bytes = to_bytes(template)
     target = repo / config
     written: list[str] = []
-    recorded = recorded_managed_entries(repo, adapter.integration_id)
-    baseline = set(template_digests(full_document)) | set(recorded or [])
+    baseline = set(template_digests(template, adapter)) | set(
+        recorded_managed_entries(repo, adapter.integration_id) or []
+    )
     if not target.exists() or seeds.forced(adapter.config):
         if target.exists() and target.read_bytes() != template_bytes:
             seeds.overwrite(adapter.config, FORCED_REASON)
@@ -858,30 +839,35 @@ def _install_hook_config(
             document: object = json.loads(target.read_text(encoding="utf-8"))
         except JSON_READ_ERRORS:
             document = None
-        merge = merge_hooks(document, template_document, baseline)
+        merge = merge_hooks(document, adapter, template, baseline)
         if merge.problem is not None or merge.document is None:
             print(
                 f"hooks merge: {adapter.config}: cannot merge: "
                 f"{merge.problem or 'not valid JSON'}"
             )
         else:
-            env = _missing_env(merge.document, template_document)
-            if env is not None:
+            wanted, present = template.get("env"), merge.document.get("env", {})
+            env = present
+            if isinstance(wanted, dict) and isinstance(present, dict):
+                env = merge_git_settings(present, wanted)
+            if env is None:
+                print(
+                    f"[WARNING] {adapter.config}: набор GIT_CONFIG_* в env повреждён и оставлен "
+                    "без изменений, Git-hooks харнесса не подключены"
+                )
+            env_changed = env is not None and env != present
+            if env_changed:
                 merge.document["env"] = env
                 print(f"hooks merge: {adapter.config}: env of the template added")
-            if merge.changed or env is not None:
-                if merge.document == template_document:
-                    content = template_bytes
-                else:
-                    content = (
-                        json.dumps(merge.document, indent=2, ensure_ascii=False) + "\n"
-                    ).encode("utf-8")
-                target.write_bytes(content)
+            if merge.changed or env_changed:
+                same = merge.document == template
+                target.write_bytes(template_bytes if same else to_bytes(merge.document))
                 written.append(str(target))
             print(
                 f"hooks merge: {adapter.config}: added={merge.added} "
                 f"replaced={merge.replaced} current={merge.current} "
-                f"user={merge.user} conflicts={len(merge.conflicts)}"
+                f"retired={merge.retired} user={merge.user} "
+                f"conflicts={len(merge.conflicts)}"
             )
             if merge.conflicts:
                 print(
@@ -896,25 +882,14 @@ def _install_hook_config(
                     f"После просмотра: --force-seed-file {adapter.config} "
                     "(заменит весь файл шаблоном)"
                 )
-        if target.read_bytes() != template_bytes and not withheld:
+        if target.read_bytes() != template_bytes:
             seeds.modified.append(adapter.config)
-    if template_document != full_document:
-        print(
-            f"[WARNING] {adapter.config}: hooks не подключены, их hook_id не регистрирует "
-            f"{ENVELOPE_REL}: {', '.join(withheld)}"
-        )
-        print(
-            f"Исправление: harness update {repo} --force-seed-file {ENVELOPE_REL} "
-            "(прежний конверт сохранится в .harness/.sandboxes/seed-backups/)"
-        )
     try:
         final: object = json.loads(target.read_text(encoding="utf-8"))
     except JSON_READ_ERRORS:
         final = None
     if isinstance(final, dict):
-        wired, total, missing = critical_wiring(
-            final, adapter.support, runtime=adapter.runtime
-        )
+        wired, total, missing = critical_wiring(final, adapter)
         gaps = f"; missing: {', '.join(missing)}" if missing else ""
         print(f"hooks check: {adapter.config}: critical wired {wired}/{total}{gaps}")
     record_integration(
@@ -1032,6 +1007,26 @@ def migrate_legacy_instructions(repo: Path) -> None:
             print(f"  - {relative}")
 
 
+def _install_git_hooks(repo: Path) -> list[str]:
+    """Поставить Git-hooks в `.git/hooks`: они действуют в любом git, а не только в сессии ИИ."""
+    found = git_hooks.install(repo)
+    if found is None:
+        return []
+    if found.stale:
+        print(
+            f"\n[INFO] Git-hooks установлены в {found.folder}: "
+            + ", ".join(path.name for path in found.stale)
+            + ". При коммите или push в защищённую ветку git спросит подтверждение в терминале"
+        )
+        print(
+            "[INFO] Любой ИИ, кроме Claude Code, запускайте командой `harness run <ИИ>`: тогда "
+            "проверяются и вызовы git, gh и glab внутри скриптов"
+        )
+    if gap := found.gap:
+        print(f"\n[INFO] {gap}")
+    return [str(path) for path in found.stale]
+
+
 def scaffold_engineering_extras(
     repo: Path, args: argparse.Namespace, *, orchestration_enabled: bool = False
 ) -> list[str]:
@@ -1043,7 +1038,8 @@ def scaffold_engineering_extras(
     for folder, target, suffixes in SEED_FOLDERS:
         for source in seed_sources(PROJECT_TEMPLATE_DIR, folder, suffixes):
             result = seeds.install(
-                f"{target}/{source.name}", executable=folder == "hooks"
+                f"{target}/{source.name}",
+                executable=folder in ("hooks", "hooks/wrappers"),
             )
             if result:
                 written.append(result)
@@ -1072,9 +1068,11 @@ def scaffold_engineering_extras(
         root_gitignore.write_text(root_gitignore_text, encoding="utf-8", newline="\n")
         written.append(str(root_gitignore))
 
-    for adapter in ADAPTERS:
+    for adapter in runtimes():
         written.extend(_install_hook_config(repo, adapter, seeds))
+    seeds.retire_hooks()
     written.append(str(repo / INTEGRATIONS_REL))
+    written.extend(_install_git_hooks(repo))
 
     project_json = repo / ".harness/project.json"
     if not project_json.exists():
@@ -1391,7 +1389,14 @@ def artifact_provenance(repo: Path) -> JsonObject:
     grouped = {
         path: status for status, paths in seed_groups(repo).items() for path in paths
     }
-    hooks = {adapter.config for adapter in ADAPTERS}
+    # Настройки ИИ собирает его адаптер hooks.
+    expected.update(
+        {
+            adapter.config: PROJECT_TEMPLATE_DIR / f"hooks/adapters/{adapter.runtime}.py"
+            for adapter in runtimes()
+        }
+    )
+    hooks = {adapter.config for adapter in runtimes()}
     hooks.update(adapter.config for adapter in NATIVE_ADAPTERS)
     local: set[str] = set()
     for _, target, suffixes in SEED_FOLDERS:
@@ -1453,11 +1458,25 @@ def cmd_workflow_overlays(args: argparse.Namespace) -> int:
 
 
 def cmd_flows(args: argparse.Namespace) -> int:
-    from harness import flows
+    from harness import builtin_flows, flows
+    from harness.configuration import read_config_json
+    from harness.health.mutation_policy import effective_policy
 
     repo = Path(args.repo).expanduser().resolve()
+    mutation_qa = False
+    name = args.flow
+    if name is None:
+        config, _ = flows.load_config(repo)
+        name = flows.builtin_default(config) if config is not None else None
+    if builtin_flows.is_builtin_flow_name(name):
+        # Граф встроенного flow зависит от политики мутаций. Граф проекта с ней сверяет `batch create`.
+        try:
+            project = read_config_json(repo / ".harness/project.json")
+            mutation_qa = isinstance(project, dict) and effective_policy(project) is not None
+        except (OSError, ValueError) as exc:
+            fail(f"invalid .harness/project.json: {exc}\nfix the file, then run `harness health`")
     try:
-        selection = flows.select_flow(repo, args.flow)
+        selection = flows.select_flow(repo, args.flow, mutation_qa=mutation_qa)
     except flows.FlowConfigError as exc:
         fail(f"{exc.message}\n{exc.remedy}")
     if selection is None:
@@ -2186,6 +2205,56 @@ def cmd_ticket_status(args: argparse.Namespace) -> int:
     )
     print(json.dumps(outcome.to_json(), ensure_ascii=False))
     return outcome.exit_code
+
+
+def cmd_allow(args: argparse.Namespace) -> int:
+    """Ответить на запрос hook-а: разрешить остановленное действие один раз или отказать."""
+    with project_hooks():
+        from harness.project.hooks import adapters, approvals
+    if not _stdin_is_terminal():
+        fail("на запрос отвечает человек: запустите команду в своём терминале")
+    try:
+        found = approvals.find(args.code, os.environ)
+        print(f"{adapters.get(found.runtime).title} просит разрешить действие.")
+        print(f"\nКаталог:    {found.cwd}\nИнструмент: {found.tool}\n\n{found.text}\n")
+        print(f"Почему остановлено:\n{found.reason}\n")
+        reply = _prompt("Разрешить один раз? да/нет", "").lower()
+        allow = reply in ("да", "yes", "y")
+        if not allow and reply not in ("нет", "no", "n"):
+            fail("ответ не записан: запрос ждёт «да» или «нет»")
+        approvals.answer(found, allow, os.environ)
+    except approvals.ApprovalError as exc:
+        fail(str(exc))
+    minutes = approvals.ANSWER_SECONDS // 60
+    print(
+        f"Разрешено один раз на {minutes} минут. ИИ может повторить действие."
+        if allow
+        else "Отказ записан."
+    )
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Запустить ИИ так, чтобы проверялись и его скрипты: обёртки `git`, `gh`, `glab` в PATH первые."""
+    with project_hooks():
+        from harness.project.hooks import adapters, checkouts
+    if args.ai not in adapters.names():
+        fail(f"неизвестный ИИ {args.ai!r}; есть: {', '.join(adapters.names())}")
+    checkout = checkouts.containing(Path.cwd()) or Path.cwd()
+    roots = (checkouts.main(checkout), checkout)
+    folders = [root / WRAPPERS_DIR for root in roots if (root / WRAPPERS_DIR).is_dir()]
+    if not folders:
+        fail(f"в {checkout} нет hooks harness: их ставит `harness update <repo>`")
+    names = adapters.get(args.ai).programs
+    program = next(filter(None, map(shutil.which, names)), None)
+    if program is None:
+        fail(f"программа не найдена: {', '.join(names)}")
+    command = [program, *args.arguments]
+    if os.name == "nt":
+        print("[INFO] в Windows обёрток нет: скрипты ИИ проверяют только Git-hooks")
+        return subprocess.call(command)
+    path = f"{folders[0]}{os.pathsep}{os.environ.get('PATH', '')}"
+    os.execve(program, command, {**os.environ, "PATH": path})
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -2977,6 +3046,22 @@ def parser() -> argparse.ArgumentParser:
     )
     ticket_status.set_defaults(func=cmd_ticket_status)
 
+    allow = commands.add_parser(
+        "allow",
+        help="answer a hook in your own terminal: allow the action it stopped once, or deny it",
+    )
+    allow.add_argument("code", help="the request code from the hook message")
+    allow.set_defaults(func=cmd_allow)
+
+    run = commands.add_parser(
+        "run",
+        help="start an AI in this project so that the git, gh and glab calls of its scripts are "
+        "checked too; Claude Code and the workers of harness need no such start",
+    )
+    run.add_argument("ai", help="codex, gemini, grok, cursor, antigravity or claude")
+    run.add_argument("arguments", nargs=argparse.REMAINDER, help="passed to the AI")
+    run.set_defaults(func=cmd_run)
+
     list_cmd = commands.add_parser("list")
     list_cmd.add_argument("repo")
     list_cmd.set_defaults(func=cmd_list)
@@ -3008,6 +3093,7 @@ def parser() -> argparse.ArgumentParser:
 def main() -> int:
     """Основная точка входа CLI harness."""
     _bootstrap_cli()
+    call_programs_directly(os.environ)
     root = parser()
     args = root.parse_args()
     _validate_test_options(args, root)

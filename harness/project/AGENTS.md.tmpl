@@ -52,7 +52,7 @@ instruction chooses the checkout strategy.
 Keep commit messages and PR/MR titles/bodies project-only. Runtime and model names are allowed.
 When forming a commit, never add the agent itself as an author or coauthor; human developer
 `Co-Authored-By` trailers are allowed. Do not add generated-by marks or assistant session URLs.
-The local hook (`block-public-attribution.sh`) rejects known assistant signatures and automatic
+The local hook (`block-public-attribution`) rejects known assistant signatures and automatic
 attribution; the harness installs no CI check in this project.
 
 ## Runtime

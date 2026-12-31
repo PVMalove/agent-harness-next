@@ -30,14 +30,78 @@ python3 harness/bin/harness.py diff /path/to/repository
 python3 harness/bin/harness.py update /path/to/repository --capability backend-orchestration
 ```
 
-`update` does not overwrite modified managed files without an explicit flag. `--force-managed-files`
-updates only the managed snapshot and keeps seed documents, `--force-seed-files` overwrites
-only the seed, and `--force` combines both actions. After any enabling or configuration change,
-run:
+`--capability` sets the whole set, so repeat the flag for the standards if they are installed. `update`
+stops when managed files have local edits. The [update guide](../update.md#update) describes
+the overwrite flags. After any enabling or configuration change, run:
 
 ```bash
 python3 harness/bin/harness.py health /path/to/repository
 ```
+
+## Runtime {#runtime}
+
+This section applies when `backend-orchestration` is installed. The runtime store holds the
+orchestration state, and only the `harness-runtime serve` process can write it. A new project gets
+its store with one command, which a human runs with their own approval:
+
+```bash {.ah-code-wrap}
+harness-runtime init --repo /path/to/repository \
+  --approved-by <human> --approved-at <RFC 3339 time> --reason <text>
+```
+
+A project with a 1.x ledger needs a one-time `harness-runtime migrate` instead, also approved by a
+human; the [upgrade guide](../upgrade-2-0.md) describes the procedure.
+
+After `init` or the migration, `serve` must keep running while you use orchestration. Start it
+outside the agent sandbox:
+
+```bash {.ah-code-wrap}
+harness-runtime serve --repo /path/to/repository
+python3 .harness/orchestration/coordinator.py --repo . runtime status
+```
+
+`runtime status` prints the pid, the version, and the protocol of the running runtime. Without the
+runtime, these commands refuse:
+
+- the `coordinator.py` commands `batch`, `dispatch`, `qa`, and `recovery`: exit code 2 and
+  `[runtime_unavailable]`;
+- `harness cleanup`: worktrees stay with the reason "runtime does not answer";
+- `harness worktree-remove`: the same refusal reason.
+
+`harness health` shows the runtime state in the `orchestration.runtime` check, with a "how to fix"
+line. The web console shows a "Runtime" indicator in the header and the start command on the
+orchestration pages. In Claude Code, the
+[autostart](operations.md#runtime-autostart) hook starts the runtime. In
+Codex and on Windows, keep the process running yourself: in a separate terminal or as a user
+service. An example for `systemd --user`:
+
+```ini {.ah-code-wrap}
+# ~/.config/systemd/user/harness-runtime.service
+[Unit]
+Description=harness-runtime serve
+
+[Service]
+ExecStart=/abs/path/to/harness-runtime serve --repo /path/to/repository
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash {.ah-code-wrap}
+systemctl --user daemon-reload
+systemctl --user enable --now harness-runtime.service
+```
+
+The service has its own environment, not the environment of your shell:
+
+- **`PATH`.** Give the absolute path to `harness-runtime` in `ExecStart`. For the container
+  executor, add the directory of `docker` or `podman` to `Environment=PATH=`.
+- **`XDG_RUNTIME_DIR`.** systemd sets `/run/user/<uid>` for the service. The clients look for the
+  socket in the same directory, so the shell where the agent and the coordinator run must have the
+  same value. If the shell has no such variable, the runtime and the clients diverge: the client
+  looks for the socket in `/tmp/harness-<uid>`.
 
 ## Configuring `.harness/orchestration.json` {#2-configuring-harnessorchestrationjson}
 

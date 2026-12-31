@@ -29,23 +29,21 @@ Runtime не загружает полный текст скилла в кажд
 
 Hooks проекта подключаются не через ссылки на `.harness/skills/`. `harness init`, `adopt` и `update`
 дописывают управляемые записи в `.claude/settings.local.json` для Claude Code, в `.codex/hooks.json`
-для Codex и в `.gemini/settings.json` (`BeforeTool`/`AfterAgent`, без `AfterTool`) для Gemini CLI.
-Записи пользователя они не трогают. Проектные hooks Gemini CLI срабатывают только после добавления
-каталога проекта в `~/.gemini/trustedFolders.json` со статусом `TRUST_FOLDER` (ADR 0051).
+для Codex, в `.gemini/settings.json` для Gemini CLI, в `.agents/hooks.json` для Antigravity, в
+`.grok/hooks/agent-harness.json` для терминала `grok` и в `.cursor/hooks.json` для приложения Grok Build,
+которое раньше называлось Cursor. Записи пользователя они не трогают. Каждая запись вызывает одну и ту же
+команду `guard.sh`, поэтому команды, правки файлов и вызовы MCP во всех ИИ проверяет одна таблица правил
+(ADR 0059).
 
-В Codex подключены:
+ИИ запускает hooks проекта только после доверия:
 
-- критические guards и `require-bounded-check` на `PreToolUse` для `Bash`;
-- advisory `targeted-check-reminder` на `Stop` и `SubagentStop`;
-- критические guards `protect-hook-policy` и `block-scratch-outside-docs-tasks` группой
-  `apply_patch|Write|Edit`. Codex присылает правки файлов как `apply_patch`, и эти guards
-  проверяют пути патча через адаптер `apply_patch_payload.py`.
+- Codex — слою `.codex/` и каждой записи по хэшу;
+- Gemini CLI — каталогу проекта в `~/.gemini/trustedFolders.json` со статусом `TRUST_FOLDER`;
+- Antigravity и приложение Grok Build — каталогу проекта;
+- `grok` — каталогу проекта: команда `/hooks-trust` или запуск с `--trust`.
 
-Хуки ChangeImpact тоже обрабатывают нативный `apply_patch`; shell-вызов `apply_patch <<'EOF'` через
-`Bash` они не видят. Журнал касаний используется на
-`Stop` и `SubagentStop`. Проектные hooks Codex работают после доверия слою `.codex/` и каждому
-hook по хэшу. Проверка `hooks.policy` в `harness health` показывает подключённые и отсутствующие
-хуки каждого runtime.
+Проверка `hooks.policy` в `harness health` показывает подключённые и отсутствующие hooks каждого ИИ, а
+`hooks.activity` — отвечают ли они и в каких ИИ ещё ни разу не запускались.
 Подробности: [install-and-update](hooks/install-and-update.md).
 
 Если в CLI есть маршрут для другого runtime, это ещё не подтверждает совместимость. Здесь описаны

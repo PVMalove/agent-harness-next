@@ -26,16 +26,17 @@
 
 Как хук проверяет команду:
 1. Python разбирает JSON и берёт команду из `tool_input.command`.
-2. Хук вырезает тела heredoc: это stdin, а не слова команды. На месте оператора остаётся маркер. Тело хук проверяет, только если оператор стоит внутри проверяемого аргумента, например `-m "$(cat <<'EOF' ... EOF)"` или `--body "$(cat <<'EOF' ... EOF)"`.
-3. По тексту команды без тел heredoc хук определяет операцию: `git commit`, `git push`, `gh pr` и `glab mr` `create`/`new`/`edit`/`update`, `gh`/`glab issue` `create`/`new`/`edit`/`update`, комментарии `gh issue|pr comment`, notes `glab issue|mr note`, `glab api`. Создание MR через `glab api` на `…/merge_requests` хук считает публикацией PR, как `glab mr create`.
-4. Аргументы найденной операции хук разбирает модулем `shlex` (Python). У `git commit` он проверяет `-m`/`--message`, `--trailer` и файл `-F`/`--file`. Для каждой команды публикации таблица флагов задаёт, какие короткие и длинные флаги несут текст именно в этом CLI:
-   - `gh pr create|new|edit`, `gh issue create|new|edit|comment`, `gh pr comment`: `-t`/`--title`, `-b`/`--body` и файл `-F`/`--body-file`;
+2. Хук разбирает команду тем же парсером, что и остальные hooks. Тело heredoc — это stdin, а не слова команды, поэтому хук проверяет его, только если оно становится значением аргумента, например `-m "$(cat <<'EOF' ... EOF)"` или `--body "$(cat <<'EOF' ... EOF)"`.
+3. Среди запускаемых программ, в том числе внутри `bash -c`, цикла и скобок, хук находит публикации: `git commit`, `git merge`, `git tag`, `git push`, создание и правку PR/MR и issue, комментарии, `gh pr review`, `gh pr close` и `gh issue close` с комментарием, `gh release create|edit`, notes `glab issue|mr note`, `gh api` и `glab api`. Создание MR через `glab api` на `…/merge_requests` хук считает публикацией PR, как `glab mr create`.
+4. У `git commit`, `git merge` и `git tag` хук проверяет `-m`/`--message`, `--trailer` и файл `-F`/`--file`. Для каждой команды публикации таблица `PUBLICATIONS` задаёт, какие короткие и длинные флаги несут текст именно в этом CLI:
+   - `gh pr create|new|edit|comment|close`, `gh issue create|new|edit|comment|close`: `-t`/`--title`, `-b`/`--body`, `-c`/`--comment` и файл `-F`/`--body-file`;
+   - `gh pr review`: `-b`/`--body` и файл `-F`/`--body-file`; `gh release create|edit`: `-t`/`--title`, `-n`/`--notes` и файл `-F`/`--notes-file`;
    - `glab mr create|new|edit|update`, `glab issue create|new|update`: `-t`/`--title`, `-d`/`--description` и файл `--description-file`;
    - `glab issue note`, `glab mr note`: `-m`/`--message`;
-   - `glab api`: поля `-F`/`--field` и `-f`/`--raw-field` с ключом `body`, `description` или `title`; значение `-F key=@<path>` хук читает из файла.
+   - `gh api`, `glab api`: поля `-F`/`--field` и `-f`/`--raw-field` с ключом `body`, `description` или `title`; значение `-F key=@<path>` хук читает из файла.
 
    У gh флаг `-d` означает `--draft`, у glab `-b` означает `--target-branch`, а `-m` вне notes задаёт milestone. Такие флаги хук текстом не считает. Хук читает все формы: `-t X`, `-tX`, `-t=X`, кластер `-dt X`, `--title=X` и повторы флага.
-5. Строковые значения и содержимое файлов хук сверяет с общим шаблоном атрибуции. Файл должен быть доступен по literal-пути. Если вместо пути стоит переменная shell, `-` или `@-` (stdin) или путь не существует, хук блокирует команду с кодом `public-metadata-file-unreadable` и записью FMEA: запишите текст в файл отдельным вызовом, затем повторите публикацию с literal-путём.
+5. Строковые значения и содержимое файлов хук сверяет с общим шаблоном атрибуции. Файл должен быть доступен по literal-пути. Если вместо пути стоит переменная shell, `-` или `@-` (stdin) или путь не существует (относительный путь отсчитывается от каталога, в который команда перешла через `cd`), хук блокирует команду с кодом `public-metadata-file-unreadable` и записью FMEA: запишите текст в файл отдельным вызовом, затем повторите публикацию с literal-путём.
 6. Для push и для создания или правки PR/MR хук ещё проверяет сообщения локальных, не отправленных коммитов, достижимых из `HEAD` (`git log --no-merges HEAD --not --remotes`).
 7. Если хук нашёл запрещённый текст или не смог прочитать файл или значение, он прерывает команду кодом `2` и пишет причину в stderr.
 
@@ -46,4 +47,4 @@
 
 ## Источник
 
-[block-public-attribution.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-public-attribution.sh)
+[public_attribution.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/public_attribution.py)

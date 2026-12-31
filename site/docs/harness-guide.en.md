@@ -40,13 +40,13 @@ the CLI resolves its dependencies. Selection fields and prompts belong in [Quick
    [integrate-project](skills/integrate-project.md) for an existing project. The agent first inspects the task and asks questions.
 2. Before writes, review the `init`, `adopt` or `update` command, target repository and capability.
 3. Run `health` after installation. `--fix` and `--online` are separate actions.
-4. Inspect `diff` before an update. Local managed-file edits require a separate decision.
+4. Update the project by the [guide](guides/update.md): inspect `diff` first, then decide what to do with local managed-file edits.
 5. Preview `cleanup` before removing temporary data. Deletion requires `--apply`.
    Full Harness removal uses the separate `uninstall` command. It also shows the plan first and
    removes only with `--apply` (and `--confirm UNINSTALL`).
 
 Exact commands and conditions belong in the [CLI reference](reference/cli.md),
-[update instructions](hooks/install-and-update.md) and [project settings](getting-started/settings/index.md).
+[update guide](guides/update.md) and [project settings](getting-started/settings/index.md).
 Secret values do not belong in configuration or reports.
 
 ## Take a task through the workflow

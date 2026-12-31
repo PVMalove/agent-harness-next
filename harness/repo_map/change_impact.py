@@ -320,7 +320,7 @@ def path_unknown_code(path: str, *, policy: RepoMapPolicy | None = None) -> str 
     """Код `unknown`, который следует из одного пути без графа: конфиг сборки или capabilities.
 
     Правило `non-python-file` сюда не входит. Копию правил держит hook `impact-first-touch`
-    (`harness/project/hooks/change_impact_hooks.py`); tests/core/test_change_impact_hooks.py сверяет её.
+    (`harness/project/hooks/change_impact_hooks.py`); tests/core/hooks/test_state.py сверяет её.
     """
     build_globs = (
         policy.build_config_globs if policy is not None else _BUILD_CONFIG_GLOBS

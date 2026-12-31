@@ -17,8 +17,8 @@
 
 `pr_body/` предназначен только для одноразового тела PR и комментариев к PR или issue,
 включая completion report как issue comment. Файл располагается непосредственно в каталоге
-и получает имя с `pr-body`, `pr-comment` или `issue-comment`. Хук
-`block-scratch-outside-docs-tasks.sh` отклоняет другие имена и пути, включая `docs/tasks/`
+и получает имя с `pr-body`, `pr-comment` или `issue-comment`. Правило
+hooks `block-scratch-outside-docs-tasks` отклоняет другие имена и пути, включая `docs/tasks/`
 и `scratch/tmp/`. Создавшая файл сессия передаёт его в `gh`/`glab` через `--body-file` и
 удаляет после успешной публикации. Ошибка команды оставляет файл для повторной попытки.
 

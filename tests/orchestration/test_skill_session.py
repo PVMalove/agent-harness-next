@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from harness.adapters import skill_session
+from tests.core.hooks.support import install_hooks
 
 TRACKED = ".claude/skills"
 IGNORED = ".agents/skills"
@@ -72,11 +73,13 @@ def main(tmp_path: Path) -> Path:
     git(repo, "init", "-b", "main")
     git(repo, "config", "user.name", "Test")
     git(repo, "config", "user.email", "test@example.invalid")
-    (repo / ".gitignore").write_text("/.harness/\n/.agents/\n", encoding="utf-8")
+    ignored = "/.harness/\n/.agents/\n/.claude/hooks/\n"
+    (repo / ".gitignore").write_text(ignored, encoding="utf-8")
     (repo / ".claude").mkdir()
     os.symlink("../.harness/skills", repo / TRACKED, target_is_directory=True)
     git(repo, "add", ".")
     git(repo, "commit", "-m", "test: fixture")
+    install_hooks(repo)
     return repo
 
 

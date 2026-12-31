@@ -434,11 +434,12 @@ python .harness/orchestration/coordinator.py --repo . batch create ... \
 Подтверждение считается отдельным решением человека и привязано к байтам отчёта через
 `report_sha256`. Его проверяют как approval: TTL и отдельный запрос в терминале при
 `human_approval_gate: tty`. Подтверждающий с префиксом `policy:` отклоняется. Отчёт может нести
-любое решение, в том числе `retry` или `reject`. Команда называет remedy и ничего не пишет, если:
+любое решение, в том числе `retry` или `reject`, или не иметь решения, если batch закрыли командой
+`batch abandon` до него. Команда называет remedy и ничего не пишет, если:
 
 - подтверждение неполное;
 - флаги переноса переданы без `--supersedes`;
-- dispatch не `reported` architect источника;
+- dispatch не относится к architect источника или не прислал отчёт;
 - outcome отчёта не `completed`;
 - SHA-256 не совпадает с записанным `report_sha256`;
 - Definition of Done другой;

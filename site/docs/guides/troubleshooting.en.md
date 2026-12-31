@@ -6,6 +6,8 @@ shows what exactly is not configured and often prints the fix command itself.
 
 ## Installation and update
 
+The [update guide](update.md) describes the update order and the overwrite flags.
+
 | Message (fragment) | Cause | What to do |
 | --- | --- | --- |
 | `harness requires Python 3.12+` | The Python version is below the supported one | Update Python: the CLI and the installer do not run on older versions |
@@ -43,7 +45,9 @@ configuration of the tracker CLI.
 | `настройки hooks (.claude/settings*.json, .codex/hooks.json) и каталоги hooks` | An attempt to write to the hooks settings or directories | A human changes these files: their content determines what is blocked at all |
 | `this repository is in the file-ledger epoch` | The project has not been moved to the runtime store yet, and the command needs the new epoch | Run `harness-runtime migrate` once as the [upgrade guide](upgrade-2-0.md) describes and repeat the command |
 | `this repository has no orchestration state, and the coordinator does not create a file ledger` | The new project has no runtime store yet | Run `harness-runtime init` once with a human approval, as the [upgrade guide](upgrade-2-0.md) describes, start `serve`, and repeat the command |
-| `hook_response.py: ожидается 'run <hook_id> <команда...>' с зарегистрированным hook_id` on every Bash call | A new hook, such as `runtime-autostart`, is wired while `.claude/hooks/hook_response.py` is old | Run `harness update <repo> --force-seed-file .claude/hooks/hook_response.py`: the envelope is replaced with the template (the previous bytes go to `.harness/.sandboxes/seed-backups/`), and the same run wires the hook. A plain `harness update` no longer wires such a hook while the envelope does not know it, and `runtime-autostart` with an old envelope only warns |
+| `[internal-error] hooks: guard.py завершился с кодом …` or `Python 3.9+ не найден` on every action | The hook core is damaged, or `PATH` has no Python 3.9+ | A human runs `harness update <repo>` in a terminal: the command restores missing files. `--force-seed-file <path>` replaces a changed file and keeps its previous bytes in `.harness/.sandboxes/seed-backups/`. Then restart the AI session |
+| `hooks отвечают неверно: <AI> (…)` in `harness health` | The settings are in place, but the hook did not stop a dangerous command or stopped an ordinary one | A human runs `harness update <repo>` in a terminal and restarts the AI session |
+| `ещё ни разу не запускались: <AI>` in `harness health` | The journal has no decision for this AI: nobody used it in the project, or it does not trust the project folder | If you work in it, [confirm the trust](../runtime-discovery.md) and start a new session |
 | `ledger validate` finds a divergence in the audit chain | The state was edited around the CLI, or the chain is damaged | Do not edit `.harness/orchestration/state/` manually; read the report and decide by the recovery route |
 
 The recovery commands (`ledger lock-status`, `qa clear-stale-lease`, `batch rewind`, `dispatch cancel`,

@@ -338,7 +338,7 @@ describe("the Diagnostics Features tab", () => {
     pick("git-guard");
     const detail = document.querySelector("#feature-detail") as HTMLElement;
     expect(within(detail).getAllByText("Файл хука отсутствует").length).toBe(1);
-    expect(within(detail).getAllByText(".claude/hooks/block-pr-merge.sh").length).toBeGreaterThan(0);
+    expect(within(detail).getAllByText("block-pr-merge: .claude/hooks/pr_commands.py").length).toBeGreaterThan(0);
     // No tabs inside the detail (v4 R2): readiness, configuration and links are all shown.
     expect(detail.querySelector("[role=tablist]")).toBeNull();
     expect(detail.querySelector("#feature-detail-ready")).toBeTruthy();

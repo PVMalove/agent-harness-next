@@ -11,7 +11,7 @@ third_party/mattpocock-skills/** -text
 bin/* text eol=lf
 scripts/* text eol=lf
 harness/bin/harness.py text eol=lf
-harness/project/hooks/*.sh text eol=lf
+harness/project/hooks/* text eol=lf
 
 # Images are binary: a text=auto guess must never normalise their bytes (nine diagram previews
 # were once corrupted by a CRLF -> LF rewrite).

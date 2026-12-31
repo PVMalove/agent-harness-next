@@ -401,6 +401,39 @@ def test_a_patch_cannot_drop_a_test_file(tmp_path: Path, body: str) -> None:
     assert _reason(result) == "test_function_removed"
 
 
+@pytest.mark.parametrize(
+    ("body", "cwd", "reason"),
+    [
+        ("*** Add File: tests/test_a.py\n+x\n", "", None),
+        ("*** Add File: test_b.py\n+x\n", "tests", None),
+        ("*** Add File: src/a.py\n+x\n", "", "write_outside_test_paths"),
+        (
+            "*** Add File: tests/test_a.py\n+x\n*** Delete File: src/a.py\n",
+            "",
+            "write_outside_test_paths",
+        ),
+        (
+            "*** Update File: tests/test_a.py\n*** Move to: src/a.py\n@@\n-x\n+y\n",
+            "",
+            "write_outside_test_paths",
+        ),
+        (
+            "*** Add File: .claude/hooks/run-test.sh\n+x\n",
+            "",
+            "write_outside_test_paths",
+        ),
+        ("*** Update File: tests/test_a.py\n", "", "patch_unparseable"),
+    ],
+)
+def test_every_path_of_a_patch_is_checked_like_a_write(
+    tmp_path: Path, body: str, cwd: str, reason: str | None
+) -> None:
+    project = _project(tmp_path)
+    payload = {**_patch_payload(project, body), "cwd": str(project / cwd)}
+    found = _reason(_run_guard(project, payload))
+    assert (found and found.partition(":")[0]) == reason
+
+
 def test_a_patch_is_checked_against_its_own_earlier_operations(tmp_path: Path) -> None:
     project = _with_test(tmp_path)
     body = "*** Add File: tests/unit/test_new.py\n+def test_a():\n+    assert f()\n"
@@ -661,7 +694,9 @@ def test_the_runner_call_may_name_one_mutant(
         )
 
 
-def test_the_guard_repeats_the_reference_pattern_of_the_runner() -> None:
+def test_the_guard_repeats_the_rules_of_the_runner() -> None:
+    from harness.health.hook_catalog import runtimes
+    from harness.health.isolated_runner import PROTECTED_TOP_LEVEL
     from harness.health.isolated_runner_mutant import FINDING_REF_PATTERN
 
     spec = importlib.util.spec_from_file_location("test_author_guard", GUARD)
@@ -669,3 +704,7 @@ def test_the_guard_repeats_the_reference_pattern_of_the_runner() -> None:
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
     assert guard.FINDING_REF_PATTERN.pattern == FINDING_REF_PATTERN.pattern
+    settings = {path for ai in runtimes() for path in ai.settings_files if "/" in path}
+    folders = {path.partition("/")[0] for path in settings}
+    assert guard.PROTECTED_TOP_LEVEL == {".git", ".harness", *folders}
+    assert PROTECTED_TOP_LEVEL == guard.PROTECTED_TOP_LEVEL

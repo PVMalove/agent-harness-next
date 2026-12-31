@@ -20,6 +20,7 @@ GOLDEN = (
 )
 # The critical rows of the hook matrix, ADR 0024 section 2a.
 CRITICAL_GUARDS = [
+    "block-dangerous-commands",
     "block-dangerous-git",
     "block-direct-master",
     "block-pr-merge",
@@ -27,7 +28,9 @@ CRITICAL_GUARDS = [
     "block-scratch-outside-docs-tasks",
     "check-branch-name",
     "check-worktree-branch-name",
+    "protect-files",
     "protect-hook-policy",
+    "protect-secrets",
     "require-qa-gate",
     "test-author-guard",
 ]
@@ -95,9 +98,11 @@ def test_init_writes_the_effective_policy_of_the_default_configuration(
     assert document["hook_policy_sha256"] == absent["sha256"]
     assert document["critical_guards"] == CRITICAL_GUARDS
     assert document["hook_versions"] == {
-        f".claude/hooks/{path.name}": hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in sorted(HOOK_TEMPLATES.iterdir())
-        if path.is_file() and path.suffix in {".sh", ".py"}
+        f".claude/hooks/{path.relative_to(HOOK_TEMPLATES).as_posix()}": hashlib.sha256(
+            path.read_bytes()
+        ).hexdigest()
+        for path in sorted(HOOK_TEMPLATES.rglob("*"))
+        if path.is_file() and path.suffix in {".sh", ".py", ""}
     }
     assert (
         f"hooks policy: {POLICY_FILE}: written hook_policy_sha256={absent['sha256']}"

@@ -4,20 +4,17 @@ the PR; unaccepted QA, another SHA and a tampered report keep blocking."""
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from harness.orchestration import coordinator
+from tests.core.hooks.support import judge
 from tests.orchestration import test_coordinator as coordinator_tests
 from tests.orchestration.legacy_state import seed_file_ledger
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "harness" / "project" / "hooks" / "qa-gate-state.py"
 # Stands in for the installed `.harness/orchestration/coordinator.py`: the real CLI, from source.
 SHIM = f"""\
 import sys
@@ -66,19 +63,12 @@ class Pipeline:
         entry = next(item for item in batch["dispatches"] if item["role"] == "qa")
         return Path(self.fixture._records() / entry["report"])
 
-    def require(self) -> subprocess.CompletedProcess[str]:
-        """Run the hook for a PR of the issue branch, as in a linked worktree."""
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-        command = f"gh pr create --head {self.fixture.branch}"
-        return subprocess.run(
-            [sys.executable, str(HOOK), "require"],
-            cwd=self.fixture.worktree,
-            env=env,
-            input=json.dumps({"tool_input": {"command": command}}),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+    def refused(self) -> bool:
+        """The hook's answer to a PR of the issue branch, as in a linked worktree."""
+        worktree = self.fixture.worktree
+        found = judge("codex", f"gh pr create --head {self.fixture.branch}", worktree)
+        assert found is not None
+        return found.of("require-qa-gate") == ("block", "qa-gate-missing")
 
 
 @pytest.fixture
@@ -103,17 +93,16 @@ def file_pipeline() -> Iterator[Pipeline]:
 
 def test_accepted_qa_of_the_same_sha_opens_the_pr(pipeline: Pipeline) -> None:
     pipeline.accept_qa()
-    result = pipeline.require()
-    assert result.returncode == 0, result.stderr
+    assert not pipeline.refused()
 
 
 def test_qa_reported_but_not_accepted_keeps_blocking(pipeline: Pipeline) -> None:
     pipeline.report_qa_without_a_decision()
-    assert pipeline.require().returncode == 2
+    assert pipeline.refused()
 
 
 def test_no_qa_at_all_keeps_blocking(pipeline: Pipeline) -> None:
-    assert pipeline.require().returncode == 2
+    assert pipeline.refused()
 
 
 def test_accepted_qa_of_another_sha_keeps_blocking(pipeline: Pipeline) -> None:
@@ -122,7 +111,7 @@ def test_accepted_qa_of_another_sha_keeps_blocking(pipeline: Pipeline) -> None:
     (worktree / "later.txt").write_text("later\n")
     coordinator_tests._git(worktree, "add", "-A")
     coordinator_tests._git(worktree, "commit", "-m", "later")
-    assert pipeline.require().returncode == 2
+    assert pipeline.refused()
 
 
 def test_a_tampered_report_keeps_blocking(file_pipeline: Pipeline) -> None:
@@ -131,4 +120,4 @@ def test_a_tampered_report_keeps_blocking(file_pipeline: Pipeline) -> None:
     report = json.loads(path.read_text(encoding="utf-8"))
     report["output"] = "tampered"
     path.write_text(json.dumps(report), encoding="utf-8")
-    assert file_pipeline.require().returncode == 2
+    assert file_pipeline.refused()

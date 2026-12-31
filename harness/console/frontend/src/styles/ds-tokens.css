@@ -41,6 +41,11 @@
   --ds-role-qa: light-dark(#166375, #6fb7c9);
   --ds-role-publish: light-dark(#3f6b24, #8fb573);
   --ds-role-verification: light-dark(#2f5496, #7fa3e0);
+  /* Coloured JSON on every screen; its punctuation is --ds-muted. */
+  --ds-syn-key: light-dark(#1d5b9b, #7dd3fc);
+  --ds-syn-str: light-dark(#1f6f50, #6ee7b7);
+  --ds-syn-num: light-dark(#b45309, #fbbf24);
+  --ds-syn-bool: light-dark(#7c3aed, #c084fc);
   --ds-dot-ok: light-dark(#2e7353, #68b891);
   --ds-dot-warn: light-dark(#ad7313, #d9ac59);
   --ds-dot-err: light-dark(#bd442e, #df725a);

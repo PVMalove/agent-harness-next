@@ -13,6 +13,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from tests.core.hooks.support import install_hooks
 from tests.orchestration import test_startup_lifecycle as startup_tests
 from tests.orchestration import test_recovery as recovery_tests
 
@@ -89,6 +90,7 @@ def test_background_choice_preserves_runtime_stream_and_exit_evidence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("EXAMPLE_API_KEY", "test-secret-716-value")
+    install_hooks(external_worker.repo)
     batch = external_worker._create_batch()
     result = external_worker._dispatch(batch["batch_id"], "architect")
     endpoint = reachable_endpoint
@@ -261,6 +263,7 @@ def test_native_permission_uses_control_frames_without_extra_model_messages(
     after it returns: ``subprocess.TimeoutExpired`` after 30 s."""
     external_worker = adapter_worker
     monkeypatch.setenv("EXAMPLE_API_KEY", "native-secret-716")
+    install_hooks(external_worker.repo)
     if inside_worker:
         monkeypatch.setenv("HARNESS_OPERATION_ID", "operation-of-the-worker")
         monkeypatch.setenv("HARNESS_DISPATCH_ID", "dispatch-of-the-worker")
@@ -276,6 +279,9 @@ def test_native_permission_uses_control_frames_without_extra_model_messages(
         "#!/usr/bin/env python3\nimport json,sys,signal\nfrom pathlib import Path\n"
         "if '--help' in sys.argv:\n print('--verbose --output-format --input-format --model --effort --permission-mode --permission-prompts --permission-prompt-tool --session-id --tools manual --input-format --permission-prompts');sys.exit(0)\n"
         "signal.alarm(30)\n"
+        # The worktree brings no hooks of its own, so the adapter passes them to the session.
+        "settings=json.loads(sys.argv[sys.argv.index('--settings')+1])\n"
+        "assert settings['hooks']['PreToolUse']\n"
         "kinds=[]\n"
         "def read():\n"
         " message=json.loads(sys.stdin.readline())\n"
@@ -287,7 +293,7 @@ def test_native_permission_uses_control_frames_without_extra_model_messages(
         "print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':init['request_id'],'response':{}}}),flush=True)\n"
         "user=read()\n"
         f"Path({str(trace)!r}).write_text(json.dumps([user]))\n"
-        "print(json.dumps({'type':'control_request','request_id':'permission-716','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':'git status --short','password':'native-secret-716'}}}),flush=True)\n"
+        "print(json.dumps({'type':'control_request','request_id':'permission-716','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':'git status --short','password':'native-secret-716'},'decision_reason':'[dangerous-git] why the hook asks'}}),flush=True)\n"
         "answer=read()\n"
         "assert answer['response']['response']['updatedInput']['password']=='native-secret-716'\n"
         "print(json.dumps({'type':'result','is_error':False,'result':answer['response']['response']['behavior']}),flush=True)\n"
@@ -360,6 +366,7 @@ def test_native_permission_uses_control_frames_without_extra_model_messages(
     pending = observed["permission_requests"][0]
     assert pending["tool_name"] == "Bash"
     assert "git status --short" in pending["input_preview"]
+    assert "[dangerous-git] why the hook asks" in pending["input_preview"]
     log = Path(observed["log_path"])
     assert b"native-secret-716" not in b"".join(
         path.read_bytes() for path in log.parent.rglob("*") if path.is_file()

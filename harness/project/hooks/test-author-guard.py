@@ -34,7 +34,19 @@ TEST_PATH_PATTERN = re.compile(
     r"^(?![/\\])(?![A-Za-z]:)(?!(?:.*[/\\])?\.\.(?:[/\\]|$)).+$"
 )
 TEST_ID_PLACEHOLDER = "{test_id}"
-PROTECTED_TOP_LEVEL = frozenset({".git", ".harness", ".claude", ".agents", ".codex"})
+# The same directories as in .harness/health/isolated_runner.py; a test keeps the two equal.
+PROTECTED_TOP_LEVEL = frozenset(
+    {
+        ".git",
+        ".harness",
+        ".agents",
+        ".claude",
+        ".codex",
+        ".cursor",
+        ".gemini",
+        ".grok",
+    }
+)
 GLOB_CHARACTERS = frozenset("*?[]{}\\")
 TARGET_AGENT = "test-author"
 AGENT_RELATIVE = Path(".claude/agents/test-author.md")

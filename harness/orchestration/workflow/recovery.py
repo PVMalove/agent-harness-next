@@ -452,7 +452,7 @@ def _restart_failed_dispatch(
             "explicitly adjust the bounded attention policy, rewind, or a separate abandon "
             f"decision; inspect {RECOVERY_EVIDENCE_COMMANDS}; recovery does not reset counters",
         )
-    retired = _abandon_open_dispatches(ledger, root, batch, utils._now())
+    retired = _abandon_open_dispatches(repo, ledger, root, batch, utils._now())
     batch["next_action"] = batch.get("next_action") or (
         "publish"
         if brief.get("purpose") == "publish"
@@ -862,7 +862,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
                 reason=note,
             )
             flow_decision = flow_execution.last_decision_context(batch)
-            retired = _abandon_open_dispatches(ledger, root, batch, moment)
+            retired = _abandon_open_dispatches(repo, ledger, root, batch, moment)
             batch["state"] = (
                 "awaiting-approval" if batch.get("coordinator_approval") else "planned"
             )
@@ -1009,7 +1009,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
             reassessment_before, proposed, reassessment_event
         )
         before = batch["state"]
-        retired = _abandon_open_dispatches(ledger, root, batch, utils._now())
+        retired = _abandon_open_dispatches(repo, ledger, root, batch, utils._now())
         evidence: JsonObject = {
             "superseded_dispatches": [
                 e["dispatch_id"] for e in entries if _stage_rank(root, e) >= target_rank

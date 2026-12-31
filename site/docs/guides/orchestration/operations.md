@@ -68,6 +68,11 @@ python .harness/orchestration/coordinator.py --repo . batch abandon \
 остальными. **Она ничего не удаляет**: неизменяемые brief, отчёты и QA-артефакты остаются на месте.
 К уже терминальному batch её применить нельзя.
 
+Пока worker работает, `batch abandon`, `batch not-required` и `dispatch cancel` отказывают: команда
+называет dispatch и ничего не записывает. Дождитесь, пока `dispatch status --dispatch <id>` покажет
+исполнение как `exited` или `lost`, либо остановите worker через его runtime, а затем повторите
+команду.
+
 Если сбой запуска подтверждён, после устранения причины продолжайте тот же batch:
 
 ```bash

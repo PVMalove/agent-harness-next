@@ -33,6 +33,7 @@ from harness.orchestration.core.constants import (
     BLOCK_BYPASS_REASON_CATEGORY,
     CARRIED_ITEM_FIELDS,
     LIVE_DISPATCH_STATES,
+    MUTATION_QA_ROLE,
     OPEN_DISPATCH_STATUSES,
     PR_PREPARATION_ROLE,
     REVIEW_AXES,
@@ -260,6 +261,33 @@ def _verify_stage_dependencies_in_snapshot(
                 )
 
 
+def _require_mutation_gate(
+    flow_name: str,
+    start: str,
+    stages: Mapping[str, JsonObject],
+    roles: Mapping[str, JsonObject],
+) -> None:
+    """Refuse a flow whose publish would wait for a mutation phase its graph does not offer.
+
+    The publish gate (``history.require_mutation_qa``) holds for a flow batch too, so without this
+    check the batch would stop only after every other stage has run.
+    """
+    write_roles = {
+        name
+        for name, entry in roles.items()
+        if cast(Mapping[str, object], entry["manifest"]).get("mode") == "write"
+    }
+    unguarded = flows.unguarded_publish_stages(start, stages, MUTATION_QA_ROLE, write_roles)
+    if unguarded:
+        raise CoordinatorError(
+            f"flow '{flow_name}' reaches publish stage {', '.join(map(repr, unguarded))} without an "
+            f"accepted {MUTATION_QA_ROLE}, and the project mutation policy requires that phase",
+            remedy=f"in .harness/flows.json put a {MUTATION_QA_ROLE} stage on every path from a "
+            "write stage to publish and let only its 'completed' transition lead there, or set "
+            "quality_metrics.mutation.mode to off in .harness/project.json",
+        )
+
+
 def pin_flow_contract(
     repo: Path,
     batch_id: str,
@@ -269,8 +297,12 @@ def pin_flow_contract(
     project_snapshot: JsonObject,
     allow_default: bool = True,
     writer_role: str = "developer",
+    mutation_qa: bool,
 ) -> tuple[JsonObject, JsonObject] | None:
     """Read, validate, snapshot and pin the selected flow before the first stage.
+
+    ``mutation_qa`` says that the batch freezes a mutation policy: the built-in flow then has the
+    ``mutation-qa`` stage, and a project flow must have one on every path to its publish.
 
     All reads of `.harness/flows.json` and snapshot preparation/pinning happen inside one
     `resource_snapshots.store_lock(repo)` so there is no TOCTOU window with config edits or prune.
@@ -328,6 +360,7 @@ def pin_flow_contract(
                 builtin_flow,
                 writer_role=writer_role,
                 max_developer_retries=max_dev_retries,
+                mutation_qa=mutation_qa,
             )
             disk_role_set, role_deps, role_problems = role_inventory(repo)
             problems = [
@@ -375,6 +408,8 @@ def pin_flow_contract(
             stages = cast(dict[str, JsonObject], copy.deepcopy(selected_flow["stages"]))
             start = str(selected_flow["start"])
             roles = _pin_roles(repo, stages)
+            if mutation_qa:
+                _require_mutation_gate(flow_name, start, stages, roles)
             profile_names = sorted(
                 {
                     str(stage["profile"])
@@ -1000,10 +1035,26 @@ def effective_limit(stage: Mapping[str, object]) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1 else 1
 
 
-def total_transition_budget(contract: Mapping[str, object]) -> int:
-    """Return the finite upper bound on transitions across all stages in a flow."""
+def visit_limit(
+    contract: Mapping[str, object], state: Mapping[str, object], stage_id: str
+) -> int:
+    """How many visits the transitions of the graph may give one stage.
+
+    `max_visits` keeps the cycles of the graph finite. A stage outside every cycle is entered again
+    only after a `batch rewind`, which a human approves and which spends a visit of its target, so
+    one more visit of such a stage always fits.
+    """
     stages = cast(Mapping[str, Mapping[str, object]], contract["stages"])
-    return sum(effective_limit(stage) for stage in stages.values())
+    limit = effective_limit(stages[stage_id])
+    if flows.is_on_cycle(stage_id, stages):
+        return limit
+    return max(limit, _stage_visit(state, stage_id) + 1)
+
+
+def total_transition_budget(contract: Mapping[str, object], state: Mapping[str, object]) -> int:
+    """Return the finite upper bound on transitions across all stages in a flow."""
+    stages = cast(Mapping[str, object], contract["stages"])
+    return sum(visit_limit(contract, state, stage_id) for stage_id in stages)
 
 
 def _identity_kind(name: str, explicit: str | None = None) -> str:
@@ -1142,13 +1193,13 @@ def _is_bypassed_qa(role: object, reason_category: str | None) -> bool:
     return role == "qa" and reason_category == BLOCK_BYPASS_REASON_CATEGORY
 
 
-def _returns_red_qa(
+def _returns_red_report(
     stage: object, role: object, report: Mapping[str, object] | None
 ) -> bool:
-    """Whether a `retry` sends a `failed` QA report along the stage's `changes_requested` edge."""
+    """Whether a `retry` sends a `failed` QA or mutation report along the `changes_requested` edge."""
     transitions = stage.get("on") if isinstance(stage, Mapping) else None
     return (
-        role == "qa"
+        role in {"qa", MUTATION_QA_ROLE}
         and isinstance(report, Mapping)
         and report.get("outcome") == "failed"
         and isinstance(transitions, Mapping)
@@ -1166,8 +1217,9 @@ def resolve_role_report_outcome(
 ) -> str | None:
     """Resolve the flow transition outcome from a structured role report and coordinator decision.
 
-    A `retry` of a `blocked` or `failed` report repeats the stage, except for a red QA
-    (`_returns_red_qa`). A `retry` of a `block-bypass` QA report always repeats the stage.
+    A `retry` of a `blocked` or `failed` report repeats the stage, except for a red QA or a red
+    mutation phase (`_returns_red_report`). A `retry` of a `block-bypass` QA report always repeats
+    the stage.
     """
     if decision in {"accept", "override-warning", "accept-conditional"}:
         return "completed"
@@ -1180,7 +1232,7 @@ def resolve_role_report_outcome(
         role = dispatch.get("role") if dispatch is not None else None
         if _is_bypassed_qa(role, reason_category):
             return "stage_retry"
-        if _returns_red_qa(current_stage(batch), role, report):
+        if _returns_red_report(current_stage(batch), role, report):
             return "changes_requested"
         if report_outcome in {"blocked", "failed"}:
             return "stage_retry"
@@ -1264,6 +1316,25 @@ def record_delivery_evidence(
     return record
 
 
+def _visits_before(state: Mapping[str, object], stage_id: str) -> set[tuple[object, object]]:
+    """The stage visits that were decided before the flow last entered ``stage_id``."""
+    history = cast(list[JsonObject], state.get("history") or [])
+    entered = max(
+        (
+            index
+            for index, entry in enumerate(history)
+            if entry.get("target") == stage_id and entry.get("outcome") != "stage_retry"
+        ),
+        default=-1,
+    )
+    return {
+        (entry.get("from_stage"), entry["gate"].get("visit"))
+        for entry in history[: entered + 1]
+        if entry.get("outcome") not in {"stage_retry", "rewind"}
+        and isinstance(entry.get("gate"), dict)
+    }
+
+
 def supersede_delivery_evidence(
     batch: JsonObject,
     *,
@@ -1271,12 +1342,18 @@ def supersede_delivery_evidence(
     superseded_at: str | None = None,
     target_stage: str | None = None,
 ) -> list[str]:
-    """Move active `delivery_evidence` into the append-only superseded archive."""
-    del target_stage
+    """Move active `delivery_evidence` into the append-only superseded archive.
+
+    ``target_stage`` is the stage a rewind returns to. The evidence of the stages that led to it stays
+    active, because they checked the same candidate and the target needs their result.
+    """
     state = cast(JsonObject, batch["flow_state"])
-    active = cast(list[JsonObject], state.get("delivery_evidence") or [])
+    recorded = cast(list[JsonObject], state.get("delivery_evidence") or [])
+    before = _visits_before(state, target_stage) if target_stage is not None else set()
+    kept = [item for item in recorded if (item.get("stage_id"), item.get("visit")) in before]
+    active = [item for item in recorded if item not in kept]
     if not active:
-        state["delivery_evidence"] = []
+        state["delivery_evidence"] = kept
         return []
     archive = cast(list[JsonObject], state.setdefault("superseded_delivery_evidence", []))
     dispatches: list[str] = []
@@ -1289,7 +1366,7 @@ def supersede_delivery_evidence(
         did = item.get("dispatch_id")
         if isinstance(did, str) and did and did not in dispatches:
             dispatches.append(did)
-    state["delivery_evidence"] = []
+    state["delivery_evidence"] = kept
     return dispatches
 
 
@@ -1464,9 +1541,9 @@ def advance(
     else:
         visits = cast(dict[str, int], state["visits"])
         current_visits = visits.get(target, 0)
-        limit = effective_limit(stages[target])
+        limit = visit_limit(contract, state, target)
         current_total = cast(int, state["total_transitions"])
-        budget = total_transition_budget(contract)
+        budget = total_transition_budget(contract, state)
         if current_visits + 1 > limit or current_total + 1 > budget:
             _halt_batch(
                 batch,
@@ -2185,8 +2262,8 @@ def assess_retry_safety(
             ambiguous=False,
             reason_category=reason_category,
         )
-    returns_red_qa = _returns_red_qa(stage, role_name, rep)
-    if returns_red_qa and not _has_failed_check(rep):
+    returns_red = _returns_red_report(stage, role_name, rep)
+    if role_name == "qa" and returns_red and not _has_failed_check(rep):
         return deny(
             "qa-without-failed-check",
             "QA failed, but no code check did; a human decides who fixes the cause",
@@ -2194,7 +2271,7 @@ def assess_retry_safety(
             failed_stage=qa_stages.get("failed_stage"),
             diagnosis_category=diag_category,
         )
-    follows_edge = report_outcome == "completed" or returns_red_qa
+    follows_edge = report_outcome == "completed" or returns_red
     if _stage_retry_count(state, stage_id) >= max_infra and not (
         follows_edge and isinstance(stage_id, str)
     ):
@@ -2234,7 +2311,8 @@ def assess_retry_safety(
             evidence={"snapshot_commit": snap, "head": actual_head},
         )
 
-    # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report or a red QA.
+    # Safe 2: Explicit graph transition on['changes_requested'] on a clean completed report, a red QA
+    # or a red mutation-qa.
     if follows_edge and isinstance(stage_id, str) and stage_id in stages:
         raw_on = stage.get("on") if isinstance(stage, Mapping) else None
         on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}
@@ -2244,12 +2322,12 @@ def assess_retry_safety(
             visits: Mapping[str, object] = raw_visits if isinstance(raw_visits, Mapping) else {}
             raw_used = visits.get(next_target, 0)
             used = raw_used if isinstance(raw_used, int) and not isinstance(raw_used, bool) else 0
-            limit = effective_limit(cast(Mapping[str, object], stages[next_target]))
+            limit = visit_limit(contract, state, next_target)
             raw_total = state.get("total_transitions", 0)
             total = (
                 raw_total if isinstance(raw_total, int) and not isinstance(raw_total, bool) else 0
             )
-            budget = total_transition_budget(contract)
+            budget = total_transition_budget(contract, state)
             if used + 1 <= limit and total + 1 <= budget:
                 return RetrySafetyVerdict(
                     safe=True,
@@ -2452,7 +2530,7 @@ def prepare_rewind(
             "choose another reached stage with remaining budget or abandon the batch",
         )
     current_total = cast(int, state["total_transitions"])
-    budget = total_transition_budget(contract)
+    budget = total_transition_budget(contract, state)
     if current_total + 1 > budget:
         raise CoordinatorError(
             f"cannot rewind flow batch: total transition budget exhausted ({current_total}/{budget})",

@@ -19,6 +19,8 @@ LOCK = ".harness/harness.lock"
 SEED_FOLDERS = (
     ".harness/instructions",
     ".claude/hooks",
+    ".claude/hooks/adapters",
+    ".claude/hooks/wrappers",
     ".claude/rules",
     ".claude/agents",
 )
@@ -170,7 +172,7 @@ def test_malformed_seed_baseline_fails_update_before_any_write(
 
 
 BACKUPS = ".harness/.sandboxes/seed-backups"
-HOOK = ".claude/hooks/block-dangerous-git.sh"
+HOOK = ".claude/hooks/guard.sh"
 SETTINGS = ".claude/settings.local.json"
 
 
@@ -282,7 +284,7 @@ def test_update_without_a_baseline_keeps_differing_files_and_hints_the_record_fl
     assert f"harness update {repo} --record-seed-baseline" in result.stdout
     recorded = seed_files(repo)
     assert RULE not in recorded
-    hook = ".claude/hooks/block-dangerous-git.sh"
+    hook = ".claude/hooks/guard.sh"
     assert recorded[hook] == sha((repo / hook).read_bytes())
 
 
@@ -294,7 +296,7 @@ def test_record_seed_baseline_writes_hash_or_null_and_changes_no_file(
     lock["seed_files"] = {kept: sha(b"an earlier baseline")}
     save_lock(repo, lock)
     (repo / RULE).write_bytes(b"# 1.x seed\n")
-    hook = ".claude/hooks/block-dangerous-git.sh"
+    hook = ".claude/hooks/guard.sh"
     before = {
         path: path.read_bytes()
         for path in repo.rglob("*")
@@ -346,7 +348,7 @@ def test_diff_reports_the_seed_groups_and_keeps_their_union(repo: Path) -> None:
     make_outdated(repo)
     modified = ".claude/rules/karpathy-guidelines.md"
     (repo / modified).write_bytes(b"# local edit\n")
-    unbaselined = ".claude/hooks/block-dangerous-git.sh"
+    unbaselined = ".claude/hooks/guard.sh"
     (repo / unbaselined).write_bytes(b"#!/bin/sh\n# 1.x hook\n")
     lock = load_lock(repo)
     del lock["seed_files"][unbaselined]

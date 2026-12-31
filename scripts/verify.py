@@ -62,9 +62,11 @@ from scripts.verification.cache import (
 )
 from scripts.verification import failed_only
 from scripts.verification.docs_sync import (
+    check_cli_reference_sync,
     check_instructions_enumeration,
     check_diagram_previews,
     check_no_retired_path_inventory_term,
+    check_site_version_sync,
     check_engineering_additions_docs_sync,
     check_engineering_override_docs_sync,
     check_engineering_suite_summary_sync,
@@ -237,6 +239,8 @@ def _check_documentation() -> None:
     check_engineering_override_docs_sync()
     check_engineering_additions_docs_sync()
     check_engineering_suite_summary_sync()
+    check_cli_reference_sync()
+    check_site_version_sync()
     check_vendor_pin()
     check_no_dispatch_specific_data_in_always_sent_files()
 

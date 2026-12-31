@@ -20,21 +20,20 @@ import shutil
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from harness.configuration import mask_secrets, parse_object, read_config_bundle
 from harness.configuration_schema import PACKAGE
-from harness.health.hook_settings import (
-    ADAPTERS,
-    HOOK_CATALOG,
-    HookSpec,
-    is_wired,
-    supported_tools,
-)
+from harness.health.hook_catalog import HOOKS_DIR, rule as find_rule, runtimes
+from harness.health.hook_settings import delivered, unwired
 
 from .configuration_snapshot import _pending, config_digest
 from .harness_facts import harness_state
 from .project_target import capability_options
+
+if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Adapter
+    from harness.project.hooks.guard_rules import Rule
 
 PROJECT = "project.json"
 ORCHESTRATION = "orchestration.json"
@@ -77,7 +76,7 @@ class Facts:
     configs: dict[str, Config]
     capabilities: tuple[str, ...]
     orchestration: bool
-    hook_settings: tuple[tuple[str, frozenset[tuple[str, str]] | None, Document], ...]
+    hook_settings: tuple[tuple[Adapter, Document], ...]
     which: Callable[[str], str | None]
 
     def value(self, file: str, path: tuple[str, ...]) -> object:
@@ -166,29 +165,34 @@ def _setting(
         feature.sources.append(source)
 
 
-def _hook_wired(facts: Facts, spec: HookSpec) -> bool:
-    for _, support, document in facts.hook_settings:
-        tools = supported_tools(spec, support)
-        if tools and all(is_wired(dict(document), spec, tool) for tool in tools):
-            return True
-    return False
+def _hook_wired(facts: Facts, rule: Rule) -> bool:
+    return any(
+        delivered(rule, adapter) and not unwired(dict(document), adapter, rule)
+        for adapter, document in facts.hook_settings
+    )
 
 
 def _hooks(facts: Facts, feature: _Feature, *hook_ids: str) -> None:
-    """One requirement per catalog hook: its script in `.claude/hooks/` and its wiring in a
-    present runtime hook settings file. A missing file is `err`; an unwired hook is `err` when it
-    is critical and `warn` otherwise."""
+    """One requirement per hook rule: its module and the common entry in `.claude/hooks/` and its
+    wiring in a present runtime hook settings file. A missing file is `err`; an unwired rule is
+    `err` when it is critical and `warn` otherwise."""
     for hook_id in hook_ids:
-        spec = next(item for item in HOOK_CATALOG if item.hook_id == hook_id)
-        path = f".claude/hooks/{spec.script}"
-        feature.sources.append(("hook", path))
-        if not (facts.repo / path).is_file():
-            feature.requirements.append(("Файл хука отсутствует", "err", path))
-        elif not _hook_wired(facts, spec):
-            level: Level = "err" if spec.critical else "warn"
-            feature.requirements.append(("Хук не подключён", level, path))
+        rule = find_rule(hook_id)
+        path = f"{HOOKS_DIR}/{rule.module}"
+        if ("hook", path) not in feature.sources:
+            feature.sources.append(("hook", path))
+        files = (path, f"{HOOKS_DIR}/guard.sh", f"{HOOKS_DIR}/guard.py")
+        missing = next(
+            (item for item in files if not (facts.repo / item).is_file()), None
+        )
+        detail = f"{hook_id}: {missing or path}"
+        if missing is not None:
+            feature.requirements.append(("Файл хука отсутствует", "err", detail))
+        elif not _hook_wired(facts, rule):
+            level: Level = "err" if rule.critical else "warn"
+            feature.requirements.append(("Хук не подключён", level, detail))
         else:
-            feature.requirements.append(("Хук установлен и подключён", "ok", path))
+            feature.requirements.append(("Хук установлен и подключён", "ok", detail))
 
 
 def _agents(facts: Facts, feature: _Feature, *names: str) -> None:
@@ -415,6 +419,23 @@ def _hook_features(facts: Facts) -> list[_Feature]:
         "check-branch-name",
     )
 
+    action_guard = _Feature(
+        "action-guard",
+        "Защита файлов, секретов и окружения",
+        "hooks",
+        "Останавливает то, чего Git не отменит: удаление файлов вне проекта, утечку секретов, "
+        "код из сети, публикацию и изменение общей инфраструктуры.",
+        "Такие действия агент выполняет без вопроса.",
+        True,
+    )
+    _hooks(
+        facts,
+        action_guard,
+        "protect-files",
+        "protect-secrets",
+        "block-dangerous-commands",
+    )
+
     attribution = _Feature(
         "attribution",
         "Публичная атрибуция",
@@ -472,7 +493,7 @@ def _hook_features(facts: Facts) -> list[_Feature]:
         default="standard (по умолчанию)",
     )
     _hooks(facts, hook_policy, "protect-hook-policy", "sensitive-path-recheck")
-    return [git_guard, attribution, artifacts, qa_gate, hook_policy]
+    return [git_guard, action_guard, attribution, artifacts, qa_gate, hook_policy]
 
 
 def _context(facts: Facts) -> list[_Feature]:
@@ -699,17 +720,15 @@ def _read_configs(repo: Path) -> tuple[dict[str, Config], dict[str, str]]:
     }
 
 
-def _hook_settings(
-    repo: Path,
-) -> tuple[tuple[str, frozenset[tuple[str, str]] | None, Document], ...]:
-    found: list[tuple[str, frozenset[tuple[str, str]] | None, Document]] = []
-    for adapter in ADAPTERS:
+def _hook_settings(repo: Path) -> tuple[tuple[Adapter, Document], ...]:
+    found: list[tuple[Adapter, Document]] = []
+    for adapter in runtimes():
         try:
             document = json.loads((repo / adapter.config).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if isinstance(document, dict):
-            found.append((adapter.config, adapter.support, document))
+            found.append((adapter, document))
     return tuple(found)
 
 

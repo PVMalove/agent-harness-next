@@ -12,11 +12,15 @@ import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import IO, TypedDict, Unpack
+from typing import IO, TYPE_CHECKING, TypedDict, Unpack
 
 from harness.gate_runner.gate_runner import sanitise
+from harness.health.hook_catalog import runtimes
 from harness.seed_links import agents_rules_pointer
 from harness.storage import storage_path
+
+if TYPE_CHECKING:
+    from harness.project.hooks.adapters.base import Adapter
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = [sys.executable, str(ROOT / "harness" / "bin" / "harness.py")]
@@ -56,6 +60,14 @@ STEP_TIMEOUT_SECONDS = 300
 # needs more headroom than POSIX.
 HOOK_TIMEOUT_SECONDS = 30 if sys.platform == "win32" else 10
 
+# The scenarios commit to `master` of their throwaway projects. The installed Git hooks refuse that
+# without a terminal; `project_hooks.check_git_hooks` checks the hooks with its own environment.
+WITHOUT_GIT_HOOKS = {
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "core.hooksPath",
+    "GIT_CONFIG_VALUE_0": "/dev/null",
+}
+
 # One clean-room command: a shell string or an argument list.
 Command = str | Sequence[str | Path]
 JsonReport = dict[str, object]
@@ -87,9 +99,12 @@ def run_step(
     изменений, поэтому каждая проверка сохраняет свою семантику; явный `timeout` вызывающего
     кода имеет приоритет над `STEP_TIMEOUT_SECONDS`. Без явных `stdin` и `input` шаг получает
     `subprocess.DEVNULL`: иначе команда из терминала, например `harness init`, задаёт вопросы
-    разработчику, и его ответ попадает в одноразовый проект.
+    разработчику, и его ответ попадает в одноразовый проект. Команда `git` без явного `env` работает
+    без hooks (`WITHOUT_GIT_HOOKS`).
     """
     kwargs.setdefault("timeout", STEP_TIMEOUT_SECONDS)
+    if not isinstance(cmd, str) and cmd[0] == "git":
+        kwargs.setdefault("env", {**os.environ, **WITHOUT_GIT_HOOKS})
     if "input" not in kwargs:
         kwargs.setdefault("stdin", subprocess.DEVNULL)
     try:
@@ -259,34 +274,51 @@ def count_skill_files(skills_dir: Path) -> int:
     return sum(1 for p in skills_dir.rglob("SKILL.md") if p.is_file())
 
 
-def run_hook(
-    hook: Path,
-    project_dir: Path,
-    command: str,
-    *,
-    raw_payload: str | None = None,
-    env_overrides: Mapping[str, str] | None = None,
-    cwd: Path | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Передать PreToolUse(Bash) hook тот же JSON, что отправляет Claude Code, с `CLAUDE_PROJECT_DIR`.
+def hook_adapter(runtime: str) -> Adapter:
+    """Описание ИИ, по которому harness создаёт его настройки hooks."""
+    return next(item for item in runtimes() if item.runtime == runtime)
 
-    Так поведение hook проверяется напрямую, а не выводится из файлов, созданных harness.
-    """
-    payload = (
-        raw_payload
-        if raw_payload is not None
-        else json.dumps({"tool_input": {"command": command}})
-    )
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project_dir))
-    if env_overrides:
-        env.update(env_overrides)
+
+def hook_command(project: Path, runtime: str, event: str, tool: str = "") -> str:
+    """Команда hook-а из настроек ИИ, которые установил harness; "" — событие не подключено."""
+    adapter = hook_adapter(runtime)
+    document = json.loads((project / adapter.config).read_text(encoding="utf-8"))
+    native = adapter.events.get(event, event)
+    for group in document[adapter.hooks_key].get(native, []):
+        matcher = str(group.get("matcher", ""))
+        if not matcher or re.fullmatch(matcher, tool):
+            return str(group.get("hooks", [group])[0]["command"])
+    return ""
+
+
+def run_hook(
+    project: Path,
+    payload: JsonReport,
+    *,
+    runtime: str = "claude",
+    env_overrides: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Отдать событие команде hook-а так, как это делает ИИ: по его файлу настроек.
+
+    Поведение проверяется на установленных файлах, а не выводится из файлов, созданных harness."""
+    event = str(payload.get("hook_event_name") or payload.get("hookEventName"))
+    call = payload.get("toolCall")
+    tool = call["name"] if isinstance(call, dict) else payload.get("tool_name", "")
+    command = hook_command(project, runtime, event, str(tool))
+    if not command:
+        sys.exit(f"{runtime}: {event} of {tool!r} reaches no hook")
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR")}
+    # The hooks must not ask this machine's user to approve a refused action.
+    env["XDG_STATE_HOME"] = os.devnull
+    env |= dict.fromkeys(hook_adapter(runtime).project_variables, str(project))
     return run_step(
-        [BASH, str(hook)],
-        input=payload,
+        [BASH, "-c", command],
+        input=json.dumps(payload),
         capture_output=True,
         text=True,
-        env=env,
-        cwd=cwd,
+        encoding="utf-8",
+        env={**env, **(env_overrides or {})},
+        cwd=project,
         timeout=HOOK_TIMEOUT_SECONDS,
         check=False,
     )

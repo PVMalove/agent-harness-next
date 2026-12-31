@@ -15,22 +15,31 @@ repository at that path and copies a verifiable snapshot into it.
 | `registry` | Rebuilds the project skill registry | yes |
 | `lock-project-skills` | Fixes the hashes of the skills that the project itself owns | yes |
 | `fmea show` | Prints an [FMEA catalog](../concepts/fmea.md) entry by `title` or GUID from the harness clone's `.harness/fmea.db`; takes no `<repo>` | no |
+| `standards index/search/eval/validate/lock-local/verify-local/rag-install/rag-runtime-install` | [Engineering standards library](../guides/standards-library.md): index, search, catalog validation, local standards and vector search installation | `index`, `lock-local`, `verify-local`, `rag-install` — yes; `rag-runtime-install` — into the Python that runs harness; `search`, `eval`, `validate` — no |
 | `memory build/search/rebuild/sync/eval` | Local memory index and pointers to allowed sources | `build`, `rebuild`, `sync` — yes; `search`, `eval` — no |
 | `parsers status/install` | Project graph parsers: bundle state and language installation | `install` — yes; `status` — no |
 | `health` | Diagnostics of the installation and the environment | only with `--fix` |
 | `context-budget` | Estimates the start context per runtime and profile | no |
 | `flows` | Validates `.harness/flows.json` and prints the selected flow; `--flow` takes precedence over `default_flow` | no |
+| `workflow-overlays` | Validates `workflow_overlays` in `.harness/orchestration.json` and prints the resolved slots; `--manifest` substitutes the set from a JSON or YAML file | only with `--manifest` and `--apply` |
+| `catalogs` | Prints the project's catalog sources, their access mode and presets; `--source` keeps one source | no |
+| `presets` | Shows which configuration files a team preset would change; the source is a `--manifest` file or a catalog entry given by `--catalog` and `--entry` | only with `--apply` |
+| `runtime-events` | Writes the events of `.harness/runtime-events.json` into the hook files of the selected runtimes and leaves foreign entries alone; `--list-adapters` prints the supported runtimes | yes; no with `--list-adapters` |
+| `mcp` | Serves read-only tools over stdio as an MCP server: skills, installed artifacts, Repo Map, Context Package and the accepted QA result | no |
 | `ticket-status` | Moves a spec's ticket to a task-board column: replaces its `status::*` label on GitHub, GitLab or in the local tracker when the transition is allowed | only for the local `.scratch/` tracker |
 | `list` | List of installed skills | no |
-| `cleanup` | Plan and removal of disposable `.harness` data and abandoned container resources | only with `--apply` |
+| `inventory` | Shows the origin and state of skills, hooks, templates and discovery links; `--json` prints a machine-readable report | no |
+| `cleanup` | Plan and removal of disposable `.harness` data and abandoned container resources | only with `--apply`; `--mode hard` also requires `--confirm HARD` |
 | `worktree-remove` | Removes a managed worktree and keeps the branch | yes |
 | `branch-delete` | Deletes the local branch of a merged ticket: the branch matches `branch_pattern`, no worktree has it checked out, and its tip is reachable from `refs/remotes/origin/*` or is the head of a merged PR/MR; a refusal names the unmet condition | yes |
+| `allow` | Shows the action a hook stopped and asks whether to allow it once; the answer of the hook names `<code>`. Only a person answers, in their own terminal; no `<repo>` is needed | yes, in the user state directory |
+| `run` | Starts an AI (`codex`, `gemini`, `antigravity`, `grok`, `cursor`) in the current project so that the hooks also check the `git`, `gh`, and `glab` calls inside its scripts ([call-guard](../hooks/call-guard.md)). The AI gets the other arguments; no `<repo>` is needed | no |
 | `worktree-venv` | Links an issue worktree's `.harness/.venv` to the main checkout's venv when `uv.lock` and `pyproject.toml` match | yes |
 | `worktree-skills` | Points a user worktree's `.claude/skills` and `.agents/skills` links at the main checkout's `interactive` profile; `--clear` restores the original links | yes, in the worktree |
 | `worktree-profile` | Gives a worktree individual managed links of a `.harness/flows.json` profile's resources (`--profile`), returns the full set (`--reset`), or finishes an interrupted switch (`--recover`) | yes, in the worktree |
 | `resource-snapshots` | Lists the immutable resource snapshots of worktree profiles with their holders; `--prune` removes those nothing holds | only with `--prune` |
 | `self-update` | Moves the harness clone this CLI runs from to the latest commit of an `origin` branch (`--ref`, default `origin/HEAD`); takes no `<repo>` | yes, in the harness clone |
-| `uninstall` | Plan and full removal of harness from the project | only with `--apply` |
+| `uninstall` | Plan and full removal of harness from the project; changed files are saved in `.harness-uninstall-backup/` | only with `--apply --confirm UNINSTALL` |
 | `console` | Interactive console: TUI; `--web` starts a server | through the selected commands |
 | `console-server` | Starts the console server without the interactive shell | no |
 
@@ -48,10 +57,16 @@ repository at that path and copies a verifiable snapshot into it.
 | Exit code | `0` clean, `1` there is a divergence | `0` on success, otherwise an error |
 | Local edits | shows them as a divergence and does not touch them | refuses without a flag; `--force-managed-files` overwrites the snapshot, `--force` — the snapshot and seed files |
 
+The [update guide](../guides/update.md) describes the update order and the overwrite flags.
+
 The capability defines the content of the snapshot. The builds: `project-foundation`,
 `mattpocock-suite`, `engineering-suite`, `backend-orchestration`. Without `--capability`, `project-foundation`
 is installed. `engineering-suite` extends `mattpocock-suite`, and `backend-orchestration` extends
 `engineering-suite`.
+
+Standards are added on top: `standards-core` installs the common rules and the `standards` skill, while
+`standards-python` and `standards-csharp` extend it with language rules. The `--capability` flag is
+repeatable, so standards are installed together with the selected build.
 
 ## The `.harness/project.json` configuration
 
@@ -148,7 +163,8 @@ over budget; the `files.context_budget` check of `harness health` compares the t
 before any run. Without the file the command prints `{"source": "builtin"}`: the built-in pipeline
 applies. With the file it first validates the whole file, then selects the flow from `--flow`, or
 `default_flow` without the flag, and prints JSON with `flow`, `selected_by` (`explicit` or
-`default`), `start` and `stages`. `--flow builtin-backend` shows the standard stages and needs no file.
+`default`), `start` and `stages`. `--flow builtin-backend` shows the standard stages and needs no file;
+with [mutation QA](../guides/custom-flows.md#mutation-qa) enabled, they include `mutation-qa`.
 A schema error, an unknown flow, or `--flow` with another name and no file ends
 the command with a non-zero code and the list of every problem found. The command writes nothing;
 the `files.flows` check in `harness health` reports the same result.

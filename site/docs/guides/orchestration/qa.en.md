@@ -272,7 +272,7 @@ After accepted QA evidence, the coordinator creates, but does not start, a publi
 candidate SHA. Only the developer publish pushes this SHA, and neither QA, nor review, nor the adapter
 creates or merges a PR. After publish, a human manually runs `/to-pull-requests <ticket>`: it
 checks the accepted QA evidence of the current SHA and follows the ordinary manual PR workflow without a repeated
-heavy gate. The `require-qa-gate.sh` hook accepts the same evidence itself, so a repeated gate and a
+heavy gate. The `require-qa-gate` hook accepts the same evidence itself, so a repeated gate and a
 marker are not needed for a clean checkout whose `HEAD` equals the accepted `candidate_commit` and with `pass` for
 each command of `qa_gate_commands`. Otherwise the earlier path with a marker remains.
 

@@ -103,7 +103,7 @@ def test_inventory_includes_hook_and_template_provenance(tmp_path: Path) -> None
         harness("init", str(tmp_path), "--capability", "engineering-suite").returncode
         == 0
     )
-    hook = tmp_path / ".claude/hooks/check-branch-name.sh"
+    hook = tmp_path / ".claude/hooks/guard.sh"
     hook.write_bytes(hook.read_bytes() + b"\n# local\n")
     user_hook = hook.with_name("local.sh")
     user_hook.write_text("#!/bin/sh\n")
@@ -116,15 +116,15 @@ def test_inventory_includes_hook_and_template_provenance(tmp_path: Path) -> None
     inventory = json.loads(result.stdout)
     hooks = {item["path"]: item for item in inventory["hooks"]}
     templates = {item["path"]: item for item in inventory["templates"]}
-    assert hooks[".claude/hooks/check-branch-name.sh"] == {
-        "path": ".claude/hooks/check-branch-name.sh",
-        "package_source": "harness/project/hooks/check-branch-name.sh",
+    assert hooks[".claude/hooks/guard.sh"] == {
+        "path": ".claude/hooks/guard.sh",
+        "package_source": "harness/project/hooks/guard.sh",
         "status": "modified",
     }
     assert hooks[".claude/hooks/local.sh"]["status"] == "project"
     assert (
         hooks[".codex/hooks.json"]["package_source"]
-        == "harness/project/codex-hooks.json.tmpl"
+        == "harness/project/hooks/adapters/codex.py"
     )
     assert templates[".harness/instructions/git-workflow.md"] == {
         "path": ".harness/instructions/git-workflow.md",

@@ -1,4 +1,4 @@
-"""The feature registry of the Diagnostics screen: the 29 features of the package catalog, the
+"""The feature registry of the Diagnostics screen: the 30 features of the package catalog, the
 state rule, the dependency graph and the settings rows read from a project."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import pytest
 
 from harness.console.kernel.features import CATEGORIES, VALUE_CHARS, collect_features
 from harness.console.kernel.project_target import capability_options
-from harness.health.hook_settings import HOOK_CATALOG
+from harness.health.hook_catalog import runtimes, settings
 
 
 def _write(path: Path, text: str) -> None:
@@ -19,24 +19,14 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _settings_with(*scripts: str) -> str:
-    """A `.claude/settings.local.json` wiring each script on its catalog event and tools."""
-    hooks: dict[str, list[dict[str, object]]] = {}
-    for spec in HOOK_CATALOG:
-        if spec.script not in scripts or spec.wiring != "settings":
-            continue
-        hooks.setdefault(spec.event, []).append(
-            {
-                "matcher": "|".join(spec.tools),
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": f'"$CLAUDE_PROJECT_DIR"/.claude/hooks/{spec.script}',
-                    }
-                ],
-            }
-        )
-    return json.dumps({"hooks": hooks})
+def _hooks(repo: Path, *modules: str, events: tuple[str, ...] = ()) -> None:
+    """The hook entry, the named rule modules and Claude settings that wire `events`."""
+    for name in ("guard.sh", "guard.py", *modules):
+        _write(repo / ".claude/hooks" / name, "")
+    [claude] = [item for item in runtimes() if item.runtime == "claude"]
+    document = settings(claude, repo)
+    document["hooks"] = {event: document["hooks"][event] for event in events}
+    _write(repo / claude.config, json.dumps(document))
 
 
 def _project(tmp_path: Path, project: dict[str, object] | None = None) -> Path:
@@ -53,13 +43,13 @@ def _by_id(repo: Path) -> dict[str, dict[str, object]]:
     return {cast(str, item["id"]): item for item in features}
 
 
-def test_the_registry_lists_29_features_of_the_real_catalog_in_8_categories(
+def test_the_registry_lists_30_features_of_the_real_catalog_in_8_categories(
     tmp_path: Path,
 ) -> None:
     features = _by_id(_project(tmp_path))
 
-    assert len(features) == 29
-    assert len(features) == 22 + len(capability_options())
+    assert len(features) == 30
+    assert len(features) == 23 + len(capability_options())
     assert {item["category"] for item in features.values()} == set(CATEGORIES)
     for name, _ in capability_options():
         assert f"capability:{name}" in features
@@ -115,7 +105,7 @@ def test_a_feature_without_its_boolean_key_is_disabled_with_a_toggle(
 
 def test_a_missing_hook_file_makes_the_feature_not_working(tmp_path: Path) -> None:
     repo = _project(tmp_path)
-    _write(repo / ".claude/hooks/block-public-attribution.sh", "")
+    _hooks(repo, "public_attribution.py")
 
     features = _by_id(repo)
 
@@ -124,7 +114,8 @@ def test_a_missing_hook_file_makes_the_feature_not_working(tmp_path: Path) -> No
         {
             "title": "Файл хука отсутствует",
             "state": "err",
-            "detail": ".claude/hooks/block-scratch-outside-docs-tasks.sh",
+            "detail": "block-scratch-outside-docs-tasks: "
+            ".claude/hooks/scratch_location.py",
         }
     ]
     # Present but not wired anywhere: a critical hook is an error too.
@@ -132,22 +123,20 @@ def test_a_missing_hook_file_makes_the_feature_not_working(tmp_path: Path) -> No
 
 
 def test_an_unwired_non_critical_hook_makes_the_feature_partial(tmp_path: Path) -> None:
-    repo = _project(tmp_path)
-    for script in ("protect-hook-policy.sh", "sensitive-path-recheck.sh"):
-        _write(repo / ".claude/hooks" / script, "")
-    _write(
-        repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh")
-    )
+    repo = _project(tmp_path, {"qa_gate_commands": ["make test"]})
+    _hooks(repo, "qa_gate_state.py", "bounded_check.py", events=("PreToolUse",))
 
-    feature = _by_id(repo)["hook-policy"]
+    features = _by_id(repo)
 
-    assert feature["state"] == "partial"
-    assert [
-        item["state"] for item in cast(list[dict[str, str]], feature["requirements"])
-    ] == [
+    # The QA marker listens to PostToolUse, which the settings lack.
+    qa_gate = cast(list[dict[str, str]], features["qa-gate"]["requirements"])
+    assert features["qa-gate"]["state"] == "partial"
+    assert [item["state"] for item in qa_gate if "hooks" in item["detail"]] == [
+        "ok",
         "ok",
         "warn",
     ]
+    feature = features["hook-policy"]
     assert cast(list[dict[str, object]], feature["settings"])[0] == {
         "file": "project.json",
         "path": ["hook_policy", "profile"],
@@ -158,11 +147,7 @@ def test_an_unwired_non_critical_hook_makes_the_feature_partial(tmp_path: Path) 
 
 def test_wired_hooks_make_the_feature_working(tmp_path: Path) -> None:
     repo = _project(tmp_path)
-    _write(repo / ".claude/hooks/block-public-attribution.sh", "")
-    _write(
-        repo / ".claude/settings.local.json",
-        _settings_with("block-public-attribution.sh"),
-    )
+    _hooks(repo, "public_attribution.py", events=("PreToolUse",))
 
     assert _by_id(repo)["attribution"]["state"] == "working"
 
@@ -315,20 +300,15 @@ def test_a_container_engine_missing_from_path_breaks_the_container_feature(
 def test_the_state_reason_is_the_title_of_the_first_requirement_that_decides_it(
     tmp_path: Path,
 ) -> None:
-    repo = _project(tmp_path)
-    _write(repo / ".claude/hooks/block-public-attribution.sh", "")
-    for script in ("protect-hook-policy.sh", "sensitive-path-recheck.sh"):
-        _write(repo / ".claude/hooks" / script, "")
-    _write(
-        repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh")
-    )
+    repo = _project(tmp_path, {"qa_gate_commands": ["make test"]})
+    _hooks(repo, "qa_gate_state.py", "bounded_check.py", events=("PreToolUse",))
 
     features = _by_id(repo)
 
     assert features["artifact-location"]["state"] == "not_working"
     assert features["artifact-location"]["state_reason"] == "Файл хука отсутствует"
-    assert features["hook-policy"]["state"] == "partial"
-    assert features["hook-policy"]["state_reason"] == "Хук не подключён"
+    assert features["qa-gate"]["state"] == "partial"
+    assert features["qa-gate"]["state_reason"] == "Хук не подключён"
     for item in features.values():
         if item["state"] in ("working", "disabled"):
             assert item["state_reason"] == ""

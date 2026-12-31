@@ -667,6 +667,27 @@ def test_builtin_backend_full_lifecycle_enforces_mandatory_gates(tmp_path: Path)
     assert done["flow_state"]["completed_candidate_commit"] == c2
 
 
+@pytest.mark.parametrize("mode", [None, "off"])
+def test_builtin_backend_without_a_mutation_policy_keeps_its_released_graph(
+    tmp_path: Path, mode: str | None
+) -> None:
+    repo, wt = _setup_repo(tmp_path)
+    if mode is not None:
+        project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
+        project["quality_metrics"] = {"mutation": {"mode": mode}}
+        _write_json(repo / ".harness/project.json", project)
+    _seed_state(repo)
+
+    contract = _create_batch(repo, wt, flow="builtin-backend")["flow_contract"]
+
+    assert list(contract["stages"]) == ["architect", "developer", "code-review", "qa", "publish"]
+    assert contract["stages"]["qa"]["on"]["completed"] == "publish"
+    # The digest of the graph as 2.5.0 released it.
+    assert contract["flows_sha256"] == (
+        "6f6a51f342f4a88dd1fe4fb703a5bcb6b312eadd8f2067dddb3414ddcee6304a"
+    )
+
+
 def test_builtin_backend_completion_never_auto_creates_publish_dispatch(tmp_path: Path) -> None:
     repo, wt = _setup_repo(tmp_path, with_flows_file=False, approval_policy="manual_all")
     root = _seed_state(repo)
@@ -883,12 +904,19 @@ def test_builtin_default_flow_runs_the_builtin_graph_with_its_checks(tmp_path: P
         _dispatch_role(repo, batch_id, "code-review", candidate_commit=c1)
 
 
-def test_default_and_explicit_builtin_backend_pin_the_same_graph(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["off", "blocking"])
+def test_default_and_explicit_builtin_backend_pin_the_same_graph(
+    tmp_path: Path, mode: str
+) -> None:
     contracts = []
     for name, flow in (("default", None), ("explicit", "builtin-backend")):
         base = tmp_path / name
         base.mkdir()
         repo, wt = _setup_repo(base, with_flows_file=False)
+        _copy_role(repo, "mutation-qa")
+        project = json.loads((repo / ".harness/project.json").read_text(encoding="utf-8"))
+        project["quality_metrics"] = {"mutation": {"mode": mode}}
+        _write_json(repo / ".harness/project.json", project)
         _seed_state(repo)
         _write_default_flows_file(repo, default_flow="builtin-backend")
         contracts.append(_create_batch(repo, wt, flow=flow)["flow_contract"])
@@ -897,6 +925,7 @@ def test_default_and_explicit_builtin_backend_pin_the_same_graph(tmp_path: Path)
     # orchestration_snapshot digests the per-repo configuration, so only the graph is compared.
     for field in ("flow_name", "flow_source", "flows_sha256", "start", "stages", "roles"):
         assert default[field] == explicit[field], field
+    assert ("mutation-qa" in default["stages"]) is (mode == "blocking")
 
 
 def test_builtin_default_flow_does_not_bypass_the_file_validation(tmp_path: Path) -> None:

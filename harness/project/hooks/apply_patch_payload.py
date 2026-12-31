@@ -10,22 +10,15 @@
 `*** Environment ID:`, `*** End of File`, `*** Move to:`) и отдаёт операции с абсолютными путями.
 `PatchError` возникает ровно там, где runtime сам отвергает патч, плюс NUL в пути.
 
-`python apply_patch_payload.py fanout -- <cmd...>` читает payload из stdin и для каждого пути патча
-запускает `cmd` с синтетическим payload `Write{file_path}` на stdin; первый ненулевой код и его stderr
-пробрасываются. Только стандартная библиотека, Python 3.9+.
+Только стандартная библиотека, Python 3.9+.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import subprocess
-import sys
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-# .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
-sys.dont_write_bytecode = True
 
 # Rust `char::is_whitespace` (White_Space): `str.strip()` without arguments also strips \x1c-\x1f.
 WS = (
@@ -43,7 +36,6 @@ CONTEXT = "@@ "
 EMPTY_CONTEXT = "@@"
 ENVIRONMENT = "*** Environment ID:"
 HEREDOC_OPENINGS = ("<<EOF", "<<'EOF'", '<<"EOF"')
-HEADERS = (ADD, UPDATE, DELETE, MOVE)
 SHELL_LINE = re.compile(
     r"^\s*(?:cd[ \t]+(?:(?P<w>[^\s'\"\\$`&|;<>()]+)|'(?P<r>[^']*)'|\"(?P<d>[^\"\\$`]*)\")"
     r"[ \t]*&&[ \t]*)?(?:apply_patch|applypatch)[ \t]*<<[ \t]*(?P<q>['\"]?)"
@@ -82,7 +74,7 @@ class _Op:
         self.kind = kind
         self.path = path
         self.move_to: Optional[str] = None
-        self.content = ""
+        self.content: List[str] = []
         self.chunks: List[Dict[str, object]] = []
 
 
@@ -181,7 +173,7 @@ class _Parser:
             if self._headers(trimmed):
                 return
             if self.mode == "add" and line.startswith("+"):
-                self.ops[-1].content += line[1:] + "\n"
+                self.ops[-1].content.append(line[1:] + "\n")
                 return
             raise PatchError("a line is not a valid hunk header")
         elif self.mode == "update":
@@ -256,7 +248,7 @@ class _Parser:
                     op.kind,
                     op.path,
                     op.move_to,
-                    op.content if op.kind == "add" else None,
+                    "".join(op.content) if op.kind == "add" else None,
                     tuple(
                         Chunk(
                             chunk["context"],  # type: ignore[arg-type]
@@ -360,17 +352,6 @@ def mentions_patch(command: str) -> bool:
     )
 
 
-def header_paths(command: str) -> Tuple[str, ...]:
-    """Пути заголовков патча в произвольном тексте: запасной разбор для Bash."""
-    paths = []
-    for line in command.split("\n"):
-        trimmed = line.strip(WS)
-        for marker in HEADERS:
-            if trimmed.startswith(marker):
-                paths.append(trimmed[len(marker) :])
-    return tuple(paths)
-
-
 def targets(ops: Sequence[FileOp]) -> List[str]:
     """Пути, которые трогает патч: путь операции, затем назначение Move."""
     return [path for op in ops for path in (op.path, op.move_to) if path is not None]
@@ -471,54 +452,3 @@ def detail(error: PatchError) -> str:
         "в формате *** Begin Patch … *** End Patch с заголовками *** Add File:/"
         "*** Update File:/*** Delete File: и непустыми путями."
     )
-
-
-def remedy(hook: str, error: PatchError) -> str:
-    """Строка stderr guard-а: префикс `[apply-patch-unparseable]`, id hook-а и remedy."""
-    return f"[{REASON}] {hook}: {detail(error)}"
-
-
-def _fanout(command: Sequence[str]) -> int:
-    try:
-        try:
-            payload = json.loads(sys.stdin.read())
-        except (ValueError, RecursionError):
-            raise PatchError("the payload is not JSON") from None
-        paths = targets(operations(payload))
-    except PatchError as error:
-        hook = os.path.basename(command[-1])
-        sys.stderr.write(
-            remedy(hook[:-3] if hook.endswith(".sh") else hook, error) + "\n"
-        )
-        return 2
-    env = dict(os.environ)
-    env.setdefault("CLAUDE_PROJECT_DIR", os.getcwd())
-    for path in paths:
-        synthetic = {**payload, "tool_name": "Write", "tool_input": {"file_path": path}}
-        done = subprocess.run(
-            list(command),
-            input=json.dumps(synthetic).encode("utf-8"),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-            check=False,
-        )
-        if done.returncode != 0:
-            sys.stdout.buffer.write(done.stdout)
-            sys.stdout.flush()
-            sys.stderr.buffer.write(done.stderr)
-            sys.stderr.flush()
-            return done.returncode
-    return 0
-
-
-def main(argv: Sequence[str]) -> int:
-    """`fanout -- <cmd...>`: проверить каждый путь патча командой guard-а Write/Edit."""
-    if len(argv) < 3 or argv[0] != "fanout" or argv[1] != "--":
-        sys.stderr.write("usage: apply_patch_payload.py fanout -- <command...>\n")
-        return 2
-    return _fanout(argv[2:])
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

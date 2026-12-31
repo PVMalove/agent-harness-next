@@ -142,7 +142,8 @@ by step how to add a skill and build a pipeline.
   stage of the same flow, `end` or `halt`. `completed` or `approved` must have a transition. Without a
   `blocked` transition the flow waits for a human decision; any other outcome without a transition
   stops the flow.
-- A stage on a cycle must set `max_visits` from 1 to 100, so every cycle is finite. A stage that is
+- A stage on a cycle must set `max_visits` from 1 to 100, so every cycle is finite. A stage outside a
+  cycle needs `max_visits` only to be a target of `batch rewind`. A stage that is
   unreachable from `start` is an error.
 - `default_flow` is required and names a flow in `flows` or the built-in `builtin-backend`. An explicit
   choice of a flow from the file takes precedence over `default_flow`, but the whole file is still
@@ -211,7 +212,7 @@ and an ambiguous value are errors, not a reason to keep the last value. See the
   languages, and tool policy.
 - [Policies](orchestration/policies.md) — approval, retries, attention, session continuation,
   timeouts, and preflight.
-- [Access and container](orchestration/access.md) — `access_policy`, `extensions`, and the link to the
+- [Access policy](orchestration/access.md) — `access_policy`, `extensions`, and the link to the
   container executor.
 - [Verification](orchestration/verification.md) — QA commands, verification profiles and plans,
   Repo Map, and Context Package.

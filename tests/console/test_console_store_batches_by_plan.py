@@ -138,9 +138,7 @@ def test_the_decisions_read_every_batch_by_path(
     monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     monkeypatch.setattr(ledger, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(ledger, "read_state", store.read_state)
-    monkeypatch.setattr(
-        ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: []
-    )
+    monkeypatch.setattr(ledger, "_native_items", lambda *_records: [])
 
     snapshot = ledger.collect_decisions(tmp_path)
 

@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
+from tests.core.hooks.support import install_hooks
 from tests.orchestration.test_runtime_adapters import CLAUDE_PROBE
 
 ADAPTER = Path(__file__).resolve().parents[2] / "harness/adapters/claude_worker.py"
@@ -68,6 +69,7 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         )
         git(self.repo, "worktree", "add", "-q", "-b", "issue", str(self.worktree))
         self.sha = git(self.worktree, "rev-parse", "HEAD")
+        self.guard = install_hooks(self.repo)
         inbox = self.repo / ".harness/.sandboxes/scratch/inbox"
         inbox.mkdir(parents=True)
         self.brief = self.repo / "brief.json"
@@ -398,6 +400,13 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         self.assertEqual(command[command.index("--effort") + 1], "medium")
         self.assertEqual(command[command.index("--permission-mode") + 1], "dontAsk")
         self.assertEqual(command[command.index("--allowedTools") + 1], "Read,Bash,Edit")
+        # The worktree has no hooks: the session brings the ones of the main checkout.
+        settings = json.loads(command[command.index("--settings") + 1])
+        self.assertEqual(set(settings), {"attribution", "env", "hooks"})
+        self.assertIn(
+            self.guard.with_name("guard.sh").as_posix(),
+            settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        )
         targets = [Path(path) for path in shlex.split(plan["probe"])[2:]]
         self.assertIn(self.worktree, targets)
         self.assertIn(

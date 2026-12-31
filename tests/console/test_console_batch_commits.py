@@ -34,7 +34,7 @@ HOOK = (
     / "harness"
     / "project"
     / "hooks"
-    / "qa-gate-state.py"
+    / "qa_gate_state.py"
 )
 PATTERN = "^feature/issue-[0-9]+-.+"
 

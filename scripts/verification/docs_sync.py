@@ -1,4 +1,4 @@
-"""Согласованность документации с каталогом capability и шаблонами инструкций агентов.
+"""Согласованность документации с каталогом capability, инструкциями агентов, CLI и версией.
 
 Каждая проверка ловит расхождение, которое уже однажды попадало в релиз: текст, продублированный
 вручную в нескольких документах, расходится с источником правды.
@@ -6,24 +6,30 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.bin.harness import parser
 from scripts.verification.paths import (
     CAPABILITIES,
     INSTRUCTION_TEMPLATES,
     MANAGED_INSTRUCTIONS,
     ROOT,
+    SITE_DOCS,
+    SITE_MKDOCS,
     SITE_PROJECT_STRUCTURE,
+    SITE_REFERENCE_CLI,
     SITE_REFERENCE_SKILLS,
 )
 from scripts.verification.text_checks import normalized_text
 
 RETIRED_PATH_INVENTORY_TERM = re.compile(r"filtered\s+Repo\s+Map", re.IGNORECASE)
 DIAGRAM_PREVIEW_LINK = re.compile(r"\]\(([^)]*diagrams/previews/[^)]+\.png)\)")
+HAND_WRITTEN_SITE_VERSION = re.compile(r"Agent Harness Next · (\d[\d.]*)")
 STATIC_IMAGE_ROOTS = (ROOT / "docs", ROOT / "site" / "docs")
 PATH_INVENTORY_ROOTS = (
     ROOT / "skills" / "first-party" / "engineering" / "to-tickets",
@@ -198,3 +204,74 @@ def check_engineering_suite_summary_sync() -> None:
         _check_listed(
             doc, text, r"доп\. скиллы:\s*(.+?)\.", "additions", suite.additions
         )
+
+
+def cli_commands() -> set[str]:
+    """Команды верхнего уровня из парсера `harness/bin/harness.py`."""
+    return {
+        name
+        for action in parser()._actions
+        if isinstance(action, argparse._SubParsersAction)
+        for name in action.choices
+    }
+
+
+def cli_reference_drift(text: str, commands: set[str]) -> tuple[list[str], list[str]]:
+    """Команды без строки в таблице раздела «Команды» и строки без команды парсера.
+
+    Имя команды — первое слово первого столбца: `memory build/search` описывает `memory`.
+    """
+    section = re.search(r"\n## (?:Команды|Commands)\n(.*?)\n## ", text, re.DOTALL)
+    documented = _documented(
+        r"^\| `([a-z-]+)[^`]*` \|", section.group(1) if section else ""
+    )
+    return sorted(commands - documented), sorted(documented - commands)
+
+
+def check_cli_reference_sync() -> None:
+    """Сверить таблицы команд `reference/cli` с парсером CLI на обоих языках.
+
+    Однажды семь команд вышли в релиз без строки в справочнике.
+    """
+    commands = cli_commands()
+    for page in SITE_REFERENCE_CLI:
+        missing, extra = cli_reference_drift(normalized_text(page), commands)
+        if missing or extra:
+            sys.exit(
+                f"{page}: command table is out of sync with the harness/bin/harness.py parser: "
+                f"missing={missing} extra={extra}"
+            )
+
+
+def site_version_problems(sources: dict[str, str]) -> list[str]:
+    """Места, где сайт показал бы не ту версию, что записана в `harness/VERSION`.
+
+    Версию подставляет при сборке `site/hooks/version.py`: выпуск релиза не умеет менять её в YAML
+    и Markdown, поэтому вписанная вручную версия устаревает.
+    """
+    problems = [
+        f"{name}: hand-written site version {version}"
+        for name, text in sources.items()
+        for version in HAND_WRITTEN_SITE_VERSION.findall(text)
+    ]
+    config = sources[SITE_MKDOCS.name]
+    if not re.search(r"^hooks:\n(?:  - .*\n)*?  - hooks/version\.py$", config, re.M):
+        problems.append(f"{SITE_MKDOCS.name}: hooks/version.py is not connected")
+    if re.search(r"^\s+site_name:", config, re.M):
+        problems.append(
+            f"{SITE_MKDOCS.name}: a language overrides site_name and hides the version"
+        )
+    return problems
+
+
+def check_site_version_sync() -> None:
+    """Проверить, что версию сайта задаёт только `harness/VERSION`.
+
+    Однажды сайт показывал 2.0 после выпуска 2.5.0.
+    """
+    pages = (SITE_MKDOCS, SITE_DOCS / "index.md", SITE_DOCS / "index.en.md")
+    problems = site_version_problems(
+        {path.name: normalized_text(path) for path in pages}
+    )
+    if problems:
+        sys.exit("site: version is out of sync:\n" + "\n".join(problems))

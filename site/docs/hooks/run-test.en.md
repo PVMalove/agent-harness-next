@@ -52,7 +52,7 @@ of the form `<directory>/**` and refuses with `write_zone_rejected` for the rest
 all checks:
 
 - the other segments are literal: without `*?[]{}` and `\`, non-empty, not `.` and not `..`;
-- the first segment is not `.git`, `.harness`, `.claude`, `.agents`, or `.codex` (case-insensitive), and
+- the first segment is not `.git`, `.harness`, `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, or `.grok` (case-insensitive), and
   the zone does not coincide with the root;
 - the directory exists, no path component from the checkout root is a symlink, and `realpath`
   matches the path itself;

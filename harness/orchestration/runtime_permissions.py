@@ -1,4 +1,8 @@
-"""A local transport for native permission requests; never batch or dispatch approval."""
+"""A local transport for permission requests of a live worker; never batch or dispatch approval.
+
+A request comes from the native runtime (its adapter stages it next to the worker log) or from a
+project hook, which waits for the answer inside the worker's tool call (ADR 0059).
+"""
 
 from __future__ import annotations
 
@@ -6,11 +10,78 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from harness.health.hook_catalog import HooksUnavailable, project_hooks
 from harness.storage import storage_path
 from .core.constants import LIVE_DISPATCH_STATES
 from .core.utils import CoordinatorError, JsonObject, _canonical, _sanitise
 from .worker_observation import PROTOCOL, redact_visible
+
+if TYPE_CHECKING:
+    from harness.project.hooks.approvals import Request
+
+# A request id of a project hook: this prefix and the code of the request.
+HOOK_REQUEST = "hook:"
+# A long action is cut, so that the reason of the request always fits into the preview.
+ACTION_CHARS = 4000
+
+
+def _preview(action: str, reason: object) -> str:
+    """What the operator reads: the action and, if a hook asks about it, why."""
+    if isinstance(reason, str) and reason:
+        action = f"{action[:ACTION_CHARS]}\n\n{reason}"
+    return redact_visible(action)
+
+
+def hook_requests() -> dict[str, list[Request]]:
+    """The hook requests workers wait on, by dispatch."""
+    try:
+        with project_hooks():
+            from harness.project.hooks import approvals
+    except HooksUnavailable:
+        return {}
+    found: dict[str, list[Request]] = {}
+    for request in approvals.waiting(os.environ):
+        found.setdefault(request.dispatch, []).append(request)
+    return found
+
+
+def _hook_view(request: Request) -> JsonObject:
+    return {
+        "request_id": f"{HOOK_REQUEST}{request.code}",
+        "request_sha256": request.action,
+        "tool_name": request.tool,
+        "input_preview": _preview(request.text, request.reason),
+    }
+
+
+def _answer_hook(
+    dispatch: JsonObject, request_id: str, expected_sha256: str, *, allow: bool
+) -> None:
+    """Answer the hook that waits inside a tool call of this worker."""
+    with project_hooks():
+        from harness.project.hooks import approvals
+    found = next(
+        (
+            request
+            for request in approvals.waiting(os.environ)
+            if request_id == f"{HOOK_REQUEST}{request.code}"
+            and request.action == expected_sha256
+            and request.dispatch == dispatch["dispatch_id"]
+        ),
+        None,
+    )
+    if found is None:
+        raise CoordinatorError(
+            "the hook request is no longer pending", remedy="refresh the worker view"
+        )
+    try:
+        approvals.answer(found, allow, os.environ)
+    except approvals.ApprovalError as exc:
+        raise CoordinatorError(
+            str(exc), remedy=f"run `harness allow {found.code}` in your own terminal"
+        ) from exc
 
 
 def _filename(request_id: str) -> str:
@@ -50,8 +121,9 @@ def stage_request(
             "tool_name": redact_visible(
                 str(request["request"].get("tool_name", "unknown"))
             )[:100],
-            "input_preview": redact_visible(
-                json.dumps(request["request"].get("input", {}), ensure_ascii=False)
+            "input_preview": _preview(
+                json.dumps(request["request"].get("input", {}), ensure_ascii=False),
+                request["request"].get("decision_reason"),
             ),
             "input_sha256": hashlib.sha256(
                 _canonical(request["request"].get("input", {})).encode()
@@ -75,14 +147,14 @@ def stage_request(
 def pending_requests(
     repo: Path, dispatch: JsonObject, status: JsonObject
 ) -> list[JsonObject]:
+    requests = [_hook_view(x) for x in hook_requests().get(dispatch["dispatch_id"], [])]
     receipt = status.get("adapter_receipt")
     if not isinstance(receipt, dict):
-        return []
+        return requests
     try:
         root = _root(repo, dispatch, receipt)
     except CoordinatorError:
-        return []
-    requests = []
+        return requests
     for path in sorted((root / "pending").glob("*.json")):
         try:
             raw = path.read_bytes()
@@ -122,12 +194,16 @@ def respond(
     *,
     allow: bool,
 ) -> JsonObject:
-    """Send one explicit operator choice to the native host; scope/settings stay unchanged."""
+    """Send one explicit operator choice to the native host or to the hook that asked; scope and
+    settings stay unchanged."""
     if status.get("state") not in LIVE_DISPATCH_STATES:
         raise CoordinatorError(
             "the worker is no longer awaiting a native permission",
             remedy="refresh the same dispatch; do not replay stale permissions",
         )
+    if request_id.startswith(HOOK_REQUEST):
+        _answer_hook(dispatch, request_id, expected_sha256, allow=allow)
+        return {"request_id": request_id, "state": "queued", "allow_once": allow}
     receipt = status.get("adapter_receipt")
     if not isinstance(receipt, dict):
         raise CoordinatorError(

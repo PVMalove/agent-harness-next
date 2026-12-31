@@ -11,8 +11,9 @@ import runpy
 import subprocess
 import threading
 import uuid
+from functools import partial
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 # Reuse the coordinator's source/installed namespace bootstrap, without running its CLI.
 if __package__ in {None, ""}:
@@ -21,6 +22,7 @@ if __package__ in {None, ""}:
         run_name="adapter_bootstrap",
     )
 
+from harness.adapters import antigravity_worker, worker_common
 from harness.orchestration.adapters.base import (
     AdapterSpec,
     WorkerOutcomeUnknown,
@@ -28,6 +30,7 @@ from harness.orchestration.adapters.base import (
     is_runtime_supervised as _runtime_supervised,
     make_event_publisher,
     probe_network as _network,
+    project_hooks,
     run_adapter_main,
     run_dispatch,
     run_supervise,
@@ -171,6 +174,7 @@ def _prompt(args: argparse.Namespace, brief: JsonObject) -> str:
 
 
 def _stream_runtime(
+    guard: Path,
     process: subprocess.Popen[bytes],
     root: Path,
     brief: JsonObject,
@@ -194,6 +198,10 @@ def _stream_runtime(
         with write_lock:
             stdin.write((json.dumps(value) + "\n").encode())
             stdin.flush()
+
+    def cancel(acp_id: object) -> None:
+        outcome = {"outcome": "selected", "optionId": "cancel"}
+        send({"jsonrpc": "2.0", "id": acp_id, "result": {"outcome": outcome}})
 
     def controls() -> None:
         while not done.wait(0.05):
@@ -394,18 +402,20 @@ def _stream_runtime(
                 params = value.get("params")
                 tool_call = params.get("toolCall") if isinstance(params, dict) else None
                 if not isinstance(params, dict) or not isinstance(tool_call, dict):
-                    send(
-                        {
-                            "jsonrpc": "2.0",
-                            "id": acp_id,
-                            "result": {
-                                "outcome": {
-                                    "outcome": "selected",
-                                    "optionId": "cancel",
-                                }
-                            },
-                        }
-                    )
+                    cancel(acp_id)
+                    continue
+                # The operator decides about every call, but not about what the hooks refuse.
+                hooks = antigravity_worker.ask_hooks(
+                    tool_call,
+                    cast(worker_common.Brief, brief),
+                    Path(brief["worktree"]),
+                    guard,
+                    attended=True,
+                )
+                if hooks.decision == "deny":
+                    text = redact_visible(hooks.reason)
+                    publish({"kind": "permission", "text": text})
+                    cancel(acp_id)
                     continue
                 request_id = str(acp_id)
                 staged_req: JsonObject = {
@@ -416,6 +426,8 @@ def _stream_runtime(
                         "input": _extract_tool_input(tool_call),
                     },
                 }
+                if hooks.decision == "ask":
+                    staged_req["request"]["decision_reason"] = hooks.reason
                 stage_request(control, brief, launch_id, staged_req)
                 with pending_lock:
                     pending[request_id] = (acp_id, staged_req, params)
@@ -546,6 +558,7 @@ def _stream_runtime(
 
 
 def supervise(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
+    guard = project_hooks(worker_common.project_guard, args, brief)
     session = str(uuid.uuid4())
     command = [
         args.runtime_executable,
@@ -560,7 +573,7 @@ def supervise(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
         command=command,
         session=session,
         prompt=_prompt(args, brief),
-        stream_fn=_stream_runtime,
+        stream_fn=partial(_stream_runtime, guard),
     )
 
 

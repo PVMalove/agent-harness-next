@@ -49,6 +49,9 @@ runtime-зависимостей (ADR 0001), а clean-room QA исполняет
   инструмента даёт `tool-failure`, иначе `blocking` пропустил бы кандидата без единого мутанта.
 - Публикация требует принятого `mutation-qa` на том же `candidate_sha`. Этот гейт держит
   coordinator; запись пары Release Gate в Rust он не меняет.
+- **Flow (#1718):** гейт действует и для batch с flow (ADR 0057). `builtin-backend` при включённой
+  политике получает этап `mutation-qa` между `qa` и `publish`, а flow проекта, который публикует
+  ветку в обход этой фазы, `batch create` отклоняет сразу.
 
 ### 2. Плагинный реестр адаптеров `MutationAdapter` (Python и C#)
 

@@ -3,7 +3,7 @@
 The built-in `docker` executor starts an approved external worker in a separate Docker or Podman
 container. Container QA is enabled separately: each gate command gets its own container.
 This page walks through setup; the complete field reference is in
-[Access and container](orchestration/access.md).
+[Access policy](orchestration/access.md).
 
 ## When to use it and what changes {#when-to-use}
 
@@ -286,9 +286,11 @@ runs no coordinator command and exits with the agent's exit code.
 
 The runtime replaces the values of the `environment` names (8 bytes or longer) with
 `[redacted:<name>]` in the worker's logs, because those logs live in `.harness`, which other
-container workers can read. Managed hooks (`.claude/settings.local.json`, `.claude/hooks/`) are not
-tracked by Git and do not reach an issue worktree, so only hooks in tracked files run in a
-container.
+container workers can read.
+
+The project hooks run in a container too: `coordinator.py worktree create` copies `.claude/hooks/` and
+the hook settings into the issue worktree. A worktree created by another command does not get them,
+because Git does not track these files. The shipped adapters start no worker without the hooks.
 
 ## Network {#network}
 
@@ -450,14 +452,7 @@ does not turn this combination into one of the verified environments in the tabl
 ??? quote ah-skill-text "Agent prompt: host, images and adapter"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Read the container guide. Establish Linux, local engine, runtime store, exact host paths and
     runtime user/PATH. Explain verified/unverified engine combinations. Ask which roles use external
@@ -465,48 +460,26 @@ does not turn this combination into one of the verified environments in the tabl
     choose image tools and pinned versions from evidence, never invented versions. Show Dockerfile,
     config and build commands for review; do not build/pull images or migrate state automatically.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: container networking"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Read effective access_policy defaults/role/operation components. Ask which model API, git and
     registry hosts are actually needed. Build and show the complete exact-host list with the user;
     no wildcard, IP literals or SSH. Explain HTTP(S) 80/443, proxy-only egress, empty-host network none
     and whole-component overrides. Do not broaden an approved plan; changes need new propose/approval.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: container token"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Ask only the credential variable NAME needed by the chosen adapter and which shell the user uses.
     Explain environment names versus values held by harness-runtime serve and reserved names.
@@ -514,24 +487,13 @@ does not turn this combination into one of the verified environments in the tabl
     or collect its output. Ask the user to restart the existing runtime/service with that environment,
     not start a duplicate. Inspect preflight without reading or echoing credential values.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Agent prompt: container preflight and failures"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Ask for an existing suitable batch/worktree; inspect dispatch preflight --help before using it.
     Read-only preflight can inspect engine/image readiness without starting containers. Without a
@@ -539,9 +501,5 @@ does not turn this combination into one of the verified environments in the tabl
     and approval_mismatch with remedies. Never force-clear a live lease or reuse approval for new
     image IDs. Preview cleanup; deletion/live smokes/worker send require separate authorization.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```

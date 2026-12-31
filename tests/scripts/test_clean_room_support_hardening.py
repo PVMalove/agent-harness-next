@@ -38,6 +38,8 @@ def test_a_step_keeps_its_arguments_and_gets_the_default_bound(
 
     support.run_step(["git", "status"], cwd=tmp_path, check=True, input="x")
 
+    env = seen.pop("env")
+    assert isinstance(env, dict) and env["GIT_CONFIG_KEY_0"] == "core.hooksPath"
     assert seen == {
         "cwd": tmp_path,
         "check": True,
@@ -120,7 +122,8 @@ def test_a_hook_keeps_its_own_shorter_bound(
 
     monkeypatch.setattr(support.subprocess, "run", fake_run)
 
-    support.run_hook(tmp_path / "hook.sh", tmp_path, "echo ok")
+    monkeypatch.setattr(support, "hook_command", lambda *_: "hook.sh")
+    support.run_hook(tmp_path, {"hook_event_name": "PreToolUse", "tool_name": "Bash"})
 
     assert seen["timeout"] == support.HOOK_TIMEOUT_SECONDS
     assert support.HOOK_TIMEOUT_SECONDS < support.STEP_TIMEOUT_SECONDS

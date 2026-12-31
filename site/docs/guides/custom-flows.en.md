@@ -232,12 +232,39 @@ or to `halt` (the flow stops):
 - If `blocked` has no transition, the flow keeps the reason and waits for a human decision. Any other
   outcome without a transition stops the flow.
 - Every stage on a cycle needs `max_visits` from 1 to 100. The flow stops when the limit is used up.
+- A stage outside a cycle needs `max_visits` only if you want to return to it with `batch rewind`: every
+  rewind spends a visit, and without `max_visits` a stage has one. The flow goes through the stages after
+  the rewind target again. The evidence of the stages before it stays valid.
 - Every stage must be reachable from `start`.
 
 !!! warning "You choose the checks of your own flow"
     Harness does not add `code-review` and `qa` stages to your graph: if `stages` lacks them, the change
     reaches `end` without them. A stage with `"purpose": "publish"` publishes the branch;
     `/to-pull-requests` finds the verified commit through its accepted report.
+
+### Flows and mutation QA {#mutation-qa}
+
+If the project enables [mutation QA](../getting-started/settings/project.md#mutation-qa-quality_metricsmutation),
+publishing waits for an accepted `mutation-qa` report in a flow too. Harness does not add this stage to
+your graph, so place it yourself between `qa` and the stage with `"purpose": "publish"`:
+
+```json
+"mutation-qa": {
+  "kind": "role",
+  "role": "mutation-qa",
+  "max_visits": 3,
+  "on": {"completed": "publish", "changes_requested": "developer"}
+}
+```
+
+The stage must be on every path that brings new code to publishing, including the path after a later
+fix. Only its `completed` transition may lead to publishing: a red report does not open it, even if a
+human approved the report at a `human-approval` gate. If at least one path breaks this rule, `batch create`
+refuses and names the publish stage. It does not check the order of `qa` and `mutation-qa`, and the phase
+starts only after an accepted `qa` of the same code.
+
+A flow without a publish stage and a project with `mode: off` do not need it. In `builtin-backend` the
+stage appears by itself when the policy is enabled.
 
 ## Step 5. Validate before a run {#validate}
 
@@ -248,7 +275,8 @@ harness health .
 ```
 
 `harness flows` validates the whole file and prints the selected flow. The command changes nothing and
-lists every error at once. It does not open the resource sources; preparing a profile checks them. To
+lists every error at once. It does not require the [`mutation-qa` stage](#mutation-qa) in your graph:
+`batch create` checks that. It does not open the resource sources; preparing a profile checks them. To
 see what the agent will get, apply the profile to a separate worktree that nobody is working in:
 
 ```bash
@@ -275,7 +303,8 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 !!! note "The file changes the default behaviour"
     Without `--flow` a new batch uses `default_flow` if `.harness/flows.json` exists. To go through the
     standard `architect → developer → code-review → qa → publish` stages, pass
-    `--flow builtin-backend` or set this name in `default_flow`. `/implement` passes `--flow` itself:
+    `--flow builtin-backend` or set this name in `default_flow`. With mutation QA enabled, `mutation-qa`
+    also runs between `qa` and `publish`. `/implement` passes `--flow` itself:
     [Backend and frontend in one project](#two-flows) describes how it selects the flow. A `bugfix`
     batch (`/fix-bug`) follows its own route and does not use `default_flow`.
 
@@ -296,16 +325,22 @@ The exception is a red QA, that is, a report of the `qa` role with the `failed` 
 has a `changes_requested` transition, `retry` follows it, and in `builtin-backend` the work returns to
 the developer.
 
+A `retry` returns a `mutation-qa` report with the `failed` outcome in the same way: the tests did not
+catch enough mutants, and a repeat on the same code would give the same result. The number of
+`mutation-qa` repeats on the same code is limited by
+[`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
+
 If QA worked around a hook or tool block, pass `--reason-category block-bypass` and name the violation
 in `--note`. Such a report is no evidence, so `retry` repeats QA whatever the report's outcome is.
 
-Under `approval_policy: auto` the coordinator returns a red QA itself. It stops and waits for a human
-if:
+Under `approval_policy: auto` the coordinator returns a red `qa` or `mutation-qa` report itself. It
+stops and waits for a human if:
 
 - `max_visits` of the target stage is exhausted;
-- the log of the failed check points to an environment failure;
+- the log of the failed `qa` check points to an environment failure;
 - QA found a defect in the project files during preparation, before the code checks;
-- the report is marked `block-bypass`.
+- the `qa` report is marked `block-bypass`;
+- the `mutation-qa` report is `blocked`, that is, the phase gave no verdict.
 
 [Troubleshooting](#troubleshooting) describes what to do after a stop. A batch created before a harness
 update runs on its pinned version. It gets the new rules for a red QA after `batch resume-stop` or
@@ -435,6 +470,10 @@ Additional rules apply to the roles of this flow:
   `integration prepare` command looks for a green QA and an accepted publish of the same commit.
 - A red QA returns the code to `fix` both on the `retry` decision (the `changes_requested` transition)
   and on the `fail` decision (the `failed` transition).
+- If mutation QA is enabled in the project, put a [`mutation-qa`](#mutation-qa) stage between `qa` and
+  `pr-preparation`: the `completed` transition of `qa` leads to `mutation-qa`, and in the new stage
+  `completed` leads to `pr-preparation` and `changes_requested` to `fix`. Without this stage
+  `batch create` refuses.
 
 !!! note "If you created the file from the 2.5.0 guide"
     In that example the flow ended at `pr-confirm`, so the branch stayed unpublished. Add the `qa` and
@@ -512,6 +551,7 @@ profile applies to one worktree and is not visible in another.
 | `unreachable stage` | Add a transition to the stage or remove it. |
 | `success outcome '…' requires a transition` | Add a `completed` transition for a role or `approved` for a gate. |
 | `reserved built-in flow name 'builtin-backend'` | Choose another name for your flow. The name is forbidden in `flows` but allowed in `default_flow`. |
+| `reaches publish stage '…' without an accepted mutation-qa` | Put a [`mutation-qa`](#mutation-qa) stage on every path to publishing and let only its `completed` transition lead there, or turn the mutation policy off. |
 | `frontmatter name '…' differs from the link name '…'` | Make `name` in `SKILL.md` match the directory name. |
 | The agent does not see a skill edit | A running batch uses its pinned snapshot. Create a new batch. |
 | The flow waits with a `blocked` reason | Remove the cause and run `batch resume-stop --batch <id> --approved-by <name> --approved-at <ISO-8601> --note "<what was fixed>"`. |

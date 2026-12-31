@@ -9,141 +9,75 @@
 ??? quote ah-skill-text "Промпт для агента: базовые поля и ветки"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Configure only language, base_branch and branch_pattern from the installed schema.
     Read actual branch/CI conventions; ask for unresolved choices. Preserve the repository layout
     and existing branch policy. Do not create or switch branches as part of editing metadata.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Промпт для агента: QA gate и shell"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Find real lint/build/test commands in manifests and CI. Ask which belong in qa_gate_commands
     and which shell is intended, including native Windows behavior. Do not invent a make target.
     Explain that configuration validation does not execute those checks; ask before actual QA.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Промпт для агента: трекер и CI"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Derive tracker type/host/project from repository evidence, then ask about unresolved choices.
     Agree on ci_required_checks from actual workflow/check names, not guessed labels.
     Never request tokens; online checks/login/permission changes need separate authorization.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Промпт для агента: тесты и test-author"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Ask whether test-author is wanted. Read its dedicated guide before proposing test_paths,
     test_runner command/build/database or the optional short-route test_author profile.
     Use existing literal test directories and one separate {test_id} argument. Distinguish approved
     developer inheritance from the explicit short profile. Do not promise unsupported runtimes.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Промпт для агента: политика hooks"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Read current hook_policy and installed profile rules. Ask about required warnings/escalation
     paths while preserving critical guards and user hooks. Never lower protection to hide failures.
     Explain how supported hook updates preserve managed fingerprints; do not hand-edit generated policy.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ??? quote ah-skill-text "Промпт для агента: story points и память"
 
     ```text
-    Follow repository instructions. Read current files before asking: project instructions,
-    .harness/project.json, .harness/orchestration.json and installed schema/examples if present.
-    Inspect git status and available read-only harness health diagnostics; distinguish missing,
-    skipped and failed checks. Do not assume a new directory already has a harness installed.
-    Keep questions, choices and user-facing summaries in Russian. Ask only unresolved questions,
-    one at a time. Offer 2-4 concrete choices plus «Другое», one consequence per choice.
-    Put an evidence-based recommendation first and mark it «Рекомендуется»; do not invent facts.
-    Never request, read, print or store credential values or authentication-file contents.
+    --8<-- "agent-prompt.txt:begin"
 
     Ask separately whether story_points routing and memory/memory_policy are needed.
     Use only supported thresholds, runtime/model choices and allowlisted source types/paths.
     Explain retrieval limits and redaction before opting in; do not index private material by default.
     Preserve unresolved decisions instead of filling every optional field.
 
-    Before any durable change, show the exact proposed diff or command and its effects, then wait
-    for approval of that phase. Edit configuration with Edit/Write and preserve unrelated settings.
-    After approved changes, run harness health and, if orchestration is installed, config validate
-    --canonical --json. Summarize results and unverified behavior. Do not create commits/PRs, change
-    credentials/trust, migrate state or send workers without separate explicit authorization.
+    --8<-- "agent-prompt.txt:finish"
     ```
 
 ## Где лежит и когда появляется
@@ -339,6 +273,15 @@ hooks берут самый строгий профиль из базового 
 `files.project_json` в `harness health` предупреждает и перечисляет файлы, а разрешение версии
 останавливается с ошибкой. Если версии в перечисленных файлах расходятся, ошибка называет каждый
 файл и его значение.
+
+```json
+{
+  "release": {
+    "version_files": ["VERSION", "pyproject.toml"],
+    "changelog": "CHANGELOG.md"
+  }
+}
+```
 
 ## Поиск по стандартам: standards_rag
 

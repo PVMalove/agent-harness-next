@@ -31,6 +31,7 @@ from harness.orchestration.core.worker_contract import (
     ROLES_RELATIVE as CONTRACT_ROLES_RELATIVE,
     RULES_RELATIVE as CONTRACT_RULES_RELATIVE,
 )
+from tests.core.hooks.support import install_hooks
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER_PATH = ROOT / "harness/adapters/gemini_worker.py"
@@ -53,6 +54,7 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
     scenario = os.environ.get("FAKE_GEMINI_SCENARIO", "ok")
     trace_path = os.environ.get("FAKE_GEMINI_TRACE")
     trace = {"argv": sys.argv[1:], "requests": [], "permission_outcomes": []}
+    trace["path"] = os.environ["PATH"]
 
     def save_trace():
         if trace_path:
@@ -159,8 +161,13 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
                     "perm-probe",
                     {
                         "toolCallId": "run_shell_command__p1",
-                        "name": "run_shell_command",
-                        "rawInput": {"command": probe_cmd},
+                        "title": probe_cmd,
+                        "content": [{"type": "content", "content": {
+                            "type": "text",
+                            "text": f"[current working directory {os.getcwd()}] (Probe)",
+                        }}],
+                        "locations": [],
+                        "kind": "execute",
                     },
                 )
                 if outcome == "proceed_once":
@@ -338,6 +345,7 @@ def _make_fixture(
     worktree = tmp_path / "worktree"
     _init_git_repo(repo)
     _init_git_repo(worktree)
+    install_hooks(repo)
     incoming = repo / ".harness/.sandboxes/scratch/inbox"
     incoming.mkdir(parents=True, exist_ok=True)
     staging = incoming / "dispatch-1446.json"
@@ -420,9 +428,14 @@ def test_dry_run_emits_policy_and_command_without_yolo(tmp_path: Path) -> None:
         in payload["policy_toml"]
     )
     assert (
-        'toolName = "run_shell_command"\ndecision = "ask_user"\npriority = 800'
+        'toolName = "run_shell_command"\ndecision = "ask_user"\npriority = 800\n'
+        'argsPattern = "command"\n'
         in payload["policy_toml"]
     )
+    # The project hooks check what the model reads, not only what it changes.
+    for tool in ("read_file", "grep_search"):
+        rule = f'toolName = "{tool}"\ndecision = "ask_user"\npriority = 800'
+        assert rule in payload["policy_toml"]
     assert "Retry handoff line" in payload["prompt"]
     assert "worker_write_probe.py" in payload["probe"]
 
@@ -458,6 +471,8 @@ def test_supervised_run_verifies_model_cwd_probe_and_allowlisted_events(
     assert "--policy" in trace["argv"]
     methods = [req["method"] for req in trace["requests"]]
     assert methods == ["initialize", "session/new", "session/prompt", "session/prompt"]
+    # The wrappers check what a script of the worker calls (ADR 0059).
+    assert trace["path"].split(os.pathsep)[0].endswith("/.claude/hooks/wrappers")
 
     events = [json.loads(line) for line in out.splitlines() if line.strip()]
     assert all(ev.get("type") == "harness-event" for ev in events)

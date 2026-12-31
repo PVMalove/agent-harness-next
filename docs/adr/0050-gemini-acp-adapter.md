@@ -52,16 +52,27 @@ Engine (`--policy`), headless-вызов `gemini -p --output-format stream-json`
   - **TOML Policy Engine (`--policy`, User tier `4 + priority/1000`).** Инструменты вне
     `brief["allowed_tools"]` получают `[[rule]]` с `decision = "deny"` и высоким `priority`
     (например, `900`): `0.73.0` исключает такой инструмент из реестра
-    (`Tool "<name>" not found in registry.`). Разрешённые пишущие и shell-инструменты получают
-    `decision = "ask_user"`.
+    (`Tool "<name>" not found in registry.`). Разрешённые инструменты, действия которых проверяют hooks
+    проекта, получают `decision = "ask_user"`: запись, оболочка, `read_file` и поиск. Правило
+    `run_shell_command` содержит ещё `argsPattern = "command"`: без шаблона аргументов Gemini CLI сам
+    выполняет команды, которые считает безопасными (`cat`, `git status`), а с шаблоном спрашивает о
+    каждой.
   - **`session/request_permission`.** Сервер присылает `options` (`proceed_always`, `proceed_once`,
     `cancel`) и `toolCall` (`toolCallId` формата `<tool_name>__<id>`, `status: "pending"`, `title`,
-    `content` с `{type: "diff", path}` для правок, `locations: [{path}]`, `kind`). Клиент отвечает
+    `content` с `{type: "diff", path, oldText, newText}` для правок, `locations: [{path}]`, `kind`).
+    Поля `rawInput` в запросе нет. Команда оболочки — это `title`, а её каталог стоит в начале текста
+    `content`: `[in <dir_path>]` или `[current working directory <cwd>]`. Без этого текста `title`
+    остаётся подписью, и запрос отклоняется. Поиск описывает только `title`:
+    `'<шаблон>' in <маска> within <каталог>`. Клиент отвечает
     `{"outcome": {"outcome": "selected", "optionId": "proceed_once" | "cancel"}}`:
     - `gemini_worker.py` одобряет (`proceed_once`) только инструменты из `brief["allowed_tools"]` (а
       для read-only ролей — запись строго по каноническому `report_staging_path` из `locations` и
-      `content[].path`) и отклоняет (`cancel`) остальные;
-    - `harness/orchestration/adapters/gemini.py` передаёт запрос в
+      `content[].path`), которые к тому же разрешило ядро hooks проекта (ADR 0059), и отклоняет
+      (`cancel`) остальные. Причину отказа получают журнал и события worker-а, модель — только сам
+      отказ: протокол её не передаёт;
+    - `harness/orchestration/adapters/gemini.py` пользуется той же политикой и тоже сначала спрашивает
+      ядро hooks. Чтение, поиск и команду, которая только показывает (`cat`, `git status`), он после
+      этого одобряет сам, как раньше делала сама Gemini CLI. Остальные запросы он передаёт в
       `runtime_permissions.stage_request()` (`can_use_tool`) и возвращает решение оператора в ACP.
 - **Настройка thinking/effort.** Отдельного CLI-флага в `0.73.0` нет: параметры передаются через
   `modelConfigs.customOverrides[].modelConfig.generateContentConfig.thinkingConfig` в
@@ -134,6 +145,10 @@ Engine (`--policy`), headless-вызов `gemini -p --output-format stream-json`
     `GOOGLE_GENAI_USE_GCA`, `security.auth.selectedType`, `oauth_creds.json`/`google_accounts.json`)
     и на рукопожатие `gemini --acp` (`initialize` → `session/new` без `session/prompt`, код ошибки
     `-32000` при отсутствии учётных данных).
-- **Граница актуальности.** Выводы относятся к `@google/gemini-cli` `0.73.0` (OAuth-вход против
-  живого Google API в спайке не проверялся). При переходе адаптеров на новую версию CLI мейнтейнер
-  повторяет чеклист live-spike `#1445` до обновления кода.
+- **Проверка 2026-12-30 (#1696).** Код `gemini_worker.py` прогнан с настоящим `0.74.1` и подставной
+  моделью: проверка записи, обычные команды и правки проходят, `git reset --hard`, команда в чужом
+  каталоге и запись в `.claude/hooks/` отклоняются. Прежний адаптер ждал `rawInput` и с настоящим CLI
+  отклонил бы уже проверку записи. Форма запроса у `0.73.0` и `0.74.1` одинаковая.
+- **Граница актуальности.** Остальные выводы относятся к `@google/gemini-cli` `0.73.0` (OAuth-вход
+  против живого Google API в спайке не проверялся). При переходе адаптеров на новую версию CLI
+  мейнтейнер повторяет чеклист live-spike `#1445` до обновления кода.

@@ -231,12 +231,39 @@ python .harness/orchestration/coordinator.py --repo . config validate --json
 - Если для `blocked` нет перехода, flow сохраняет причину и ждёт решения человека. Любой другой исход
   без перехода останавливает flow.
 - Каждой стадии на цикле нужен `max_visits` от 1 до 100. Когда лимит исчерпан, flow останавливается.
+- Стадии вне цикла `max_visits` нужен, только если к ней понадобится вернуться командой `batch rewind`:
+  каждый откат расходует посещение, а без `max_visits` стадии доступно одно. Стадии, которые идут после
+  цели отката, flow проходит заново. Доказательства стадий до неё остаются в силе.
 - До каждой стадии должен вести путь от `start`.
 
 !!! warning "Проверки в своём flow выбираете вы"
     Harness не добавляет в ваш граф стадии `code-review` и `qa`: если их нет в `stages`, изменение
     дойдёт до `end` без них. Стадия с `"purpose": "publish"` публикует ветку; по её принятому отчёту
     `/to-pull-requests` находит проверенный commit.
+
+### Flow и мутационный QA {#mutation-qa}
+
+Если в проекте включён [мутационный QA](../getting-started/settings/project.md#qa-quality_metricsmutation),
+публикация ждёт принятый отчёт роли `mutation-qa` и во flow. Harness не добавляет эту стадию в ваш граф,
+поэтому поставьте её сами между `qa` и стадией с `"purpose": "publish"`:
+
+```json
+"mutation-qa": {
+  "kind": "role",
+  "role": "mutation-qa",
+  "max_visits": 3,
+  "on": {"completed": "publish", "changes_requested": "developer"}
+}
+```
+
+Стадия нужна на каждом пути, по которому новый код доходит до публикации, в том числе после повторного
+исправления. К публикации может вести только её переход `completed`: красный отчёт публикацию не
+открывает, даже если его одобрил человек на `human-approval`. Если хотя бы один путь нарушает это правило,
+`batch create` отказывает и называет стадию публикации. Порядок `qa` и `mutation-qa` он не проверяет, а
+фаза запускается только после принятого `qa` того же кода.
+
+Flow без стадии публикации и проект с `mode: off` этого не требуют. В `builtin-backend` стадия появляется
+сама, когда политика включена.
 
 ## Шаг 5. Проверьте до запуска {#validate}
 
@@ -247,7 +274,8 @@ harness health .
 ```
 
 `harness flows` проверяет весь файл и печатает выбранный flow. Команда ничего не меняет и перечисляет
-сразу все ошибки. Источники ресурсов она не открывает; их проверяет подготовка профиля. Посмотреть,
+сразу все ошибки. [Стадию `mutation-qa`](#mutation-qa) в вашем графе она не требует: это проверяет
+`batch create`. Источники ресурсов она не открывает; их проверяет подготовка профиля. Посмотреть,
 что увидит агент, можно в отдельном worktree, в котором сейчас никто не работает:
 
 ```bash
@@ -274,9 +302,9 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 !!! note "После появления файла меняется поведение по умолчанию"
     Без `--flow` новый batch берёт `default_flow`, если `.harness/flows.json` существует. Чтобы пройти
     штатные стадии `architect → developer → code-review → qa → publish`, передайте
-    `--flow builtin-backend` или укажите это имя в `default_flow`. `/implement` передаёт `--flow` сам:
-    как он выбирает flow, описано в разделе
-    [«Backend и frontend в одном проекте»](#two-flows). Batch вида `bugfix` (`/fix-bug`) идёт по своему
+    `--flow builtin-backend` или укажите это имя в `default_flow`. При включённом мутационном QA между
+    `qa` и `publish` идёт ещё `mutation-qa`. `/implement` передаёт `--flow` сам: как он выбирает flow,
+    описано в разделе [«Backend и frontend в одном проекте»](#two-flows). Batch вида `bugfix` (`/fix-bug`) идёт по своему
     маршруту и `default_flow` не использует.
 
 При создании batch закрепляет граф, роли и снимки ресурсов. Правки `flows.json`, ролей и скиллов
@@ -295,17 +323,22 @@ python .harness/orchestration/coordinator.py --repo . batch create \
 Исключение — красный QA, то есть отчёт роли `qa` с исходом `failed`. Если у стадии есть переход
 `changes_requested`, `retry` идёт по нему, и в `builtin-backend` работа возвращается разработчику.
 
+Так же `retry` возвращает отчёт `mutation-qa` с исходом `failed`: тесты не поймали достаточно мутантов, и
+повтор на том же коде дал бы тот же результат. Повторов `mutation-qa` на одном коде не больше, чем задаёт
+[`operations.mutation_qa.max_infrastructure_retries`](../getting-started/settings/orchestration/access.md#mutation-qa).
+
 Если QA обошёл блокировку хука или инструмента, укажите `--reason-category block-bypass` и назовите
 нарушение в `--note`. Такой отчёт не считается доказательством, поэтому `retry` повторяет QA при любом
 исходе отчёта.
 
-При `approval_policy: auto` coordinator сам возвращает красный QA. Он останавливается и ждёт человека,
-если:
+При `approval_policy: auto` coordinator сам возвращает красный отчёт `qa` и `mutation-qa`. Он
+останавливается и ждёт человека, если:
 
 - исчерпан `max_visits` целевой стадии;
-- журнал упавшей проверки указывает на сбой окружения;
+- журнал упавшей проверки `qa` указывает на сбой окружения;
 - QA нашёл дефект файлов проекта ещё при подготовке, до проверок кода;
-- отчёт помечен `block-bypass`.
+- отчёт `qa` помечен `block-bypass`;
+- отчёт `mutation-qa` имеет исход `blocked`, то есть фаза не дала оценки.
 
 Что делать после остановки, описано в разделе [«Если что-то не работает»](#troubleshooting). Batch,
 созданный до обновления harness, работает на закреплённой версии. Новые правила для красного QA он
@@ -435,6 +468,9 @@ python .harness/adapters/modern_web_guidance.py prepare --repo .
   `integration prepare` ищет зелёный QA и принятый publish одного и того же commit.
 - Красный QA возвращает код в `fix` и по решению `retry` (переход `changes_requested`), и по решению
   `fail` (переход `failed`).
+- Если в проекте включён мутационный QA, поставьте стадию [`mutation-qa`](#mutation-qa) между `qa` и
+  `pr-preparation`: переход `completed` у `qa` ведёт на `mutation-qa`, а у неё самой `completed` ведёт на
+  `pr-preparation`, `changes_requested` — на `fix`. Без этой стадии `batch create` отказывает.
 
 !!! note "Если файл создан по руководству 2.5.0"
     В том примере flow заканчивался на `pr-confirm`, поэтому ветка оставалась неопубликованной.
@@ -511,6 +547,7 @@ Batch с разными flow могут работать одновременн�
 | `unreachable stage` | Добавьте переход к стадии или удалите её. |
 | `success outcome '…' requires a transition` | Добавьте переход `completed` для роли или `approved` для gate. |
 | `reserved built-in flow name 'builtin-backend'` | Назовите свой flow иначе. В `flows` это имя запрещено, а в `default_flow` его указать можно. |
+| `reaches publish stage '…' without an accepted mutation-qa` | Поставьте стадию [`mutation-qa`](#mutation-qa) на каждый путь к публикации, а к самой публикации ведите только её переход `completed`. Либо выключите политику мутаций. |
 | `frontmatter name '…' differs from the link name '…'` | Приведите `name` в `SKILL.md` к имени каталога. |
 | Правка скилла не видна агенту | Запущенный batch использует закреплённый снимок. Создайте новый batch. |
 | Flow ждёт с причиной `blocked` | Устраните причину и выполните `batch resume-stop --batch <id> --approved-by <имя> --approved-at <ISO-8601> --note "<что исправлено>"`. |

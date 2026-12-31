@@ -7,6 +7,7 @@ import copy
 import json
 import shutil
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -1342,7 +1343,7 @@ def test_a_flow_batch_freezes_the_mutation_policy_beside_its_contract(
         )
 
 
-def test_a_refused_mutation_policy_releases_the_flow_pins(
+def test_a_refused_mutation_policy_stops_the_batch_before_the_flow_is_pinned(
     flow_repo: tuple[Path, Path],
 ) -> None:
     repo, wt = flow_repo
@@ -1354,9 +1355,195 @@ def test_a_refused_mutation_policy_releases_the_flow_pins(
             "freeze_policy",
             side_effect=CoordinatorError("broken policy", remedy="fix it"),
         ),
+        mock.patch.object(flow_execution, "pin_flow_contract") as pin,
         pytest.raises(CoordinatorError, match="broken policy"),
     ):
         batch_workflow.create_batch(_create_batch_args(repo, wt))
 
+    pin.assert_not_called()
+
+
+def _role_stage(role: str, purpose: str | None = None, **on: str) -> JsonObject:
+    stage: JsonObject = {"kind": "role", "role": role, "max_visits": 2, "on": on}
+    return stage if purpose is None else {**stage, "purpose": purpose}
+
+
+_PUBLISH = _role_stage("developer", "publish", completed="end")
+_GUARDED: JsonObject = {
+    "implement": _role_stage("developer", completed="check"),
+    "check": _role_stage("qa", completed="mutate"),
+    "mutate": _role_stage("mutation-qa", completed="ship", changes_requested="implement"),
+    "ship": _PUBLISH,
+}
+
+
+def _publishing_flow(repo: Path, mode: str | None, stages: JsonObject) -> None:
+    """Make ``stages`` the default flow of a project whose mutation mode is ``mode``."""
+    _mutation_flow(repo, mode)
+    _copy_role(repo, "qa")
+    flows = json.loads((repo / ".harness/flows.json").read_text(encoding="utf-8"))
+    # The profile gives the batch a snapshot to pin, so a refusal can prove that it pinned none.
+    implement = {**cast(JsonObject, stages["implement"]), "profile": "dev"}
+    flows["flows"]["dev_review"] = {
+        "start": "implement",
+        "stages": {**stages, "implement": implement},
+    }
+    _write_json(repo / ".harness/flows.json", flows)
+
+
+@pytest.mark.parametrize("mode", ["advisory", "blocking"])
+@pytest.mark.parametrize(
+    "stages",
+    [
+        pytest.param(
+            {
+                "implement": _role_stage("developer", completed="check"),
+                "check": _role_stage("qa", completed="ship"),
+                "ship": _PUBLISH,
+            },
+            id="no-mutation-stage",
+        ),
+        pytest.param(
+            {
+                **_GUARDED,
+                "mutate": _role_stage("mutation-qa", completed="confirm"),
+                "confirm": {
+                    "kind": "gate",
+                    "gate": "human-approval",
+                    "max_visits": 2,
+                    "on": {"approved": "ship", "rejected": "fix"},
+                },
+                "fix": _role_stage("developer", completed="ship"),
+            },
+            id="fix-after-the-mutation-stage",
+        ),
+    ],
+)
+def test_a_flow_that_publishes_past_the_mutation_phase_is_refused_at_create(
+    flow_repo: tuple[Path, Path], mode: str, stages: JsonObject
+) -> None:
+    repo, wt = flow_repo
+    _publishing_flow(repo, mode, stages)
+    root = _seed_state(repo)
+
+    with pytest.raises(CoordinatorError, match="flow 'dev_review'.*'ship'.*mutation-qa") as refused:
+        batch_workflow.create_batch(_create_batch_args(repo, wt))
+
+    assert "quality_metrics.mutation" in str(refused.value.remedy)
+    assert not list((ledger_ops._records_root(root) / "batches").glob("*.json"))
     refs = repo / ".harness/.sandboxes/resource-snapshots/refs"
     assert not refs.is_dir() or not list(refs.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("mode", "stages"),
+    [
+        pytest.param("blocking", _GUARDED, id="every-path-is-guarded"),
+        pytest.param(
+            "blocking",
+            {"implement": _role_stage("developer", completed="end")},
+            id="no-publish-stage",
+        ),
+        pytest.param(
+            "off",
+            {"implement": _role_stage("developer", completed="ship"), "ship": _PUBLISH},
+            id="mode-off",
+        ),
+    ],
+)
+def test_a_flow_that_the_mutation_policy_allows_is_created(
+    flow_repo: tuple[Path, Path], mode: str, stages: JsonObject
+) -> None:
+    repo, wt = flow_repo
+    _publishing_flow(repo, mode, stages)
+    _seed_state(repo)
+
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+
+    assert set(created["flow_contract"]["stages"]) == set(stages)
+
+
+def _at_ship(flow_repo: tuple[Path, Path]) -> JsonObject:
+    """A batch that reached ``ship``, a publish stage without ``max_visits`` outside every cycle."""
+    repo, wt = flow_repo
+    ship: JsonObject = {**_PUBLISH}
+    del ship["max_visits"]
+    _publishing_flow(repo, "blocking", {**_GUARDED, "ship": ship})
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    for number in range(3):
+        _complete(batch, f"d{number}")
+    assert batch["flow_state"]["current_stage"] == "ship"
+    return batch
+
+
+def _complete(batch: JsonObject, dispatch_id: str) -> JsonObject:
+    return flow_execution.advance(
+        batch, outcome="completed", dispatch_id=dispatch_id, moment="2026-12-29T12:00:00+00:00"
+    )
+
+
+def _rewind_to(batch: JsonObject, stage_id: str) -> str:
+    return flow_execution.prepare_rewind(batch, stage_id, moment="2026-12-29T12:30:00+00:00")
+
+
+def test_a_stage_outside_every_cycle_is_entered_again_after_a_rewind(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    batch = _at_ship(flow_repo)
+
+    assert _rewind_to(batch, "mutate") == "mutation-qa"
+    result = _complete(batch, "d3")
+
+    assert (result["status"], result["current_stage"]) == ("running", "ship")
+    assert batch["flow_state"]["visits"] == {"implement": 1, "check": 1, "mutate": 2, "ship": 2}
+
+
+def test_rewinds_stay_finite(flow_repo: tuple[Path, Path]) -> None:
+    batch = _at_ship(flow_repo)
+    with pytest.raises(CoordinatorError, match=r"'ship': visit budget exhausted \(1/1\)"):
+        _rewind_to(batch, "ship")
+
+    _rewind_to(batch, "mutate")
+    _complete(batch, "d3")
+
+    with pytest.raises(CoordinatorError, match=r"'mutate': visit budget exhausted \(2/2\)"):
+        _rewind_to(batch, "mutate")
+
+
+def test_a_stage_on_a_cycle_keeps_its_limit_after_a_rewind(flow_repo: tuple[Path, Path]) -> None:
+    batch = _at_ship(flow_repo)
+    _rewind_to(batch, "mutate")
+    _complete(batch, "d3")
+    _rewind_to(batch, "check")
+
+    result = _complete(batch, "d4")
+
+    assert (result["status"], result["halt_reason"]) == ("halted", "max_visits_exhausted")
+    assert result["halt_details"]["stage_id"] == "mutate"
+
+
+@pytest.mark.parametrize(
+    ("target", "kept"),
+    [("implement", []), ("check", ["implement"]), ("mutate", ["implement", "check"])],
+)
+def test_a_rewind_keeps_the_evidence_of_the_stages_that_led_to_its_target(
+    flow_repo: tuple[Path, Path], target: str, kept: list[str]
+) -> None:
+    batch = _at_ship(flow_repo)
+    stages = ["implement", "check", "mutate"]
+    state = batch["flow_state"]
+    state["delivery_evidence"] = [
+        {"stage_id": stage_id, "visit": 1, "dispatch_id": f"d{number}"}
+        for number, stage_id in enumerate(stages)
+    ]
+
+    superseded = flow_execution.supersede_delivery_evidence(
+        batch, reason="rewind", target_stage=target
+    )
+
+    archived = stages[len(kept) :]
+    assert [item["stage_id"] for item in state["delivery_evidence"]] == kept
+    assert [item["stage_id"] for item in state["superseded_delivery_evidence"]] == archived
+    assert superseded == [f"d{stages.index(stage_id)}" for stage_id in archived]

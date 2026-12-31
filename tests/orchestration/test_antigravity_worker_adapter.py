@@ -15,6 +15,7 @@ from harness.adapters import antigravity_worker, worker_write_probe
 from harness.adapters.worker_common import Brief
 from harness.orchestration import worktree_session
 from harness.orchestration.adapters import antigravity as antigravity_observable
+from tests.core.hooks.support import install_hooks
 
 
 def _brief(tmp_path: Path, *, read_only: bool = False) -> Brief:
@@ -80,6 +81,7 @@ def test_evaluate_permission_enforces_probe_and_readonly_staging(
         },
         ro_brief,
         tmp_path,
+        install_hooks(tmp_path),
         probe_command="python probe.py",
     )
     assert allow_probe is True
@@ -94,6 +96,7 @@ def test_evaluate_permission_enforces_probe_and_readonly_staging(
         },
         ro_brief,
         tmp_path,
+        install_hooks(tmp_path),
         probe_command="python probe.py",
     )
     assert deny_probe is False
@@ -107,6 +110,7 @@ def test_evaluate_permission_enforces_probe_and_readonly_staging(
         },
         ro_brief,
         tmp_path,
+        install_hooks(tmp_path),
     )
     assert allow_staging is True
 
@@ -119,6 +123,7 @@ def test_evaluate_permission_enforces_probe_and_readonly_staging(
         },
         ro_brief,
         tmp_path,
+        install_hooks(tmp_path),
     )
     assert deny_outside is False
 
@@ -178,6 +183,7 @@ for line in sys.stdin:
         "prompt": "do task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code == 0
@@ -353,6 +359,7 @@ for line in sys.stdin:
         "prompt": "run task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code == 0
@@ -439,6 +446,7 @@ def test_serve_turn_reports_early_exit_failure_in_receipt(tmp_path: Path) -> Non
         "prompt": "run task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code != 0
@@ -521,6 +529,7 @@ for line in sys.stdin:
         "prompt": "run task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     code = antigravity_worker.serve_turn(job, emit=None, receipt=receipt)
     err = capsys.readouterr().err
@@ -575,6 +584,7 @@ for line in sys.stdin:
         "prompt": "run task",
         "brief": brief,
         "worktree": str(tmp_path),
+        "guard": str(install_hooks(tmp_path)),
     }
     code = antigravity_worker.serve_turn(job, emit=None, receipt=receipt)
     err = capsys.readouterr().err

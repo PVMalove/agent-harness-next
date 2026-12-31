@@ -46,7 +46,7 @@ else:
 STARTUP_CHECK_SECONDS = 10
 # serve_turn makes this many app-server requests, each bounded by STARTUP_CHECK_SECONDS, before
 # it writes the readiness receipt: the launcher waits for all of them.
-READINESS_REQUESTS = 4
+READINESS_REQUESTS = 6
 # A worker that dies this soon after readiness is still a startup failure (as in claude_worker).
 POST_READY_CHECK_SECONDS = 3
 PERMISSION_PROFILE = "harness-worker"
@@ -142,6 +142,16 @@ def git_commit_permissions(worktree: Path) -> dict[str, str]:
     return permissions
 
 
+def toml_inline(value: object) -> str:
+    """A JSON value as an inline TOML value: `--config` takes TOML."""
+    if isinstance(value, dict):
+        pairs = (f"{json.dumps(key)} = {toml_inline(item)}" for key, item in value.items())
+        return "{" + ", ".join(pairs) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(toml_inline, value)) + "]"
+    return json.dumps(value)
+
+
 def worker_command(
     brief: Brief,
     repo: Path,
@@ -149,6 +159,7 @@ def worker_command(
     binary: str = "codex",
     *,
     shared_artifacts: tuple[Path, ...],
+    hooks: object,
     network_access: bool = False,
 ) -> list[str]:
     access = brief.get("access")
@@ -186,6 +197,10 @@ def worker_command(
         + "},network={enabled="
         + str(network_access).lower()
         + "}}}",
+        # The hooks of the project come with the session: Codex skips the ones of an untrusted
+        # `.codex/hooks.json` without a word, and the worker could edit that file.
+        "--config",
+        "hooks=" + toml_inline(hooks),
     ]
     effort = brief.get("resolved_effort")
     if effort:
@@ -283,7 +298,45 @@ class AppServer:
                 self.process.wait(timeout=2)
 
 
-def thread_params(brief: Brief, worktree: Path) -> dict[str, object]:
+def session_hooks(
+    server: AppServer, params: dict[str, object]
+) -> list[dict[str, object]]:
+    """The hooks that came with the session, as Codex lists them."""
+    data = server.request("hooks/list", params).get("data")
+    return [
+        hook
+        for entry in (data if isinstance(data, list) else [])
+        if isinstance(entry, dict)
+        for hook in entry.get("hooks", [])
+        if isinstance(hook, dict) and hook.get("source") == "sessionFlags"
+    ]
+
+
+def trusted_hooks(server: AppServer, worktree: Path) -> dict[str, dict[str, object]]:
+    """The hook state that trusts exactly the hooks the adapter passed: Codex runs a hook only when
+    its hash is trusted."""
+    return {
+        str(hook["key"]): {"trusted_hash": hook["currentHash"]}
+        for hook in session_hooks(server, {"cwds": [str(worktree)]})
+    }
+
+
+def require_hooks(server: AppServer, thread_id: str) -> None:
+    """Refuse to work without the hook that checks every action before it runs."""
+    if not any(
+        hook.get("eventName") == "preToolUse"
+        and hook.get("trustStatus") == "trusted"
+        and hook.get("enabled") is True
+        for hook in session_hooks(server, {"threadId": thread_id})
+    ):
+        raise ValueError(
+            "native thread runs without the project hooks; update Codex CLI to 0.180.0 or later"
+        )
+
+
+def thread_params(
+    brief: Brief, worktree: Path, trusted: dict[str, dict[str, object]]
+) -> dict[str, object]:
     params: dict[str, object] = {
         "model": brief["resolved_model"],
         "cwd": str(worktree),
@@ -291,9 +344,12 @@ def thread_params(brief: Brief, worktree: Path) -> dict[str, object]:
         "permissions": PERMISSION_PROFILE,
         "ephemeral": True,
     }
+    config: dict[str, object] = {"hooks.state": trusted} if trusted else {}
     effort = brief.get("resolved_effort")
     if effort:
-        params["config"] = {"model_reasoning_effort": effort}
+        config["model_reasoning_effort"] = effort
+    if config:
+        params["config"] = config
     return params
 
 
@@ -336,7 +392,10 @@ def serve_turn(
         )
         server.send({"method": "initialized", "params": {}})
         effort = brief.get("resolved_effort")
-        started = server.request("thread/start", thread_params(brief, worktree))
+        trusted = trusted_hooks(server, worktree)
+        started = server.request(
+            "thread/start", thread_params(brief, worktree, trusted)
+        )
         expected = {"model": brief["resolved_model"], "cwd": str(worktree)}
         if effort:
             expected["reasoningEffort"] = effort
@@ -353,6 +412,7 @@ def serve_turn(
         thread = started.get("thread")
         if not isinstance(thread, dict) or not isinstance(thread.get("id"), str):
             raise ValueError("native thread/start returned no thread identity")
+        require_hooks(server, thread["id"])
         probe = server.request(
             "command/exec",
             {
@@ -576,6 +636,9 @@ def start(args: argparse.Namespace) -> int:
         worktree,
         args.codex_bin,
         shared_artifacts=shared_artifacts,
+        hooks=worker_common.hook_settings(
+            worker_common.project_guard(repo, worktree), "codex", worktree
+        )["hooks"],
         network_access=args.network_access == "enabled",
     )
     if args.dry_run:
@@ -587,7 +650,8 @@ def start(args: argparse.Namespace) -> int:
                     "cwd": str(worktree),
                     "command": command,
                     "prompt": prompt,
-                    "thread_start": thread_params(brief, worktree),
+                    # The hashes to trust are known only to the running app-server.
+                    "thread_start": thread_params(brief, worktree, {}),
                 }
             )
         )
@@ -605,7 +669,11 @@ def start(args: argparse.Namespace) -> int:
         "write_probe": write_probe,
     }
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
-    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
+    with (
+        skill_session.exit_on_sigterm(),
+        modern_web_guidance.cli_environment(mwg_cli),
+        worker_common.checked_programs(repo, worktree),
+    ):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

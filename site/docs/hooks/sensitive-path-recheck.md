@@ -1,8 +1,8 @@
-# sensitive-path-recheck.sh: перепроверка чувствительного пути
+# sensitive-path-recheck: перепроверка чувствительного пути
 
 ## 1. Название и локализация
 
-- **Исходный хук:** [`harness/project/hooks/sensitive-path-recheck.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/sensitive-path-recheck.sh)
+- **Исходный хук:** [`sensitive-path-recheck`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   и общее тело [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Русский перевод:** предупреждение о каждой новой правке чувствительного пути с evidence-записью.
 
@@ -24,11 +24,11 @@ Advisory-hook `PreToolUse(Write|Edit|MultiEdit|NotebookEdit)` профиля `st
   `oauth`, `oauth2`, `authentication`, `authorization`, `permission`, `permissions`, `acl`, `rbac`;
   сюда же входит файл `CODEOWNERS`. Hook сравнивает токены, а не подстроки: `author.py` не совпадает
   с `auth`;
-- сами hooks: `.claude/settings*.json`, `.claude/hooks/*`, `.claude/agents/*`, `.codex/hooks.json`,
-  `.codex/hooks/*`, `.codex/config.toml`;
+- настройки и hooks каждого ИИ, например `.claude/settings*.json`, `.claude/hooks/*`, `.codex/hooks.json`,
+  `.gemini/settings.json`, `.agents/hooks.json`, и описания субагентов: `.claude/agents/*`, `.gemini/agents/*`;
 - конфиг проекта `.harness/project.json`.
 
-Hook не видит пакет harness, поэтому держит копию набора, а `tests/core/test_change_impact_hooks.py`
+Hook не видит пакет harness, поэтому держит копию набора, а `tests/core/hooks/test_state.py`
 сверяет её с `is_sensitive_path`. Путь hook сравнивает так же, как
 [impact-first-touch.md](impact-first-touch.md): после `realpath` от ближайшего каталога с `.git`.
 
@@ -60,11 +60,11 @@ Hook не видит пакет harness, поэтому держит копию 
   из `hook_policy` в `.harness/project.json`.
 - **Выход:** всегда код `0`. Для новой правки чувствительного пути под `strict` hook пишет
   `additionalContext` в stdout, первой строкой stderr `[sensitive-path-touched] <текст>`, строку
-  `evidence_ref=<путь>`, и конверт даёт вердикт `warn`. Внутренняя ошибка даёт `warn`
+  `evidence_ref=<путь>`, и ядро даёт вердикт `warn`. Внутренняя ошибка даёт `warn`
   `internal-error` с пустым stdout.
 
 ## Источник
 
-[sensitive-path-recheck.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/sensitive-path-recheck.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/hook_policy.py)

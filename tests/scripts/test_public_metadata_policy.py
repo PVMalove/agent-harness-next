@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -10,12 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts import check_public_metadata
-from scripts.clean_room.support import run_hook
-
-HOOK = (
-    Path(__file__).resolve().parents[2]
-    / "harness/project/hooks/block-public-attribution.sh"
-)
+from tests.core.hooks.support import rule_module
 
 
 @pytest.mark.parametrize(
@@ -67,14 +61,6 @@ def test_public_text_allows_runtime_names_and_human_coauthors(
     )
 
     assert check_public_metadata.main() == expected
-    for command in (
-        f"git commit -F {shlex.quote(str(body))}",
-        f"gh pr create --body-file {shlex.quote(str(body))}",
-        f"glab mr create --title {shlex.quote(text)}",
-        f"gh issue comment 1 --body-file {shlex.quote(str(body))}",
-    ):
-        result = run_hook(HOOK, tmp_path, command)
-        assert result.returncode == expected * 2, result.stderr
 
 
 @pytest.mark.parametrize(
@@ -86,7 +72,7 @@ def test_public_text_allows_runtime_names_and_human_coauthors(
         ("fix: parser\n\nCo-Authored-By: Codex <bot@example.invalid>", 1),
     ],
 )
-def test_commit_and_push_checks_use_the_same_attribution_policy(
+def test_commit_messages_follow_the_attribution_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     message: str,
@@ -115,8 +101,6 @@ def test_commit_and_push_checks_use_the_same_attribution_policy(
     )
 
     assert check_public_metadata.main() == expected
-    result = run_hook(HOOK, tmp_path, "git push origin HEAD")
-    assert result.returncode == expected * 2, result.stderr
 
 
 def test_in_github_actions_a_violation_is_an_error_annotation(
@@ -135,9 +119,10 @@ def test_in_github_actions_a_violation_is_an_error_annotation(
     )
 
 
-def test_the_runtime_commit_check_uses_the_ci_pattern() -> None:
-    """`coordinator.py worktree commit` and CI refuse the same attributions (#1251)."""
+def test_the_hook_the_coordinator_and_ci_use_one_pattern() -> None:
+    """The hook, `coordinator.py worktree commit` and CI refuse the same attributions (#1251)."""
     from harness.public_metadata import ASSISTANT_ATTRIBUTION
 
-    assert ASSISTANT_ATTRIBUTION.pattern == check_public_metadata.FORBIDDEN.pattern
-    assert ASSISTANT_ATTRIBUTION.flags == check_public_metadata.FORBIDDEN.flags
+    ci = check_public_metadata.FORBIDDEN
+    for found in (ASSISTANT_ATTRIBUTION, rule_module("public_attribution").FORBIDDEN):
+        assert (found.pattern, found.flags) == (ci.pattern, ci.flags)

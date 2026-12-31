@@ -186,7 +186,10 @@ Rust пишет состояние исполнения (ADR 0022, раздел 
 | `unknown` | никакого перехода; повторное наблюдение |
 
 Store проверяет это CHECK-ограничением: терминальный `DispatchState` при исполнении в `unknown`,
-`launching` или `running` отвергается как `invariant_violation`.
+`launching` или `running` отвергается как `invariant_violation`. Координатор проверяет то же условие
+до записи (`execution_reaction.require_closable`): команда, которая закрывает dispatch, называет
+работающий worker и ничего не отправляет в store. CHECK остаётся страховкой, если worker запустился
+между проверкой и записью.
 
 ### 7. Проверка evidence для publish
 

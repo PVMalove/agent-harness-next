@@ -356,6 +356,52 @@ def _reachable(start: str, edges: Mapping[str, list[str]]) -> set[str]:
     return seen
 
 
+def is_on_cycle(stage_id: str, stages: Mapping[str, Mapping[str, object]]) -> bool:
+    """Может ли flow вернуться в стадию по переходам графа."""
+    edges: dict[str, list[str]] = {}
+    for source, stage in stages.items():
+        transitions = stage.get("on")
+        if isinstance(transitions, Mapping):
+            edges[source] = [str(target) for target in transitions.values()]
+    return stage_id in _reachable(stage_id, edges)
+
+
+def unguarded_publish_stages(
+    start: str,
+    stages: Mapping[str, Mapping[str, object]],
+    guard_role: str,
+    write_roles: AbstractSet[str],
+) -> list[str]:
+    """Стадии `purpose: publish`, до которых кандидат доходит без принятого отчёта роли `guard_role`.
+
+    Новый кандидат появляется в начале flow и на каждой стадии роли с записью, поэтому обход идёт
+    от них: проверка прежнего кандидата новый не покрывает. Переход `completed` стадии `guard_role`
+    обход не продолжает, потому что только он означает принятый отчёт.
+    """
+    published = {
+        stage_id for stage_id, stage in stages.items() if stage.get("purpose") == "publish"
+    }
+    guards = {
+        stage_id for stage_id, stage in stages.items() if stage.get("role") == guard_role
+    }
+    edges: dict[str, list[str]] = {}
+    for stage_id, stage in stages.items():
+        transitions = stage.get("on")
+        if isinstance(transitions, Mapping):
+            edges[stage_id] = [
+                str(target)
+                for outcome, target in transitions.items()
+                if stage_id not in guards or outcome != "completed"
+            ]
+    sources = {start} | {
+        stage_id
+        for stage_id, stage in stages.items()
+        if stage.get("role") in write_roles and stage_id not in published
+    }
+    reached = sources.union(*(_reachable(source, edges) for source in sources))
+    return sorted(published & reached)
+
+
 def _profile_has_skill(
     profile_name: object,
     skill_name: str,
@@ -816,9 +862,11 @@ def _builtin_flow_problems(
     return problems
 
 
-def _select_builtin_flow(repo: Path, name: str, *, selected_by: str) -> Selection:
+def _select_builtin_flow(
+    repo: Path, name: str, *, selected_by: str, mutation_qa: bool
+) -> Selection:
     """Валидировать и вернуть встроенный flow по его зарезервированному имени."""
-    flow = builtin_flows.get_builtin_flow(name)
+    flow = builtin_flows.get_builtin_flow(name, mutation_qa=mutation_qa)
     roles, role_dependencies, role_problems = role_inventory(repo)
     problems = [*role_problems, *_builtin_flow_problems(name, flow, roles, role_dependencies)]
     if problems:
@@ -829,16 +877,21 @@ def _select_builtin_flow(repo: Path, name: str, *, selected_by: str) -> Selectio
     return Selection(name=name, selected_by=selected_by, flow=flow, source="builtin")
 
 
-def select_flow(repo: Path, requested: str | None) -> Selection | None:
+def select_flow(
+    repo: Path, requested: str | None, *, mutation_qa: bool = False
+) -> Selection | None:
     """Выбрать flow до запуска: явный `requested` важнее `default_flow`.
 
     Встроенный flow (`builtin-backend`) выбирается явно, с файлом `.harness/flows.json` и без
     него, либо как `default_flow` файла. Без файла и без `requested` возвращает None — действует
     встроенный pipeline. Иначе сначала валидирует весь файл, поэтому ни явный выбор flow из файла,
-    ни встроенный `default_flow` не обходят его проверку.
+    ни встроенный `default_flow` не обходят его проверку. `mutation_qa` сообщает, что в проекте
+    включена политика мутаций: от неё зависит граф встроенного flow.
     """
     if requested is not None and builtin_flows.is_builtin_flow_name(requested):
-        return _select_builtin_flow(repo, requested, selected_by="explicit")
+        return _select_builtin_flow(
+            repo, requested, selected_by="explicit", mutation_qa=mutation_qa
+        )
     config, problems = load_config(repo)
     if config is None and not problems:
         if requested is None:
@@ -857,7 +910,9 @@ def select_flow(repo: Path, requested: str | None) -> Selection | None:
     if requested is None:
         builtin = builtin_default(config)
         if builtin is not None:
-            return _select_builtin_flow(repo, builtin, selected_by="default")
+            return _select_builtin_flow(
+                repo, builtin, selected_by="default", mutation_qa=mutation_qa
+            )
         name = str(config["default_flow"])
         return Selection(name=name, selected_by="default", flow=flows[name], source="file")
     if requested not in flows:

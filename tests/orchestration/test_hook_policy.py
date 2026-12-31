@@ -212,7 +212,8 @@ def test_the_brief_pins_the_digest_of_the_installed_policy_file(tmp_path: Path) 
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "seed")
     git(repo, "remote", "add", "origin", str(origin))
-    git(repo, "push", "origin", "master")
+    # The Git hooks of the project stop an AI that pushes `master`, and an AI may run this test.
+    git(repo, "-c", "core.hooksPath=/dev/null", "push", "origin", "master")
     branch = "feature/issue-829-thing"
     worktree = tmp_path / "worktree"
     git(repo, "worktree", "add", "-b", branch, str(worktree), "master")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from harness.json_types import JsonObject
 from tests.core.test_uninstall import git, harness
 
 FLOWS = ".harness/flows.json"
+PROJECT = ".harness/project.json"
 
 
 def _config() -> JsonObject:
@@ -64,9 +66,12 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def repo(installed: Path) -> Path:
+def repo(installed: Path) -> Iterator[Path]:
     (installed / FLOWS).unlink(missing_ok=True)
-    return installed
+    project = installed / PROJECT
+    before = project.read_bytes()
+    yield installed
+    project.write_bytes(before)
 
 
 def _write(repo: Path, config: JsonObject) -> None:
@@ -98,6 +103,42 @@ def test_flows_selects_builtin_backend_without_a_file(repo: Path) -> None:
         "publish",
     ]
     assert report["stages"]["publish"]["purpose"] == "publish"
+
+
+@pytest.mark.parametrize("selection", [("--flow", "builtin-backend"), ()], ids=["flag", "default"])
+@pytest.mark.parametrize(
+    ("mode", "after_qa"),
+    [("off", "publish"), ("advisory", "mutation-qa"), ("blocking", "mutation-qa")],
+)
+def test_flows_shows_builtin_backend_under_the_mutation_policy(
+    repo: Path, mode: str, after_qa: str, selection: tuple[str, ...]
+) -> None:
+    _write(repo, {**_config(), "default_flow": "builtin-backend"})
+    project = repo / PROJECT
+    settings = json.loads(project.read_bytes())
+    settings["quality_metrics"] = {"mutation": {"mode": mode}}
+    project.write_text(json.dumps(settings), encoding="utf-8")
+
+    result = harness("flows", str(repo), *selection)
+
+    assert result.returncode == 0, result.stderr
+    stages = json.loads(result.stdout)["stages"]
+    assert stages["qa"]["on"]["completed"] == after_qa
+    assert ("mutation-qa" in stages) is (after_qa == "mutation-qa")
+
+
+def test_flows_reads_the_mutation_policy_only_for_builtin_backend(repo: Path) -> None:
+    (repo / PROJECT).write_text("{", encoding="utf-8")
+    _write(repo, _config())
+
+    refused = harness("flows", str(repo), "--flow", "builtin-backend")
+    assert refused.returncode != 0
+    assert "invalid .harness/project.json" in refused.stderr
+    assert "harness health" in refused.stderr
+    assert harness("flows", str(repo)).returncode == 0
+
+    _write(repo, {**_config(), "default_flow": "builtin-backend"})
+    assert "invalid .harness/project.json" in harness("flows", str(repo)).stderr
 
 
 def test_flows_selects_builtin_backend_with_a_file(repo: Path) -> None:

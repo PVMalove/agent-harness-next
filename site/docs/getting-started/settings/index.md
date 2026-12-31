@@ -141,8 +141,9 @@ policy и память. `orchestration.json` описывает, как coordina
   `changes_requested`, `changes_requested_unslop`, `blocked`. Цель — стадия того же flow, `end` или
   `halt`. Переход для `completed` или `approved` обязателен. Без перехода `blocked` flow ждёт решения
   человека, любой другой исход без перехода останавливает flow.
-- Стадия на цикле обязана иметь `max_visits` от 1 до 100, поэтому любой цикл конечен. Стадия,
-  недостижимая от `start`, считается ошибкой.
+- Стадия на цикле обязана иметь `max_visits` от 1 до 100, поэтому любой цикл конечен. Стадии вне цикла
+  `max_visits` нужен только для возврата к ней командой `batch rewind`. Стадия, недостижимая от `start`,
+  считается ошибкой.
 - `default_flow` обязателен и называет flow из `flows` или встроенный `builtin-backend`. Явный выбор
   flow из файла важнее `default_flow`, но файл всё равно проверяется целиком: отсутствующий или
   неизвестный `default_flow` даёт ошибку до запуска. Явный `--flow builtin-backend` файл не читает.
@@ -209,7 +210,7 @@ python3 .harness/orchestration/coordinator.py --repo . config validate --fix --d
   общения и политика инструментов.
 - [Политики](orchestration/policies.md): согласование, повторы, внимание, продолжение сессии,
   таймауты и preflight.
-- [Доступ и контейнер](orchestration/access.md): `access_policy`, `extensions` и связь с
+- [Политика доступа](orchestration/access.md): `access_policy`, `extensions` и связь с
   контейнерным исполнителем.
 - [Верификация](orchestration/verification.md): команды QA, профили и планы проверки, Repo Map и
   Context Package.

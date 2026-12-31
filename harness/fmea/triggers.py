@@ -4,7 +4,7 @@
 только дописываемый JSON Lines. Его пишут два источника, и ни один не пишет ввод инструмента,
 командную строку, сообщение или remedy ошибки: только id, коды и время.
 
-- Конверт хуков ``harness/project/hooks/hook_response.py`` (stdlib, этот модуль не импортирует):
+- Ядро hooks ``harness/project/hooks/guard.py`` (stdlib, этот модуль не импортирует):
   ``{"kind": "trigger", "source": "hook", "hook_id", "reason_code", "fmea", "decision", "runtime",
   "event", "tool", "at"}`` для вердикта deny/warn с ``fmea``; ``{"kind": "recovery", "source":
   "hook", "hook_id", "fmea", "runtime", "at"}`` для следующего allow того же hook.
@@ -18,7 +18,7 @@
 
 Файл больше ``JOURNAL_BYTES`` перед записью переименовывается в ``fmea-triggers.jsonl.1`` (одно
 поколение). Запись идёт только при существующем ``.harness/.sandboxes`` и никогда не роняет
-команду: ``OSError`` и прочие сбои записи поглощаются, как в ``observe()`` конверта хуков.
+команду: ``OSError`` и прочие сбои записи поглощаются, как в ``observe()`` ядра hooks.
 Открытые срабатывания команды CLI помнит маркер ``fmea-pending/<source>.<command>.json``; успех
 команды без маркера стоит одной проверки существования файла.
 """

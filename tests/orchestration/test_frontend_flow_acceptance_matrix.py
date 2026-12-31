@@ -29,6 +29,7 @@ from harness.orchestration.workflow import (
     recovery,
     three_axis_review,
 )
+from tests.core.hooks.support import install_hooks
 from tests.orchestration import _frontend_flow_fixture as fx
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks without Developer Mode")
@@ -84,6 +85,7 @@ def test_both_runtimes_claude_and_codex_prompts_cli_and_discovery_boundaries(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     env = fx.setup_controlled_repo(tmp_path)
+    install_hooks(env.repo)
     monkeypatch.setattr(mwg, "load_pin", lambda path=None: env.mwg_pin)
 
     # Confirm pinned CLI executes cleanly via cli_environment without calling npx.

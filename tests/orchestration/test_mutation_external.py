@@ -19,7 +19,6 @@ import pytest
 from harness.orchestration.mutation import (
     AdapterRuntime,
     MutantCandidate,
-    MutationPolicy,
     MutationToolError,
     adapter_for,
     parse,
@@ -27,7 +26,11 @@ from harness.orchestration.mutation import (
 )
 from harness.orchestration.mutation import registry
 from harness.orchestration.mutation.python_ast import apply_mutant
-from tests.orchestration.test_mutation_python_ast import CHANGED, write_fixture_project
+from tests.orchestration.test_mutation_python_ast import (
+    CHANGED,
+    _advisory,
+    write_fixture_project,
+)
 
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="mutmut is refused on Windows")
 TOOLS = ["cosmic-ray", pytest.param("mutmut", marks=POSIX_ONLY)]
@@ -65,7 +68,7 @@ def test_an_external_tool_gives_the_report_of_the_common_contract(
     run = run_mutation(
         checkout,
         CHANGED,
-        MutationPolicy(mode="advisory"),
+        _advisory(),
         adapter=adapter_for(tool, _runtime(tmp_path)),
         image_digest=IMAGE_DIGEST,
     )
@@ -91,7 +94,7 @@ def test_an_external_tool_works_without_a_runtime(tmp_path: Path, tool: str) -> 
     report = run_mutation(
         tmp_path,
         CHANGED,
-        MutationPolicy(mode="advisory", categories=("return-value",)),
+        _advisory(categories=("return-value",)),
         adapter=adapter_for(tool),
     ).report
 

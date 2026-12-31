@@ -32,6 +32,7 @@ from harness.orchestration.core.utils import CoordinatorError, JsonObject, _cano
 from harness.orchestration.recovery_status.batch_state import lifecycle_view
 from harness.orchestration.runtime_attestation import requires_attestation
 from harness.orchestration.workflow import auto_report, flow_execution, history, reports
+from tests.core.hooks.support import install_hooks
 
 
 def _brief(
@@ -115,7 +116,7 @@ def test_codex_adapter_matches_compatibility_model(tmp_path: Path) -> None:
     brief = _brief(allowed_tools=["Read", "Bash"], staging=staging)
 
     cmd = codex_worker.worker_command(
-        brief, tmp_path, wt, shared_artifacts=()
+        brief, tmp_path, wt, shared_artifacts=(), hooks={}
     )
     joined = " ".join(cmd)
     assert f'{json.dumps(str(wt))} = "read"' in joined
@@ -175,6 +176,7 @@ def test_gemini_adapter_drops_tool_scopes_and_matches_model(tmp_path: Path) -> N
         },
         brief,
         wt,
+        install_hooks(tmp_path),
     )
     assert allow is True and tool_name == "run_shell_command"
 
@@ -212,6 +214,7 @@ def test_antigravity_adapter_drops_tool_scopes_and_matches_model(tmp_path: Path)
         },
         brief,
         wt,
+        install_hooks(tmp_path),
     )
     assert allow is True and tool_name == "run_command"
 

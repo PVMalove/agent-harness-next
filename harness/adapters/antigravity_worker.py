@@ -119,6 +119,8 @@ class Job(TypedDict):
     prompt: str
     brief: Brief
     worktree: str
+    # The hook core of the project that checks every permission request.
+    guard: str
     skill_session: NotRequired[str]
 
 
@@ -369,14 +371,61 @@ def _select_permission_option(
     return {"outcome": {"outcome": "selected", "optionId": chosen}}
 
 
+def hook_events(
+    tool_call: dict[str, object], tool_name: str, brief: Brief, worktree: Path
+) -> list[dict[str, object]]:
+    """The tool call as the ``PreToolUse`` events of Antigravity, one per target file."""
+    raw = tool_call.get("rawInput") or tool_call.get("args")
+    fields: dict[str, object] = dict(raw) if isinstance(raw, dict) else {}
+    inputs = [fields]
+    if tool_name in ANTIGRAVITY_WRITE_TOOLS | {"read_file"} and "Path" not in fields:
+        paths = dict.fromkeys(_extract_tool_paths(tool_call))
+        inputs = [{**fields, "Path": path} for path in paths] or inputs
+    return [
+        {
+            "hookEventName": "PreToolUse",
+            "conversationId": brief["dispatch_id"],
+            "workspacePaths": [str(worktree)],
+            "cwd": str(worktree),
+            "toolCall": {"name": tool_name, "args": item},
+        }
+        for item in inputs
+    ]
+
+
+def ask_hooks(
+    tool_call: dict[str, object],
+    brief: Brief,
+    worktree: Path,
+    guard: Path,
+    *,
+    attended: bool = False,
+) -> worker_common.HookAnswer:
+    """What the project hooks decide about the tool call."""
+    tool_name = _extract_tool_name(tool_call)
+    writes = tool_name in ANTIGRAVITY_WRITE_TOOLS
+    return worker_common.ask_worker_hooks(
+        guard,
+        "antigravity",
+        hook_events(tool_call, tool_name, brief, worktree),
+        brief,
+        worktree,
+        _extract_tool_paths(tool_call) if writes else [],
+        _is_exact_staging_path,
+        attended=attended,
+    )
+
+
 def evaluate_permission(
     params: dict[str, object],
     brief: Brief,
     worktree: Path,
+    guard: Path,
     *,
     probe_command: str | None = None,
 ) -> tuple[bool, str, str]:
-    """Deterministically decide a ``session/request_permission`` callback."""
+    """Deterministically decide a ``session/request_permission`` callback: the brief decides which
+    tools the role has, the project hooks decide what they may do."""
     tool_call = params.get("toolCall")
     if not isinstance(tool_call, dict):
         return False, "unknown", "permission request missing toolCall object"
@@ -416,7 +465,12 @@ def evaluate_permission(
 
     if tool_name not in allowed:
         return False, tool_name, f"tool {tool_name!r} is not in brief allowed_tools"
-    return True, tool_name, "tool allowed by brief"
+    allow, reason = ask_hooks(tool_call, brief, worktree, guard)
+    return (
+        allow == "allow",
+        tool_name,
+        reason or "allowed by the brief and the project hooks",
+    )
 
 
 def _format_tool_summary(
@@ -702,6 +756,7 @@ def _run_probe_turn(
     session_id: str,
     brief: Brief,
     worktree: Path,
+    guard: Path,
     probe_command: str,
 ) -> None:
     """Run ``worker_write_probe.py`` inside the live ACP session before the task prompt."""
@@ -720,7 +775,7 @@ def _run_probe_turn(
             probe_refusal.append("invalid permission request during probe")
             return {"outcome": {"outcome": "selected", "optionId": "cancel"}}
         allow, _tool_name, reason = evaluate_permission(
-            params, brief, worktree, probe_command=probe_command
+            params, brief, worktree, guard, probe_command=probe_command
         )
         if not allow:
             probe_refusal.append(reason)
@@ -889,7 +944,8 @@ def serve_turn(
             ):
                 raise ValueError(f"native session/new cwd mismatch: {returned_cwd!r}")
 
-        _run_probe_turn(client, session_id, brief, worktree, job["probe"])
+        guard = Path(job["guard"])
+        _run_probe_turn(client, session_id, brief, worktree, guard, job["probe"])
 
         evidence = {
             "source": "session/new",
@@ -930,7 +986,9 @@ def serve_turn(
                     last_output_chunks.clear()
                     emit({"kind": "permission", "text": reason})
                 return {"outcome": {"outcome": "selected", "optionId": "cancel"}}
-            allow, tool_name, reason = evaluate_permission(params, brief, worktree)
+            allow, tool_name, reason = evaluate_permission(
+                params, brief, worktree, guard
+            )
             if not allow:
                 safe_reason = worker_write_probe.safe_detail(reason)
                 if emit is not None:
@@ -1174,9 +1232,14 @@ def start(args: argparse.Namespace) -> int:
         "prompt": prompt,
         "brief": brief,
         "worktree": str(worktree),
+        "guard": str(worker_common.project_guard(repo, worktree)),
     }
     worker_write_probe.prepare_directories(directories)
-    with skill_session.exit_on_sigterm(), modern_web_guidance.cli_environment(mwg_cli):
+    with (
+        skill_session.exit_on_sigterm(),
+        modern_web_guidance.cli_environment(mwg_cli),
+        worker_common.checked_programs(repo, worktree),
+    ):
         session = (
             None if skip is not None else skill_session.apply(repo, worktree, brief)
         )

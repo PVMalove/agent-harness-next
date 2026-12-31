@@ -7,6 +7,7 @@ adapters in ``.harness/adapters/`` never import the ``harness`` package.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -16,9 +17,9 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, NotRequired, Protocol, TypedDict
+from typing import IO, TYPE_CHECKING, NamedTuple, NotRequired, Protocol, TypedDict
 
 if TYPE_CHECKING:
     from . import modern_web_guidance, worker_write_probe
@@ -40,6 +41,7 @@ class PopenFactory(Protocol):
         stdin: int,
         stdout: IO[bytes],
         stderr: int,
+        env: dict[str, str],
         start_new_session: bool,
     ) -> subprocess.Popen[bytes]: ...
 
@@ -343,6 +345,175 @@ def validate_external_brief(brief: Brief, repo: Path) -> Path:
     return staging
 
 
+GUARD_RELATIVE = ".claude/hooks/guard.py"
+# Longer than the watchdog of the core, which answers for a rule that hangs.
+GUARD_TIMEOUT_SECONDS = 70
+# How much longer the core waits here for a person who answers in the console (ADR 0059).
+HUMAN_SECONDS = 300
+
+
+class HookAnswer(NamedTuple):
+    """What the project hooks decide about a tool call: ``allow``, ``ask`` a person or ``deny``."""
+
+    decision: str = "allow"
+    reason: str = ""
+
+
+def project_guard(repo: Path, worktree: Path) -> Path:
+    """The hook core that checks this worker (ADR 0059): the one of the main checkout, which the
+    worker cannot write. A container holds only the worker's own checkout."""
+    for root in (repo, worktree):
+        path = root / GUARD_RELATIVE
+        if path.is_file():
+            return path
+    raise ValueError(
+        f"project hooks are not installed: {GUARD_RELATIVE} is missing; "
+        "run `harness update <repo>`, then repeat the launch; a container also needs a worktree "
+        "from `coordinator.py worktree create`, which copies the hooks"
+    )
+
+
+@contextlib.contextmanager
+def checked_programs(repo: Path, worktree: Path) -> Iterator[None]:
+    """Put the wrappers of `git`, `gh` and `glab` first on PATH: the hooks see the command of the
+    model, and the wrappers see what a script inside that command runs (ADR 0059)."""
+    path = os.environ.get("PATH", "")
+    if os.name != "nt":  # there a program is found by `.exe`, so a wrapper is never found
+        wrappers = project_guard(repo, worktree).parent / "wrappers"
+        os.environ["PATH"] = f"{wrappers}{os.pathsep}{path}"
+    try:
+        yield
+    finally:
+        os.environ["PATH"] = path
+
+
+def run_guard(
+    guard: Path,
+    worktree: Path,
+    *arguments: str,
+    event: object = None,
+    dispatch: str = "",
+    patience: int = 0,
+) -> subprocess.CompletedProcess[str]:
+    """Run the core for one event of an AI, or `--settings` for the hook settings of that AI."""
+    # A coordinator started from an AI session exports the main checkout here.
+    names = ("CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR", "HARNESS_PROJECT_DIR")
+    env = {**os.environ, **dict.fromkeys(names, str(worktree))}
+    if dispatch:
+        # The console shows a hook request under its dispatch; only a runtime launch sets this.
+        env["HARNESS_DISPATCH_ID"] = dispatch
+    if patience:
+        arguments += ("--wait", str(patience))
+    return subprocess.run(
+        [sys.executable, "-I", "-X", "utf8", str(guard), *arguments],
+        cwd=worktree,
+        env=env,
+        input="" if event is None else json.dumps(event),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GUARD_TIMEOUT_SECONDS + patience,
+        check=False,
+    )
+
+
+def brings_hooks(worktree: Path, settings: str, runtime: str) -> bool:
+    """Whether the checkout itself starts the project hooks of `runtime` before a tool call."""
+    try:
+        text = (worktree / settings).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return f" {runtime} PreToolUse" in text and (worktree / GUARD_RELATIVE).is_file()
+
+
+def hook_settings(guard: Path, runtime: str, worktree: Path) -> dict[str, object]:
+    """The settings of `runtime` that start the core of `guard` whatever the checkout holds; their
+    hook table is under `hooks`."""
+    done = run_guard(guard, worktree, runtime, "--settings")
+    try:
+        settings = json.loads(done.stdout)
+    except ValueError:
+        settings = None
+    if (
+        not isinstance(settings, dict)
+        or not isinstance(settings.get("hooks"), dict)
+        or not settings["hooks"]
+    ):
+        raise ValueError(
+            f"project hooks printed no settings (exit code {done.returncode}); run "
+            "`harness health <repo>`: it names the command that restores the hooks"
+        )
+    return settings
+
+
+def ask_hooks(
+    guard: Path,
+    runtime: str,
+    events: list[dict[str, object]],
+    worktree: Path,
+    dispatch: str,
+    *,
+    attended: bool = False,
+) -> HookAnswer:
+    """What the project hooks decide about a tool call of an ACP session.
+
+    Such a session runs no project hooks (ADR 0050), so the adapter asks the core itself before it
+    grants a permission. A person may lift some refusals: the core waits for the answer from the
+    console, or, when the adapter asks its operator about every call (`attended`), returns the
+    question. An answer that is no decision is a refusal."""
+    arguments = [runtime, "PreToolUse", *(["--ask"] if attended else [])]
+    patience = 0 if attended else HUMAN_SECONDS
+    questions: list[str] = []
+    for event in events:
+        try:
+            done = run_guard(
+                guard,
+                worktree,
+                *arguments,
+                event=event,
+                dispatch=dispatch,
+                patience=patience,
+            )
+            answer = json.loads(done.stdout or "{}")
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            return HookAnswer(
+                "deny", f"project hooks gave no decision: {type(exc).__name__}"
+            )
+        said = answer.get("decision") if isinstance(answer, dict) else None
+        reason = str(answer.get("reason") or "") if said else done.stderr
+        reason = reason.strip().split("\n{", 1)[0]
+        if said == "deny" or done.returncode != 0:
+            return HookAnswer(
+                "deny",
+                reason or f"project hooks failed with exit code {done.returncode}",
+            )
+        if said == "ask":
+            questions.append(reason)
+    return HookAnswer("ask", "\n".join(questions)) if questions else HookAnswer()
+
+
+def ask_worker_hooks(
+    guard: Path,
+    runtime: str,
+    events: list[dict[str, object]],
+    brief: Brief,
+    worktree: Path,
+    written: list[str],
+    is_report: Callable[[str, Path, Path], bool],
+    *,
+    attended: bool = False,
+) -> HookAnswer:
+    """What the project hooks decide about a tool call of the role; `written` are the files it
+    writes. The staged report lies outside the worktree they protect: the brief itself names it."""
+    staging = Path(brief["report_staging_path"])
+    if written and all(is_report(path, staging, worktree) for path in written):
+        return HookAnswer(reason="report staging write allowed")
+    return ask_hooks(
+        guard, runtime, events, worktree, brief["dispatch_id"], attended=attended
+    )
+
+
 def log_path(brief: Brief) -> Path:
     """The worker's stdout+stderr log; console observation reads it by the same rule."""
     return (
@@ -397,6 +568,8 @@ def start_detached_worker(
     log.parent.mkdir(parents=True, exist_ok=True)
     receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
     receipt.unlink(missing_ok=True)
+    # The commands of the role carry the same label as the hooks that check them.
+    env = {**os.environ, "HARNESS_DISPATCH_ID": str(brief["dispatch_id"])}
     with log.open("ab") as sink:
         if popen is not None:
             process = popen(
@@ -405,6 +578,7 @@ def start_detached_worker(
                 stdin=subprocess.PIPE,
                 stdout=sink,
                 stderr=subprocess.STDOUT,
+                env=env,
                 start_new_session=True,
             )
         else:
@@ -414,6 +588,7 @@ def start_detached_worker(
                 stdin=subprocess.PIPE,
                 stdout=sink,
                 stderr=subprocess.STDOUT,
+                env=env,
                 start_new_session=True,
             )
     if process.stdin is None:

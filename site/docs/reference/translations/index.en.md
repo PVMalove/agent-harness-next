@@ -121,23 +121,31 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <ul><li data-ah-entry><a href="../../hooks/block-dangerous-git/">block-dangerous-git</a></li>
 <li data-ah-entry><a href="../../hooks/block-direct-master/">block-direct-master</a></li>
 <li data-ah-entry><a href="../../hooks/block-pr-merge/">block-pr-merge</a></li>
+<li data-ah-entry><a href="../../hooks/call-guard/">call-guard</a></li>
 <li data-ah-entry><a href="../../hooks/block-public-attribution/">block-public-attribution</a></li>
 <li data-ah-entry><a href="../../hooks/check-branch-name/">check-branch-name</a></li>
 <li data-ah-entry><a href="../../hooks/check-worktree-branch-name/">check-worktree-branch-name</a></li></ul>
+</details>
+<details data-ah-group><summary>Files, secrets, and environment</summary>
+<ul><li data-ah-entry><a href="../../hooks/protect-files/">protect-files</a></li>
+<li data-ah-entry><a href="../../hooks/protect-secrets/">protect-secrets</a></li>
+<li data-ah-entry><a href="../../hooks/check-prompt-secrets/">check-prompt-secrets</a></li>
+<li data-ah-entry><a href="../../hooks/block-dangerous-commands/">block-dangerous-commands</a></li></ul>
 </details>
 <details data-ah-group><summary>QA and checks</summary>
 <ul><li data-ah-entry><a href="../../hooks/require-qa-gate/">require-qa-gate</a></li>
 <li data-ah-entry><a href="../../hooks/record-qa-gate-pass/">record-qa-gate-pass</a></li>
 <li data-ah-entry><a href="../../hooks/mark-qa-gate-passed/">mark-qa-gate-passed</a></li>
-<li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check.sh — bounded check output</a></li>
-<li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder.sh — reminder about targeted checks</a></li>
+<li data-ah-entry><a href="../../hooks/check-edited-file/">check-edited-file</a></li>
+<li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check — bounded check output</a></li>
+<li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder — reminder about targeted checks</a></li>
 <li data-ah-entry><a href="../../hooks/run-test/">run-test.sh — an isolated run of one test</a></li></ul>
 </details>
 <details data-ah-group><summary>Policy and risky paths</summary>
 <ul><li data-ah-entry><a href="../../hooks/protect-hook-policy/">protect-hook-policy</a></li>
 <li data-ah-entry><a href="../../hooks/block-scratch-outside-docs-tasks/">block-scratch-outside-docs-tasks</a></li>
-<li data-ah-entry><a href="../../hooks/impact-first-touch/">impact-first-touch.sh — first touch of a risky path</a></li>
-<li data-ah-entry><a href="../../hooks/sensitive-path-recheck/">sensitive-path-recheck.sh — recheck of a sensitive path</a></li></ul>
+<li data-ah-entry><a href="../../hooks/impact-first-touch/">impact-first-touch — first touch of a risky path</a></li>
+<li data-ah-entry><a href="../../hooks/sensitive-path-recheck/">sensitive-path-recheck — recheck of a sensitive path</a></li></ul>
 </details>
 <details data-ah-group><summary>Test-author</summary>
 <ul><li data-ah-entry><a href="../../hooks/test-author-guard/">test-author-guard.py — scoped guard of the test-author subagent</a></li>
@@ -146,6 +154,7 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <details data-ah-group><summary>Utility</summary>
 <ul><li data-ah-entry><a href="../../hooks/hook-response/">hook-response</a></li>
 <li data-ah-entry><a href="../../hooks/install-and-update/">install-and-update</a></li>
+<li data-ah-entry><a href="../../hooks/session-context/">session-context</a></li>
 <li data-ah-entry><a href="../../hooks/count-skill-usage/">count-skill-usage</a></li></ul>
 </details>
 </details>

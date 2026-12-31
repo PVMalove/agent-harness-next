@@ -155,8 +155,8 @@ HOOK_POLICY_FILE = {
     "hook_policy_sha256": "e" * 64,
     "critical_guards": ["block-pr-merge", "check-branch-name", "protect-hook-policy"],
     "hook_versions": {
-        ".claude/hooks/block-pr-merge.sh": "0" * 64,
-        ".claude/hooks/check-branch-name.sh": "1" * 64,
+        ".claude/hooks/guard.py": "0" * 64,
+        ".claude/hooks/guard_rules.py": "1" * 64,
     },
 }
 

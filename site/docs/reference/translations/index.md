@@ -123,23 +123,31 @@
 <ul><li data-ah-entry><a href="../../hooks/block-dangerous-git/">block-dangerous-git</a></li>
 <li data-ah-entry><a href="../../hooks/block-direct-master/">block-direct-master</a></li>
 <li data-ah-entry><a href="../../hooks/block-pr-merge/">block-pr-merge</a></li>
+<li data-ah-entry><a href="../../hooks/call-guard/">call-guard</a></li>
 <li data-ah-entry><a href="../../hooks/block-public-attribution/">block-public-attribution</a></li>
 <li data-ah-entry><a href="../../hooks/check-branch-name/">check-branch-name</a></li>
 <li data-ah-entry><a href="../../hooks/check-worktree-branch-name/">check-worktree-branch-name</a></li></ul>
+</details>
+<details data-ah-group><summary>Файлы, секреты и окружение</summary>
+<ul><li data-ah-entry><a href="../../hooks/protect-files/">protect-files</a></li>
+<li data-ah-entry><a href="../../hooks/protect-secrets/">protect-secrets</a></li>
+<li data-ah-entry><a href="../../hooks/check-prompt-secrets/">check-prompt-secrets</a></li>
+<li data-ah-entry><a href="../../hooks/block-dangerous-commands/">block-dangerous-commands</a></li></ul>
 </details>
 <details data-ah-group><summary>QA и проверки</summary>
 <ul><li data-ah-entry><a href="../../hooks/require-qa-gate/">require-qa-gate</a></li>
 <li data-ah-entry><a href="../../hooks/record-qa-gate-pass/">record-qa-gate-pass</a></li>
 <li data-ah-entry><a href="../../hooks/mark-qa-gate-passed/">mark-qa-gate-passed</a></li>
-<li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check.sh: ограниченный вывод проверок</a></li>
-<li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder.sh: напоминание о targeted-проверках</a></li>
+<li data-ah-entry><a href="../../hooks/check-edited-file/">check-edited-file</a></li>
+<li data-ah-entry><a href="../../hooks/require-bounded-check/">require-bounded-check: ограниченный вывод проверок</a></li>
+<li data-ah-entry><a href="../../hooks/targeted-check-reminder/">targeted-check-reminder: напоминание о targeted-проверках</a></li>
 <li data-ah-entry><a href="../../hooks/run-test/">run-test.sh: изолированный запуск одного теста</a></li></ul>
 </details>
 <details data-ah-group><summary>Политика и рискованные пути</summary>
 <ul><li data-ah-entry><a href="../../hooks/protect-hook-policy/">protect-hook-policy</a></li>
 <li data-ah-entry><a href="../../hooks/block-scratch-outside-docs-tasks/">block-scratch-outside-docs-tasks</a></li>
-<li data-ah-entry><a href="../../hooks/impact-first-touch/">impact-first-touch.sh: первое касание рискованного пути</a></li>
-<li data-ah-entry><a href="../../hooks/sensitive-path-recheck/">sensitive-path-recheck.sh: перепроверка чувствительного пути</a></li></ul>
+<li data-ah-entry><a href="../../hooks/impact-first-touch/">impact-first-touch: первое касание рискованного пути</a></li>
+<li data-ah-entry><a href="../../hooks/sensitive-path-recheck/">sensitive-path-recheck: перепроверка чувствительного пути</a></li></ul>
 </details>
 <details data-ah-group><summary>Test-author</summary>
 <ul><li data-ah-entry><a href="../../hooks/test-author-guard/">test-author-guard.py: scoped guard субагента test-author</a></li>
@@ -148,6 +156,7 @@
 <details data-ah-group><summary>Служебные</summary>
 <ul><li data-ah-entry><a href="../../hooks/hook-response/">hook-response</a></li>
 <li data-ah-entry><a href="../../hooks/install-and-update/">install-and-update</a></li>
+<li data-ah-entry><a href="../../hooks/session-context/">session-context</a></li>
 <li data-ah-entry><a href="../../hooks/count-skill-usage/">count-skill-usage</a></li></ul>
 </details>
 </details>

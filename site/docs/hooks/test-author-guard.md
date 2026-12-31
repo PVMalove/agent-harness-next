@@ -11,13 +11,13 @@
 Это hook события `PreToolUse` для `Write`, `Edit` и `Bash`, но в `settings.local.json` его нет:
 установка копирует его в `.claude/hooks/`, а подключает только frontmatter агента
 `.claude/agents/test-author.md`. Поэтому guard действует только на вызовы субагента test-author.
-Project-wide hooks (`block-scratch-outside-docs-tasks.sh`, `require-bounded-check.sh` и остальные)
+Project-wide hooks (`block-scratch-outside-docs-tasks`, `require-bounded-check` и остальные)
 остаются в силе и срабатывают так же, как для любого агента.
 
 Guard разрешает ровно три вида вызовов:
 
 - `Write` и `Edit`: путь после нормализации лежит внутри `test_paths`. Symlink, ведущий за пределы
-  зоны, и пути под `.git`, `.harness`, `.claude`, `.agents`, `.codex` guard отклоняет;
+  зоны, и пути под `.git`, `.harness`, `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.grok` guard отклоняет;
 - `apply_patch` второго runtime: каждый путь патча из заголовков `*** Add File:`,
   `*** Update File:`, `*** Delete File:` и `*** Move to:` (абсолютный от `cwd` payload, разбор
   адаптера `apply_patch_payload.py`) проходит ту же проверку, что путь `Write`/`Edit`. Патч, в

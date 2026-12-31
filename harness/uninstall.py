@@ -1,8 +1,8 @@
 """Предварительный просмотр и полное удаление харнесса из целевого проекта.
 
 Удаляется всё, что устанавливают `init` и `adopt`: каталог `.harness/`, discovery-ссылки скиллов,
-seed-файлы из шаблонов `harness/project/`, `AGENTS.md`, `CLAUDE.md` и строки харнесса в корневом
-`.gitignore`. Всё, что проект мог изменить или создать сам (изменённые seed-файлы, `project.json`,
+seed-файлы из шаблонов `harness/project/`, `AGENTS.md`, `CLAUDE.md`, файлы харнесса в `.git/hooks` и
+его строки в корневом `.gitignore`. Всё, что проект мог изменить или создать сам (изменённые seed-файлы, `project.json`,
 собственные скиллы, состояние ledger), перед удалением копируется в `.harness-uninstall-backup/`.
 План строится без записи на диск; применение сверяет свежий план с показанным и требует
 подтверждения `UNINSTALL`."""
@@ -14,13 +14,14 @@ import json
 import os
 import shutil
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
 from harness import runtime_events, skill_profiles
 from harness.cleanup import _active_worktrees, _clear_read_only, _git
 from harness.runtime_adapters import ADAPTER_ROOT, adapter_problem
-from harness.health.hook_settings import ADAPTERS
+from harness.health import git_hooks
+from harness.health.hook_catalog import HOOKS_DIR, runtimes, settings_bytes
 from harness.health.project_files import (
     DISCOVERY_LINKS,
     HOOK_POLICY_REL,
@@ -49,7 +50,11 @@ GITIGNORE_LINES = ("/docs/tasks/", "/.harness/.sandboxes/")
 # the project, seeded file suffixes). The CLI copies exactly these, so uninstall finds them all.
 SEED_FOLDERS: tuple[tuple[str, str, frozenset[str]], ...] = (
     ("instructions", ".harness/instructions", frozenset({".md"})),
-    ("hooks", ".claude/hooks", frozenset({".sh", ".py"})),
+    # Git runs its hooks by a name without a suffix: `pre-commit`, `pre-push`.
+    ("hooks", ".claude/hooks", frozenset({".sh", ".py", ""})),
+    ("hooks/adapters", ".claude/hooks/adapters", frozenset({".py"})),
+    # Programs under their own names: `git`, `gh`, `glab`.
+    ("hooks/wrappers", ".claude/hooks/wrappers", frozenset({""})),
     ("rules", ".claude/rules", frozenset({".md"})),
     ("agents", ".claude/agents", frozenset({".md"})),
 )
@@ -89,18 +94,24 @@ _NO_BACKUP_FILES = {
     ".gitignore",
     "orchestration.example.json",
 }
-# Directories removed at the end when the uninstall left them empty.
+# Directories removed at the end when the uninstall left them empty; `_prune_dirs` adds those that
+# hold the settings of an AI.
 _PRUNE_DIRS = (
+    ".claude/hooks/adapters",
+    ".claude/hooks/wrappers",
     ".claude/hooks",
     ".claude/rules",
     ".claude/agents",
-    ".claude",
-    ".codex",
-    ".gemini",
-    ".agents",
     LEGACY_INSTRUCTIONS_DIR,
     "docs",
 )
+
+
+def _prune_dirs() -> list[str]:
+    """Every directory to prune, an inner one before the outer one."""
+    configs = [PurePosixPath(adapter.config) for adapter in runtimes()]
+    parents = [parent for config in configs for parent in config.parents[:-1]]
+    return [*_PRUNE_DIRS, *(parent.as_posix() for parent in parents)]
 
 
 class UninstallItem(TypedDict):
@@ -131,7 +142,7 @@ class UninstallResult(TypedDict):
     failed: list[dict[str, str]]
 
 
-def seed_templates() -> dict[str, bytes | None]:
+def seed_templates(repo: Path) -> dict[str, bytes | None]:
     """Seed-файлы, которые пишут `init`/`adopt`, и их исходное содержимое.
 
     `None` — файл формируется из шаблона с подстановками (`AGENTS.md`), поэтому сравнить его
@@ -140,8 +151,8 @@ def seed_templates() -> dict[str, bytes | None]:
     for folder, target, suffixes in SEED_FOLDERS:
         for source in seed_sources(PROJECT_TEMPLATE_DIR, folder, suffixes):
             seeds[f"{target}/{source.name}"] = source.read_bytes()
-    for adapter in ADAPTERS:
-        seeds[adapter.config] = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
+    for adapter in runtimes():
+        seeds[adapter.config] = settings_bytes(adapter, repo)
     seeds["CLAUDE.md"] = CLAUDE_MD_SEED.encode("utf-8")
     seeds["GEMINI.md"] = GEMINI_MD_SEED.encode("utf-8")
     seeds["AGENTS.md"] = None
@@ -154,7 +165,7 @@ def _harness_backups(repo: Path, managed: set[str]) -> list[str]:
     Seed-файлы внутри `.harness/` здесь не учитываются: их сверяет с шаблоном цикл seed-файлов."""
     root = repo / HARNESS_DIR
     backups: list[str] = []
-    seeded = set(seed_templates())
+    seeded = set(seed_templates(repo))
     template = PROJECT_TEMPLATE_DIR / "project.schema.json"
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or not path.is_file():
@@ -297,7 +308,7 @@ def plan_uninstall(repo: Path) -> UninstallPlan:
                 }
             )
 
-    for relative, pristine in seed_templates().items():
+    for relative, pristine in seed_templates(checkout).items():
         path = checkout / relative
         if path.is_symlink() or not path.is_file():
             continue
@@ -322,6 +333,10 @@ def plan_uninstall(repo: Path) -> UninstallPlan:
         remove.append({"kind": "file", "path": relative, "backup": changed})
         if changed:
             backup.append(relative)
+
+    for path in git_hooks.installed(checkout):
+        relative = Path(os.path.relpath(path, checkout)).as_posix()
+        remove.append({"kind": "file", "path": relative, "backup": False})
 
     gitignore = checkout / ".gitignore"
     lines: list[str] = []
@@ -419,7 +434,10 @@ def apply_uninstall(
         )
         removed.append(".gitignore: " + ", ".join(fresh["gitignore_lines"]))
 
-    for relative in _PRUNE_DIRS:
+    # Python compiles the hooks into their own directory.
+    for cache in list((checkout / HOOKS_DIR).rglob("__pycache__")):
+        shutil.rmtree(cache, ignore_errors=True)
+    for relative in _prune_dirs():
         directory = checkout / relative
         if (
             not directory.is_symlink()

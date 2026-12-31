@@ -2,6 +2,7 @@
    as a compact step of the rail. The row names the Saga step, shortens the correlation id (the full
    one is in its title), copies the plain line and unfolds `properties` and `exception`. */
 import { memo } from "react";
+import { JsonText } from "../configuration/bits";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
@@ -105,7 +106,7 @@ export const LogRow = memo(function LogRow({ entry, open, onToggle, onCorrelatio
         </div>
         {open && (
           <div className="ds-orch-log-detail">
-            {hasProperties && <pre className="ds-orch-log-pre ds-orch-mono">{JSON.stringify(entry.properties, null, 2)}</pre>}
+            {hasProperties && <pre className="ds-orch-log-pre ds-orch-mono"><JsonText value={entry.properties} /></pre>}
             {exception && <pre className="ds-orch-log-pre ds-orch-log-exc ds-orch-mono">{exception}</pre>}
           </div>
         )}

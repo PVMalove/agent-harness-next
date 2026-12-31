@@ -1,5 +1,5 @@
 {
- "version": 21,
+ "version": 22,
  "engine": "sqlite3 FTS5 bm25, path tie-break",
  "corpus": "Tracked ADRs and CONTEXT.md; excludes task archives and tracker snapshots",
  "k_values": [
@@ -12,13 +12,13 @@
  "max_noise_ratio": 0.7,
  "dataset_hash": "27ae576158e8a67a0524831467f2e4d157f5beb707d8c7bf2ed5c24c04060d17",
  "source_hashes": {
-  "CONTEXT.md": "88211a2d2d8bf97dbb9c8f95712aff4db803bee5358bd2f02375036e079ec2c2",
+  "CONTEXT.md": "290b68abd6023028f5554fd4230c72c55baf825a0ba7986e4c1de04557a88f33",
   "docs/adr/0001-portable-capability-delivery.md": "7f35b9513f2a9b63ad081ef5ade53b971a39aa94743167b426b6e7be5611c602",
   "docs/adr/0002-controlled-delivery.md": "769be42fd2da1bfbcdf27829d672df48e85a91cc9d283f1be28b5e3235b063aa",
   "docs/adr/0003-orchestration-core.md": "e6522ae291e82560e5b12a48131652b5cfdc3025fd4ac383122c274735c879a6",
   "docs/adr/0004-role-assignments.md": "c6a82d8d2480c7d3a9a5966d88a2baefc5374246934e0d0d52bf00123a13a961",
   "docs/adr/0005-implement-pipeline.md": "736203ddb2fd0fdf7d6e40aaa4d116de0f475d6c2d9a86e2313403f5cc0ddf92",
-  "docs/adr/0006-scratch-artifacts.md": "67fea598a768ec5513a0818654e98b7e9c3bc9605161a33d85b2e66ab98c870f",
+  "docs/adr/0006-scratch-artifacts.md": "6d31a1f39d2ab54ac47cb8ab68b9c767dab6e37641992aba90f54ee9da7c4a9a",
   "docs/adr/0007-python-quality.md": "866c0aa5cddae54238750e54733e281d0ed8cdd5e4c4336713c82ca4f30a6677",
   "docs/adr/0008-repo-map.md": "a1efc331e1f698c964b04593c8665595e667a0f24acc5a3bc8d0b447ccdc329e",
   "docs/adr/0009-harness-console.md": "0da22f8049efb295feed8a01e2867d2f12939ffe59f5b08cac4e45e8ed09fe91",
@@ -377,7 +377,7 @@
      "CONTEXT.md",
      "docs/adr/0008-repo-map.md",
      "docs/adr/0005-implement-pipeline.md",
-     "docs/adr/0001-portable-capability-delivery.md"
+     "docs/adr/0003-orchestration-core.md"
     ],
     "expected": [
      "docs/adr/0010-project-memory.md",
@@ -444,7 +444,7 @@
      "docs/adr/0006-scratch-artifacts.md",
      "docs/adr/0010-project-memory.md",
      "docs/adr/0003-orchestration-core.md",
-     "docs/adr/0001-portable-capability-delivery.md"
+     "docs/adr/0007-python-quality.md"
     ],
     "expected": [
      "docs/adr/0006-scratch-artifacts.md",

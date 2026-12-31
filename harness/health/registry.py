@@ -26,6 +26,7 @@ from typing import Callable, Collection, Mapping
 from .checks import directories as directory_checks
 from .checks import environment as environment_checks
 from .checks import files as files_checks
+from .checks import hook_activity as hook_activity_checks
 from .checks import hooks as hooks_checks
 from .checks import memory as memory_checks
 from .checks import orchestration as orchestration_checks
@@ -107,6 +108,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("environment.symlinks", windows_checks.check_symlinks),
     ("environment.hook_bash", windows_checks.check_hook_bash),
     ("hooks.policy", hooks_checks.check_policy),
+    ("hooks.activity", hook_activity_checks.check_activity),
     ("hooks.test_author", test_author_checks.check_test_author),
     ("hooks.test_author_config", test_author_checks.check_test_author_config),
     ("hooks.test_author_root", test_author_checks.check_test_author_root),

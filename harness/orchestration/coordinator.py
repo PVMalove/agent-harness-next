@@ -25,6 +25,7 @@ import argparse
 import io
 import json
 import logging
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -52,6 +53,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
 from harness.errors import HarnessError, print_and_exit
 from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
+from harness.health.hook_catalog import call_programs_directly
 from harness.orchestration.config_commands import validate_config as validate_config
 from harness.orchestration.coordinator_cli import build_parser
 from harness.orchestration.core import constants
@@ -343,6 +345,7 @@ def main() -> int:
             cast(io.TextIOWrapper, stream).reconfigure(encoding="utf-8")
         except (AttributeError, OSError):
             pass
+    call_programs_directly(os.environ)
     args: argparse.Namespace = parser().parse_args()
     # The lock owner record names the command, so `ledger lock-status` can say what holds it.
     command = getattr(args, "command", None)

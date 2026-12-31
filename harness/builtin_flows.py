@@ -29,10 +29,26 @@ def build_builtin_backend_flow(
     *,
     writer_role: str = "developer",
     max_developer_retries: int = DEFAULT_MAX_DEVELOPER_RETRIES,
+    mutation_qa: bool = False,
 ) -> JsonObject:
-    """Построить канонический граф `builtin-backend` для заданного `writer_role`."""
+    """Построить канонический граф `builtin-backend` для заданного `writer_role`.
+
+    С `mutation_qa` между `qa` и `publish` стоит фаза мутаций (ADR 0054), как в штатном pipeline
+    с включённой политикой. Без него граф не меняется, и его контрольная сумма остаётся прежней.
+    """
     retries = max(0, max_developer_retries)
     max_developer_visits = min(MAX_FLOW_VISITS, 1 + retries)
+    mutation_stage: JsonObject = {
+        "mutation-qa": {
+            "kind": "role",
+            "role": "mutation-qa",
+            "max_visits": max_developer_visits,
+            "on": {
+                "completed": "publish",
+                "changes_requested": "developer",
+            },
+        },
+    }
     return {
         "start": "architect",
         "stages": {
@@ -68,10 +84,11 @@ def build_builtin_backend_flow(
                 "role": "qa",
                 "max_visits": max_developer_visits,
                 "on": {
-                    "completed": "publish",
+                    "completed": "mutation-qa" if mutation_qa else "publish",
                     "changes_requested": "developer",
                 },
             },
+            **(mutation_stage if mutation_qa else {}),
             "publish": {
                 "kind": "role",
                 "role": writer_role,
@@ -89,12 +106,14 @@ def get_builtin_flow(
     *,
     writer_role: str = "developer",
     max_developer_retries: int = DEFAULT_MAX_DEVELOPER_RETRIES,
+    mutation_qa: bool = False,
 ) -> JsonObject:
     """Вернуть определение встроенного flow по его зарезервированному имени."""
     if name == BUILTIN_BACKEND_FLOW_NAME:
         return build_builtin_backend_flow(
             writer_role=writer_role,
             max_developer_retries=max_developer_retries,
+            mutation_qa=mutation_qa,
         )
     raise KeyError(f"unknown built-in flow '{name}'")
 

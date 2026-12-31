@@ -13,6 +13,7 @@ from harness.health import registry, runtime_contract
 from harness.health.checks import skills as skills_check
 from harness.health.checks.skills import check_skill_profiles, fix_skill_profiles
 from harness.health.context import HealthContext
+from harness.health.hook_catalog import runtimes
 
 
 def _skill(repo: Path, name: str, body: str) -> None:
@@ -222,6 +223,11 @@ def test_isolation_follows_the_runtime_contract(
 
 def test_the_runtime_contract_records_the_spike_facts() -> None:
     adapters = runtime_contract.NATIVE_ADAPTER_BY_RUNTIME
+    # Свои команды проекта harness подключает рядом с hooks, у Claude Code — в общем файле. `grok`
+    # берёт их оттуда же.
+    configs = {ai.runtime: ai.config for ai in runtimes() if not ai.launched_as}
+    shared = configs | {"claude": ".claude/settings.json"}
+    assert {name: item.config for name, item in adapters.items()} == shared
     claude, codex, cursor = adapters["claude"], adapters["codex"], adapters["cursor"]
     assert claude.invocation_hides_metadata and codex.invocation_hides_metadata
     assert claude.profile_isolation is not None

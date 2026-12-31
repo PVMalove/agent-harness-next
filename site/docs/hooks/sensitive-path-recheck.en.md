@@ -1,8 +1,8 @@
-# sensitive-path-recheck.sh — recheck of a sensitive path
+# sensitive-path-recheck — recheck of a sensitive path
 
 ## 1. Name and localization
 
-- **Source hook:** [`harness/project/hooks/sensitive-path-recheck.sh`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/sensitive-path-recheck.sh)
+- **Source hook:** [`sensitive-path-recheck`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
   and the shared body [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Translation:** a warning about every new edit of a sensitive path with an evidence record.
 
@@ -23,11 +23,12 @@ contains:
   a token from `migration`, `migrations`, `migrate`, `alembic`, `auth`, `authn`, `authz`, `oauth`,
   `oauth2`, `authentication`, `authorization`, `permission`, `permissions`, `acl`, `rbac`, and also the
   file `CODEOWNERS`. Tokens are compared, not substrings: `author.py` does not match `auth`;
-- the hooks themselves: `.claude/settings*.json`, `.claude/hooks/*`, `.claude/agents/*`, `.codex/hooks.json`,
-  `.codex/hooks/*`, `.codex/config.toml`;
+- the settings and hooks of every AI, for example `.claude/settings*.json`, `.claude/hooks/*`, `.codex/hooks.json`,
+  `.gemini/settings.json`, `.agents/hooks.json`, and the descriptions of subagents: `.claude/agents/*`,
+  `.gemini/agents/*`;
 - the project config `.harness/project.json`.
 
-The hook keeps a copy of the set because it does not see the harness package; `tests/core/test_change_impact_hooks.py`
+The hook keeps a copy of the set because it does not see the harness package; `tests/core/hooks/test_state.py`
 compares it with `is_sensitive_path`. The path is compared in the same way as in
 [impact-first-touch.md](impact-first-touch.md): after `realpath` from the nearest directory with `.git`.
 
@@ -63,6 +64,6 @@ still blocked by the critical `protect-hook-policy`; this hook does not change t
 
 ## Source
 
-[sensitive-path-recheck.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/sensitive-path-recheck.sh),
+[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/hook_policy.py)

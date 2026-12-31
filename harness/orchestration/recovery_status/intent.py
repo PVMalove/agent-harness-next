@@ -104,7 +104,7 @@ def _require_recovery_store(repo: Path, root: Path, batch_id: str) -> None:
     if batch is None:
         raise CoordinatorError(
             f"the runtime store holds no batch {batch_id}",
-            remedy="name a batch that 'coordinator.py batch status' lists",
+            remedy="name a batch that 'coordinator.py batch list' prints",
         )
 
 

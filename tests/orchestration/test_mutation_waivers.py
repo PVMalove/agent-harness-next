@@ -3,34 +3,51 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from harness.orchestration.mutation import (
+    ExecutionLimits,
+    ExecutionResult,
+    MutantCandidate,
+    MutantResult,
     MutationError,
     MutationPolicy,
     adapter_for,
     run_mutation,
 )
 from harness.orchestration.mutation.engine import MutationRun
+from harness.orchestration.mutation.python_ast import PythonAstAdapter
 from harness.repo_map.change_impact import ChangedPath
 from tests.orchestration.test_mutation_python_ast import CHANGED, CORE, write_fixture_project
 
-# Only the inner point is tested, so the `<=` to `<` mutant survives.
-WEAK_TESTS = """\
-from pkg.core import within
-
-
-def test_inside():
-    assert within(1, 3) is True
-"""
 POLICY = MutationPolicy(mode="advisory", categories=("comparison-boundary",))
 WAIVERS = ".harness/mutation-waivers.json"
 
 
+class SurvivingAdapter(PythonAstAdapter):
+    """The real mutants and body hashes without a test run: every mutant survives.
+
+    A waiver depends on the outcome, not on how the tests gave it, so no process starts here and
+    the speed of the machine changes nothing.
+    """
+
+    def execute(
+        self,
+        workspace: Path,
+        mutants: Sequence[MutantCandidate],
+        limits: ExecutionLimits,
+        tests: Sequence[str],
+    ) -> ExecutionResult:
+        return ExecutionResult(
+            tuple(MutantResult(item.fingerprint, "survived", ("t::a",)) for item in mutants), ()
+        )
+
+
 def _run(root: Path, changed: tuple[ChangedPath, ...] = CHANGED) -> MutationRun:
-    return run_mutation(root, changed, POLICY, adapter=adapter_for("python-ast"))
+    return run_mutation(root, changed, POLICY, adapter=SurvivingAdapter())
 
 
 def _write_waiver(root: Path, fingerprint: str, body_sha256: str) -> None:
@@ -58,7 +75,7 @@ def _write_waiver(root: Path, fingerprint: str, body_sha256: str) -> None:
 def test_a_matching_waiver_marks_the_survivor_equivalent_until_the_body_changes(
     tmp_path: Path,
 ) -> None:
-    write_fixture_project(tmp_path, tests=WEAK_TESTS)
+    write_fixture_project(tmp_path)
     survivor = _run(tmp_path).report.mutants[0]
     assert survivor.outcome == "survived"
     adapter = adapter_for("python-ast")
@@ -102,19 +119,10 @@ class C:
         if value <= 10:
             self._x = value
 """
-PROPERTY_TESTS = """\
-from pkg.core import C
-
-
-def test_store():
-    c = C()
-    c.x = 5
-    assert c.x == 5
-"""
 
 
 def test_an_edit_of_either_same_named_definition_makes_the_waiver_stale(tmp_path: Path) -> None:
-    write_fixture_project(tmp_path, core=PROPERTY, tests=PROPERTY_TESTS)
+    write_fixture_project(tmp_path, core=PROPERTY)
     adapter = adapter_for("python-ast")
     survivor = _run(tmp_path).report.mutants[0]
     assert (survivor.symbol, survivor.outcome) == ("C.x", "survived")
@@ -139,7 +147,7 @@ def test_an_edit_of_either_same_named_definition_makes_the_waiver_stale(tmp_path
 
 
 def test_a_corrupt_waiver_file_fails_closed(tmp_path: Path) -> None:
-    write_fixture_project(tmp_path, tests=WEAK_TESTS)
+    write_fixture_project(tmp_path)
     path = tmp_path / WAIVERS
     path.parent.mkdir(parents=True)
     path.write_text('{"schema": "mutation-waivers.v1", "waivers": [{"x": 1}]}', encoding="utf-8")

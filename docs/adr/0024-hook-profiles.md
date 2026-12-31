@@ -26,17 +26,28 @@ Hooks одного набора скриптов ставятся в кажды�
   Порядок: базовый профиль → самая строгая подходящая эскалация.
 - Источник профиля — только `hook_policy` в `.harness/project.json`. Переменные окружения
   (`HOOK_PROFILE` и подобные), параметры инструментов и текст брифа или отчёта игнорируются.
-- Изменение `hook_policy`, `.claude/settings*.json`, `.codex/hooks.json` и каталогов hooks
-  инструментом агента, в том числе через shell, блокирует критический guard `protect-hook-policy`
-  во всех профилях. Такие изменения делает человек.
+- Изменение `hook_policy`, настроек и каталогов hooks любого ИИ делает человек. Во всех профилях правку
+  инструментом файлов и командой, которая называет защищённый файл, блокирует критический guard
+  `protect-hook-policy`, а изменение, которое сделал скрипт, он находит сразу после команды и
+  останавливает работу.
   - Для `.harness/project.json` guard сравнивает ключ, а не файл: `Write`/`Edit` разрешены, если
     разобранный `hook_policy` до и после правки совпадает. Неразбираемый JSON до или после правки —
     блок.
-  - Запись в `.harness/project.json` через shell (`sed -i`, перенаправление, `tee` и подобные)
-    не пропускается молча, потому что её результат нельзя вычислить до исполнения: в Claude Code
-    guard отвечает вердиктом `ask`, и запись выполняется только после ручного подтверждения человека;
-    вне Claude Code она блокируется. Жёсткий отказ той же команды (настройки и каталоги hooks)
-    сильнее вопроса.
+  - Команда shell может изменить файл бесконечным числом способов, поэтому одного разбора мало. Guard
+    держит снимок защищённых значений на сессию (в каталоге Git проекта, вне `.harness`) и сравнивает
+    его с файлами до команды (`PreToolUse`) и после неё (`PostToolUse`). Изменение даёт блок
+    `hook-policy-changed`, а следующая команда сессии один раз требует ручного подтверждения: `ask` в
+    Claude Code, блок в других runtime. Файлы guard не откатывает.
+- Запрет исполняет система, которая знает результат, а не разбор текста команды. Коммит и push в
+  защищённую ветку запрещают Git-hooks (`git_hook.py`): в Claude Code через `core.hooksPath` в
+  `env` настроек, в остальных случаях через файлы в `.git/hooks`
+  ([ADR 0059](0059-hook-core-and-runtime-adapters.md), раздел 9). `reference-transaction` сдвигает
+  защищённую ветку только на коммит, который уже есть в ней или на remote; если Git не ответил или
+  `project.json` не читается, коммит и push ИИ запрещены (fail closed). Слияние PR и
+  перезапись веток запрещают правила веток на сервере, которые включает владелец. Разбор команд в
+  hooks остался ранним понятным отказом на явный запрещённый вызов. Он читает команду как Bash:
+  циклы, скобки, подстановки, heredoc и вложенные оболочки. Команду с незакрытой кавычкой hook
+  пропускает, потому что её не выполнит и сам Bash.
 
 ### 2. Профили
 
@@ -70,36 +81,50 @@ Hooks одного набора скриптов ставятся в кажды�
 Hooks ставятся в проект, поэтому действуют для всех ролей (developer, review, qa, coordinator),
 если в строке не указано иное. Read-only роли (review, qa) не пишут файлы, поэтому hooks на
 `Write`/`Edit` у них не срабатывают; запрет записи им даёт `allowed_tools` brief, а не hook. «Блок»
-— код 2, «предупр.» — код 0 с `decision: warn`.
+— действие не выполняется, «предупр.» — выполняется с `decision: warn`.
 
 | hook_id | Событие | Класс | `minimal` | `standard` | `strict` | Внутренняя ошибка | Проверка вне hook |
 |---|---|---|---|---|---|---|---|
 | `block-public-attribution` | Bash: commit, PR | критический | блок | блок | блок | блок | CI `check_public_metadata.py` |
-| `block-direct-master` | Bash: commit, push | критический | блок | блок | блок | блок | `dispatch publish` пушит только ветку batch |
+| `block-direct-master` | Bash: commit, push; Git-hooks | критический | блок | блок | блок | блок | `dispatch publish` пушит только ветку batch |
 | `block-pr-merge` | Bash: merge PR | критический | блок | блок | блок | блок | нет |
 | `check-branch-name` | Bash: создание ветки | критический | блок | блок | блок | блок | `batch create` по `branch_pattern` |
 | `check-worktree-branch-name` | EnterWorktree | критический | блок | блок | блок | блок | `batch create` по `branch_pattern` |
 | `block-dangerous-git` | Bash: разрушающий git | критический | блок | блок | блок | блок | нет |
+| `protect-files` | Bash: запись и удаление вне проекта; Bash, Write, Edit, MCP: потеря checkout и `.git` | критический | блок | блок | блок | блок | песочница ИИ |
+| `protect-secrets` | Bash, Write, Edit, чтение, страницы, MCP: показ, отправка и потеря секрета; Git-hook `pre-commit`: секрет в коммите | критический | блок | блок | блок | блок | нет |
+| `block-dangerous-commands` | Bash, MCP: система, код из сети, публикация, инфраструктура, данные, ИИ без ограничений | критический | блок | блок | блок | блок | нет |
 | `block-scratch-outside-docs-tasks` | Write, Edit | критический | блок | блок | блок | блок | нет |
 | `require-qa-gate` | Bash: создание PR | критический | блок | блок | блок | блок | `qa_evidence_verify` |
 | `test-author-guard` | Write, Edit, Bash субагента test-author (роль developer) | критический | блок | блок | блок | блок | нет |
-| `protect-hook-policy` | Write, Edit, Bash | критический | блок | блок | блок | блок | `hook_policy_sha256` в brief |
+| `protect-hook-policy` | Write, Edit, Bash (до и после команды) | критический | блок | блок | блок | блок | `hook_policy_sha256` в brief |
 | `require-bounded-check` | Bash: полный прогон | поведенческий | предупр. | блок | блок | разрешает | `VerificationPlan` |
 | `impact-first-touch` | Write, Edit рискованного пути | поведенческий | нет | предупр. | предупр. | разрешает | ChangeImpact-gate (ADR 0023) |
 | `targeted-check-reminder` | завершение хода роли | поведенческий | нет | предупр. | предупр. | разрешает | сверка `checks_run` |
 | `sensitive-path-recheck` | Write, Edit чувствительного пути | поведенческий | нет | нет | предупр. и evidence | разрешает | граница `strict` ниже |
+| `check-edited-file` | PostToolUse Bash, Write, Edit | поведенческий | нет | предупр. | предупр. | разрешает | `qa_gate_commands` |
+| `check-prompt-secrets` | UserPromptSubmit | поведенческий | предупр. | предупр. | предупр. | разрешает | — |
+| `session-context` | SessionStart, SubagentStart, PreCompact | учётный | да | да | да | разрешает | — |
 | `count-skill-usage` | Skill | учётный | да | да | да | разрешает | — |
 | `mark-qa-gate-passed` | PostToolUse Bash | учётный | да | да | да | разрешает | — |
+| `session-start` (только Claude Code) | SessionStart | учётный | да | да | да | разрешает | — |
 | `runtime-autostart` (только Claude Code, ADR 0031) | PreToolUse Bash с coordinator, Stop, SubagentStop | операционный | предупр. | предупр. | предупр. | разрешает | remedy `[runtime_unavailable]` |
 
-- Вспомогательные скрипты (`record-qa-gate-pass`, `run-test`, `test-author-preflight`,
-  `qa-gate-state.py`, `direct_commits.py`, `pr_commands.py`, `tracker-issue.py`) вызываются
-  hooks или skills и сами событием не подключены, поэтому в матрицу не входят.
+- Имена модулей в матрицу не входят: одно правило может пользоваться несколькими модулями.
+  - Проверку правила содержат модули, которые называет `guard_rules.py`, например
+    `direct_commits.py`, `pr_commands.py`, `git_rules.py` и `qa_gate_state.py`.
+  - Общие для всех правил модули сами ничего не запрещают: разбор команды (`shell_lexer.py`,
+    `shell_parser.py`, `command_options.py`, `shell_paths.py`, `git_calls.py`, `find_files.py`),
+    последствия команды (`file_effects.py`, `text_filters.py`), `checkouts.py`, `project_config.py`,
+    `tracker_issue.py`, `secret_patterns.py`, `notices.py` и `journal.py`.
+  - Событие hook не запускает `record-qa-gate-pass`, `run-test`, `test-author-preflight` и
+    `call_guard.py`: их вызывают skills и обёртки программ.
 - `impact-first-touch`, `targeted-check-reminder` и `sensitive-path-recheck` реализуют поведение
   из таблицы раздела 2; `protect-hook-policy` — решение владельца D8 (ADR 0026).
 - Fail-closed на границах высокого риска `strict` — не hook, а проверка coordinator и Rust при
   `dispatch propose` review и QA, `qa run` и publish (раздел 2).
-- Каждый runtime получает одни и те же скрипты. Если у runtime нет события строки, `harness health`
+- Все строки матрицы — правила одной таблицы `guard_rules.py`, которую проверяет ядро hooks
+  ([ADR 0059](0059-hook-core-and-runtime-adapters.md)); каждый ИИ вызывает её через свой адаптер. Если у runtime нет события строки, `harness health`
   (`hooks.policy`) сообщает это. Для критического hook-а защиту тогда даёт только «Проверка вне
   hook»; при значении «нет» это предупреждение health, а не тихий пропуск.
 - Hook_id матрицы входят в реестр `systemFields.v1`; ответ hook-а с неизвестным `hook_id` или
@@ -126,7 +151,7 @@ Hooks ставятся в проект, поэтому действуют для
 - Для операций, которые исполняет Rust runtime (запуск и QA), авторитетную проверку делает модуль
   политики Rust по сохранённому `hook_policy_sha256` (ADR 0021). Push и merge решает Python; Rust
   только отвечает `qa_evidence_verify` (ADR 0021, раздел 7) и не принимает решения о публикации.
-  Hook-скрипты coding runtime — адаптеры той же таблицы политики и не единственный уровень защиты.
+  Hooks coding runtime — не единственный уровень защиты.
 - Адаптер для второго coding runtime (`.codex/hooks.json`) ставится из того же набора скриптов, и
   его критические guard-ы равны первому. Правки файлов этот runtime присылает как `apply_patch`:
   `protect-hook-policy` и `block-scratch-outside-docs-tasks` подключены группой
@@ -136,8 +161,9 @@ Hooks ставятся в проект, поэтому действуют для
   предупреждение.
 - Ответ hook — JSON `{hook_id, profile, decision: allow|warn|ask|block, reason_code, remedy,
   evidence_ref}`.
-  - Коды выхода: 0 — `allow`/`warn`/`ask`, 2 — `block`.
-  - Критический hook при внутренней ошибке блокирует (2). Поведенческий и учётный при внутренней
+  - Как ИИ получает отказ, определяет его адаптер: одному нужен код выхода 2, другому — код 0 и
+    JSON с решением ([ADR 0059](0059-hook-core-and-runtime-adapters.md), разделы 2 и 3).
+  - Критический hook при внутренней ошибке блокирует. Поведенческий и учётный при внутренней
     ошибке разрешают и пишут диагностику; они никогда не блокируют coordinator.
   - Дедупликация — по `(hook_id, событие, digest файла или diff, operation_id)`.
 - Пути проверяются после `realpath`, с учётом symlink и hardlink, чтобы обходной путь не менял
@@ -152,7 +178,8 @@ Hooks ставятся в проект, поэтому действуют для
 - Повторный `update` идемпотентен и выдаёт отчёт о миграции и проверке.
 - `harness health` выполняет проверку `hooks.policy`: effective profile и его источник,
   эскалации, присутствие, исполняемость и подключение каждого критического hook-а, расхождение с
-  шаблоном, отсутствие и дрейф `.harness/hook-policy.json` (раздел 3).
+  шаблоном, отсутствие и дрейф `.harness/hook-policy.json` (раздел 3). Отвечают ли hooks на деле,
+  проверяет `hooks.activity` ([ADR 0059](0059-hook-core-and-runtime-adapters.md), раздел 11).
 
 ## Операционные последствия
 
@@ -164,8 +191,10 @@ Hooks ставятся в проект, поэтому действуют для
   - `HOOK_PROFILE=minimal` в окружении игнорируется;
   - понижение через `escalations` отвергается;
   - правка `hook_policy` инструментом агента блокируется, а правка другого ключа
-    `.harness/project.json` через `Edit` разрешена; shell-запись в этот файл требует подтверждения
-    человека в Claude Code и блокируется вне него;
+    `.harness/project.json` через `Edit` разрешена; после изменения `hook_policy` через shell hook
+    блокирует, а следующая команда один раз требует подтверждения человека;
+  - коммит и push агента в защищённую ветку отклоняет сам Git, а человека он спрашивает в
+    терминале;
   - symlink на защищённый путь блокируется;
   - повторный вызов того же события даёт одно уведомление;
   - изменение конфига после approval не меняет решение по запущенному dispatch;

@@ -186,11 +186,10 @@ def test_uninstall_preserves_linked_adapter_directory(repo: Path) -> None:
 
 
 def test_settings_permissions_allow_only_six_bounded_observation_commands() -> None:
-    from harness.bin.harness import PROJECT_TEMPLATE_DIR
+    from harness.health.hook_catalog import runtimes, settings
 
-    template = json.loads(
-        (PROJECT_TEMPLATE_DIR / "settings.local.json.tmpl").read_text()
-    )
+    [claude] = [item for item in runtimes() if item.runtime == "claude"]
+    template = settings(claude, Path("/repo"))
     prefix = "Bash(python .harness/orchestration/coordinator.py --repo * "
     expected = {
         prefix + command + "*)"

@@ -9,13 +9,14 @@ therefore be stale: the console never decides from it. Each item names commands 
 Kinds: ``batch-approval`` (a planned batch), ``dispatch-approval`` (a batch awaiting approval with
 nothing else open: ``dispatch-propose`` shows the transition, ``dispatch-create`` approves it),
 ``report-decision`` (a completion report without a coordinator decision), ``attention`` (a batch
-that needs attention) and ``native-permission`` (a request a live worker's runtime staged).
+that needs attention) and ``native-permission`` (a request a live worker waits on: its runtime or
+a project hook staged it).
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -56,11 +57,22 @@ _COLLECTIONS = ("batches", "reports", "dispatches", "dispatch-status")
 _BULK_COLLECTIONS = ("dispatch-status",)
 
 
-def _record_paths(records: Mapping[str, object]) -> list[str]:
-    """The store paths of the reports and dispatches the decisions read: the report of every
-    active reported dispatch without a decision (`batch_items`) and the dispatch of every live
-    status with an adapter receipt (`_native_items`)."""
+def _may_wait(status: Mapping[str, object], asking: Container[str]) -> bool:
+    """Can this live worker wait on a permission: its adapter has a channel for the requests of
+    its runtime, or a project hook asks on its behalf (`asking` holds such dispatches)."""
     live = {state.value for state in LIVE_DISPATCH_STATES}
+    return status.get("state") in live and (
+        isinstance(status.get("adapter_receipt"), dict)
+        or text(status.get("dispatch_id")) in asking
+    )
+
+
+def _record_paths(
+    records: Mapping[str, object], asking: Container[str] = ()
+) -> list[str]:
+    """The store paths of the reports and dispatches the decisions read: the report of every
+    active reported dispatch without a decision (`batch_items`) and the dispatch of every worker
+    that can wait on a permission (`_native_items`)."""
     found: set[str] = set()
     for path, record in records.items():
         if not isinstance(record, dict):
@@ -71,11 +83,7 @@ def _record_paths(records: Mapping[str, object]) -> list[str]:
             for entry in _active(record):
                 if entry.get("state") == "reported" and "decision" not in entry:
                     found.add(f"reports/{text(entry.get('dispatch_id'))}.json")
-        elif (
-            path.startswith("dispatch-status/")
-            and record.get("state") in live
-            and isinstance(record.get("adapter_receipt"), dict)
-        ):
+        elif path.startswith("dispatch-status/") and _may_wait(record, asking):
             found.add(f"dispatches/{text(record.get('dispatch_id'))}.json")
     # An id that is empty or not one path segment is no record the store can name.
     return sorted(
@@ -103,18 +111,14 @@ def _native_items(
     statuses: Sequence[JsonObject],
     batches: dict[str, JsonObject],
     dispatches: dict[str, JsonObject],
+    asking: Container[str],
 ) -> list[DecisionItem]:
     from harness.orchestration.runtime_permissions import pending_requests
 
-    live = {state.value for state in LIVE_DISPATCH_STATES}
     items: list[DecisionItem] = []
     for status in statuses:
         dispatch = dispatches.get(text(status.get("dispatch_id")))
-        if (
-            dispatch is None
-            or status.get("state") not in live
-            or not isinstance(status.get("adapter_receipt"), dict)
-        ):
+        if dispatch is None or not _may_wait(status, asking):
             continue
         batch = batches.get(text(dispatch.get("batch_id")), {})
         batch = {**batch, "batch_id": text(dispatch.get("batch_id"))}
@@ -133,7 +137,9 @@ def _native_items(
 
 def collect_decisions(repo: Path) -> DecisionsSnapshot:
     """The project's pending decisions, at most ``MAX_DECISIONS``; ``total`` counts them all."""
-    state = repo / STATE_REL
+    from harness.orchestration.runtime_permissions import hook_requests
+
+    state, asking = repo / STATE_REL, hook_requests()
     if open_state_repository(state).is_runtime_store:
         # Authoritative reads only: never open runtime.db in Python or fall back to the archived
         # file generation, even when the runtime cannot answer. The statuses whole and the
@@ -153,7 +159,7 @@ def collect_decisions(repo: Path) -> DecisionsSnapshot:
 
         try:
             raw = read_with_batches(read, _BULK_COLLECTIONS)
-            paths = _record_paths(raw)
+            paths = _record_paths(raw, asking)
             for start in range(0, len(paths), PATH_CHUNK):
                 raw = {**raw, **read([], paths[start : start + PATH_CHUNK])}
         except RuntimeClientError as exc:
@@ -191,6 +197,8 @@ def collect_decisions(repo: Path) -> DecisionsSnapshot:
         except (KeyError, TypeError, AttributeError):
             continue  # a malformed record is not a decision the console can offer
     found.extend(
-        _native_items(repo, collections["dispatch-status"], batches, dispatches)
+        _native_items(
+            repo, collections["dispatch-status"], batches, dispatches, asking
+        )
     )
     return bounded_decisions(found)

@@ -57,7 +57,7 @@ profiles, assignments and legacy zones, so the four-key rule has exceptions.
 | --- | --- |
 | [Roles and transport](roles.md) | `provider_profiles`, `assignment_plans`, `communication_policy`, `tool_policy`: executors, languages and working tool sets. |
 | [Policies](policies.md) | Approval, retries, session continuation, preflight, concurrency and leases. |
-| [Access and container](access.md) | `access_policy`, `extensions`, resource access, networking and the container executor. |
+| [Access policy](access.md) | `access_policy`, `extensions`, resource access, networking and the container executor. |
 | [Verification](verification.md) | QA commands and plans, verification profiles, Repo Map and Context Package. |
 
 The [backend orchestration guide](../../../backend-orchestration.md) explains batch execution,
