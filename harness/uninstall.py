@@ -14,7 +14,7 @@ import json
 import os
 import shutil
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
 from harness import runtime_events, skill_profiles
@@ -94,23 +94,24 @@ _NO_BACKUP_FILES = {
     ".gitignore",
     "orchestration.example.json",
 }
-# Directories removed at the end when the uninstall left them empty.
+# Directories removed at the end when the uninstall left them empty; `_prune_dirs` adds those that
+# hold the settings of an AI.
 _PRUNE_DIRS = (
     ".claude/hooks/adapters",
     ".claude/hooks/wrappers",
     ".claude/hooks",
     ".claude/rules",
     ".claude/agents",
-    ".claude",
-    ".agents",
-    ".codex",
-    ".cursor",
-    ".gemini",
-    ".grok/hooks",
-    ".grok",
     LEGACY_INSTRUCTIONS_DIR,
     "docs",
 )
+
+
+def _prune_dirs() -> list[str]:
+    """Every directory to prune, an inner one before the outer one."""
+    configs = [PurePosixPath(adapter.config) for adapter in runtimes()]
+    parents = [parent for config in configs for parent in config.parents[:-1]]
+    return [*_PRUNE_DIRS, *(parent.as_posix() for parent in parents)]
 
 
 class UninstallItem(TypedDict):
@@ -436,7 +437,7 @@ def apply_uninstall(
     # Python compiles the hooks into their own directory.
     for cache in list((checkout / HOOKS_DIR).rglob("__pycache__")):
         shutil.rmtree(cache, ignore_errors=True)
-    for relative in _PRUNE_DIRS:
+    for relative in _prune_dirs():
         directory = checkout / relative
         if (
             not directory.is_symlink()

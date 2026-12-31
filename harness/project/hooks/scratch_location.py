@@ -4,49 +4,60 @@
 - Артефакты задач — в `docs/tasks/` проекта или его worktree (`.harness/instructions/artifacts.md`).
 - Тело PR/MR и комментария — только в `.harness/.sandboxes/pr_body/` того checkout, где работает агент:
   имя содержит `pr-body`, `pr-comment` или `issue-comment` (git-workflow.md §1).
-- Временные файлы — во временном каталоге сессии: его назначает runtime
-  (`<temp>/claude-<uid>/<проект>/<session_id>/scratchpad/`, короткая форма
-  `<temp>/claude-<uid>/s/<номер>/scratchpad/`) или проект
+  Исходный код с таким именем (`pr-comment.yml`, `pr-body.ts`) — обычный файл проекта.
+- Временные файлы — во временном каталоге сессии: его назначает ИИ
+  (`<temp>/<каталог ИИ>/<проект>/<session_id>/scratchpad/`, короткая форма
+  `<temp>/<каталог ИИ>/s/<номер>/scratchpad/`) или проект
   (`.harness/.sandboxes/scratch/sessions/<session_id>/scratchpad/`).
 
-Вне проекта разрешены ещё память runtime и отчёт роли в inbox основного checkout. Каждый путь патча
-`apply_patch`, включая цель `Move`, проверяется отдельно.
+Вне проекта разрешены ещё память ИИ и отчёт роли в inbox основного checkout. Каталоги ИИ называют
+адаптеры. Память у каждого ИИ своя, а временный каталог подходит любой: один ИИ запускает другой и
+ждёт от него файл. Каждый путь патча `apply_patch`, включая цель `Move`, проверяется отдельно.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Iterator, List, Optional
 
 if TYPE_CHECKING:
-    from harness.project.hooks import apply_patch_payload, checkouts
-    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks import adapters, apply_patch_payload, checkouts
+    from harness.project.hooks.adapters.base import Adapter, Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
+    import adapters  # sibling in the installed hooks directory (sys.path[0])
+    import apply_patch_payload
     import checkouts
     from guard_rules import Finding
 
 SCRATCH = "scratch-location"
 PR_BODY = "pr-body-location"
 PR_TEXT = re.compile(r"pr-body|pr-comment|issue-comment", re.I)
+# Текст, который публикуют: у файла без суффикса он тоже возможен.
+PR_SUFFIXES = ("", ".markdown", ".md", ".txt")
 PR_BODY_FILE = re.compile(r"\.harness/\.sandboxes/pr_body/[^/]+", re.I)
 PR_BODY_DIR = re.compile(r"(?:^|/)\.harness/\.sandboxes/pr_body/", re.I)
-SANDBOXES = re.compile(
-    r"(?:^|/)\.harness/\.sandboxes/(?:cache|logs|runs|reports|worktrees)(?:/|$)", re.I
-)
-DRAFTS = re.compile(r"(?:^|/)\.harness/\.sandboxes/(?:scratch|pr_body)(?:/|$)", re.I)
-OWN_TEMP = re.compile(
-    r"(?:^|/)(?:\.scratch|\.claude|\.agents)/(?:tmp|scratch|temp)(?:/|$)", re.I
-)
-SYSTEM_TEMP = re.compile(r"AppData.(?:Local|Roaming).Temp|/tmp/|/scratchpad/", re.I)
 SESSIONS = (".harness", ".sandboxes", "scratch", "sessions")
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
-RUNTIME_TEMP = re.compile(r"claude(?:-[^/]+)?")
 SESSION_NUMBER = re.compile(r"[0-9]{6,}")
 INBOX = Path(".harness/.sandboxes/scratch/inbox")
+
+
+def _all() -> Iterator[Adapter]:
+    return map(adapters.get, adapters.names())
+
+
+def _session_temp(name: str) -> bool:
+    """Так ли ИИ называет общий каталог временных каталогов сессий."""
+    return any(re.fullmatch(ai.session_temp, name) for ai in _all())
+
+
+def _pr_text(path: Path) -> bool:
+    """Может ли файл быть телом PR/MR или комментария."""
+    return bool(PR_TEXT.search(path.name)) and path.suffix.lower() in PR_SUFFIXES
 
 
 def _coordinator_inbox(project: Path) -> Optional[Path]:
@@ -56,30 +67,33 @@ def _coordinator_inbox(project: Path) -> Optional[Path]:
     return (main / INBOX).resolve() if main != project else None
 
 
-def runtime_memory(path: Path) -> bool:
-    """Память runtime: `<config>/projects/<slug>/memory/` лежит вне любого проекта."""
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    config = config.expanduser().resolve()
-    if config not in path.parents:
+def runtime_memory(path: Path, runtime: str) -> bool:
+    """Файл в памяти этого ИИ: она лежит в его личном каталоге, вне любого проекта."""
+    ai = adapters.get(runtime)
+    if not ai.memory:
         return False
-    parts = path.relative_to(config).parts
-    return len(parts) > 3 and parts[0] == "projects" and parts[2] == "memory"
+    variable, folder = ai.home
+    home = Path(os.environ.get(variable) or Path.home() / folder).expanduser().resolve()
+    if home not in path.parents:
+        return False
+    parts, wanted = path.relative_to(home).parts, ai.memory.split("/")
+    return len(parts) > len(wanted) and all(map(fnmatchcase, parts, wanted))
 
 
 def _runtime_scratchpad(path: Path, session: str) -> bool:
-    """Временный каталог, который runtime назначил сессии. Номер в короткой форме — не session_id,
+    """Временный каталог, который ИИ назначил сессии. Номер в короткой форме — не session_id,
     поэтому она узнаётся только по виду."""
     parts = path.parts
     for index in range(1, len(parts) - 1):
         found = parts[index : index + 2]
         if found == (session, "scratchpad"):
-            if any(part.startswith("claude") for part in parts[:index]):
+            if any(map(_session_temp, parts[:index])):
                 return True
         elif (
             found[0] == "s"
             and parts[index + 2 : index + 3] == ("scratchpad",)
-            and RUNTIME_TEMP.fullmatch(parts[index - 1])
             and SESSION_NUMBER.fullmatch(found[1])
+            and _session_temp(parts[index - 1])
         ):
             return True
     return False
@@ -95,20 +109,22 @@ def _checkout(path: Path, project: Path) -> Path:
     return project
 
 
-def _outside(path: Path, project: Path, session: str) -> Optional[Finding]:
-    if runtime_memory(path):
+def _outside(
+    path: Path, project: Path, session: str, runtime: str
+) -> Optional[Finding]:
+    if runtime_memory(path, runtime):
         return None
     if path.suffix == ".json" and path.parent == _coordinator_inbox(project):
         return None
     if not _runtime_scratchpad(path, session):
         return Finding(
             f"artifacts.md: путь Write/Edit вне проекта {project} — артефакты задач пишем в "
-            "docs/tasks/ внутри проекта (или его worktree), временные файлы — во временный каталог "
-            "сессии runtime (<temp>/claude-*/<project>/<session_id>/scratchpad/ или "
-            f"<temp>/claude-*/s/<номер>/scratchpad/): {path}",
+            "docs/tasks/ внутри проекта (или его worktree), временные файлы — во временный каталог, "
+            "который ИИ назначил этой сессии, или в .harness/.sandboxes/scratch/sessions/"
+            f"<session_id>/scratchpad/ проекта: {path}",
             SCRATCH,
         )
-    if PR_TEXT.search(path.name):
+    if _pr_text(path):
         return Finding(
             "git-workflow.md §1: тело PR/комментария пишется только в .harness/.sandboxes/pr_body/ "
             f"того checkout, где ты работаешь, не во временный каталог сессии: {path}",
@@ -119,31 +135,27 @@ def _outside(path: Path, project: Path, session: str) -> Optional[Finding]:
 
 def _inside(relative: Path, session: str) -> Optional[Finding]:
     parts = relative.parts
-    own_session = False
-    if parts[:4] == SESSIONS:
-        own_session = (
-            len(parts) >= 7
-            and bool(SESSION_ID.fullmatch(session))
-            and parts[4:6] == (session, "scratchpad")
+    own_session = (
+        len(parts) >= 7
+        and SESSION_ID.fullmatch(session)
+        and parts[4:6] == (session, "scratchpad")
+    )
+    if parts[:4] == SESSIONS and not own_session:
+        return Finding(
+            "artifacts.md: проектный scratchpad должен принадлежать текущему session_id runtime; "
+            "для обычных черновиков используй docs/tasks/.",
+            SCRATCH,
         )
-        if not own_session:
-            return Finding(
-                "artifacts.md: проектный scratchpad должен принадлежать текущему session_id runtime; "
-                "для обычных черновиков используй docs/tasks/.",
-                SCRATCH,
-            )
     name = relative.as_posix()
-    if PR_TEXT.search(relative.name):
-        if PR_BODY_FILE.fullmatch(name):
-            return None
+    if PR_TEXT.search(relative.name) and PR_BODY_FILE.fullmatch(name):
+        return None
+    if _pr_text(relative):
         return Finding(
             "git-workflow.md §1: тело PR/комментария пишется только в .harness/.sandboxes/pr_body/ "
             "(например, .harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md), не в docs/tasks/; "
             f"удали его после успешного gh/glab: {name}",
             PR_BODY,
         )
-    if own_session or (SANDBOXES.search(name) and not DRAFTS.search(name)):
-        return None
     if PR_BODY_DIR.search(name):
         return Finding(
             "git-workflow.md §1: .harness/.sandboxes/pr_body/ разрешён только для тела "
@@ -153,12 +165,6 @@ def _inside(relative: Path, session: str) -> Optional[Finding]:
             f"{name}",
             PR_BODY,
         )
-    if SYSTEM_TEMP.search(name) and not OWN_TEMP.search(name):
-        return Finding(
-            "artifacts.md: спецификации и скретчпады пишем в docs/tasks/, не в системный temp: "
-            f"{name}",
-            SCRATCH,
-        )
     return None
 
 
@@ -167,7 +173,7 @@ def _problem(path: str, event: Event) -> Optional[Finding]:
     real = (project / path).resolve()
     session = event.text("session_id")
     if real != project and project not in real.parents:
-        return None if event.remote else _outside(real, project, session)
+        return None if event.remote else _outside(real, project, session, event.runtime)
     return _inside(real.relative_to(_checkout(real, project)), session)
 
 

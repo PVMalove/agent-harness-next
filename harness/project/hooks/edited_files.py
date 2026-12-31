@@ -94,7 +94,8 @@ MODULE_JS = ("node", "--check", "--input-type=module", "-")
 YAML_RUBY = ("ruby", "--disable=gems", "-ryaml", "-e", "YAML.parse_stream(STDIN.read)")
 # Команды проверяют текст из stdin и не выполняют его. Файл исправен, если его приняла хотя бы одна.
 _ROWS: Dict[str, Tuple[Tuple[str, ...], ...]] = {
-    ".bash .sh": (("bash", "-n"),),
+    # Скрипт мог включить `extglob` сам или получить от того, кто его подключает.
+    ".bash .sh": (("bash", "-n"), ("bash", "-O", "extglob", "-n")),
     ".cjs": (COMMON_JS,),
     ".go": (("gofmt", "-e"),),
     ".js": (COMMON_JS, MODULE_JS),

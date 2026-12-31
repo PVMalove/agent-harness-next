@@ -18,7 +18,7 @@
   предупреждают. Сторож отвечает раньше, чем истечёт время, которое ИИ отводит hook-у: сам ИИ после
   этого выполнил бы действие.
 - Учёт и подсказки выполняются, только если действие не запрещено.
-- Каждое решение попадает в журнал (`journal.py`); сбой записи на него не влияет.
+- Каждое решение попадает в журнал (`journal.py`); сбой записи на него не влияет, но оставляет след.
 
 Профиль берётся только из ключа `hook_policy` файла `.harness/project.json` проекта, где лежит модуль.
 Переменные окружения и данные инструмента на него не влияют. Без ключа или файла действует
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
         guard_rules,
         hook_fmea,
         journal,
+        project_config,
     )
     from harness.project.hooks.adapters.base import (
         BLOCKING_EVENTS,
@@ -82,6 +83,7 @@ else:
     import guard_rules
     import hook_fmea
     import journal
+    import project_config
     from adapters.base import (
         BLOCKING_EVENTS,
         MCP,
@@ -210,16 +212,10 @@ def _policy_profile(policy: object) -> str:
 def read_profile(root: Path) -> str:
     """Действующий профиль проекта."""
     try:
-        data: object = json.loads(
-            (root / ".harness" / "project.json").read_text(encoding="utf-8")
-        )
-    except FileNotFoundError:
-        return DEFAULT_PROFILE
-    except (OSError, ValueError, RecursionError):
+        data = project_config.read(root)
+    except ValueError:
         return STRICT_PROFILE
-    if not isinstance(data, dict):
-        return STRICT_PROFILE
-    if "hook_policy" not in data:
+    if data is None or "hook_policy" not in data:
         return DEFAULT_PROFILE
     return _policy_profile(data["hook_policy"])
 
@@ -497,7 +493,9 @@ def note(
 
     Разрешённое действие журнал не описывает. Сбой записи на решение не влияет."""
     kept = ("hook_id", "decision", "reason_code", "evidence_ref")
+    checkout = Path(event.root)
     try:
+        checkout = checkouts.main(checkout)
         findings = [
             {name: value for name, value in record(v, profile).items() if name in kept}
             for v in verdicts
@@ -515,11 +513,13 @@ def note(
             code,
             human,
         )
-        checkout = checkouts.main(Path(event.root))
-        journal.observe(checkout, source, verdicts, profile)
         journal.log(checkout, source, strictest(verdicts), findings)
-    except Exception:
-        return
+        try:
+            journal.observe(checkout, source, verdicts, profile)
+        except Exception:
+            pass  # Само решение уже записано.
+    except Exception as error:
+        journal.failed(checkout, error, env)
 
 
 # --- запуск ---
@@ -555,7 +555,7 @@ def handle(
         progress.event = _unread(adapter, name, root)
         native = adapter.event(name, given, env, str(root), _project(root))
         progress.event = native
-        if name in BLOCKING_EVENTS and native.profile == SHELL:
+        if native.profile == SHELL:
             approvals.settle(native, env)
         event = general(native)
         # Человек одобряет действие таким, каким его выполнит ИИ, а не его перевод для правил.

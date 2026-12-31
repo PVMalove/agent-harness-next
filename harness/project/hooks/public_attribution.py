@@ -67,6 +67,9 @@ TRACKER = (
     "Публичный текст трекера не должен содержать автоматическую атрибуцию: подпись ассистента в "
     "Co-Authored-By, отметку generated/written by, пометку AI-generated и ссылки на сессии ассистента."
 )
+UNREAD = (
+    "Публикация остановлена: git не показал сообщения коммитов, которых нет на remote."
+)
 UNPUSHED = (
     "Публикация заблокирована: непереданный commit message содержит запрещённую автоматическую "
     "атрибуцию или ссылку на сессию."
@@ -282,14 +285,23 @@ def published(command: str, cwd: str) -> List[str]:
 
 def _unpushed_messages(project: str) -> str:
     """Сообщения коммитов, которых ещё нет ни на одном remote."""
-    query = ["log", "--format=%B", "--no-merges", "HEAD", "--not", "--remotes"]
-    done = subprocess.run(
-        ["git", "-C", project, *query],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=GIT_TIMEOUT_SECONDS,
-        check=False,
-    )
+
+    def git(*query: str) -> "subprocess.CompletedProcess[bytes]":
+        return subprocess.run(
+            ["git", "-C", project, *query],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+
+    done = git("log", "--format=%B", "--no-merges", "HEAD", "--not", "--remotes")
+    # Без единого коммита публиковать нечего.
+    if (
+        done.returncode
+        and not git("rev-parse", "--quiet", "--verify", "HEAD").returncode
+    ):
+        raise Refusal(UNREAD, "public-attribution")
     return done.stdout.decode("utf-8", "replace")
 
 

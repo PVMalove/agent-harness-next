@@ -14,7 +14,17 @@ from __future__ import annotations
 import hashlib
 import re
 import subprocess
-from typing import TYPE_CHECKING, Dict, List, NamedTuple, Sequence, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 if TYPE_CHECKING:
     from harness.project.hooks import secret_patterns
@@ -36,8 +46,10 @@ DIFF = (
     " --no-textconv --find-renames --diff-filter=ACMR --submodule=short --src-prefix=a/"
     " --dst-prefix=b/"
 ).split()
-# Больше из diff не читается: такой коммит состоит из созданных программой файлов.
-LIMIT = 8 * 1024 * 1024
+# Большой файл проверяется частями по столько символов: коммит целиком в памяти не лежит.
+PART_CHARS = 8 * 1024 * 1024
+# С этих строк прежней части начинается следующая: ключ занимает несколько строк.
+REPEATED_LINES = 8
 SHOWN = 3
 SHOWN_CHARS = 80
 HUNK = re.compile(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@")
@@ -63,38 +75,40 @@ def compared(args: Sequence[str]) -> List[str]:
     return ["HEAD", "--", *paths] if every or paths else ["--cached"]
 
 
-def _git(location: Sequence[str], *args: str) -> str:
-    """Начало вывода git; "" — он не запустился."""
-    try:
-        with subprocess.Popen(
-            ["git", *location, *args],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        ) as git:
-            assert git.stdout is not None
-            data: bytes = git.stdout.read(LIMIT)
-            git.kill()
-    except OSError:
-        return ""
-    return data.decode("utf-8", "replace")
+def _git(location: Sequence[str], *args: str) -> "subprocess.Popen[bytes]":
+    return subprocess.Popen(
+        ["git", *location, *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
 
 
-def _added(diff: str) -> List[Tuple[str, List[Tuple[int, str]]]]:
-    """Файлы diff и строки, которые в них появились; у двоичного файла строк нет."""
-    files: List[Tuple[str, List[Tuple[int, str]]]] = []
-    # Сколько новых строк осталось в части: строка файла может выглядеть и как заголовок.
-    left = number = 0
-    for line in diff.split("\n"):
+def _added(diff: Iterable[bytes]) -> Iterator[Tuple[str, List[Tuple[int, str]]]]:
+    """Файлы diff и строки, которые в них появились; у двоичного файла строк нет.
+
+    Большой файл приходит несколько раз, по частям."""
+    path = ""
+    lines: List[Tuple[int, str]] = []
+    # Сколько новых строк осталось в части diff: строка файла может выглядеть и как заголовок.
+    left = number = size = 0
+    for raw in diff:
+        line = raw.decode("utf-8", "replace").rstrip("\n")
         if left:
             if line.startswith("+"):
-                files[-1][1].append((number, line[1:]))
-                number, left = number + 1, left - 1
+                lines.append((number, line[1:]))
+                number, left, size = number + 1, left - 1, size + len(line)
+                if size > PART_CHARS:
+                    yield path, lines
+                    lines, size = lines[-REPEATED_LINES:], 0
         elif hunk := HUNK.match(line):
             number, left = int(hunk[1]), int(hunk[2] or 1)
         elif named := FILE.fullmatch(line) or BINARY.fullmatch(line):
-            files.append((named[1], []))
-    return files
+            if path:
+                yield path, lines
+            path, lines, size = named[1], [], 0
+    if path:
+        yield path, lines
 
 
 def _in_file(path: str, lines: List[Tuple[int, str]]) -> List[Found]:
@@ -112,12 +126,22 @@ def _in_file(path: str, lines: List[Tuple[int, str]]) -> List[Found]:
 
 def search(
     location: Sequence[str] = (), changes: Sequence[str] = ("--cached",)
-) -> List[Found]:
-    """Секреты, которые попадут в коммит; `location` — опции git, которые выбирают репозиторий."""
-    files = _added(_git(location, *DIFF, *changes))
-    found = [secret for path, lines in files for secret in _in_file(path, lines)]
-    merges = found and _git(location, "rev-parse", "--quiet", "--verify", "MERGE_HEAD")
-    return [] if merges else found
+) -> Optional[List[Found]]:
+    """Секреты, которые попадут в коммит; None — git его не показал, и проверить нельзя.
+
+    `location` — опции git, которые выбирают репозиторий."""
+    found: List[Found] = []
+    try:
+        with _git(location, *DIFF, *changes) as diff:
+            for path, lines in _added(diff.stdout or ()):
+                found += _in_file(path, lines)
+        if not found:
+            return None if diff.returncode else []
+        with _git(location, "rev-parse", "--quiet", "--verify", "MERGE_HEAD") as merge:
+            merge.communicate()
+    except OSError:
+        return None
+    return found if merge.returncode else []
 
 
 def describe(found: Sequence[Found]) -> str:

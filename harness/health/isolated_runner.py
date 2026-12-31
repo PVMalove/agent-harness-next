@@ -59,7 +59,9 @@ TEST_ID_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/\[\]-]{0,199}")
 # The only supported zone form is '<literal directory>/**'.
 ZONE_SUFFIX = "/**"
 GLOB_CHARACTERS = frozenset("*?[]{}\\")
-# Top-level directories that hold the repository, the harness and runtime configuration.
+# Top-level directories that hold the repository, the harness and runtime configuration. The runner
+# works without the hooks of the project, so the directories of every AI are listed here; a test
+# compares them with the adapters and with test-author-guard.py.
 PROTECTED_TOP_LEVEL = frozenset(
     {
         ".git",

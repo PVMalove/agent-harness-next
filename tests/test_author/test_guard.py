@@ -694,7 +694,9 @@ def test_the_runner_call_may_name_one_mutant(
         )
 
 
-def test_the_guard_repeats_the_reference_pattern_of_the_runner() -> None:
+def test_the_guard_repeats_the_rules_of_the_runner() -> None:
+    from harness.health.hook_catalog import runtimes
+    from harness.health.isolated_runner import PROTECTED_TOP_LEVEL
     from harness.health.isolated_runner_mutant import FINDING_REF_PATTERN
 
     spec = importlib.util.spec_from_file_location("test_author_guard", GUARD)
@@ -702,3 +704,7 @@ def test_the_guard_repeats_the_reference_pattern_of_the_runner() -> None:
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
     assert guard.FINDING_REF_PATTERN.pattern == FINDING_REF_PATTERN.pattern
+    settings = {path for ai in runtimes() for path in ai.settings_files if "/" in path}
+    folders = {path.partition("/")[0] for path in settings}
+    assert guard.PROTECTED_TOP_LEVEL == {".git", ".harness", *folders}
+    assert PROTECTED_TOP_LEVEL == guard.PROTECTED_TOP_LEVEL

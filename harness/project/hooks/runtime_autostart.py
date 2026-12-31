@@ -26,9 +26,11 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Tuple
 
 if TYPE_CHECKING:
+    from harness.project.hooks import checkouts
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
 else:
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
     from guard_rules import Finding
 
 REASON = "runtime-autostart-failed"
@@ -112,22 +114,10 @@ def owner(event: Event) -> Optional[Owner]:
     )
 
 
-def _main_checkout(checkout: str) -> Optional[Path]:
+def _main_checkout(folder: str) -> Optional[Path]:
     """Основной checkout репозитория; None — это не репозиторий."""
-    query = ["rev-parse", "--path-format=absolute", "--git-common-dir"]
-    try:
-        done = subprocess.run(
-            ["git", "-C", checkout, *query],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
-    common = done.stdout.strip()
-    return Path(common).parent if done.returncode == 0 and common else None
+    found = checkouts.containing(Path(os.path.realpath(folder)))
+    return checkouts.main(found) if found else None
 
 
 def _harness_runtime(binary: str, *args: str) -> Tuple[Optional[int], str]:

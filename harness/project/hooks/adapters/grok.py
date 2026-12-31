@@ -108,7 +108,11 @@ class Grok(Adapter):
             raise PayloadError(
                 "патч длиннее 128 КиБ приходит на проверку обрезанным: раздели его на части"
             )
-        return dict(payload)
+        found = dict(payload)
+        call = found.get("tool_input")
+        if found.get("tool_name") == "monitor" and isinstance(call, dict):
+            found["tool_input"] = {**call, "run_in_background": True}
+        return found
 
     def mcp_call(
         self, native: str, payload: Mapping[str, object], fields: Dict[str, object]

@@ -50,6 +50,7 @@ class Workspace:
     """Где агент меняет файлы и что в этих каталогах нельзя потерять."""
 
     def __init__(self, event: Event) -> None:
+        self.runtime = event.runtime
         self.checkouts = checkouts.working(event.project, event.text("cwd"))
         self.git = [
             path
@@ -70,7 +71,7 @@ class Workspace:
             return sandboxes / "worktrees" not in path.parents
         if home in path.parents and CACHE.search(path.relative_to(home).as_posix()):
             return True
-        return scratch_location.runtime_memory(path)
+        return scratch_location.runtime_memory(path, self.runtime)
 
     def loss(self, effect: file_effects.Effect, path: Path) -> str:
         """Что пропадёт вместе с `path`; "" — ничего, что нельзя восстановить."""

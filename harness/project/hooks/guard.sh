@@ -5,7 +5,7 @@
 # rule has run: an action that has not started yet is refused, a finished one is only reported.
 # `json` marks an AI that reads a refusal from JSON on stdout and treats any other exit code than 0
 # as a broken hook, which lets the action through.
-DIR="$(cd "${0%/*}" && pwd)"
+DIR="$(cd "${0%[/\\]*}" && pwd)"
 REASON="[internal-error] hooks: Python 3.9+ не найден, действие нельзя проверить."
 # Python compiles the main script on every start, but reads an imported module from __pycache__.
 START='import sys
@@ -38,7 +38,7 @@ for ((i = 0; i < ${#FOUND[@]}; i++)); do
     0 | 2) exit "$CODE" ;;
     3 | 49 | 126 | 127) ;; # Too old, a stub of Microsoft Store, not a program: the event is unread.
     *)
-      REASON="[internal-error] hooks: guard.py завершился с кодом $CODE. Переустановите hooks: harness update <repo>."
+      REASON="[internal-error] hooks: guard.py завершился с кодом $CODE. Команду для починки покажет harness health <repo>."
       break
       ;;
   esac

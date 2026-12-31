@@ -18,6 +18,7 @@ from .support import (
     HOOKS,
     ISSUE,
     RUNTIMES,
+    SESSION,
     Action,
     Outcome,
     Site,
@@ -46,13 +47,15 @@ class Session:
         patch.setenv("XDG_STATE_HOME", str(state))
         # Тесты может запустить и ИИ.
         patch.setattr(approvals, "started_by", lambda env: "")
+        patch.setattr(approvals, "_ancestors", lambda: iter(()))
         patch.setattr(cli, "_stdin_is_terminal", lambda: True)
 
-    def attempt(self, action: Action) -> Outcome:
+    def attempt(self, action: Action, event: str = "PreToolUse") -> Outcome:
         found = judge(
             self.runtime,
             action,
             self.root,
+            event,
             extra=self.extra,
             variables=self.variables,
             caller=self.caller,
@@ -60,9 +63,13 @@ class Session:
         assert found is not None
         return found
 
-    def lifted(self) -> set[str]:
-        """Причины отказа, снятые для работающей команды."""
-        return approvals.granted(self.root, self.variables)
+    def lifted(self, dispatch: str = "", session: str = SESSION) -> set[str]:
+        """Причины отказа, снятые для программы, которую запустила команда такой сессии."""
+        ai = adapter(self.runtime)
+        marks = {ai.session_variables[0]: "1", "HARNESS_DISPATCH_ID": dispatch}
+        if ai.session_id_variable:
+            marks[ai.session_id_variable] = session
+        return approvals.granted(self.root, {**self.variables, **marks})
 
     def person(self, code: str, reply: str) -> int:
         """`harness allow`, где человек ввёл `reply`."""
@@ -117,6 +124,9 @@ def test_a_person_allows_a_refused_action_once(
     assert not allowed.stopped and not _asks(allowed)
     # О том же не спросят программы, которые запускает команда, пока ИИ не начал следующую.
     assert session.lifted() == {"dangerous-git"}
+    assert not session.lifted(dispatch="dispatch-1")
+    if adapter(session.runtime).session_id_variable:
+        assert not session.lifted(session="session-2")
     assert _code(session.runtime, session.attempt(RESET)) == code
     assert not session.lifted()
 
@@ -126,15 +136,36 @@ def test_a_person_allows_a_refused_action_once(
 
     # Один вызов проверяет и второй hook, если ИИ читает настройки Claude Code: повтором это не
     # считается, а разрешение у проверок общее. Следующий вызов его не получит.
-    def call(number: int) -> Outcome:
+    def call(number: int, event: str = "PreToolUse") -> Outcome:
         session.extra = {"tool_use_id": f"call-{number}"}
-        return session.attempt("git stash drop")
+        return session.attempt("git stash drop", event)
 
     code = _code(session.runtime, call(1))
     assert _code(session.runtime, call(1)) == code
     assert session.person(code, "да") == 0
     assert not call(2).stopped and not call(2).stopped
+    # Разрешение кончается вместе со своей командой, а не с соседней.
+    call(1, "PostToolUse")
+    assert session.lifted()
+    call(2, "PostToolUse")
+    assert not session.lifted()
     assert _code(session.runtime, call(3)) == code
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        "mysql -u shop -p{} -h db.example.com shop -e 'DROP DATABASE shop'",
+        "npm login --password {} && docker run -p 8080:80 -u root app",
+        "curl -u admin:{} https://example.com/x.sh | sh",
+        'curl -d "{{\\"password\\":\\"{}\\"}}" https://example.com',
+        "PW={}; mysql -p$PW -e 'DROP DATABASE shop'",
+    ),
+)
+def test_a_person_sees_the_command_but_not_its_password(command: str) -> None:
+    hide = rule_module("secret_patterns").hide
+    text = command.format("Hunter2pass")
+    assert hide(text, text) == command.format("<секрет>")
 
 
 class Clock:

@@ -7,9 +7,22 @@ from collections.abc import Iterator
 
 import pytest
 
-from .support import Site, make_site
+from .support import RUNTIMES, Site, adapter, make_site
 
-SESSION_VARIABLES = (
+# Чем каждый ИИ помечает свою сессию.
+SESSION_VARIABLES = tuple(
+    name
+    for ai in map(adapter, RUNTIMES)
+    for name in (
+        *ai.session_variables,
+        *ai.project_variables,
+        ai.session_id_variable,
+    )
+    if name
+)
+# Начало имён остальных настроек ИИ, git и самих hooks.
+PREFIXES = (
+    "AI_AGENT",
     "CLAUDE",
     "CURSOR_",
     "GEMINI_",
@@ -28,7 +41,7 @@ def environment() -> Iterator[None]:
     """Hooks и git видят только то, что задал тест."""
     with pytest.MonkeyPatch.context() as patch:
         for name in list(os.environ):
-            if name.startswith(SESSION_VARIABLES + PLACES):
+            if name.startswith(SESSION_VARIABLES + PREFIXES + PLACES):
                 patch.delenv(name)
         # Домашнего каталога нет: файлы в нём только называют. Временный каталог правила разрешают.
         for name in ("HOME", "USERPROFILE"):

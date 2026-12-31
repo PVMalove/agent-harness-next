@@ -27,7 +27,7 @@ case "$NAME $*" in
   git\ *push* | git\ *[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]*) ;;
   git\ * | "gh auth git-credential"*) exec "$REAL" "$@" ;;
 esac
-PY="$(command -v python3 || command -v python)"
+. "${WRAPPER%/*}/../find_python.sh"
 if [ -z "$PY" ]; then
   echo "$NAME: Python 3.9+ не найден, вызов нельзя проверить." >&2
   exit 126

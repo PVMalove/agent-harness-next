@@ -18,6 +18,7 @@ from .base import (
     Answer,
     Decision,
     Event,
+    Switch,
     Tool,
 )
 
@@ -63,8 +64,13 @@ class Claude(Adapter):
     launcher = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh" {}'
     project_variables = ("CLAUDE_PROJECT_DIR",)
     session_variables = ("CLAUDECODE",)
+    session_id_variable = "CLAUDE_CODE_SESSION_ID"
     settings_files = (".claude/settings*.json", ".claude/hooks/*", ".claude.json")
     mcp_files = (".mcp.json",)
+    switches = (Switch(".claude/settings*.json", ("disableAllHooks",), True),)
+    home = ("CLAUDE_CONFIG_DIR", ".claude")
+    memory = "projects/*/memory"
+    session_temp = r"claude(?:-[^/]+)?"
     logins = (".claude/.credentials.json",)
     programs = ("claude", "claude-code")
     unrestricted = (
@@ -82,6 +88,12 @@ class Claude(Adapter):
         if isinstance(call, dict) and tool == "Grep":
             # Без этого поля Grep называет файлы, но не показывает строки.
             found["tool_input"] = {"output_mode": "files_with_matches", **call}
+        done = found.get("tool_response")
+        moved = isinstance(done, dict) and done.get("backgroundTaskId")
+        given = found.get("tool_input")
+        if isinstance(given, dict) and (tool == "Monitor" or moved):
+            # Команда работает и после ответа: Monitor или та, которую перевели в фон.
+            found["tool_input"] = {**given, "run_in_background": True}
         return found
 
     def asks(self, env: Mapping[str, str], payload: Mapping[str, object]) -> bool:

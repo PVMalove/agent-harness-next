@@ -142,7 +142,8 @@ SENSITIVE_PATH_GLOBS = (
     ".claude/agents/*",
     ".gemini/agents/*",
     ".harness/project.json",
-    # The settings of every AI, in the order of its adapter (harness/project/hooks/adapters/).
+    # The settings of every AI, in the order of its adapter (harness/project/hooks/adapters/). The
+    # list stays here: a batch may run on a pinned copy of `.harness`, which has no hooks beside it.
     ".agents/hooks.json",
     ".gemini/antigravity-cli/settings.json",
     ".claude/settings*.json",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -182,7 +183,7 @@ def test_health_explains_a_hook_and_shows_its_last_decision(
     names = ", ".join(ai.runtime for ai in runtimes())
     for part in (
         f"hooks отвечают: {names} (",
-        "решений 1: остановлено 1",
+        "остановлено 1, с вопросом",
         "branch-name 1",
         "последний запуск: codex 2",
     ):
@@ -191,9 +192,13 @@ def test_health_explains_a_hook_and_shows_its_last_decision(
     source = rule.read_bytes()
     rule.write_text("raise RuntimeError\n", encoding="utf-8")
     broken = check(repo, "hooks.activity")
-    assert broken["status"] == "fail" and "update" in broken["fix"]["command"]
+    assert broken["status"] == "fail"
     assert "codex («git status» остановлена" in broken["message"]
-    rule.write_bytes(source)
+    # Изменённый файл обычный update оставил бы как есть.
+    *_, option, path = shlex.split(broken["fix"]["command"])
+    assert (option, path) == ("--force-seed-file", f"{HOOKS_DIR}/git_rules.py")
+    assert harness("update", str(repo), option, path).returncode == 0
+    assert rule.read_bytes() == source
 
     # Наблюдение говорит о подключении, которого больше нет.
     save(repo, CODEX, {"hooks": {}})
@@ -297,6 +302,37 @@ def test_an_action_that_the_settings_hide_from_the_hooks_fails(repo: Path) -> No
             in (result["message"])
         )
         assert result["fix"] is not None
+
+
+def test_a_setting_that_turns_the_hooks_off_fails(repo: Path) -> None:
+    for adapter in runtimes():
+        for switch in adapter.switches:
+            path = repo / switch.file.replace("*", "")
+            before = path.read_bytes() if path.exists() else None
+            if path.suffix == ".toml":
+                *tables, key = switch.keys
+                text = f"[{'.'.join(tables)}]\n{key} = {json.dumps(switch.value)}\n"
+                path.write_text(text, encoding="utf-8")
+            else:
+                document = json.loads(before) if before else {}
+                *outer, key = switch.keys
+                inner = document
+                for name in outer:
+                    inner = inner.setdefault(name, {})
+                inner[key] = switch.value
+                path.write_text(json.dumps(document), encoding="utf-8")
+
+            result = check(repo)
+
+            assert result["status"] == "fail"
+            named = f"{path.relative_to(repo).as_posix()}: настройка {'.'.join(switch.keys)}"
+            assert f"{named} = {json.dumps(switch.value)}" in result["message"]
+            assert "уберите" in result["fix"]["text"]
+            path.unlink() if before is None else path.write_bytes(before)
+    (repo / ".codex/config.toml").write_text("[features\n", encoding="utf-8")
+    result = check(repo)
+    assert result["status"] == "warn"
+    assert ".codex/config.toml не читается" in result["message"]
 
 
 def test_a_removed_entry_or_settings_file_is_named(repo: Path) -> None:

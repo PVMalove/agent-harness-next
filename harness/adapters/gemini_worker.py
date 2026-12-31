@@ -435,17 +435,6 @@ def _is_exact_staging_path(candidate: str, staging: Path, worktree: Path) -> boo
     return path.name == staging.name
 
 
-def _writes_only_report(
-    tool_call: dict[str, object], brief: Brief, worktree: Path
-) -> bool:
-    """Whether the brief itself names the only file the call writes: the staged report."""
-    staging = Path(brief["report_staging_path"])
-    paths = _extract_tool_paths(tool_call)
-    return bool(paths) and all(
-        _is_exact_staging_path(path, staging, worktree) for path in paths
-    )
-
-
 def _select_permission_option(
     params: dict[str, object], *, allow: bool
 ) -> dict[str, object]:
@@ -506,17 +495,17 @@ def ask_hooks(
     *,
     attended: bool = False,
 ) -> worker_common.HookAnswer:
-    """What the project hooks decide about the tool call. The staged report lies outside the
-    worktree they protect."""
+    """What the project hooks decide about the tool call."""
     tool_name = _extract_tool_name(tool_call)
-    if tool_name in GEMINI_WRITE_TOOLS and _writes_only_report(tool_call, brief, worktree):
-        return worker_common.HookAnswer(reason="report staging write allowed")
-    return worker_common.ask_hooks(
+    writes = tool_name in GEMINI_WRITE_TOOLS
+    return worker_common.ask_worker_hooks(
         guard,
         "gemini",
         hook_events(tool_call, tool_name, brief, worktree),
+        brief,
         worktree,
-        brief["dispatch_id"],
+        _extract_tool_paths(tool_call) if writes else [],
+        _is_exact_staging_path,
         attended=attended,
     )
 

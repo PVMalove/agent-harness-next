@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 from harness.configuration import read_config_file
 
+from .hook_catalog import HooksUnavailable, runtimes
 from .model import JsonObject
 from .runtime_contract import NATIVE_ADAPTERS
 
@@ -536,14 +537,20 @@ def validate_overlay_locks(repo: Path, lock: JsonObject, problems: list[str]) ->
             )
 
 
+def _hook_settings() -> list[Path]:
+    """Файлы настроек с hooks у всех ИИ; без установленных hooks сверять нечего."""
+    try:
+        return [Path(adapter.config) for adapter in runtimes()]
+    except HooksUnavailable:
+        return []
+
+
 def validate_integrations(repo: Path, problems: list[str]) -> int:
     """Проверить файл каталога интеграций .harness/integrations.json и наличие неучтённых файлов конфигураций."""
     known_paths = [
         Path(".mcp.json"),
-        Path(".codex/hooks.json"),
-        Path(".agents/hooks.json"),
+        *_hook_settings(),
         Path(".claude/settings.json"),
-        Path(".claude/settings.local.json"),
         Path(".kimi/mcp.json"),
         Path("opencode.json"),
         Path("opencode.jsonc"),
@@ -903,7 +910,10 @@ def release_detection_warning(repo: Path) -> str | None:
         if raw is None:
             return None
         data = json.loads(raw)
-        if not isinstance(data, dict) or load_release_config(repo).version_files is not None:
+        if (
+            not isinstance(data, dict)
+            or load_release_config(repo).version_files is not None
+        ):
             return None
     except JSON_READ_ERRORS:
         return None

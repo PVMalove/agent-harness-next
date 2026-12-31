@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -33,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
-    from harness.project.hooks import checkouts, pr_commands
+    from harness.project.hooks import checkouts, pr_commands, project_config
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.command_options import Args
     from harness.project.hooks.git_calls import VALUES, GitCall, git_calls
@@ -43,13 +42,13 @@ if TYPE_CHECKING:
 else:
     import checkouts  # sibling in the installed hooks directory (sys.path[0])
     import pr_commands
+    import project_config
     from command_options import Args
     from git_calls import VALUES, GitCall, git_calls
     from guard_rules import Finding
     from shell_parser import strict_steps
     from shell_paths import Paths
 
-PROJECT_JSON = Path(".harness") / "project.json"
 GUIDE = "(.harness/instructions/git-workflow.md)"
 ISSUE_BRANCH = f"работай на issue-ветке {GUIDE}."
 # Environment variables that point git at a repository other than its working directory's.
@@ -413,14 +412,9 @@ def project_base_branch(project: Path) -> str | None:
     """`base_branch` из `.harness/project.json` проекта; "" — файла или ключа нет, None — файл не
     читается, и ветка неизвестна."""
     try:
-        data = json.loads((project / PROJECT_JSON).read_text(encoding="utf-8"))
-    except (FileNotFoundError, NotADirectoryError):
-        return ""
-    except (OSError, ValueError):
+        branch = (project_config.read(project) or {}).get("base_branch")
+    except ValueError:
         return None
-    if not isinstance(data, dict):
-        return None
-    branch = data.get("base_branch", "")
     return branch if isinstance(branch, str) else ""
 
 

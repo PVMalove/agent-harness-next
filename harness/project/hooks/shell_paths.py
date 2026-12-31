@@ -9,7 +9,15 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Optional, Tuple
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional, Tuple
+
+if TYPE_CHECKING:
+    from harness.project.hooks import checkouts
+elif __package__:
+    from . import checkouts
+else:
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
 
 WINDOWS = os.name == "nt"
 REFERENCE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
@@ -29,12 +37,10 @@ class Unknown(Exception):
 
 def _checkout(folder: str) -> str:
     """Корень checkout, в котором лежит каталог."""
-    found = os.path.abspath(folder)
-    while not os.path.exists(os.path.join(found, ".git")):
-        found, inner = os.path.dirname(found), found
-        if found == inner:
-            raise Unknown
-    return found
+    found = checkouts.containing(Path(os.path.abspath(folder)))
+    if found is None:
+        raise Unknown
+    return str(found)
 
 
 class Paths:

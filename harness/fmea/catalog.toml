@@ -57,7 +57,7 @@ mode = "An agent writes a task artifact outside the project, or into a project s
 detection = "the hook rule `block-scratch-outside-docs-tasks` (`scratch_location.py`) resolves the path of the file change against the project directory; `guard.py` answers `block` with the reason `[scratch-location]` and this `fmea` id."
 recovery = "write the task artifact under docs/tasks/ of the checkout you work in (the project or its linked worktree), or a temporary file into the runtime scratchpad of this session, then retry"
 test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
-residual_risk = "the PR-body, system-temp and unresolvable-path refusals of the same hook stay legacy blocks without a remedy step."
+residual_risk = "the PR-body and unresolvable-path refusals of the same hook stay legacy blocks without a remedy step."
 
 [[failure_mode]]
 id = "5bd67a15-0e4d-4b60-9710-35644666e60a"
@@ -766,7 +766,7 @@ id = "7c9646bf-c37d-43e4-a984-a628b9185036"
 title = "hook-check-crashed"
 mode = "The check of the hook rule `require-bounded-check` fails with an exception, so the hook cannot classify the command and refuses it. Before #1710 a module of the working directory that shadows the standard library caused the same crash, and the verdict named `unbounded-check`."
 detection = "the hook rule `require-bounded-check` (`bounded_check.py`) catches an exception of its own check; `guard.py` answers `block`, or `warn` in the `minimal` profile, with the reason `[hook-check-crashed]`, the error text and this `fmea` id."
-recovery = "do not rewrite the command; a human runs `harness update <project>` in a terminal to reinstall the hooks, then start a new session from the checkout root and retry"
+recovery = "do not rewrite the command; a human runs `harness health <project>` in a terminal and then the repair command it names, then start a new session from the checkout root and retry"
 test = "tests/core/hooks/test_recovery.py::test_a_refusal_names_the_recovery_that_passes"
 residual_risk = "a crash of any other hook rule, a damaged module or a missing Python is reported as `internal-error` without a remedy step."
 

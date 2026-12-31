@@ -14,12 +14,12 @@ import re
 from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:
-    from harness.project.hooks import change_impact_hooks, secret_patterns
+    from harness.project.hooks import notices, secret_patterns
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.secret_patterns import Secret
 else:
-    import change_impact_hooks  # sibling in the installed hooks directory (sys.path[0])
+    import notices  # sibling in the installed hooks directory (sys.path[0])
     import secret_patterns
     from guard_rules import Finding
     from secret_patterns import Secret
@@ -74,10 +74,10 @@ def _repeated(event: Event, prompt: str) -> bool:
     """Предупреждало ли уже правило об этом запросе."""
     if not event.text("session_id"):
         return False
-    notice = change_impact_hooks.Notice("", prompt, "")
+    notice = notices.Notice("", prompt, "")
     try:
-        return not change_impact_hooks.notify(event, HOOK_ID, notice)
-    except change_impact_hooks.StoreFull:
+        return not notices.notify(event, HOOK_ID, notice)
+    except notices.StoreFull:
         return True
 
 

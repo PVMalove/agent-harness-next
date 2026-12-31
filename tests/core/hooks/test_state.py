@@ -303,7 +303,7 @@ def test_the_store_of_advice_is_bounded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _project(tmp_path)
-    rules = rule_module("change_impact_hooks")
+    rules = rule_module("notices")
     monkeypatch.setattr(rules, "MAX_OPERATIONS", 3)
     monkeypatch.setattr(rules, "MAX_RECORDS", 2)
     store = root.joinpath(*rules.STORE_PARTS)
@@ -780,6 +780,7 @@ def test_the_journal_is_bounded_and_never_changes_the_decision(
     assert not (root / ".harness/.sandboxes").exists()
 
     (root / ".harness/.sandboxes").mkdir()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(module, "FMEA_BYTES", 10)
     monkeypatch.setattr(module, "DECISIONS_BYTES", 10)
     for _ in range(3):
@@ -789,4 +790,7 @@ def test_the_journal_is_bounded_and_never_changes_the_decision(
             assert len(path.read_text(encoding="utf-8").splitlines()) == 1
         journal.unlink()
         journal.mkdir()
+    # О потерянной записи узнает `harness health`.
+    assert not module.lost(root)
     assert _judge(root, BAD_NAME).stopped
+    assert "hook-decisions" in module.lost(root)["error"]

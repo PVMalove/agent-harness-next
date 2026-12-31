@@ -35,14 +35,14 @@ SCRIPT = f"""\
 # Ставит и обновляет `harness update`, удаляет `harness uninstall`: правки здесь не сохранятся.
 HOOKS=@HOOKS@
 # Менеджер hooks мог переименовать этот файл в `<имя>.legacy`: тогда он запускает его перед своим.
-NAME="${{0##*/}}"
+NAME="${{0##*[/\\\\]}}"
 NAME="${{NAME%.legacy}}"
 # Git вызывает этот hook на каждом шаге изменения веток, а остановить можно только первый.
 [ "$NAME" != reference-transaction ] || [ "$1" = prepared ] || exit 0
 # Другого hook-а с этим именем у Git здесь нет, запускать после проверки нечего.
 HARNESS_ONLY_CHECK=1
 export HARNESS_ONLY_CHECK
-GUARD="${{0%/*}}/$HOOKS/$NAME"
+GUARD="${{0%[/\\\\]*}}/$HOOKS/$NAME"
 [ ! -x "$GUARD" ] || exec "$GUARD" "$@"
 """
 
@@ -63,10 +63,17 @@ class GitHooks(NamedTuple):
     taken: tuple[str, ...] = ()
     # Каталог hooks, который назвал сам проект; "" — Git читает `.git/hooks`.
     elsewhere: str = ""
+    # Git не ответил: установлены ли hooks, неизвестно.
+    unanswered: bool = False
 
     @property
     def gap(self) -> str:
         """Какие Git-hooks harness здесь не работают и почему; "" — работают все."""
+        if self.unanswered:
+            return (
+                "git не ответил, где лежат hooks этого репозитория: Git-hooks harness в "
+                f"{self.folder} не установлены и не проверены. Причину покажет `git status`"
+            )
         if self.elsewhere:
             return (
                 f"проект задал core.hooksPath ({self.elsewhere}): Git-hooks harness работают "
@@ -111,17 +118,20 @@ def _script(repo: Path, folder: Path) -> str:
 
 
 def state(repo: Path) -> GitHooks | None:
-    """Git-hooks проекта; None — это не основной checkout репозитория."""
-    found = _ask_git(
-        repo,
-        *("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"),
-        *("--git-path", "hooks"),
-    )
-    if len(found) != 3 or os.path.realpath(found[0]) != os.path.realpath(found[1]):
+    """Git-hooks проекта; None — это не репозиторий или его связанный worktree."""
+    found = _ask_git(repo, "rev-parse", "--absolute-git-dir", "--git-path", "hooks")
+    # Слишком старый Git печатает незнакомую опцию вместо ответа.
+    if len(found) != 2 or not os.path.isabs(found[0]):
+        main = repo / ".git"
+        return GitHooks(main / "hooks", unanswered=True) if main.is_dir() else None
+    git_dir = Path(os.path.realpath(found[0]))
+    if (git_dir / "commondir").is_file():
         return None
-    folder = Path(os.path.realpath(found[1])) / "hooks"
-    if Path(os.path.realpath(found[2])) != Path(os.path.realpath(folder)):
-        return GitHooks(folder, elsewhere=found[2])
+    folder = git_dir / "hooks"
+    # Git называет каталог hooks относительно checkout-а.
+    named = repo.resolve() / found[1]
+    if os.path.realpath(named) != os.path.realpath(folder):
+        return GitHooks(folder, elsewhere=str(named))
     wanted = _script(repo, folder).encode("utf-8")
     stale: list[Path] = []
     taken: list[str] = []

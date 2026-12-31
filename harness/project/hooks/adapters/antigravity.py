@@ -22,6 +22,7 @@ from .base import (
     Answer,
     Decision,
     Event,
+    Switch,
     Tool,
     to_json,
 )
@@ -78,6 +79,7 @@ class Antigravity(Adapter):
     programs = ("agy", "antigravity")
     unrestricted = "--dangerously-skip-permissions"
     hooks_key = "agent-harness-guards"
+    switches = (Switch(".agents/hooks.json", (hooks_key, "enabled"), False),)
     timeout_seconds = 30
     flat_events = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")
     refuses_in_json = True

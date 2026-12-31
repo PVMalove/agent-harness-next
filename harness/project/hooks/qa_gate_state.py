@@ -20,12 +20,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from harness.project.hooks import pr_commands
+    from harness.project.hooks import checkouts, pr_commands, project_config
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.shell_parser import program, strict_steps
 else:
-    import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
+    import pr_commands
+    import project_config
     from guard_rules import Finding
     from shell_parser import program, strict_steps
 
@@ -193,10 +195,10 @@ def work_tree(checkout: Path) -> str:
     return found.decode().strip()
 
 
-def journal_pass(project: Path, checkout: Path, mode: str, head: str) -> None:
+def journal_pass(checkout: Path, mode: str, head: str) -> None:
     """Дописать проход qa-gate в журнал главного checkout; сбой записи не роняет хук."""
     try:
-        root = main_worktree(project)
+        root = checkouts.main(checkout)
         if not (root / PASS_JOURNAL.parent.parent).is_dir():
             return
         record = {
@@ -218,26 +220,15 @@ def journal_pass(project: Path, checkout: Path, mode: str, head: str) -> None:
         pass  # The journal has no authority over the qa-gate verdict.
 
 
-def main_worktree(project: Path) -> Path:
-    """Основной worktree репозитория: Git перечисляет его первым."""
-    return worktrees(project)[0][0]
-
-
 def qa_gate_commands(project: Path, checkout: Path) -> list[str]:
     """Команды `qa_gate_commands` проекта; пусто, если конфигурации нет."""
     # A linked worktree lacks the gitignored .harness/: use the project root config,
     # then the main worktree's when the session itself runs in a linked worktree.
-    configs = [
-        path / ".harness" / "project.json"
-        for path in (checkout, project, main_worktree(project))
-    ]
-    config = next((path for path in configs if path.is_file()), None)
-    if config is None:
-        return []
-    commands = json.loads(config.read_text(encoding="utf-8")).get(
-        "qa_gate_commands", []
-    )
-    return cast(list[str], commands)
+    for path in (checkout, project, checkouts.main(checkout)):
+        config = project_config.read(path)
+        if config is not None:
+            return cast(list[str], config.get("qa_gate_commands", []))
+    return []
 
 
 def coordinator_evidence(project: Path, checkout: Path) -> bool:
@@ -245,7 +236,7 @@ def coordinator_evidence(project: Path, checkout: Path) -> bool:
     commands = qa_gate_commands(project, checkout)
     if not commands or git(checkout, "diff", "HEAD"):
         return False
-    main_checkout = main_worktree(project)
+    main_checkout = checkouts.main(checkout)
     script = main_checkout / ".harness" / "orchestration" / "coordinator.py"
     branch = dict(worktrees(project)).get(checkout, "")
     issue = re.search(r"(?:^|/)issue-(\d+)(?:-|$)", branch)
@@ -298,11 +289,11 @@ def coordinator_evidence(project: Path, checkout: Path) -> bool:
         return False
 
 
-def save(project: Path, checkout: Path, mode: str) -> None:
+def save(checkout: Path, mode: str) -> None:
     """Записать свидетельство QA для текущего состояния checkout."""
     current = state(checkout)
     # Before the marker: the tree is the work the QA commands ran on.
-    journal_pass(project, checkout, mode, current.partition(":")[0])
+    journal_pass(checkout, mode, current.partition(":")[0])
     marker = checkout / MARKER
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(current + "\n", encoding="utf-8")
@@ -340,7 +331,7 @@ def mark(event: Event) -> None:
         return
     commands = qa_gate_commands(project, checkout)
     if commands and runs_qa_command(command, commands[-1]):
-        save(project, checkout, "mark")
+        save(checkout, "mark")
 
 
 def main(argv: list[str]) -> int:
@@ -350,7 +341,7 @@ def main(argv: list[str]) -> int:
         return 2
     project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
     try:
-        save(project, checkout_for(project, "", os.getcwd()), "record")
+        save(checkout_for(project, "", os.getcwd()), "record")
     except Exception as exc:  # the skill must see that nothing was recorded
         print(f"qa-gate: {exc}", file=sys.stderr)
         return 2

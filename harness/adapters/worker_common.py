@@ -17,7 +17,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, NamedTuple, NotRequired, Protocol, TypedDict
 
@@ -41,6 +41,7 @@ class PopenFactory(Protocol):
         stdin: int,
         stdout: IO[bytes],
         stderr: int,
+        env: dict[str, str],
         start_new_session: bool,
     ) -> subprocess.Popen[bytes]: ...
 
@@ -440,8 +441,8 @@ def hook_settings(guard: Path, runtime: str, worktree: Path) -> dict[str, object
         or not settings["hooks"]
     ):
         raise ValueError(
-            f"project hooks printed no settings (exit code {done.returncode}); "
-            "run `harness update <repo>`, then repeat the launch"
+            f"project hooks printed no settings (exit code {done.returncode}); run "
+            "`harness health <repo>`: it names the command that restores the hooks"
         )
     return settings
 
@@ -490,6 +491,27 @@ def ask_hooks(
         if said == "ask":
             questions.append(reason)
     return HookAnswer("ask", "\n".join(questions)) if questions else HookAnswer()
+
+
+def ask_worker_hooks(
+    guard: Path,
+    runtime: str,
+    events: list[dict[str, object]],
+    brief: Brief,
+    worktree: Path,
+    written: list[str],
+    is_report: Callable[[str, Path, Path], bool],
+    *,
+    attended: bool = False,
+) -> HookAnswer:
+    """What the project hooks decide about a tool call of the role; `written` are the files it
+    writes. The staged report lies outside the worktree they protect: the brief itself names it."""
+    staging = Path(brief["report_staging_path"])
+    if written and all(is_report(path, staging, worktree) for path in written):
+        return HookAnswer(reason="report staging write allowed")
+    return ask_hooks(
+        guard, runtime, events, worktree, brief["dispatch_id"], attended=attended
+    )
 
 
 def log_path(brief: Brief) -> Path:
@@ -546,6 +568,8 @@ def start_detached_worker(
     log.parent.mkdir(parents=True, exist_ok=True)
     receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
     receipt.unlink(missing_ok=True)
+    # The commands of the role carry the same label as the hooks that check them.
+    env = {**os.environ, "HARNESS_DISPATCH_ID": str(brief["dispatch_id"])}
     with log.open("ab") as sink:
         if popen is not None:
             process = popen(
@@ -554,6 +578,7 @@ def start_detached_worker(
                 stdin=subprocess.PIPE,
                 stdout=sink,
                 stderr=subprocess.STDOUT,
+                env=env,
                 start_new_session=True,
             )
         else:
@@ -563,6 +588,7 @@ def start_detached_worker(
                 stdin=subprocess.PIPE,
                 stdout=sink,
                 stderr=subprocess.STDOUT,
+                env=env,
                 start_new_session=True,
             )
     if process.stdin is None:

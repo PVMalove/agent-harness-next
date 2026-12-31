@@ -774,6 +774,8 @@ SCRATCH = Rows(
             Write(f"{TEMP}/s/827844057999/scratchpad/issue-comment-1-x.md"),
             Write("<issue>/.harness/.sandboxes/pr_body/notes.md"),
             Write("<issue>/docs/tasks/pr-body-1-x.md"),
+            Write("docs/pr-comment"),
+            Write(".harness/.sandboxes/pr_body/sub/pr-body.py"),
         ],
     },
     allowed=[
@@ -781,6 +783,10 @@ SCRATCH = Rows(
         Write("docs/tasks/issue-1-x/notes.md"),
         Edit("docs/note.md", "old", "new"),
         Write("app.py"),
+        # Исходный код с именем, похожим на черновик или временный файл.
+        Write(".github/workflows/pr-comment.yml"),
+        Write("src/tmp/cache.py"),
+        Write("app/scratchpad/page.tsx"),
         Write(".harness/.sandboxes/pr_body/pr-body-1-x.md"),
         Write(".harness/.sandboxes/pr_body/issue-comment-1-x.md"),
         Write(f"{INBOX}/dispatch-1.json"),

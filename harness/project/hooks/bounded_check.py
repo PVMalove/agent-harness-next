@@ -16,13 +16,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional, Sequence
+from typing import TYPE_CHECKING, List, Mapping, Optional, Sequence
 
 if TYPE_CHECKING:
+    from harness.project.hooks import project_config
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.shell_parser import (
@@ -33,7 +33,8 @@ if TYPE_CHECKING:
         program,
     )
 else:
-    from guard_rules import Finding  # sibling in the installed hooks directory
+    import project_config  # sibling in the installed hooks directory (sys.path[0])
+    from guard_rules import Finding
     from shell_parser import Simple, only_shows, parse, positions, program
 
 WRAPPER = "test_summary.py"
@@ -158,13 +159,9 @@ def _full_suite(argv: Sequence[str], cwd: str) -> bool:
     return module == ["-m", "unittest"] and not UNITTEST_TEST.search(" ".join(argv))
 
 
-def _gates(config: Path) -> List[str]:
+def _gates(config: Mapping[str, object]) -> List[str]:
     """Команды `qa_gate_commands` проекта."""
-    try:
-        data = json.loads(config.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    gates = data.get("qa_gate_commands") if isinstance(data, dict) else None
+    gates = config.get("qa_gate_commands")
     return (
         [gate for gate in gates if isinstance(gate, str)]
         if isinstance(gates, list)
@@ -192,7 +189,7 @@ def _runs_gate(gate: str, runnable: Sequence[Sequence[str]]) -> bool:
     )
 
 
-def unbounded_run(command: str, cwd: str, config: Path) -> bool:
+def unbounded_run(command: str, cwd: str, gates: Sequence[str]) -> bool:
     """Запускает ли команда полный прогон, вывод которого ничем не ограничен."""
     if WRAPPER in command:
         return False
@@ -204,18 +201,21 @@ def unbounded_run(command: str, cwd: str, config: Path) -> bool:
         for start in positions(found.argv)
         if not only_shows(program(found.argv[start]), found.argv[start + 1 :])
     ]
-    return any(_runs_gate(gate, runnable) for gate in _gates(config)) or any(
+    return any(_runs_gate(gate, runnable) for gate in gates) or any(
         _full_suite(argv, cwd) for argv in runnable
     )
 
 
 def check(event: Event) -> Optional[Finding]:
     """Правило hook-а: полный прогон идёт через обёртку с ограниченным выводом."""
-    config = Path(event.project) / ".harness" / "project.json"
-    if not config.is_file():
+    try:
+        config = project_config.read(Path(event.project))
+    except ValueError:
+        config = {}  # Команды проекта неизвестны, но полный pytest и unittest видны и без них.
+    if config is None:
         return None
     try:
-        found = unbounded_run(event.field("command"), event.text("cwd"), config)
+        found = unbounded_run(event.field("command"), event.text("cwd"), _gates(config))
     except Exception as exc:  # сбой разбора назван своей причиной: её чинит человек
         return Finding(
             "Невозможно проверить ограниченный прогон: ошибка Python или общего shell-парсера "

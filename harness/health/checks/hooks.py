@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -65,6 +66,8 @@ HOOK_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
 GIT_GUARDS = git_hooks.GIT_HOOKS
 # Единый вход hooks и его ядро: без них не работает ни одно правило.
 GUARD = ("guard.sh", "guard.py")
+# Без этого файла Git-hooks останавливают каждый commit и push.
+NEEDED = (*GUARD, "find_python.sh")
 DEFAULT_SOURCE = "по умолчанию"
 PROJECT_JSON_SOURCE = ".harness/project.json"
 
@@ -89,6 +92,7 @@ def recorded_managed_entries(repo: Path, identifier: str) -> list[str] | None:
 def _result(
     context: HealthContext,
     fails: list[str],
+    switched: list[str],
     warns: list[str],
     advisory: list[str],
     notes: list[str],
@@ -96,11 +100,19 @@ def _result(
     """Собрать результат: fail важнее warn, warn важнее ok; части сообщения разделены `; `.
 
     `advisory` — предупреждения, которые `harness update` не исправляет (у runtime нет события):
-    они дают статус warn, но не подсказку исправления. Первая заметка — профиль. Символ без
-    UTF-8 формы (одиночный суррогат из project.json) попадает в сообщение как escape `\\udXXX`,
-    чтобы вывод отчёта не падал."""
-    status: Status = "fail" if fails else "warn" if warns or advisory else "ok"
+    они дают статус warn, но не подсказку исправления. `switched` — настройки, которые выключают hooks:
+    это fail, но и их update не меняет. Первая заметка — профиль. Символ без UTF-8 формы (одиночный
+    суррогат из project.json) попадает в сообщение как escape `\\udXXX`, чтобы вывод отчёта не
+    падал."""
+    status: Status = (
+        "fail" if fails or switched else "warn" if warns or advisory else "ok"
+    )
     fix = None
+    if switched:
+        fix = Fix(
+            text="уберите из названных файлов настройку, которая выключает hooks, и перезапустите "
+            "сессию ИИ: harness update эту настройку не меняет"
+        )
     if fails or warns:
         fix = Fix(
             text="верните managed hooks: harness update восстановит недостающие файлы и записи; "
@@ -112,7 +124,7 @@ def _result(
         id=CHECK_ID,
         group=GROUP,
         status=status,
-        message="; ".join([notes[0], *fails, *warns, *advisory, *notes[1:]])
+        message="; ".join([notes[0], *switched, *fails, *warns, *advisory, *notes[1:]])
         .encode("utf-8", "backslashreplace")
         .decode("utf-8"),
         fix=fix,
@@ -205,7 +217,7 @@ def _repository_hooks(repo: Path, warns: list[str], notes: list[str]) -> None:
         names = ", ".join(path.name for path in found.stale)
         warns.append(f"Git-hooks в {found.folder} не установлены или устарели: {names}")
     if gap := found.gap:
-        notes.append(gap)
+        (warns if found.unanswered else notes).append(gap)
 
 
 def _agent_matcher(repo: Path, rule: Rule) -> str | None:
@@ -234,7 +246,7 @@ def _files_part(context: HealthContext, fails: list[str], warns: list[str]) -> N
         if rule.agent and not (repo / rule.agent).is_file()
     }
     entries = {"guard.sh", *(rule.module for rule in rules() if rule.agent)}
-    needed = dict.fromkeys(GUARD, True)
+    needed = dict.fromkeys(NEEDED, True)
     for rule in rules():
         needed[rule.module] = needed.get(rule.module, False) or rule.critical
     for relative in context.hook_templates or {}:
@@ -267,6 +279,35 @@ def _wiring_part(
             f"{'критические ' if critical else ''}hooks: "
             + ", ".join(rule.hook_id for rule in stopped)
         )
+
+
+def _switched_off(repo: Path, adapter: Adapter) -> tuple[list[str], list[str]]:
+    """Настройки проекта, которые выключают hooks этого ИИ, и файлы, где их не прочитать.
+
+    Файл с самими hooks разбирает `_runtime_parts`."""
+    switched: list[str] = []
+    unread: list[str] = []
+    for switch in adapter.switches:
+        for path in sorted(repo.glob(switch.file)):
+            relative = path.relative_to(repo).as_posix()
+            read = tomllib.loads if path.suffix == ".toml" else json.loads
+            try:
+                text = path.read_text(encoding="utf-8")
+                found: object = read(text) if text.strip() else None
+            except JSON_READ_ERRORS:
+                if relative != adapter.config:
+                    unread.append(
+                        f"{relative} не читается: неизвестно, не выключает ли он hooks"
+                    )
+                continue
+            for key in switch.keys:
+                found = found.get(key) if isinstance(found, dict) else None
+            if found == switch.value:
+                switched.append(
+                    f"{relative}: настройка {'.'.join(switch.keys)} = {json.dumps(found)} "
+                    f"выключает все hooks {adapter.title}, уберите её"
+                )
+    return switched, list(dict.fromkeys(unread))
 
 
 def _runtime_parts(
@@ -575,6 +616,7 @@ def check_policy(context: HealthContext) -> CheckResult:
     if skipped := not_installed(context, CHECK_ID):
         return skipped
     fails: list[str] = []
+    switched: list[str] = []
     warns: list[str] = []
     advisory: list[str] = []
     notes: list[str] = []
@@ -598,6 +640,9 @@ def check_policy(context: HealthContext) -> CheckResult:
                 )
         for adapter in runtimes():
             _runtime_parts(context, adapter, fails, warns, advisory, notes)
+            off, unread = _switched_off(context.repo, adapter)
+            switched += off
+            advisory += unread
     except HooksUnavailable as exc:
         fails.append(f"hooks не установлены: {exc}")
 
@@ -606,4 +651,4 @@ def check_policy(context: HealthContext) -> CheckResult:
     else:
         _script_drift(context, warns)
     _policy_file(context, problem is not None, fails, warns)
-    return _result(context, fails, warns, advisory, notes)
+    return _result(context, fails, switched, warns, advisory, notes)

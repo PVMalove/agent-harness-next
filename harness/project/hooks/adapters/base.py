@@ -133,6 +133,14 @@ def to_json(document: Mapping[str, object]) -> bytes:
     return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+class Switch(NamedTuple):
+    """Настройка ИИ, которая выключает hooks: шаблон файла, путь ключа и значение."""
+
+    file: str
+    keys: Tuple[str, ...]
+    value: object
+
+
 class Adapter:
     """Описание одного ИИ.
 
@@ -194,10 +202,20 @@ class Adapter:
     project_variables: Tuple[str, ...] = ("HARNESS_PROJECT_DIR",)
     # Переменные, которыми ИИ помечает команды своей сессии.
     session_variables: Tuple[str, ...] = ()
+    # Переменная, в которой эти команды видят `session_id` событий; "" — ИИ его не сообщает.
+    session_id_variable = ""
     # Файлы, которые решают, какие hooks и команды ИИ запустит сам: шаблоны путей от корня проекта или
     # домашнего каталога. В `mcp_files` он читает список серверов MCP.
     settings_files: Tuple[str, ...] = ()
     mcp_files: Tuple[str, ...] = ()
+    # Значения в этих файлах, которые выключают все hooks проекта.
+    switches: Tuple[Switch, ...] = ()
+    # Личный каталог ИИ: переменная, которая его называет, и имя в домашнем каталоге. `memory` —
+    # каталоги памяти внутри него: шаблон пути.
+    home: Tuple[str, str] = ("", "")
+    memory = ""
+    # Как называется общий каталог временных каталогов, которые ИИ назначает сессиям.
+    session_temp = "(?!)"
     # Файлы домашнего каталога, где ИИ хранит вход пользователя.
     logins: Tuple[str, ...] = ()
     # Как ИИ запускают из консоли и какие опции отключают ему подтверждения, песочницу или hooks.

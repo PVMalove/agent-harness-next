@@ -18,6 +18,7 @@ harness, если он не временный (`direct_commits.in_temp` и не
 - `reference-transaction` (Git 2.28+) видит каждое перемещение ветки, в том числе `cherry-pick`,
   `revert`, `am`, `merge --no-verify` и `update-ref`. Защищённую ветку можно сдвинуть только на
   коммит, который уже есть в ней самой или на remote (`pull`, возврат назад); исключение то же.
+  Если `refs/remotes` коммита не знают (`git fetch origin master:master`), hook спрашивает remote.
 - `pre-push` останавливает push, который обновляет или удаляет защищённую ветку. Создать на remote
   отсутствующую `integration/*` или `release/X.Y` можно.
 - `pre-commit` в любой ветке ищет секреты в добавленных строках (`commit_secrets.py`).
@@ -26,8 +27,9 @@ harness, если он не временный (`direct_commits.in_temp` и не
 сообщении, а `pre-push` — перезапись коммита, которого нет в этом репозитории, то есть чужого.
 Человеку hook задаёт вопрос в терминале; ответ «да» действует десять минут для той же ветки или тех
 же секретов. Без терминала вопрос задать нельзя, поэтому там человек тоже получает отказ. Если ветку
-не проверить (git не ответил, `project.json` не читается), останавливается только ИИ. Отказ ИИ и ответ
-человека попадают в журнал (`journal.py`).
+или секреты не проверить (git не ответил, `project.json` не читается), останавливается только ИИ. В
+журнал (`journal.py`) попадают ответ человека и каждое решение об ИИ; разрешённые перемещения веток не
+пишутся: Git сообщает о них слишком часто.
 
 После проверки запускается hook самого репозитория с тем же именем: из `core.hooksPath` его
 конфигурации или из `.git/hooks`. Код возврата 0 — действие разрешено, 1 — отказ, иначе — код hook
@@ -47,17 +49,19 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Iterator, NamedTuple, Sequence
 
 if TYPE_CHECKING:
-    from harness.project.hooks import direct_commits
+    from harness.project.hooks import checkouts, direct_commits, project_config
 else:
-    import direct_commits  # sibling in the installed hooks directory (sys.path[0])
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
+    import direct_commits
+    import project_config
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
 # The hooks that Git feeds through stdin.
 STDIN_HOOKS = frozenset({"post-rewrite", "pre-push", "reference-transaction"})
+MOVES = "reference-transaction"
 CHECKS = frozenset({"commit-msg", "pre-commit", "pre-merge-commit", "pre-push"})
 HEADS = "refs/heads/"
-COMMON_DIR = ("rev-parse", "--path-format=absolute", "--git-common-dir")
 # Файлы, которые harness ставит в `.git/hooks`, несут эту строку: это не hook проекта.
 MARK = "# harness: Git-hook"
 # Вызывающий сам запускает hook проекта: нужна только проверка.
@@ -68,6 +72,8 @@ YES = frozenset({"y", "yes", "д", "да"})
 RULE = "Zero Direct Commits: "
 STOPPED = f"Git остановил команду: {direct_commits.ISSUE_BRANCH}"
 SEPARATELY = "Если это не секрет, выполни `git commit` отдельной командой: о ней hook спросит человека."
+UNSEARCHED = "секреты в коммите не проверены: git не показал, что в него войдёт"
+UNSEARCHED_ADVICE = "Выясни причину командой `git diff --cached` и повтори коммит."
 
 
 class Refusal(NamedTuple):
@@ -80,6 +86,9 @@ class Refusal(NamedTuple):
     code: str = "direct-commit"
     # Что делать ИИ.
     advice: str = STOPPED
+    # Ветка и коммит, который она получает: отказа нет, если он уже опубликован. Спрашивать об
+    # этом remote долго, поэтому только когда отказ действительно остановил бы действие.
+    moved: tuple[str, str] | None = None
 
 
 NO_ANSWER = Refusal(f"{RULE}git не ответил, ветку проверить нельзя")
@@ -90,7 +99,11 @@ def _module(name: str) -> ModuleType:
     return importlib.import_module(name)
 
 
-def _git(*args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
+def _git(
+    *args: str,
+    env: dict[str, str] | None = None,
+    timeout: float = direct_commits.GIT_TIMEOUT_SECONDS,
+) -> tuple[int, str]:
     """Код и вывод git в текущем checkout; код -1 — git не запустился или не ответил."""
     try:
         done = subprocess.run(
@@ -99,7 +112,7 @@ def _git(*args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=dict(env or os.environ, GIT_TERMINAL_PROMPT="0"),
-            timeout=direct_commits.GIT_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -107,12 +120,18 @@ def _git(*args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
     return done.returncode, done.stdout.decode("utf-8", "surrogateescape")
 
 
+def _common_dir(*options: str, env: dict[str, str] | None = None) -> Path | None:
+    """Каталог Git, общий для всех worktree репозитория; None — git не ответил."""
+    own = _git(*options, "rev-parse", "--absolute-git-dir", env=env)[1].rstrip("\n")
+    return checkouts.shared(Path(own)).resolve() if os.path.isabs(own) else None
+
+
 def guarded_project(options: Sequence[str] = ()) -> Path | None:
     """Проект, правила веток которого действуют в текущем репозитории; None — ничьи.
 
     `options` — общие опции вызова git (`-C <каталог>`), если репозиторий выбирают они."""
-    code, common = _git(*options, *COMMON_DIR)
-    if code:
+    common = _common_dir(*options)
+    if common is None:
         return PROJECT
     # Git exports the repository of the hook (`GIT_DIR`): the question about the project drops it.
     outside = {
@@ -120,16 +139,15 @@ def guarded_project(options: Sequence[str] = ()) -> Path | None:
         for name, value in os.environ.items()
         if not name.startswith("GIT_") or name.startswith("GIT_CONFIG_")
     }
-    own = _git("-C", str(PROJECT), *COMMON_DIR, env=outside)[1]
-    if own and Path(own.strip()).resolve() == Path(common.strip()).resolve():
+    if _common_dir("-C", str(PROJECT), env=outside) == common:
         return PROJECT
     top = Path(
         _git(*options, "rev-parse", "--show-toplevel")[1].strip() or "."
     ).resolve()
-    if not (top / direct_commits.PROJECT_JSON).is_file():
+    if not (top / project_config.NAME).is_file():
         return None
     code, remotes = _git(*options, "remote")
-    throwaway = not code and not remotes.strip() and direct_commits.in_temp(common)
+    throwaway = not code and not remotes.strip() and direct_commits.in_temp(str(common))
     return None if throwaway else top
 
 
@@ -162,13 +180,46 @@ def commit_refusals(base_branch: str) -> Iterator[Refusal]:
 def secret_refusals() -> Iterator[Refusal]:
     """Отказ для коммита, который добавляет в историю секрет."""
     secrets = _module("commit_secrets")
-    if found := secrets.search():
+    found = secrets.search()
+    if found is None:
+        yield Refusal(UNSEARCHED, code=secrets.REASON, advice=UNSEARCHED_ADVICE)
+    elif found:
         yield Refusal(
             secrets.describe(found),
             f"secret {secrets.digest(found)}",
             secrets.REASON,
             f"{secrets.ADVICE} {SEPARATELY}",
         )
+
+
+def _tip_of_remote(ref: str, commit: str) -> bool:
+    """Стоит ли ветка `ref` какого-нибудь remote на этом коммите.
+
+    `git fetch origin master:master` двигает ветку раньше, чем обновляет `refs/remotes`. Все remote
+    спрашиваются сразу: недоступный не отнимает время у остальных."""
+    asked = [
+        subprocess.Popen(
+            ["git", "ls-remote", remote, ref],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
+        )
+        for remote in _git("remote")[1].splitlines()
+    ]
+    waiting, answer = list(asked), f"{commit}\t{ref}".encode()
+    until = time.monotonic() + direct_commits.GIT_TIMEOUT_SECONDS
+    try:
+        while waiting and time.monotonic() < until:
+            for process in [one for one in waiting if one.poll() is not None]:
+                waiting.remove(process)
+                if answer in process.communicate()[0].splitlines():
+                    return True
+            time.sleep(0.02)
+        return False
+    finally:
+        for process in waiting:
+            process.kill()
 
 
 def move_refusals(base_branch: str, updates: str) -> Iterator[Refusal]:
@@ -197,6 +248,7 @@ def move_refusals(base_branch: str, updates: str) -> Iterator[Refusal]:
                 f"{RULE}защищённая ветка '{branch}' получает коммит {own[:12]}, которого нет на "
                 "remote",
                 f"commit {branch}",
+                moved=(ref, new),
             )
 
 
@@ -237,19 +289,15 @@ def message_refusals(path: str) -> Iterator[Refusal]:
         yield Refusal(rules.METADATA, code="public-attribution", advice="")
 
 
-def refusals(name: str, args: list[str], updates: str) -> Iterator[Refusal]:
-    """Отказы, которыми hook `name` останавливает действие."""
-    moves = name == "reference-transaction" and args[:1] == ["prepared"]
-    if not moves and name not in CHECKS:
-        return
-    project = guarded_project()
-    if project is None:
-        return
+def refusals(
+    project: Path, name: str, args: list[str], updates: str
+) -> Iterator[Refusal]:
+    """Отказы, которыми hook `name` останавливает действие в проекте."""
     if name == "commit-msg":
         yield from message_refusals(args[0])
         return
     base_branch = direct_commits.project_base_branch(project)
-    if moves:
+    if name == MOVES:
         # A broken project.json must not stop the way back from a merge: `merge --abort`.
         yield from move_refusals(base_branch or "", updates)
     elif base_branch is None:
@@ -264,8 +312,8 @@ def refusals(name: str, args: list[str], updates: str) -> Iterator[Refusal]:
 
 def _consents() -> Path | None:
     """Файл с согласиями человека: он в каталоге Git, общем для всех worktree."""
-    code, common = _git(*COMMON_DIR)
-    return None if code else Path(common.rstrip("\n")) / CONSENTS
+    common = _common_dir()
+    return common and common / CONSENTS
 
 
 def _given(record: Path) -> dict[str, float]:
@@ -289,32 +337,39 @@ def _confirms() -> bool:
         return False
 
 
-def _note(name: str, found: Refusal, runtime: str, decision: str, human: str) -> None:
-    """Записать отказ в журнал; сбой записи ничего не меняет."""
+def _note(
+    name: str, found: Refusal | None, runtime: str, decision: str, human: str = ""
+) -> None:
+    """Записать решение в журнал; None — отказа нет. Сбой записи ничего не меняет."""
     try:
         journal, rules = _module("journal"), _module("guard_rules").RULES
-        finding = {
-            "hook_id": next(r.hook_id for r in rules if found.code in r.reasons),
-            "decision": decision,
-            "reason_code": found.code,
-        }
+        findings = [
+            {"hook_id": rule.hook_id, "decision": decision, "reason_code": found.code}
+            for rule in rules
+            if found and found.code in rule.reasons
+        ][:1]
         dispatch = os.environ.get(_module("approvals").DISPATCH, "")
+        cwd = os.getcwd() if found else ""
         source = journal.Source(
-            runtime, name, "git", dispatch=dispatch, cwd=os.getcwd(), human=human
+            runtime, name, "git", dispatch=dispatch, cwd=cwd, human=human
         )
-        journal.log(_module("checkouts").main(PROJECT), source, decision, [finding])
+        journal.log(checkouts.main(PROJECT), source, decision, findings)
     except Exception:
         return
+
+
+def _published(found: Refusal) -> bool:
+    return found.moved is not None and _tip_of_remote(*found.moved)
 
 
 def ask(name: str, found: Refusal) -> str:
     """Спросить человека, нарочно ли он это делает; "" — да, иначе — почему команда остановлена."""
     record = _consents()
     given = _given(record) if record else {}
-    if found.consent in given:
+    if found.consent in given or _published(found):
         return ""
     if not sys.stderr.isatty():
-        _note(name, found, "", "block", "")
+        _note(name, found, "", "block")
         return (
             f"{found.reason}. Если это не ошибка, повторите команду в терминале: Git спросит "
             "подтверждение."
@@ -334,16 +389,23 @@ def ask(name: str, found: Refusal) -> str:
     return ""
 
 
+def _runtime() -> str:
+    """ИИ, который запустил Git; "" — человек."""
+    started: str = _module("approvals").started_by(os.environ)
+    return started
+
+
 def stops(name: str, found: Refusal) -> str:
     """Что ответить тому, чьё действие останавливает отказ; "" — оно продолжается."""
-    approvals = _module("approvals")
-    runtime = approvals.started_by(os.environ)
+    runtime = _runtime()
     if not runtime:
         return ask(name, found) if found.consent else ""
-    if found.code in approvals.granted(PROJECT, os.environ):
+    if found.code in _module("approvals").granted(PROJECT, os.environ):
         _note(name, found, runtime, "warn", "allowed")
         return ""
-    _note(name, found, runtime, "block", "")
+    if _published(found):
+        return ""
+    _note(name, found, runtime, "block")
     return f"{found.reason.rstrip('.')}. {found.advice}".rstrip()
 
 
@@ -382,10 +444,17 @@ def run_project_hook(name: str, args: list[str], data: bytes | None) -> int:
 def main(argv: list[str]) -> int:
     name, args = argv[1], argv[2:]
     data = sys.stdin.buffer.read() if name in STDIN_HOOKS else None
-    for found in refusals(name, args, (data or b"").decode("utf-8", "replace")):
-        if reason := stops(name, found):
-            print(reason, file=sys.stderr)
-            return 1
+    checked = name in CHECKS or (name == MOVES and args[:1] == ["prepared"])
+    if checked and (project := guarded_project()):
+        found = None
+        updates = (data or b"").decode("utf-8", "replace")
+        for found in refusals(project, name, args, updates):
+            if reason := stops(name, found):
+                print(reason, file=sys.stderr)
+                return 1
+        runtime = "" if found or name == MOVES else _runtime()
+        if runtime:
+            _note(name, None, runtime, "allow")
     return 0 if os.environ.get(ONLY_CHECK) else run_project_hook(name, args, data)
 
 

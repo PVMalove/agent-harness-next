@@ -11,7 +11,6 @@ issue трекера («Issue First», `.harness/instructions/git-workflow.md`):
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -19,12 +18,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Sequence
 
 if TYPE_CHECKING:
-    from harness.project.hooks import checkouts, tracker_issue
+    from harness.project.hooks import checkouts, project_config, tracker_issue
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.git_calls import GitCall, git_calls
     from harness.project.hooks.guard_rules import Finding
 else:
     import checkouts  # sibling in the installed hooks directory (sys.path[0])
+    import project_config
     import tracker_issue
     from git_calls import GitCall, git_calls
     from guard_rules import Finding
@@ -40,19 +40,7 @@ GIT_TIMEOUT_SECONDS = 10
 
 def branch_pattern(project: Path) -> str:
     """`branch_pattern` проекта; нечитаемый `.harness/project.json` — `ValueError`."""
-    try:
-        text = (project / ".harness" / "project.json").read_text(encoding="utf-8")
-    except (FileNotFoundError, NotADirectoryError):
-        return DEFAULT_PATTERN
-    except (OSError, UnicodeError) as exc:
-        raise ValueError(f"не удалось прочитать .harness/project.json: {exc}") from exc
-    try:
-        data = json.loads(text)
-    except ValueError as exc:
-        raise ValueError(f"не удалось прочитать .harness/project.json: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ValueError(".harness/project.json должен содержать JSON-объект")
-    pattern = data.get("branch_pattern")
+    pattern = (project_config.read(project) or {}).get("branch_pattern")
     if pattern is not None and not isinstance(pattern, str):
         raise ValueError(
             "поле branch_pattern в .harness/project.json должно быть строкой"

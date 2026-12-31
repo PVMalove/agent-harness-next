@@ -22,6 +22,7 @@ from .base import (
     Answer,
     Decision,
     Event,
+    Switch,
     Tool,
 )
 
@@ -71,6 +72,7 @@ class Gemini(Adapter):
         ".gemini/hooks/*",
         ".gemini/policies/*",
     )
+    switches = (Switch(".gemini/settings.json", ("hooksConfig", "enabled"), False),)
     logins = (".gemini/oauth_creds.json", ".gemini/mcp-oauth-tokens.json")
     programs = ("gemini", "gemini-cli")
     unrestricted = r"-y|--yolo|--approval-mode=yolo"

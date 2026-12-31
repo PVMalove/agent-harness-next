@@ -8,15 +8,18 @@
 
 Текст действия попадает только в `hook-decisions.jsonl` и только без секретов, если действие
 остановлено или вызвало замечание. Запрос человека не записывается никогда. Без каталога
-`.harness/.sandboxes` журнала нет, а сбой записи на решение не влияет: его гасит вызывающий.
+`.harness/.sandboxes` журнала нет. Сбой записи на решение не влияет: о нём остаётся след в каталоге
+состояния пользователя, и его читает `harness health` (`lost`).
 
 Только стандартная библиотека, Python 3.9+.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import (
@@ -30,7 +33,12 @@ from typing import (
 )
 
 if TYPE_CHECKING:
+    from harness.project.hooks import approvals
     from harness.project.hooks.guard import Verdict
+elif __package__:
+    from . import approvals
+else:
+    import approvals
 
 LOGS = ".harness/.sandboxes/logs"
 DECISIONS = f"{LOGS}/hook-decisions.jsonl"
@@ -77,13 +85,72 @@ def _append(path: Path, records: Sequence[Mapping[str, object]], limit: int) -> 
     if not records:
         return
     path.parent.mkdir(exist_ok=True)
-    if path.is_file() and path.stat().st_size >= limit:
-        path.replace(path.with_name(path.name + ".1"))
+    if _full(path, limit):
+        try:
+            _rotate(path, limit)
+        except OSError:
+            pass  # Его уже переносит другой процесс, или в Windows он кем-то открыт.
     lines = [
         json.dumps(item, ensure_ascii=False, separators=(",", ":")) for item in records
     ]
-    with path.open("a", encoding="utf-8", errors="replace") as handle:
-        handle.write("".join(f"{line}\n" for line in lines))
+    text = "".join(f"{line}\n" for line in lines)
+    # Одна запись — один вызов ОС: строки соседних процессов не смешаются.
+    with path.open("ab", buffering=0) as handle:
+        handle.write(text.encode("utf-8", "replace"))
+
+
+def _full(path: Path, limit: int) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size >= limit
+    except OSError:
+        return False
+
+
+def _rotate(path: Path, limit: int) -> None:
+    """Перенести полный журнал в `.1`. Это делает один процесс: второй затёр бы `.1` новым файлом."""
+    with path.with_name(path.name + ".lock").open("ab") as lock:
+        if sys.platform == "win32":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Замок снимает закрытие файла, а пока его ждали, журнал могли уже перенести.
+        if _full(path, limit):
+            path.replace(path.with_name(path.name + ".1"))
+
+
+# --- потерянные записи ---
+
+
+def _trace(root: Path, env: Mapping[str, str]) -> Path:
+    name = os.path.realpath(root).encode("utf-8", "surrogatepass")
+    digest = hashlib.sha256(name).hexdigest()[:16]
+    return approvals.state(env) / "journal-lost" / f"{digest}.json"
+
+
+def failed(root: Path, error: Exception, env: Mapping[str, str] = os.environ) -> None:
+    """Оставить след о решении, которое не записано."""
+    try:
+        path = _trace(root, env)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        found = {"at": _now(), "error": f"{type(error).__name__}: {error}"}
+        path.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        return
+
+
+def lost(root: Path, env: Mapping[str, str] = os.environ) -> Dict[str, str]:
+    """Последний сбой записи журнала этого основного checkout: `at` (UTC, ISO 8601) и `error`;
+    пустой словарь — сбоев не было."""
+    try:
+        found = json.loads(_trace(root, env).read_text(encoding="utf-8"))
+        return {"at": str(found["at"]), "error": str(found["error"])}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, RuntimeError):
+        return {}
 
 
 # --- решения ---
@@ -104,7 +171,10 @@ def log(
     record = {"at": _now(), "decision": decision, **named}
     if findings:
         record["findings"] = list(findings)
-    _append(root / DECISIONS, [record], DECISIONS_BYTES)
+    try:
+        _append(root / DECISIONS, [record], DECISIONS_BYTES)
+    except OSError as error:
+        failed(root, error)
 
 
 def _parsed(path: Path, tail: int) -> Iterator[Dict[str, object]]:

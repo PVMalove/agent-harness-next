@@ -5,12 +5,14 @@
 остановить, обычную — пропустить. Запуск идёт в копии hooks во временном репозитории, поэтому журнал и
 состояние проекта он не меняет.
 
+Настройку, которая выключает все hooks ИИ, находит `hooks.policy`: пробный запуск её не замечает.
 Доверие к каталогу, без которого ИИ hooks не запускает, отсюда не увидеть. Его отсутствие показывает
 журнал: в нём нет ни одного решения для этого ИИ.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -141,8 +143,8 @@ def _reasons(record: JsonObject) -> list[str]:
     ]
 
 
-def _journal(repo: Path) -> list[str]:
-    """Итоги журнала решений: за последние дни и последний запуск у каждого ИИ."""
+def _journal(repo: Path) -> tuple[list[str], str]:
+    """Итоги журнала решений за последние дни, последний запуск у каждого ИИ и сбой записи."""
     since = (datetime.now(UTC) - timedelta(days=DAYS)).isoformat()
     decisions: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
@@ -150,9 +152,13 @@ def _journal(repo: Path) -> list[str]:
     with project_hooks():
         from harness.project.hooks import checkouts, journal
 
-        for record in journal.records(checkouts.main(repo)):
+        main = checkouts.main(repo)
+        failure = journal.lost(main)
+        for record in journal.records(main):
             at = str(record.get("at"))
-            last[str(record.get("runtime"))] = at[:10]
+            # Git-hook запускает git, а не ИИ: о доверии к каталогу его запись не говорит.
+            if record.get("tool") != "git":
+                last[str(record.get("runtime"))] = at[:10]
             if at >= since:
                 decisions[str(record.get("decision"))] += 1
                 reasons.update(_reasons(record))
@@ -171,42 +177,71 @@ def _journal(repo: Path) -> list[str]:
     if ran:
         parts.append("последний запуск: " + ", ".join(ran))
     silent = [ai.title for ai in runtimes() if ai.runtime not in last]
+    if failure and failure["at"] >= since:
+        # Без записей неизвестно, кто запускал hooks: о доверии журнал не говорит.
+        return (
+            parts,
+            f"журнал решений не записан {failure['at'][:16]}: {failure['error']}",
+        )
     if silent:
         parts.append(
             f"ещё ни разу не запускались: {', '.join(silent)}; если вы в них работаете, "
             "подтвердите в самом ИИ доверие к каталогу проекта"
         )
-    return parts
+    return parts, ""
+
+
+def _repair(context: HealthContext) -> Fix:
+    """Чем починить hooks: недостающее ставит `harness update`, изменённый файл он оставляет."""
+    recorded = (context.lock or {}).get("seed_files")
+    baseline = recorded if isinstance(recorded, dict) else {}
+    changed: list[str] = []
+    for relative, content in sorted((context.hook_templates or {}).items()):
+        path = context.repo / relative
+        data = path.read_bytes() if path.is_file() else content
+        # Файл с отпечатком из lock просто устарел: его заменит и обычный update.
+        outdated = hashlib.sha256(data).hexdigest() == baseline.get(relative)
+        if data != content and not outdated:
+            changed.append(relative)
+    forced = [part for path in changed for part in ("--force-seed-file", path)]
+    return Fix(
+        text="восстановите hooks и настройки ИИ: harness update ставит недостающие файлы, а "
+        "изменённый после просмотра заменяет --force-seed-file <путь>, прежние байты сохраняются в "
+        ".harness/.sandboxes/seed-backups/<UTC-время>/",
+        command=context.harness_command("update", str(context.repo), *forced),
+    )
 
 
 def check_activity(context: HealthContext) -> CheckResult:
     """Пробный запуск hooks каждого ИИ и итоги журнала решений."""
     if skipped := not_installed(context, CHECK_ID):
         return skipped
-    fix = Fix(
-        text="восстановите hooks и настройки ИИ",
-        command=context.harness_command("update", str(context.repo)),
-    )
     try:
         working, broken = _trial(context.repo)
-        notes = _journal(context.repo)
+        notes, failure = _journal(context.repo)
     except (HooksUnavailable, OSError, subprocess.SubprocessError) as exc:
         return CheckResult(
             id=CHECK_ID,
             group=GROUP,
             status="warn",
             message=f"пробный запуск hooks не удался: {type(exc).__name__}: {exc}",
-            fix=fix,
+            fix=_repair(context),
         )
     if working:
         answered = f"hooks отвечают: {', '.join(working)} (остановили «{DANGEROUS}», "
         notes.insert(0, answered + f"пропустили «{HARMLESS}»)")
+    if failure:
+        notes.insert(0, failure)
+    unwritten = Fix(
+        text="освободите место на диске или верните права на запись в .harness/.sandboxes/logs: "
+        "hooks работают, но их решения не сохраняются"
+    )
     if broken:
         notes.insert(0, f"hooks отвечают неверно: {', '.join(broken)}")
     return CheckResult(
         id=CHECK_ID,
         group=GROUP,
-        status="fail" if broken else "ok",
+        status="fail" if broken else "warn" if failure else "ok",
         message="; ".join(notes).encode("utf-8", "backslashreplace").decode("utf-8"),
-        fix=fix if broken else None,
+        fix=_repair(context) if broken else unwritten if failure else None,
     )

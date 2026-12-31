@@ -24,30 +24,39 @@ import json
 import os
 import re
 import time
+from itertools import chain
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Dict,
     Iterable,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
     Optional,
+    Sequence,
     Set,
     Tuple,
 )
 
 if TYPE_CHECKING:
-    from harness.project.hooks import adapters, checkouts, secret_patterns
-    from harness.project.hooks.adapters.base import SHELL, Event
+    from harness.project.hooks import adapters, checkouts, powershell, secret_patterns
+    from harness.project.hooks.adapters.base import (
+        BLOCKING_EVENTS,
+        POWERSHELL,
+        SHELL,
+        Event,
+    )
 elif __package__:
-    from . import adapters, checkouts, secret_patterns
-    from .adapters.base import SHELL
+    from . import adapters, checkouts, powershell, secret_patterns
+    from .adapters.base import BLOCKING_EVENTS, POWERSHELL, SHELL
 else:
     import adapters
     import checkouts
+    import powershell
     import secret_patterns
-    from adapters.base import SHELL
+    from adapters.base import BLOCKING_EVENTS, POWERSHELL, SHELL
 
 REQUEST_SECONDS = 24 * 3600
 ANSWER_SECONDS = 600
@@ -97,13 +106,15 @@ class Request(NamedTuple):
         return f"{text[:4]}-{text[4:]}"
 
 
+def state(env: Mapping[str, str]) -> Path:
+    """Каталог состояния harness у этого пользователя."""
+    named = env.get("XDG_STATE_HOME") or (os.name == "nt" and env.get("LOCALAPPDATA"))
+    return (Path(named) if named else Path.home() / ".local" / "state") / "harness"
+
+
 def directory(env: Mapping[str, str]) -> Optional[Path]:
     """Каталог запросов; None — человек их не увидит, потому что это контейнер."""
-    if env.get(CONTAINER):
-        return None
-    named = env.get("XDG_STATE_HOME") or (os.name == "nt" and env.get("LOCALAPPDATA"))
-    base = Path(named) if named else Path.home() / ".local" / "state"
-    return base / "harness" / "approvals"
+    return None if env.get(CONTAINER) else state(env) / "approvals"
 
 
 # --- запрос ---
@@ -126,12 +137,21 @@ def fingerprint(event: Event, dispatch: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _masked(event: Event, text: str) -> str:
+    """Текст о действии без секретов, в том числе без тех, что называет сама команда."""
+    command = event.field("command") if event.profile == SHELL else ""
+    if event.dialect == POWERSHELL:
+        command = powershell.to_posix(command)
+    return secret_patterns.hide(text, command)
+
+
 def shown(event: Event) -> str:
     """Действие, каким его увидит человек."""
-    text = event.field("command")
+    text = _masked(event, event.field("command"))
     if event.profile != SHELL:
-        text = json.dumps(_fields(event), ensure_ascii=False, default=str)
-    text = INVISIBLE.sub("\N{REPLACEMENT CHARACTER}", secret_patterns.mask(text))
+        fields = secret_patterns.masked(_fields(event))
+        text = json.dumps(fields, ensure_ascii=False, default=str)
+    text = INVISIBLE.sub("\N{REPLACEMENT CHARACTER}", text)
     rest = len(text) - SHOWN_CHARS
     return text if rest <= 0 else f"{text[:SHOWN_CHARS]}… и ещё {rest} символов"
 
@@ -182,7 +202,7 @@ def request(event: Event, reason: str, env: Mapping[str, str]) -> Optional[Reque
         event.runtime,
         event.tool,
         shown(event),
-        secret_patterns.mask(reason),
+        _masked(event, reason),
         event.text("cwd"),
         dispatch,
         event.text("tool_use_id"),
@@ -272,31 +292,70 @@ def grant(event: Event, reasons: Iterable[str], env: Mapping[str, str]) -> None:
     работает, об этих причинах они второй раз не спрашивают."""
     path = _grant(event, env)
     if path is not None:
-        until = time.time() + GRANT_SECONDS
+        document = {
+            "reasons": sorted(reasons),
+            "until": time.time() + GRANT_SECONDS,
+            "runtime": event.runtime,
+            "session": event.text("session_id"),
+            "dispatch": env.get(DISPATCH, ""),
+            "call": event.text("tool_use_id"),
+        }
         try:
-            _write(path, {"reasons": sorted(reasons), "until": until})
+            _write(path, document)
         except OSError:
             pass  # Тогда команду остановит обёртка.
 
 
+def _still_works(event: Event, path: Path) -> bool:
+    """Работает ли разрешённая команда после этого события: оно пришло о другом вызове, или команда
+    осталась в фоне."""
+    if event.name in BLOCKING_EVENTS:
+        return False
+    given = event.payload.get("tool_input")
+    if isinstance(given, dict) and given.get("run_in_background") is True:
+        return True
+    call = event.text("tool_use_id")
+    return bool(call) and _read(path).get("call", "") not in ("", call)
+
+
 def settle(event: Event, env: Mapping[str, str]) -> None:
-    """ИИ начинает следующую команду: разрешение прежней больше не действует."""
+    """Команда закончилась, или ИИ начинает следующую: разрешение прежней больше не действует."""
     path = _grant(event, env)
-    if path is not None:
+    if path is not None and not _still_works(event, path):
         try:
             path.unlink()
         except OSError:
             pass  # Обычно разрешения и не было.
 
 
+def _belongs(grant: Mapping[str, object], nearest: Sequence[Mapping[str, str]]) -> bool:
+    """Запущен ли процесс из сессии, которой дано разрешение; `nearest` — окружения процесса и его
+    предков. Одно окружение бывает помечено двумя ИИ: Claude Code запустил `codex exec`."""
+
+    def value(name: str) -> str:
+        return next((env[name] for env in nearest if env.get(name)), "")
+
+    runtime = str(grant.get("runtime"))
+    if runtime not in adapters.names() or value(DISPATCH) != grant.get("dispatch"):
+        return False
+    ai, session = adapters.get(runtime), grant.get("session")
+    # Не каждый ИИ сообщает командам номер сессии: тогда решают его метка и dispatch.
+    known = value(ai.session_id_variable) if session else ""
+    return any(map(value, ai.session_variables)) and known in ("", session)
+
+
 def granted(project: Path, env: Mapping[str, str]) -> Set[str]:
-    """Причины отказа, которые человек снял для команд, работающих сейчас в этом проекте."""
+    """Причины отказа, которые человек снял для команды, внутри которой работает этот процесс."""
     folder = directory(env)
     found: Set[str] = set()
+    nearest: List[Mapping[str, str]] = []
     for path in folder.glob(f"{_grants(project)}-*.json") if folder else ():
         document = _read(path)
         until, reasons = document.get("until"), document.get("reasons")
-        if isinstance(until, float) and time.time() < until:
+        if not isinstance(until, float) or time.time() >= until:
+            continue
+        nearest = nearest or [env, *_ancestors()]
+        if _belongs(document, nearest):
             found.update(map(str, reasons if isinstance(reasons, list) else ()))
     return found
 
@@ -353,23 +412,25 @@ def find(code: str, env: Mapping[str, str]) -> Request:
     return found
 
 
-def started_by(env: Mapping[str, str]) -> str:
-    """ИИ, из сессии которого запущен этот процесс; "" — его запустил человек.
+def _ancestors() -> Iterator[Mapping[str, str]]:
+    """Окружения процессов-предков, начиная с ближайшего. Их видно только в Linux.
 
-    Метку сессии команда может убрать из своего окружения, поэтому в Linux проверяются и
-    процессы-предки."""
-    found = adapters.session(env)
+    Переменную сессии команда может убрать из своего окружения, но не из окружения предка."""
     process = os.getppid()
-    while not found and process > 1:
+    while process > 1:
         try:
             raw = Path(f"/proc/{process}/environ").read_bytes()
             stat = Path(f"/proc/{process}/stat").read_text(encoding="utf-8")
             process = int(stat.rpartition(")")[2].split()[1])
         except (OSError, ValueError, IndexError):
-            break
+            return
         pairs = (item.partition("=") for item in os.fsdecode(raw).split("\0"))
-        found = adapters.session({name: value for name, _, value in pairs})
-    return found
+        yield {name: value for name, _, value in pairs}
+
+
+def started_by(env: Mapping[str, str]) -> str:
+    """ИИ, из сессии которого запущен этот процесс; "" — его запустил человек."""
+    return next(filter(None, map(adapters.session, chain([env], _ancestors()))), "")
 
 
 def answer(found: Request, allow: bool, env: Mapping[str, str]) -> None:

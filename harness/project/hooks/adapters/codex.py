@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .base import HUMAN_SECONDS, MCP, MODIFY, POWERSHELL, SHELL, Adapter, Tool
+from .base import HUMAN_SECONDS, MCP, MODIFY, POWERSHELL, SHELL, Adapter, Switch, Tool
 
 
 class Codex(Adapter):
@@ -33,11 +33,16 @@ class Codex(Adapter):
     failure_policy = {"onFailure": "block"}
     windows_dialect = POWERSHELL
     session_variables = ("CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI")
+    session_id_variable = "CODEX_SESSION_ID"
     settings_files = (
         ".codex/config.toml",
         ".codex/hooks.json",
         ".codex/hooks/*",
         ".codex/rules/*",
+    )
+    switches = tuple(
+        Switch(".codex/config.toml", ("features", name), False)
+        for name in ("hooks", "codex_hooks")
     )
     logins = (".codex/auth.json",)
     programs = ("codex",)

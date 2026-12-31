@@ -272,7 +272,8 @@ def project_hooks[T](
         return read(Path(args.repo).resolve(), Path(brief["worktree"]))
     except ValueError as exc:
         raise CoordinatorError(
-            str(exc), remedy="run `harness update <repo>`, then repeat the launch"
+            str(exc),
+            remedy="run the repair command that `harness health <repo>` names, then repeat the launch",
         ) from exc
 
 
