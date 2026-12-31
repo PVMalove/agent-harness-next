@@ -25,7 +25,8 @@ developer continues the usual route.
 `test_paths` is a non-empty list of unique relative glob patterns without `..` segments. The schema
 and `harness health` accept any such glob, but the test author activates only with write zones of
 the form `<directory>/**`: the other segments are literal (no `*?[]{}` and no `\`), the first
-segment is not `.git`, `.harness`, `.claude`, `.agents`, or `.codex`, the directory exists, no
+segment is not `.git`, `.harness`, or a directory of an AI (`.agents`, `.claude`, `.codex`,
+`.cursor`, `.gemini`, `.grok`), the directory exists, no
 symlink is on the path to it, no file inside has several hard links, and the zones are not nested
 in each other. Otherwise preflight answers `write_zone_rejected`, for example for `tests/*.py`.
 `test_runner.command` is an argv without a shell, with exactly one `{test_id}` argument, which is

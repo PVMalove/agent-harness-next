@@ -392,6 +392,8 @@ Codex исполняет проектные hooks только после дов
 `harness/project/hooks/tracker_issue.py`, `harness/project/hooks/change_impact_hooks.py`,
 `harness/project/hooks/runtime_autostart.py`, `harness/project/hooks/session_start.py`,
 `harness/project/hooks/approvals.py`, `harness/project/hooks/checkouts.py`,
+`harness/project/hooks/project_config.py`, `harness/project/hooks/notices.py`,
+`harness/project/hooks/find_python.sh`,
 `harness/project/hooks/file_effects.py`, `harness/project/hooks/protect_files.py`,
 `harness/project/hooks/protect_secrets.py`, `harness/project/hooks/secret_patterns.py`,
 `harness/project/hooks/text_filters.py`, `harness/project/hooks/commit_secrets.py`,

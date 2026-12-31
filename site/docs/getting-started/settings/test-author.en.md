@@ -128,7 +128,8 @@ and independent test expectations.
   tools must be available. An argv entry alone does not establish support for unverified tools.
 - `test_paths` identifies existing literal directories. No symlinks along the path, files with
   multiple hard links or nested zones. The first segment is not `.git`, `.harness`, `.claude`,
-  `.agents` or `.codex`; other segments contain no `*?[]{}` or backslash. For example, `tests/*.py`
+  `.agents`, `.codex`, `.cursor`, `.gemini` or `.grok`; other segments contain no
+  `*?[]{}` or backslash. For example, `tests/*.py`
   can pass the schema but not author activation.
 - The checkout is the root of its own Git work tree; `CLAUDE_PROJECT_DIR` is optional but, when
   set, matches that root. Claude Code is not running with `CLAUDE_CODE_SIMPLE=1` or

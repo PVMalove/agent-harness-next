@@ -16,7 +16,7 @@ and the others) remain in force and fire in the same way as for any agent.
 The guard allows exactly three kinds of calls:
 
 - `Write` and `Edit` — the path after normalization lies inside `test_paths`; a symlink that leads outside
-  the zone, and paths under `.git`, `.harness`, `.claude`, `.agents`, `.codex` are rejected;
+  the zone, and paths under `.git`, `.harness`, `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.grok` are rejected;
 - `apply_patch` of the second runtime — each path of the patch from the headers `*** Add File:`,
   `*** Update File:`, `*** Delete File:`, and `*** Move to:` (absolute from the payload `cwd`, parsed by the
   `apply_patch_payload.py` adapter) passes the same check as a `Write`/`Edit` path; a patch with at least

@@ -13,7 +13,7 @@ After an edit and after a command that wrote files, the hook reads the changed f
 | Files | How the hook checks them |
 | --- | --- |
 | Python, JSON, TOML, YAML, XML, and .NET project files | with Python libraries, without running the code |
-| `.sh`, `.bash` | `bash -n` |
+| `.sh`, `.bash` | `bash -O extglob -n`: the patterns `!(a\|b)` are not an error |
 | `.js`, `.mjs`, `.cjs` | `node --check` |
 | `.go`, `.php`, `.rb` | `gofmt -e`, `php -l`, `ruby -c` |
 | Any text file except `.md`, `.rst`, and `.patch` | looks for merge conflict markers |

@@ -13,7 +13,7 @@
 | Файлы | Чем проверяет hook |
 | --- | --- |
 | Python, JSON, TOML, YAML, XML и файлы проектов .NET | библиотеками Python, не выполняя код |
-| `.sh`, `.bash` | `bash -n` |
+| `.sh`, `.bash` | `bash -O extglob -n`: шаблоны `!(a\|b)` ошибкой не считаются |
 | `.js`, `.mjs`, `.cjs` | `node --check` |
 | `.go`, `.php`, `.rb` | `gofmt -e`, `php -l`, `ruby -c` |
 | Любой текстовый файл, кроме `.md`, `.rst` и `.patch` | ищет маркеры конфликта слияния |

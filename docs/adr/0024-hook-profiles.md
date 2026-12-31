@@ -115,8 +115,8 @@ Hooks ставятся в проект, поэтому действуют для
     `direct_commits.py`, `pr_commands.py`, `git_rules.py` и `qa_gate_state.py`.
   - Общие для всех правил модули сами ничего не запрещают: разбор команды (`shell_lexer.py`,
     `shell_parser.py`, `command_options.py`, `shell_paths.py`, `git_calls.py`, `find_files.py`),
-    последствия команды (`file_effects.py`, `text_filters.py`), `checkouts.py`, `tracker_issue.py`,
-    `secret_patterns.py` и `journal.py`.
+    последствия команды (`file_effects.py`, `text_filters.py`), `checkouts.py`, `project_config.py`,
+    `tracker_issue.py`, `secret_patterns.py`, `notices.py` и `journal.py`.
   - Событие hook не запускает `record-qa-gate-pass`, `run-test`, `test-author-preflight` и
     `call_guard.py`: их вызывают skills и обёртки программ.
 - `impact-first-touch`, `targeted-check-reminder` и `sensitive-path-recheck` реализуют поведение

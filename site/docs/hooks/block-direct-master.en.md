@@ -16,10 +16,11 @@ The agent does not commit or push directly to protected branches: `master`, `mai
 
 What each hook checks:
 - `pre-commit` and `pre-merge-commit` stop a commit to a protected branch. The exception is the first commit of the grill docs (`CONTEXT.md`, `CONTEXT-MAP.md`, `**/CONTEXT.md`, `docs/adr/**`, `**/docs/adr/**`) to an `integration/<name>` that is not on `origin` yet.
-- `reference-transaction` (Git 2.28+) checks every move of a protected branch, also through `cherry-pick`, `revert`, `am`, `merge --no-verify`, and `update-ref`. The branch may move only to a commit that it already contains or that is on the remote, so `git pull` works. The exception for the grill docs is the same.
+- `reference-transaction` (Git 2.28+) checks every move of a protected branch, also through `cherry-pick`, `revert`, `am`, `merge --no-verify`, and `update-ref`. The branch may move only to a commit that it already contains or that is on the remote, so `git pull` and `git fetch origin master:master` work. If the local repository does not know yet that the commit is on the remote, the hook asks the remote itself before a refusal and waits up to 20 seconds for the answer. The exception for the grill docs is the same.
 - `pre-push` stops a push that updates or deletes a protected branch. A push may create an `integration/<name>` or a `release/X.Y` that is absent on the remote. An AI cannot erase the work of others either: a push that drops a commit unknown to this repository from a branch is refused with the advice to run `git fetch`.
 - `commit-msg` does not let the signature of an assistant into the commit message of an AI ([block-public-attribution](block-public-attribution.md)).
-- If Git does not answer or `.harness/project.json` cannot be read, an AI is refused.
+- If Git does not answer or does not show the content of the commit, or `.harness/project.json` cannot be read, an AI is refused.
+- The hooks look for Python in `PATH`. On Windows they skip the `python3` stub of Microsoft Store, which runs nothing.
 - After the check, the hook of the repository with the same name runs: from its `core.hooksPath` or from `.git/hooks`.
 - The branches are checked in the project with all its worktrees and in another repository with an installed harness, unless it is a throwaway one. In a foreign repository only its own hook runs. [block-dangerous-git](block-dangerous-git.md) does not let an AI turn them off with `--no-verify`, `git -c core.hooksPath=…`, or `GIT_CONFIG_*`, and inside a script [the `git` wrapper](call-guard.md) does the same.
 
