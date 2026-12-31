@@ -5,6 +5,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import type { ClientEvent, JobEvent, ScreenEvent, ScreenRequest } from "../../harness/console/frontend/src/ws/client";
 import { DemoSocket, answer } from "../../harness/console/frontend/src/demo/fakeSocket";
+import { buildSagaTree, buildStageStrip } from "../../harness/console/frontend/src/ws/logs";
+import type { LogEntryPayload, LogsEvent } from "../../harness/console/frontend/src/ws/logs";
 
 function connect() {
   const events: ClientEvent[] = [];
@@ -72,6 +74,27 @@ describe("the demo socket", () => {
     await vi.waitFor(() => expect(jobs.some((event) => event.type === "job-error")).toBe(true));
     expect(jobs.find((event) => event.type === "job-error")).toMatchObject({ request: "job.start", code: "unavailable_command" });
     expect(jobs.find((event) => event.type === "commands")).toMatchObject({ section: "harness" });
+    client.stop();
+  });
+
+  test("streams synthetic logs with a finished and a stopped Saga, and pauses them", async () => {
+    const { client, events } = connect();
+    const logs: LogsEvent[] = [];
+    client.subscribeLogs((event) => logs.push(event));
+    await vi.waitFor(() => expect(events.some((event) => event.type === "open")).toBe(true));
+    client.followLogs();
+    await vi.waitFor(() => expect(logs.some((event) => event.type === "entries")).toBe(true));
+    expect(logs[0]).toMatchObject({ type: "state", runtimeSource: "available", paused: false });
+    const entries = logs.flatMap((event): LogEntryPayload[] => (event.type === "entries" ? event.entries : []));
+    expect(new Set(entries.map((entry) => entry.source))).toEqual(new Set(["console", "runtime"]));
+    expect(buildSagaTree(entries).map((saga) => saga.status).sort()).toEqual(["error", "ok"]);
+    expect(buildStageStrip(entries, { batchId: "b-887" }).known).toBe(true);
+
+    client.pauseLogs();
+    await vi.waitFor(() => expect(logs.at(-1)).toEqual({ type: "control", paused: true }));
+    client.resumeLogs();
+    await vi.waitFor(() => expect(logs.at(-1)).toEqual({ type: "control", paused: false }));
+    expect(logs.some((event) => event.type === "logs-error")).toBe(false);
     client.stop();
   });
 
