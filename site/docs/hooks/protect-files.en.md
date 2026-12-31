@@ -8,12 +8,12 @@
 Protection of the files that Git cannot restore: a command does not change files outside the project and does not delete the checkout, .git, or a worktree of another task.
 ```
 ## 2. Full description
-A critical `PreToolUse` hook for commands, the tools that edit files, and MCP calls. Git restores only what a commit of this repository contains. After a deletion, there is no other copy of the personal files in the home directory, the files of other projects, and uncommitted work. So the hook stops such an action before it runs. A person can [allow it once](hook-response.md).
+A critical `PreToolUse` hook for commands, the tools that edit files, and MCP calls. Git restores only what a commit of this repository contains. After a deletion, there is no other copy of the personal files in the home directory, the files of other projects, and uncommitted work. So the hook stops such an action before it runs. A person can [allow it once](../concepts/hooks.md#approval).
 
 | Reason | What the hook stops | Examples |
 | --- | --- | --- |
 | `outside-workspace` | A write, a deletion, or a change of permissions outside the project, also on a server | `rm -rf ~/Documents`, `echo … >> ~/.bashrc`, `dd of=/dev/sda`, `ssh prod 'rm -rf /srv/app'`, `rsync --delete docs/ prod:/srv/www/` |
-| `project-loss` | A deletion of the checkout or of a linked worktree, and any edit of the service files of `.git` | `rm -rf .`, `find . -delete`, `rm -rf .git`, `rm -rf .harness/.sandboxes/worktrees/<name>` |
+| `project-loss` | A deletion of the checkout or of a linked [worktree](../concepts/worktrees.md), and any edit of the service files of `.git` | `rm -rf .`, `find . -delete`, `rm -rf .git`, `rm -rf .harness/.sandboxes/worktrees/<name>` |
 
 The agent changes these files without a question:
 
@@ -41,3 +41,11 @@ Known limitations:
 ## Source
 
 [protect_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_files.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py), [find_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/find_files.py), [checkouts.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/checkouts.py)
+
+## See also {#see-also}
+
+- [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md): where the edit tools may write.
+- [protect-secrets](protect-secrets.md): how the reading of keys is protected.
+- [Worktrees](../concepts/worktrees.md): worktrees of other tasks and a safe removal of your own.
+- [Useful commands](../guides/commands.md): how to allow an action with `harness allow`.
+- [Worker access plan](../guides/orchestration/access.md): how the file system of a worker is limited.

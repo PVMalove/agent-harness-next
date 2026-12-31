@@ -1,20 +1,20 @@
 # Upgrade from 1.x to 2.0
 
 This page describes how to move a project from Agent Harness Next 1.x to 2.0.0 and how to go back
-to 1.x. The migration and rollback contract is set by ADR 0020, "Moving operational state from the
-file ledger to the Rust SQLite WAL store", sections 1, 5, and 6.
+to 1.x. If the project is already on 2.x, you need the regular [update](update.md).
 
 ## What changes
 
-- **The Rust runtime is required for orchestration.** Operational state lives in the runtime store
-  `state/runtime.db`, and only the `harness-runtime serve` process writes to it. An unavailable
+- **Orchestration requires the [Rust runtime](../architecture/runtime.md).** The orchestration state lives
+  in the runtime store `state/runtime.db`, and only the `harness-runtime serve` process writes to it. An unavailable
   runtime gives `runtime_unavailable` and exit code 2.
 - **`ledger.json` gets `version: 4`.** `harness-runtime migrate` writes it at the cutover commit
   point. After that point, a 1.x installation refuses with exit code 2.
 - **Until migrate, coordinator 2.0.0 runs on the file ledger.** It keeps running batches on
   `ledger.json` version 3. It creates no new ledger: a project without orchestration state gets the
-  runtime store from `harness-runtime init` (below). The container QA, the docker executor, the `recovery` commands and the operational hold
-  run only on the runtime store: in the file epoch they exit with code 2, and the remedy names
+  runtime store from `harness-runtime init` (below). The container QA, the
+  [docker executor](../getting-started/settings/container.md), the `recovery` commands and the operational
+  hold run only on the runtime store: in the file epoch they exit with code 2, and the remedy names
   `harness-runtime migrate`.
 - **A human runs migrate and rollback.** Both commands require human approval. The agent does not
   run them.
@@ -30,7 +30,7 @@ harness-runtime init --repo <repo> \
 `init` checks the approval the way `migrate` does and refuses with exit code 2 when the state
 directory already holds a ledger. The coordinator does not create a file ledger on such a project:
 without `init`, `batch create` and `ledger reset` exit with code 2 and name this command in their
-remedy (ADR 0036).
+remedy.
 
 ## Before the upgrade
 
@@ -63,7 +63,7 @@ remedy (ADR 0036).
 
 The upgrade to 2.0.0 and the cutover of the state to the runtime store are one `harness update`
 step. A human runs it: on a version-3 `ledger.json`, update runs `harness-runtime migrate` with the
-approval from its flags (ADR 0020, section 6).
+approval from its flags.
 
 1. Check the migration preconditions without a write:
 
@@ -100,7 +100,7 @@ approval from its flags (ADR 0020, section 6).
     harness health <repo>
     ```
 
-    Fix every `fail`. Health often prints the fix command itself.
+    Fix every `fail`. [Health](commands.md#health) often prints the fix command itself.
 
 ## Migrate the state
 
@@ -219,8 +219,13 @@ Steps:
 5. Return the project to `v1.5.1` and run `coordinator.py ledger validate`, as in steps 4 and 5 of
    the regular rollback.
 
-## Next
+<span id="next"></span>
 
-- [Recovery](orchestration/recovery.md) — `recovery` commands for a stopped batch.
-- [Troubleshooting](troubleshooting.md) — CLI, hook, and runtime messages.
-- [Platforms](../project/platforms.md) — what CI checks on each platform.
+## See also {#see-also}
+
+- [Updating Harness](update.md): the regular update order within 2.x.
+- [Enabling and configuring orchestration](orchestration/setup.md): starting the runtime, the `systemd` service and the settings check.
+- [Rust runtime](../architecture/runtime.md): how the process works and which exit codes it returns.
+- [Recovery](orchestration/recovery.md): the `recovery` commands for a stopped batch.
+- [Troubleshooting](troubleshooting.md): CLI, hook and runtime messages.
+- [Platforms](../project/platforms.md): what CI checks on each platform.

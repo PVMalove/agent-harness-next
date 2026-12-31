@@ -106,11 +106,11 @@ hide:
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="3"></ellipse><path d="M5 5.5v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6M5 11.5v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"></path></svg></span>
-    <div><div class="k">State</div><div class="v">SQLite <em>WAL</em></div><div class="s">schema 7 · audit chain</div></div>
+    <div><div class="k">State</div><div class="v">SQLite <em>WAL</em></div><div class="s">schema 10 · audit chain</div></div>
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m8 10 2 2-2 2M13 14h4"></path></svg></span>
-    <div><div class="k">Runtimes</div><div class="v"><em>Claude Code</em> · <em>Codex</em> · <em>Gemini CLI</em></div><div class="s">native hooks and skills</div></div>
+    <div><div class="k">Runtimes</div><div class="v"><em>Claude Code</em> · <em>Codex</em> · <em>Gemini CLI</em></div><div class="s">hooks also for Antigravity and Grok Build</div></div>
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span>
@@ -124,8 +124,9 @@ hide:
   <p>A capability sets the skill set and the agent behavior. The builds are mutually exclusive:
     <code>engineering-suite</code> extends <code>mattpocock-suite</code>,
     <code>backend-orchestration</code> extends <code>engineering-suite</code>, and
-    <code>project-foundation</code> is selected on its own. Select a build — the install command
-    and the demonstration above update.</p>
+    <code>project-foundation</code> is selected on its own. You can add
+    <a href="guides/standards-library/">engineering standards</a> to any build. Select a build — the
+    install command and the demonstration above update.</p>
 </div>
 
 <div class="ah-cap-grid" id="ah-cap-grid" role="radiogroup" aria-label="Harness build">
@@ -162,10 +163,11 @@ hide:
   </div>
   <div class="ah-role-steps" role="list">
     <div class="ah-role-step" role="listitem"><a href="skills/coordinator/"><span class="n">01</span><b>Coordinator</b><span>brief and dispatch</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="skills/developer/"><span class="n">02</span><b>Developer</b><span>implementation in the zone</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="skills/code-review-role/"><span class="n">03</span><b>Code review</b><span>two axes</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="skills/qa/"><span class="n">04</span><b>QA</b><span>full gate</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="guides/orchestration/publish/"><span class="n">05</span><b>Publish</b><span>PR after confirmation</span></a></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/architect/"><span class="n">02</span><b>Architect</b><span>plan and seam</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/developer/"><span class="n">03</span><b>Developer</b><span>implementation in the zone</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/code-review-role/"><span class="n">04</span><b>Code review</b><span>two axes</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/qa/"><span class="n">05</span><b>QA</b><span>full gate</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="guides/orchestration/publish/"><span class="n">06</span><b>Publish</b><span>PR after confirmation</span></a></div>
   </div>
   <p class="ah-roles-note">A worktree separates working files and branches; process permissions are configured separately. QA runs the full gate; a PR opens after a separate confirmation.</p>
 </div>
@@ -286,16 +288,15 @@ hide:
         ]
       },
       "engineering-suite": {
-        bubble: "<b>The engineering workflow.</b> I check the ledger, the dispatches, and the runtime readiness.",
+        bubble: "<b>The engineering workflow.</b> I check the skills, the hooks, and the project settings.",
         done: "<b>Done.</b> engineering-suite: the workflow, review, and QA are ready.",
         lines: [
-          ['dim', '== Orchestration =='],
-          ['ok', '✓ ledger: authority=runtime-store schema_version=7'],
-          ['ok', '✓ no unfinished batches'],
-          ['ok', '✓ heartbeat: 300 s by default'],
-          ['ok', '✓ engineering-suite: 32 skills'],
-          ['ok', '✓ runtime-store: read-only · schema 7'],
-          ['info', 'ℹ Rust runtime: protocol 1.7 · serving'],
+          ['dim', '== Skills =='],
+          ['ok', '✓ engineering-suite: 36 skills'],
+          ['ok', '✓ snapshot: managed files are in place'],
+          ['ok', '✓ hooks: the standard profile is wired'],
+          ['ok', '✓ project.json matches the schema'],
+          ['info', 'ℹ orchestration: the backend-orchestration capability is not selected'],
           ['warn', '⚠ Repo Map: minimal (parser bundle missing)'],
           ['dim', '== Summary =='],
           ['sum', '<span class="ah-t-ok">ok=40</span> <span class="ah-t-warn">warn=4</span> <span class="ah-t-fail">fail=0</span> <span class="ah-t-dim">skipped=11</span>']
@@ -306,8 +307,9 @@ hide:
         done: "<b>Done.</b> backend-orchestration: the coordinator, roles, and ledger are up.",
         lines: [
           ['dim', '== Orchestration =='],
-          ['ok', '✓ ledger: authority=runtime-store schema_version=7'],
-          ['ok', '✓ coordinator: 3 roles ready'],
+          ['ok', '✓ ledger: authority=runtime-store schema_version=4'],
+          ['ok', '✓ coordinator: the roles are ready'],
+          ['info', 'ℹ Rust runtime: protocol 1.11 · serving'],
           ['ok', '✓ no unfinished batches'],
           ['ok', '✓ heartbeat: 300 s by default'],
           ['warn', '⚠ QA lane: waiting for evidence'],
@@ -321,20 +323,20 @@ hide:
       runtime: {
         title: "Rust runtime and store",
         desc: "The only writer of operational state: SQLite WAL, leases with fencing, an audit chain, and idempotent IPC operations.",
-        code: "$ harness health .\n✓ ledger: authority=runtime-store schema_version=7\n✓ audit chain: 306 records · valid\nℹ runtime: protocol 1.7 · serving",
-        href: "architecture/index.html"
+        code: "$ harness health .\n✓ ledger: authority=runtime-store schema_version=4\n✓ audit chain: 306 records · valid\nℹ runtime: protocol 1.11 · serving",
+        href: "architecture/runtime/index.html"
       },
       verification: {
         title: "Incremental checks",
         desc: "ChangeImpact and VerificationPlan run only the affected tests; QA runs a full clean-room check on the final SHA.",
         code: "ChangeImpact → VerificationPlan\nfocused: tests/orchestration/test_runtime_client.py\nfull:    make verify (clean-room, final SHA)",
-        href: "getting-started/index.html"
+        href: "guides/qa-gate/index.html"
       },
       gate: {
         title: "Release Gate",
         desc: "Publication starts only after a full run on the final SHA and a human confirmation.",
         code: "Release Gate\ncandidate: 6a7f748\ntarget:    master\ntree:      match\ndecision:  blocked · QA evidence missing",
-        href: "architecture/index.html"
+        href: "guides/qa-gate/index.html"
       },
       hooks: {
         title: "Hook profiles",
@@ -345,14 +347,14 @@ hide:
       console: {
         title: "Web console",
         desc: "The TUI and the browser are clients of one Console Server: tasks, orchestration, reports, and recovery.",
-        code: "$ python3 harness/bin/harness.py console . --web\nConsole Server: free port · URL with access token\nScreens: Home · Task board · Orchestration · Reports",
+        code: "$ python3 harness/bin/harness.py console . --web\nConsole Server: free port · URL with access token\nScreens: Home · Task board · Orchestration · Reports · Settings",
         href: "demo/index.html"
       },
       security: {
         title: "Security and containers",
         desc: "Worker isolation, an egress allowlist, and preserved native approval.",
         code: "supervisor: outside sandbox\nsockets:    mount denied\negress:     allowlist\nrootless:   Podman · SELinux",
-        href: "architecture/index.html"
+        href: "getting-started/settings/container/index.html"
       }
     };
 

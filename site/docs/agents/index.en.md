@@ -1,19 +1,28 @@
 # Map of agents and guides
 
-Harness Next operational guides and Russian descriptions of the project agents. The guides
-artifacts, git-workflow, issue-tracker, test-author, triage-labels, and worktrees match the
-templates in `harness/project/instructions/`, and `harness init` deploys these templates to
-`.harness/instructions/` of the target project. They are documents for agent work. `releases.md` and
-`console-web-home-checklist.md` belong only to this repository. This overview and the agent descriptions do not reach the target project. The public guides on
-workflow and the CLI ([guides](../guides/workflow.md),
-[CLI reference](../reference/cli.md)) and the backend orchestration guide
-([`backend-orchestration.md`](../backend-orchestration.md)) are meant for the developer.
+This section holds the instructions that agents work by and the descriptions of the project subagents.
+
+The artifacts, git-workflow, issue-tracker, test-author, triage-labels and worktrees pages match the templates in
+`harness/project/instructions/`. The [`engineering-suite`](../harness-guide.md) capability deploys these templates
+to `.harness/instructions/` of your project, and agents read them there. The same directory holds three more
+instructions that have no page of their own in this section:
+
+- `project-memory.md` — searching the [project memory](../concepts/memory.md);
+- `container-executor.md` — [running checks in a container](../getting-started/settings/container.md); the
+  `backend-orchestration` capability installs this file;
+- `agent-prompt.md` — the project defaults for the architecture invariants and the implementation discipline. The
+  task board of the [web console](../demo/index.md) adds them to a ticket's "Agent prompt" when the epic has no such
+  sections.
+
+The `releases.md` and `console-web-home-checklist.md` pages belong only to the repository of the harness itself.
+They, this map and the subagent descriptions are not copied to a project.
 
 ## Subagents
 
 Project subagents from `harness/project/agents/`. The code-review-standards, code-review-spec,
 and pr-composer descriptions contain the name and localization, the full manifest, and the
-contracts. Test-author is described by a guide: configuration, protection, and the call contract.
+contracts. The test-author subagent is described by a guide: configuration, protection, and the call contract.
+In the menu its page is in the "QA and tests" tab, next to the [TDD guide](../guides/tdd.md).
 
 | Agent | Purpose |
 | --- | --- |
@@ -44,7 +53,12 @@ contracts. Test-author is described by a guide: configuration, protection, and t
 | --- | --- |
 | [console-web-home-checklist](console-web-home-checklist.md) | Manual acceptance of the Home page of the web console SPA. |
 
-## Related documents
+<span id="related-documents"></span>
 
-- Skills and pipeline roles: [skills map](../skills/index.md)
-- Hooks: [hooks map](../hooks/index.md)
+## See also {#see-also}
+
+- [Map of skills and roles](../skills/index.md): the project skills and orchestration roles by stage of work.
+- [Hooks map](../hooks/index.md): which agent actions the hooks check.
+- [Workflow](../guides/workflow.md): the order of the skills from an idea to the merge.
+- [Project memory](../concepts/memory.md): searching past decisions and fixes.
+- [project.json settings](../getting-started/settings/project.md): the tracker, branch and check fields.

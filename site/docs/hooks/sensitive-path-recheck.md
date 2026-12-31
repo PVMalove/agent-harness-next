@@ -3,15 +3,13 @@
 ## 1. Название и локализация
 
 - **Исходный хук:** [`sensitive-path-recheck`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
-  и общее тело [`change_impact_hooks.py`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py)
 - **Русский перевод:** предупреждение о каждой новой правке чувствительного пути с evidence-записью.
 
 ## 2. Полное описание
 
-Advisory-hook `PreToolUse(Write|Edit|MultiEdit|NotebookEdit)` профиля `strict` из матрицы ADR 0024, раздел 2a. Hook
-предупреждает о правке чувствительного пути из ADR 0024, раздел 2. Набор путей задаёт фиксированная
-константа политики `is_sensitive_path` в `harness/orchestration/hook_policy.py`; ключа конфигурации
-у набора нет. В набор входят:
+Hook `PreToolUse(Write|Edit|MultiEdit|NotebookEdit)` работает в [профиле](../reference/hooks.md) `strict` и
+предупреждает о правке чувствительного пути. Набор путей фиксирован, ключа конфигурации у него нет. В
+набор входят:
 
 - манифесты и lock-файлы по имени на любой глубине: `pyproject.toml`, `uv.lock`, `poetry.lock`,
   `Pipfile`, `Pipfile.lock`, `setup.py`, `setup.cfg`, `requirements*.txt`, `constraints*.txt`,
@@ -28,13 +26,12 @@ Advisory-hook `PreToolUse(Write|Edit|MultiEdit|NotebookEdit)` профиля `st
   `.gemini/settings.json`, `.agents/hooks.json`, и описания субагентов: `.claude/agents/*`, `.gemini/agents/*`;
 - конфиг проекта `.harness/project.json`.
 
-Hook не видит пакет harness, поэтому держит копию набора, а `tests/core/hooks/test_state.py`
-сверяет её с `is_sensitive_path`. Путь hook сравнивает так же, как
-[impact-first-touch.md](impact-first-touch.md): после `realpath` от ближайшего каталога с `.git`.
+Тот же набор проверяет coordinator на границах `strict`. Путь hook сравнивает так же, как
+[impact-first-touch](impact-first-touch.md): после `realpath` от ближайшего каталога с `.git`.
 
 Модель получает текст в `hookSpecificOutput.additionalContext` без `permissionDecision`, и hook
 никогда не блокирует. Правку `.claude/settings*.json`, `.claude/hooks/` и `.harness/project.json`
-по-прежнему блокирует критический `protect-hook-policy`; этот hook его решения не меняет.
+по-прежнему блокирует критический [protect-hook-policy](protect-hook-policy.md); этот hook его решения не меняет.
 
 - **Профили.** В `minimal` и `standard` hook не работает (тело не запускается). В `strict` hook даёт
   `warn` с кодом `sensitive-path-touched` и обязательным `evidence_ref`.
@@ -42,12 +39,12 @@ Hook не видит пакет harness, поэтому держит копию 
   правку hook проверяет заново, а повтор той же правки в той же операции молчит. Новая операция
   (`session_id` или `agent_id`) даёт новое предупреждение.
 - **Evidence.** Файл `.harness/.sandboxes/hook-events/<operation_id>/n-<key>.json` содержит `hook_id`,
-  `event`, `path`, `subject_digest`, `operation_id`, `session_id`, `agent_id`, `profile` и
+  `event`, `path`, `subject_digest`, `operation_id`, `session_id`, `agent_id` и
   `recorded_at`. `evidence_ref` вердикта равен пути этого файла от корня проекта.
 - **Авторитетная проверка.** Hook только предупреждает. Под `strict` отказывают границы coordinator:
   `dispatch propose` и `dispatch create` для code-review и QA, `qa run` и `dispatch publish` отвечают
   `strict_impact_unknown`, пока VerificationPlan не доказывает ImpactSet чувствительного изменения
-  (раздел «Граница strict» в [hook-response.md](hook-response.md)).
+  (пункт «Граница strict» на странице [hook-response](hook-response.md)).
 - **Остаточное ограничение.** Hardlink на чувствительный файл обходит только это предупреждение:
   `realpath` не раскрывает hardlink. Решают критический `protect-hook-policy` и diff-проверка
   границы strict, которая видит путь из git.
@@ -59,12 +56,19 @@ Hook не видит пакет harness, поэтому держит копию 
 - **Вход:** JSON события `PreToolUse` в stdin, как у `impact-first-touch`. Профиль hook берёт только
   из `hook_policy` в `.harness/project.json`.
 - **Выход:** всегда код `0`. Для новой правки чувствительного пути под `strict` hook пишет
-  `additionalContext` в stdout, первой строкой stderr `[sensitive-path-touched] <текст>`, строку
-  `evidence_ref=<путь>`, и ядро даёт вердикт `warn`. Внутренняя ошибка даёт `warn`
+  `additionalContext` в stdout и `[sensitive-path-touched] <текст>` первой строкой stderr, а ядро даёт
+  вердикт `warn` с путём записи в поле `evidence_ref`. Внутренняя ошибка даёт `warn`
   `internal-error` с пустым stdout.
 
 ## Источник
 
 [change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
-[change_impact_hooks.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/change_impact_hooks.py),
 [hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/hook_policy.py)
+
+## Смотрите также {#see-also}
+
+- [Политика и профили hooks](../reference/hooks.md): профиль `strict` и эскалации для путей и ролей.
+- [hook-response](hook-response.md): условия, при которых coordinator отказывает.
+- [Верификация](../getting-started/settings/orchestration/verification.md): как включить план проверок, который доказывает влияние.
+- [protect-hook-policy](protect-hook-policy.md): какие из этих файлов агент не меняет вовсе.
+- [Code review](../guides/code-review.md): кто проверяет чувствительное изменение дальше.

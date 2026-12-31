@@ -2,6 +2,10 @@
 
 Принятый publish завершает pipeline для candidate. Подготовка PR отдельно сверяет integration-ветку и доказательства проверки. Для открытия PR нужно подтверждение, merge выполняет человек.
 
+Режим `approval_policy: "auto_pilot"` устроен иначе: [Autopilot](decisions.md#autopilot)
+сам сливает PR тикетов в `integration/*` и открывает финальный PR. Слияние в базовую ветку остаётся
+за человеком. Эта страница описывает обычный путь без Autopilot.
+
 [Обзор оркестрации](../../backend-orchestration.md)
 
 ## Роль подготовки PR (`pr-preparation`) {#pr-preparation-role}
@@ -22,7 +26,7 @@
 
 В графе `.harness/flows.json` этап с ролью `pr-preparation` не может использовать
 `purpose: "publish"`, а любой путь от него к терминалу `end` обязан пройти через гейт
-`human-approval`. При `approval_policy: auto` выполнение останавливается на `flow.human-approval`,
+`human-approval`. При автоматической политике (`auto` или `auto_pilot`) выполнение останавливается на `flow.human-approval`,
 поэтому подтвердить PR может только человек (актор не `policy:*`) с явной привязкой к текущей
 чистой ревизии:
 
@@ -144,13 +148,13 @@ remote не теряется. Команда отказывает с remedy, е�
 не вызывает resolver и не тратит его два цикла. Текстовый конфликт возвращает `state: conflict` и
 блок `resolver` (`conflicting_files`, `candidate_sha`, `target_sha`, `worktree`, `cycles_spent: 0`).
 Rebase при этом отменяется, ветка и worktree остаются как были. После rebase команда пишет
-неизменяемую запись `IntegrationRefreshRecord` в `reports/integration-refresh/`: прежний и новый
+неизменяемую запись в `reports/integration-refresh/`: прежний и новый
 candidate, target, коммиты до и после. Старое QA остаётся историческим evidence. Новый candidate
 подтверждают CI или local-QA пары через `link-evidence`. Повторный review из-за refresh не нужен.
-Конфликт и работу, которой нужен developer, ведёт маршрут rebase из ADR 0012, и `refresh` от него
+Конфликт и работу, которой нужен developer, ведёт отдельный [маршрут rebase](decisions.md#retry-abandon), и `refresh` от него
 не зависит.
 
-`resolve` открывает маршрут текстового конфликта (роль `conflict-resolver`, ADR 0015). Команда
+`resolve` открывает маршрут текстового конфликта (роль [`conflict-resolver`](../../skills/conflict-resolver.md)). Команда
 ничего не пишет в Git и отклоняет чистый rebase, потому что это работа `refresh`. Для конфликта она
 создаёт новый batch вида `resolver` рядом с завершённым batch тикета. Brief, отчёты и история
 завершённого batch не меняются:
@@ -219,7 +223,7 @@ python .harness/orchestration/coordinator.py --repo . dispatch resume \
 code-review пропускается, но QA и CI или local-QA новой пары candidate/target обязательны
 (`integration status` держит `verification.required`).
 
-`collect-ci` собирает CI-доказательство для комбинированного результата PR (ADR 0016):
+`collect-ci` собирает CI-доказательство для комбинированного результата PR:
 
 ```bash
 python .harness/orchestration/coordinator.py --repo . integration collect-ci \
@@ -278,7 +282,7 @@ findings. Повтор возможен только с явным `--retry` и 
 затем наступает `state: exhausted`. Вручную привязанный `local-qa` остаётся `unverified` и проверку
 пары не закрывает.
 
-`next` возвращает read-only шаг продолжения PR (ADR 0017). Он ничего не пишет в Git, ledger,
+`next` возвращает read-only шаг продолжения PR. Он ничего не пишет в Git, ledger,
 dispatch и PR и не обращается к трекеру. Он классифицирует `status`, evidence, открытые resolver
 batch и события бюджета:
 
@@ -313,7 +317,7 @@ verified проверка текущей пары снимает провал н
 исчерпан, шаг будет `human-decision` с `integration resolver-event --extends-budget`.
 
 Если пара исходная, маршрут ведёт к `developer`: собственный дефект задачи идёт обычному developer
-с review и QA (ADR 0012). Завершённый исходный batch терминален, и `batch decide` на нём
+с review и QA. Завершённый исходный batch терминален, и `batch decide` на нём
 отказывает. Поэтому подсказка `next` называет исполнимый путь: новый batch того же тикета и
 issue-ветки обычным маршрутом `/implement`
 (`batch create --ticket T --branch B --worktree W --integration-ref I`, затем architect, developer,
@@ -379,3 +383,12 @@ python .harness/orchestration/advisory.py classify-risk --text "data migration f
 Вывод advisory ничего не авторизует. Путь проверки coordinator и contract не принимает его как
 основание создать dispatch, понизить риск, принять QA или изменить scope. Единственный
 авторитетный источник риска: `coordinator.py risk assess`.
+
+## Смотрите также {#see-also}
+
+- [/to-pull-requests](../../skills/to-pull-requests.md): команда, которая проводит этот процесс до открытого PR.
+- [pr-composer](../../agents/pr-composer.md): кто собирает заголовок и описание PR.
+- [/qa-gate](../qa-gate.md): локальная проверка перед PR вне оркестрации.
+- [Восстановление](recovery.md): что делать, если batch остановился до publish.
+- [Релиз](../release.md): что идёт после слияния интеграционной ветки.
+- [delivery-stats](../../skills/delivery-stats.md): сводка по завершённому эпику.

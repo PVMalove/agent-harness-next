@@ -18,10 +18,9 @@ directory, and bytecode writing are disabled, and it imports and executes nothin
 of the runner. There is no run mode without isolation: any failure before the test starts gives a
 refusal.
 
-**Settings.** The runner reads only the `.harness/project.json` of the checkout and accepts from the
+**Settings.** The runner reads only the [`.harness/project.json`](../getting-started/settings/project.md) of the checkout and accepts from the
 CLI only the test identifier, so the caller cannot widen the write zone or substitute the command.
-Both fields are optional and are checked by the same functions as in `harness health`
-(`test_paths_problems`, `test_runner_problems` in `harness/health/project_files.py`):
+Both fields are optional and are checked by the same rules as in `harness health`:
 
 - `test_paths` — a non-empty list of unique relative globs without `..` segments, the test paths and
   the only write zone of the test author;
@@ -44,8 +43,8 @@ harness init . --capability engineering-suite \
 
 Without the flags the fields are absent, and the runner refuses with `test_paths_missing` or
 `test_runner_missing`. There is no default value: it would enable the test author in every new project
-and would assume the layout and the stack of the project. The enabling of the subagent and the project
-opt-in are moved to a separate task.
+and would assume the layout and the stack of the project. The [test-author guide](../agents/test-author.md) describes
+how to enable the test author.
 
 **Write zones.** The schema accepts any relative glob, but the runner mounts for writing only entries
 of the form `<directory>/**` and refuses with `write_zone_rejected` for the rest. Each entry must pass
@@ -69,7 +68,7 @@ the path stays short, `/tmp`, so database sockets fit into the AF_UNIX limit of 
 shared cache between runs: through it a test would slip the `.pyc` of a production module to the next
 run.
 
-**Sandbox.** The flag set from ADR 0035 is not weakened:
+**Sandbox.** The flag set is fixed; no setting weakens it:
 
 ```text
 bwrap --ro-bind / / --dev /dev --proc /proc --bind <run>/tmp-* /tmp --tmpfs /run
@@ -119,7 +118,7 @@ Python (`.py`) and C# (`.cs`) mutants are supported: the runner selects the lang
 suffix and refuses any other one with `language_not_supported` on every OS. The mutation core of
 `backend-orchestration` is required; without it the answer is `mutation_unavailable`. For `.cs`,
 the runner first checks a registered `stryker-net` adapter and falls back to the built-in
-deterministic discovery in `isolated_runner_csharp.py` across the four ADR 0054 categories when the
+deterministic discovery in `isolated_runner_csharp.py` across the four [mutation QA](../guides/mutation-qa.md) categories when the
 adapter is absent or returns no matches. For `dotnet`/`dotnet.exe` commands, the runner extends the
 environment for the read-only sandbox (`DOTNET_CLI_HOME=/tmp`, `NUGET_SCRATCH=/tmp/nuget-scratch`,
 `UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`, pass-through `DOTNET_ROOT` and
@@ -144,11 +143,12 @@ not start processes or write files on a request through that socket.
 Only zones of the form `<directory>/**` are supported: a project with tests next to the sources (for
 example, `**/*_test.go`) gets `write_zone_rejected`.
 
-**Boundary with other tasks.** The runner protects the checkout from the test process and its
-descendants, but not from the calling agent outside the sandbox. The test-author subagent, its scoped
-guard, the preflight with a canary check of the guard, and the project opt-in are moved to a separate
-task; `--probe` gives the preflight only the isolation status. The section below describes the
-preparation of build artifacts and the separate test database.
+**Boundary with other components.** The runner protects the checkout from the test process and its
+descendants, but not from the calling agent outside the sandbox. The scoped guard
+([test-author-guard](test-author-guard.md)) limits the test-author subagent, and
+[test-author-preflight](test-author-preflight.md) checks that it can be enabled. `--probe` gives the
+preflight only the isolation status. The section below describes the preparation of build artifacts and the
+separate test database.
 
 ## 3. Contracts
 
@@ -211,8 +211,7 @@ preparation of build artifacts and the separate test database.
 [run-test.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/run-test.sh),
 [isolated_runner.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner.py),
 [isolated_runner_mutant.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner_mutant.py),
-[project_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/project_files.py),
-ADR 0035, ADR 0054
+[project_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/project_files.py)
 
 ### Build and test database
 
@@ -260,3 +259,11 @@ seam, the fallback to the regular `/tdd` when a hook fails, when the isolation i
 the project has no `test_paths`, and also the refusals `build_failed` and `database_unavailable`, which
 do not count as Red. It does not replace a check on a real Claude Code (`make test-author-probe`) and does not
 measure the quality of the tests the model writes.
+
+## See also {#see-also}
+
+- [TDD](../guides/tdd.md): how the red and the green run use the runner.
+- [Test-author settings](../getting-started/settings/test-author.md): the `test_paths` and `test_runner` fields.
+- [test-author-guard](test-author-guard.md): why the subagent runs tests only this way.
+- [test-author-preflight](test-author-preflight.md): the check of the sandbox before the agent starts.
+- [Mutation QA](../guides/mutation-qa.md): where the mutants for `--mutant-ref` come from.

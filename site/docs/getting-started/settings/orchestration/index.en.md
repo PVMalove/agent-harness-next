@@ -8,7 +8,7 @@ tracker and the shared QA gate — remain in [project.json](../project.md).
 ## Location and creation
 
 Installing the `backend-orchestration` capability creates a missing file from the managed
-`.harness/orchestration.example.json`. The project then owns it: a normal `harness update`
+`.harness/orchestration.example.json`. The project then owns it: a normal [`harness update`](../../../guides/update.md)
 refreshes the example and does not touch an `orchestration.json` you changed. A file without local
 changes (equal to its baseline in `.harness/harness.lock`) `update` replaces with the new template
 and keeps the previous bytes in a backup. Overwriting a changed file is a separate explicit action,
@@ -25,8 +25,8 @@ A configuration with explicit profiles or assignments needs four top-level keys:
 | --- | --- |
 | `provider_profiles` | Provider profiles: capabilities, fallback profiles and limitations. |
 | `assignment_plans` | Assignments for the roles in use: runtime, model, effort, transport and write ceiling. A non-empty set must include `code-review`. |
-| `concurrency_budget` | An integer of at least `1`: the limit on simultaneously active batches. See [policies](policies.md). |
-| `verification_commands` | An array of strings defining the full independent QA gate. See [verification](verification.md). |
+| `concurrency_budget` | An integer of at least `1`: the limit on simultaneously active batches. See [policies](policies.md#concurrency-lease). |
+| `verification_commands` | An array of strings defining the full independent QA gate. See [verification](verification.md#full-gate). |
 
 Optional policies use built-in values where the contract defines them. A value in the managed
 example is not necessarily a default.
@@ -56,11 +56,11 @@ profiles, assignments and legacy zones, so the four-key rule has exceptions.
 | Page | Settings covered |
 | --- | --- |
 | [Roles and transport](roles.md) | `provider_profiles`, `assignment_plans`, `communication_policy`, `tool_policy`: executors, languages and working tool sets. |
-| [Policies](policies.md) | Approval, retries, session continuation, preflight, concurrency and leases. |
-| [Access policy](access.md) | `access_policy`, `extensions`, resource access, networking and the container executor. |
+| [Policies](policies.md) | Approval, retries, session continuation, preflight, concurrency and leases, Autopilot and logging. |
+| [Access policy](access.md) | `access_policy`, `operations`, `extensions`, resource access, networking, the container executor and the limits of the `mutation-qa` phase. |
 | [Verification](verification.md) | QA commands and plans, verification profiles, Repo Map and Context Package. |
 
-The [backend orchestration guide](../../../backend-orchestration.md) explains batch execution,
+The [orchestration overview](../../../backend-orchestration.md) explains batch execution,
 approval and recovery. The [console wizard](../../../console-configuration.md) helps select
 configuration and inspect diagnostics.
 
@@ -84,8 +84,8 @@ Unknown fields are rejected. On load, the coordinator normalizes only registered
 in memory and warns about corrections; it does not normalize IDs, models, paths or commands.
 Reading and ordinary validation do not rewrite the file. Invalid JSON, duplicate keys and
 secrets need explicit correction. Writing normalization requires a separate `--fix`; first
-inspect `config validate --fix --dry-run --json`, as explained in the
-[guide](../../../backend-orchestration.md).
+inspect `config validate --fix --dry-run --json`, as explained on the
+[Enable and configure](../../../guides/orchestration/setup.md) page.
 
 ## Configure with an agent {#agent-setup}
 
@@ -128,3 +128,12 @@ Questions and user-facing summaries stay in Russian, following the agreed intera
        installed entry points. Report results and anything not checked. Do not commit,
        launch workers, start a batch or open a PR as part of configuration.
     ```
+
+## See also {#see-also}
+
+- [Roles and transport](roles.md): provider profiles, role assignments and working tool sets.
+- [Policies](policies.md): `approval_policy` modes, retry limits, Autopilot and logging.
+- [Enable and configure](../../../guides/orchestration/setup.md): capability installation, runtime start and ticket preflight.
+- [project.json](../project.md): project conventions that `orchestration.json` does not repeat.
+- [Configure a project in the console](../../../console-configuration.md): the wizard that changes the same fields through the interface.
+- [CLI and configuration](../../../reference/cli.md): configuration checks and the coordinator command groups.

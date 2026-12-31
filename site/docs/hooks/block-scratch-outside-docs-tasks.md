@@ -5,13 +5,13 @@
 - **Русский перевод / Суть:**
 
 ```text
-Блокировка сохранения черновиков вне каталога задач
+Инструменты правки пишут только внутри проекта, а тела PR и комментариев — только в свой каталог
 ```
 ## 2. Полное описание
-Хук срабатывает перед записью или правкой файла (`PreToolUse(Write/Edit)`) и следит, чтобы агент хранил артефакты по правилам `.harness/instructions/artifacts.md` и `.harness/instructions/git-workflow.md`: черновики задач в `docs/tasks/`, тела PR и комментариев в `.harness/.sandboxes/pr_body/`.
+Хук срабатывает перед записью или правкой файла (`PreToolUse(Write/Edit)`) и следит, чтобы агент хранил [артефакты](../agents/artifacts.md) по правилам `.harness/instructions/artifacts.md` и `.harness/instructions/git-workflow.md`: черновики задач в `docs/tasks/`, тела PR и комментариев в `.harness/.sandboxes/pr_body/`.
 
 Как хук решает:
-1. Хук читает JSON из stdin и JSON-парсером берёт `tool_input.file_path`. Windows-разделители он приводит к `/` до проверки. Путь вне проекта (`CLAUDE_PROJECT_DIR`) хук блокирует с сообщением, что путь вышел за пределы проекта. Исключение: память самого ИИ. Где она лежит, называет его адаптер: у Claude Code это `<CLAUDE_CONFIG_DIR или ~/.claude>/projects/<slug>/memory/`. Если `CLAUDE_PROJECT_DIR` — связанный worktree, хук также пропускает `.json`-файл прямо в `.harness/.sandboxes/scratch/inbox/` основной копии: туда внешний воркер пишет отчёт роли. Основную копию хук находит через файл `.git` worktree и его `commondir`. Если путь не удаётся разрешить или в payload нет `tool_input.file_path`, хук тоже блокирует.
+1. Хук читает JSON из stdin и JSON-парсером берёт `tool_input.file_path`. Windows-разделители он приводит к `/` до проверки. Путь вне проекта (`CLAUDE_PROJECT_DIR`) хук блокирует с сообщением, что путь вышел за пределы проекта. Исключение: память самого ИИ. Где она лежит, называет его адаптер: у Claude Code это `<CLAUDE_CONFIG_DIR или ~/.claude>/projects/<slug>/memory/`. Если `CLAUDE_PROJECT_DIR` — связанный [worktree](../concepts/worktrees.md), хук также пропускает `.json`-файл прямо в `.harness/.sandboxes/scratch/inbox/` основной копии: туда внешний воркер пишет отчёт роли. Основную копию хук находит через файл `.git` worktree и его `commondir`. Если путь не удаётся разрешить или в payload нет `tool_input.file_path`, хук тоже блокирует.
 2. Если имя файла содержит `pr-body`, `pr-comment` или `issue-comment`, а суффикс у него `.md`, `.markdown`, `.txt` или никакого, это тело PR или комментария. Исходники с таким именем (`pr-comment.yml`, `src/pr-body.ts`) — обычные файлы проекта. Для тела:
    - хук разрешает запись только прямо в каталог публикационных файлов `.harness/.sandboxes/pr_body/` (например, `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md`) и блокирует любой другой путь, включая `docs/tasks/`. После успешной отправки через `gh`/`glab` агент удаляет файл; если отправка не удалась, файл остаётся для повторной попытки.
    - Любой другой файл в `.harness/.sandboxes/pr_body/` хук блокирует.
@@ -28,3 +28,10 @@
 ## Источник
 
 [scratch_location.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/scratch_location.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py)
+
+## Смотрите также {#see-also}
+
+- [Артефакты и черновики](../agents/artifacts.md): где хранить черновики, brief и тела PR.
+- [protect-files](protect-files.md): что запрещено командам вне проекта.
+- [/to-pull-requests](../skills/to-pull-requests.md): кто пишет файл с телом PR и удаляет его.
+- [Worktrees](../concepts/worktrees.md): как устроены рабочие каталоги задач.

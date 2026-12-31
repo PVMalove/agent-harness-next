@@ -19,10 +19,10 @@ Each named profile contains all three fields. Credentials are forbidden in profi
 | `provider_profiles.<ключ>.fallback` | Required array of fallback profile names in selection order. `[]` means no fallbacks. References must exist; cycles are rejected. |
 | `provider_profiles.<ключ>.known_limitations` | Required array of non-empty strings describing known limitations. `[]` means none are listed. |
 
-The schema documents these capabilities: `architecture-analysis`, `backend-development`,
-`code-review`, `independent-verification`, `database-migrations`, `messaging-integration`,
-`conflict-resolution`. This is a list in the schema description, not an `enum`: the validator
-matches capabilities against manifests. Fallback does not change an approved brief's runtime.
+The shipped manifests require these capabilities: `architecture-analysis`, `backend-development`,
+`frontend-development`, `code-review`, `independent-verification`, `database-migrations`,
+`messaging-integration`, `conflict-resolution`. The list is open: the validator matches profile
+capabilities against the role manifests installed in the project. Fallback does not change an approved brief's runtime.
 
 ```json
 {
@@ -43,12 +43,20 @@ matches capabilities against manifests. Fallback does not change an approved bri
 
 ## Role assignments: assignment_plans
 
-Keys are installed manifest names: `architect`, `developer`, `code-review`, `qa`,
-`verification`, `database-migrations`, `messaging-integration`, `conflict-resolver`.
-In the supplied set, `architect`, `code-review`, `qa` and `verification` use `read-only` mode;
-the other four use `write`. Non-empty assignments must include `code-review`.
-`test-author` is a developer helper, not a separate orchestration assignment; see the
-[test-author guide](../../../agents/test-author.md).
+Keys are installed manifest names. The manifest defines the mode of a role:
+
+| Mode | Shipped roles |
+| --- | --- |
+| `write` | [`developer`](../../../skills/developer.md), `diagnostician`, [`database-migrations`](../../../skills/database-migrations.md), [`messaging-integration`](../../../skills/messaging-integration.md), `frontend-developer`, [`conflict-resolver`](../../../skills/conflict-resolver.md), `rebaser` |
+| `read-only` | [`architect`](../../../skills/architect.md), [`code-review`](../../../skills/code-review-role.md), `review-standards`, `review-spec`, `review-unslop`, `verification`, `qa`, `mutation-qa`, `pr-preparation` |
+
+Non-empty assignments must include `code-review`. Also assign the roles that a batch does not
+always reach: `diagnostician` for a bugfix batch, `conflict-resolver` for a textual conflict,
+`rebaser` for a moved base. If assignments are set and `rebaser` is not among them, the coordinator
+does not use the `rebase` route.
+[Mutation QA](../../../guides/mutation-qa.md) needs no entry of its own: an unassigned
+`mutation-qa` role uses the `qa` assignment. `test-author` is a developer helper, not a
+separate orchestration assignment; see the [test-author guide](../../../agents/test-author.md).
 
 | Field | Contract |
 | --- | --- |
@@ -173,8 +181,8 @@ The built-in `read-only` set is `Read`, `Grep`, `Glob`, `Bash`; `write` addition
 In this example, `code-review` gets `Bash` from its own entry although the shared `read-only`
 set omits it. `allowed_tools` is a working set pinned in the brief, not a ban on global runtime
 tools or a replacement for `access_policy`. Configuration changes affect subsequent briefs
-without rewriting approved ones. See the
-[guide](../../../backend-orchestration.md).
+without rewriting approved ones. The [Enable and configure](../../../guides/orchestration/setup.md)
+page describes what else a brief records.
 
 ## Configure assignments with an agent {#agent-assignments}
 
@@ -224,8 +232,18 @@ Questions and user-facing summaries stay in Russian, following the agreed intera
     Do not run workers, change Git state, commit or open a PR.
     ```
 
-## Validation and next step
+## Validation {#validation}
 
-Run the commands in the [index](index.md#config-validation). Then continue to
-[policies](policies.md), [access](access.md) or [verification](verification.md).
-The [backend guide](../../../backend-orchestration.md) explains role lifecycle and handoffs.
+Run the commands in the [index](index.md#config-validation): they reject an unknown profile,
+a fallback cycle and a role without matching capabilities.
+
+<span id="validation-and-next-step"></span>
+
+## See also {#see-also}
+
+- [Policies](policies.md): who approves role steps and how many retries they get.
+- [Access policy](access.md): network, files and container for roles with `transport: external`.
+- [Run and report](../../../guides/orchestration/run.md): how a role receives a brief, starts and submits a report.
+- [Skill discovery and profiles](../../../runtime-discovery.md): which skill set an in-process role and an external worker see.
+- [Flows: overview and structure](../../../guides/custom-flows.md): how to add your own role and assign it.
+- [Test-author](../test-author.md): settings of the developer helper that writes tests.

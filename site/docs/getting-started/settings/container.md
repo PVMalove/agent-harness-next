@@ -512,3 +512,11 @@ HARNESS_REQUIRE_RUNTIME=1 HARNESS_REQUIRE_PODMAN_SMOKE=1 \
 
     --8<-- "agent-prompt.txt:finish"
     ```
+
+## Смотрите также {#see-also}
+
+- [Политика доступа](orchestration/access.md): все поля `access_policy` и `extensions`.
+- [Секреты и токены](secrets.md): откуда контейнер получает значения переменных.
+- [План доступа worker](../../guides/orchestration/access.md): как проверить и согласовать план до запуска роли.
+- [Чистый QA](../../guides/orchestration/qa.md): как команды QA выполняются в контейнерах.
+- [Rust runtime](../../architecture/runtime.md): как runtime следит за контейнером и восстанавливает его.

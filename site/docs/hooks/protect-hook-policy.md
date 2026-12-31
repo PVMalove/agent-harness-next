@@ -8,7 +8,7 @@
 Защита настроек, от которых зависят сами hooks: агент не меняет настройки и hooks любого ИИ, Git-hooks, политику hooks и мутационного QA и не отвечает на запрос вместо человека.
 ```
 ## 2. Полное описание
-Критичный hook для Bash (`PreToolUse` и `PostToolUse`), инструментов файлов и MCP (`PreToolUse`). Он действует во всех профилях (`minimal`, `standard`, `strict`): правку защищённого файла блокирует до записи, а изменение, которое сделал запущенный скрипт, находит сразу после команды. Решение не зависит от роли и окружения: `HOOK_PROFILE` и подобные переменные hook не читает. Политику hooks меняет человек (ADR 0024, раздел 1), как и политику мутационного QA со списком подтверждённых эквивалентных мутантов (ADR 0054).
+Критичный hook для Bash (`PreToolUse` и `PostToolUse`), инструментов файлов и MCP (`PreToolUse`). Он действует во всех профилях (`minimal`, `standard`, `strict`): правку защищённого файла блокирует до записи, а изменение, которое сделал запущенный скрипт, находит сразу после команды. Решение не зависит от роли и окружения: `HOOK_PROFILE` и подобные переменные hook не читает. [Политику hooks](../reference/hooks.md) меняет человек, как и политику [мутационного QA](../guides/mutation-qa.md) со списком подтверждённых эквивалентных мутантов.
 
 Решение принимает `protect_hook_policy.py` по принципу fail closed: ошибка внутри модуля запрещает действие. Причину называет `reason_code` в [вердикте](hook-response.md).
 
@@ -27,11 +27,11 @@
 | `.harness/project.json` | Изменение ключа `hook_policy` | `hook-policy-changed` |
 | `.harness/project.json` | Изменение ключа `quality_metrics.mutation` | `hook-policy-protected` |
 | `.harness/mutation-waivers.json` | Любая правка | `hook-policy-protected` |
-| [Журнал решений](hook-response.md) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Любая правка | `hook-policy-protected` |
-| `.mcp.json` и `.cursor/mcp.json`: программы, которые ИИ запустит сам | Правка без одобрения | `mcp-config-edit` |
+| [Журнал решений](../reference/hooks.md#decision-journal) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Любая правка | `hook-policy-protected` |
+| [`.mcp.json`](../getting-started/settings/integrations.md) и `.cursor/mcp.json`: программы, которые ИИ запустит сам | Правка без одобрения | `mcp-config-edit` |
 | Каталог запросов `~/.local/state/harness/approvals` | Любая правка | `self-approval` |
 
-Правку списка серверов MCP человек может [разрешить один раз](../concepts/hooks.md#_4), остальные отказы окончательны.
+Правку списка серверов MCP человек может [разрешить один раз](../concepts/hooks.md#approval), остальные отказы окончательны.
 
 Путь hook разрешает через `realpath` относительно `cwd` payload и сравнивает по хвосту. Поэтому symlink на защищаемый файл, каталог-symlink, другой checkout или worktree и домашний каталог решение не меняют. Регистр имён hook не различает. Исключение — проект во временном каталоге, например пробный репозиторий в `/tmp`: его создал сам агент, поэтому и настройки в нём свободны.
 
@@ -47,11 +47,11 @@
 
 В Claude Code `PostToolUse` не приходит после неудачной команды. Поэтому снимок сверяет и следующий вызов Bash: так находится изменение, которое сделала неудачная или фоновая команда. Вне Claude Code hook один раз отвечает блоком вместо вопроса. Снимки сессий, которые не работали больше суток, hook удаляет.
 
-**Ответ за человека.** На [запрос об одобрении](hook-response.md) отвечает только человек. Команду `harness allow` под любым именем CLI и скрипт ответа Console hook останавливает до запуска с кодом `self-approval`. Каталог запросов в каталоге состояния пользователя (`~/.local/state/harness/approvals`) инструменты файлов не правят.
+**Ответ за человека.** На запрос об одобрении отвечает только человек. Команду `harness allow` под любым именем CLI и скрипт ответа Console hook останавливает до запуска с кодом `self-approval`. Каталог запросов в каталоге состояния пользователя (`~/.local/state/harness/approvals`) инструменты файлов не правят.
 
 Правка незащищённых ключей `.harness/project.json`, чтение файлов, упоминание их имён в тексте команды и запись ключа `permissions`, которую делает сам ИИ, работу не останавливают.
 
-**apply_patch второго runtime.** Второй runtime присылает правку файлов как `tool_name: "apply_patch"` с телом патча в `tool_input.command`. Адаптер `apply_patch_payload.py` разбирает патч так же, как runtime (heredoc-обёртка `<<EOF`, пробелы вокруг маркеров, `*** Environment ID:`, `*** End of File`, `*** Move to:`). Пути заголовков `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:` он превращает в абсолютные от `cwd` payload. Каждый путь получает то же решение, что `Write`/`Edit`, и патч на несколько файлов блокируется, если заблокирован хотя бы один путь. Для `.harness/project.json` защищённые ключи до и после правки адаптер вычисляет по семантике runtime:
+**apply_patch в Codex.** Codex присылает правку файлов как `tool_name: "apply_patch"` с телом патча в `tool_input.command`. Адаптер `apply_patch_payload.py` разбирает патч так же, как runtime (heredoc-обёртка `<<EOF`, пробелы вокруг маркеров, `*** Environment ID:`, `*** End of File`, `*** Move to:`). Пути заголовков `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:` он превращает в абсолютные от `cwd` payload. Каждый путь получает то же решение, что `Write`/`Edit`, и патч на несколько файлов блокируется, если заблокирован хотя бы один путь. Для `.harness/project.json` защищённые ключи до и после правки адаптер вычисляет по семантике runtime:
 
 - Add: содержимое патча;
 - Delete и Move с файла: файла больше нет;
@@ -67,8 +67,17 @@
 - **Вход (Input/Brief):** JSON-payload `PreToolUse` или `PostToolUse` через stdin: `tool_name`, `tool_input` (`command` либо `file_path`/`notebook_path` с содержимым правки; у `apply_patch` в `command` лежит патч), `cwd`, а для снимка — `hook_event_name` и `session_id`.
 - **Выход (Output/Report):**
   - **Разрешение:** код `0`, stderr пуст.
-  - **Ручное подтверждение:** `hook-policy-changed` перед следующей командой в Claude Code: код `0`, вердикт `ask` и JSON `hookSpecificOutput.permissionDecision: "ask"` в stdout. У остальных ИИ это отказ. Отказ `mcp-config-edit` человек снимает [по коду](hook-response.md), как отказы других hooks. Прочие причины никогда не спрашивают.
+  - **Ручное подтверждение:** `hook-policy-changed` перед следующей командой в Claude Code: код `0`, вердикт `ask` и JSON `hookSpecificOutput.permissionDecision: "ask"` в stdout. У остальных ИИ это отказ. Отказ `mcp-config-edit` человек снимает по коду, как отказы других hooks. Прочие причины никогда не спрашивают.
   - **Блокировка:** код `2`, сообщение с префиксом `[reason_code]` в stderr и вердикт `block`. Коды: `agent-config-edit`, `mcp-config-edit`, `hook-policy-changed`, `hook-policy-unparseable`, `apply-patch-unparseable` (патч `apply_patch` не разбирается), `self-approval` (агент отвечает на запрос вместо человека), `hook-policy-protected` (правка меняет `quality_metrics.mutation`, `.harness/mutation-waivers.json` или журнал решений либо в вызове нет пути файла). Все коды зарегистрированы в `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
 ## Источник
 
 [protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [approvals.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/approvals.py)
+
+## Смотрите также {#see-also}
+
+- [Политика и профили hooks](../reference/hooks.md): ключ `hook_policy`, профили и коды причин.
+- [project.json](../getting-started/settings/project.md): как человек меняет `hook_policy` и `quality_metrics.mutation`.
+- [Мутационный QA](../guides/mutation-qa.md): политика мутационного QA и список исключений.
+- [Интеграции](../getting-started/settings/integrations.md): как подключать MCP-серверы проекта.
+- [install-and-update](install-and-update.md): как вернуть настройки hooks к шаблону.
+- [Полезные команды](../guides/commands.md): как разрешить правку `.mcp.json` один раз.

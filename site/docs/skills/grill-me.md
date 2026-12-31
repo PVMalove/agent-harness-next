@@ -19,7 +19,7 @@ description: Проводит интервью /grilling, чтобы прове�
 disable-model-invocation: true
 ```
 
-Запустите `/grilling`. Если работаете в репозитории, соберите согласованный Discovery Context. Читайте доменные документы для контекста, а предложенные термины и решения оставляйте в итоговом сообщении.
+Запустите [`/grilling`](grilling.md). Если работаете в репозитории, соберите согласованный Discovery Context. Читайте доменные документы для контекста, а предложенные термины и решения оставляйте в итоговом сообщении.
 
 </div>
 
@@ -31,3 +31,10 @@ disable-model-invocation: true
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/grill-me/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [/grilling](grilling.md): раунды интервью и правила решений.
+- [/grill-with-docs](grill-with-docs.md): интервью, которое обновляет глоссарий и решения.
+- [/to-spec](to-spec.md): запись согласованного решения как спецификации.
+- [Рабочий поток](../guides/workflow.md): порядок скиллов и точки, где решение принимаете вы.

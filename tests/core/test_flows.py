@@ -942,7 +942,7 @@ def test_check_reports_the_roles_the_builtin_default_misses(tmp_path: Path) -> N
 
 
 def _documented_frontend_config(page: str) -> JsonObject:
-    text = (_REPO_ROOT / "site/docs/guides" / page).read_text(encoding="utf-8")
+    text = (_REPO_ROOT / "site/docs/guides/flow" / page).read_text(encoding="utf-8")
     block = text.split("{#frontend}", 1)[1].split("```json\n", 1)[1].split("```", 1)[0]
     config: JsonObject = json.loads(block)
     return config
@@ -952,8 +952,8 @@ def test_documented_frontend_flow_is_valid_and_publishes_a_verified_candidate(
     tmp_path: Path,
 ) -> None:
     """`integration prepare` needs an accepted publish and a green QA of the same candidate."""
-    config = _documented_frontend_config("custom-flows.md")
-    assert config == _documented_frontend_config("custom-flows.en.md")
+    config = _documented_frontend_config("ready-made.md")
+    assert config == _documented_frontend_config("ready-made.en.md")
     shutil.copytree(
         _REPO_ROOT / "harness/orchestration/roles", tmp_path / ".harness/orchestration/roles"
     )
@@ -975,7 +975,7 @@ def test_documented_frontend_flow_is_valid_and_publishes_a_verified_candidate(
 
 
 def test_documented_frontend_flow_takes_the_mutation_stage_the_guide_describes() -> None:
-    flow = _documented_frontend_config("custom-flows.md")["flows"]["frontend"]
+    flow = _documented_frontend_config("ready-made.md")["flows"]["frontend"]
     stages = flow["stages"]
 
     def unguarded() -> list[str]:

@@ -1,15 +1,15 @@
 # Контекст для ролей
 
-Context Package закрепляет для роли исходники, тесты и решения. Coordinator проверяет размер и свежесть пакета до отправки. Пакет подсказывает, что читать, но не заменяет проверку результата.
+[Context Package](../../concepts/context.md) закрепляет для роли исходники, тесты и решения. Coordinator проверяет размер и свежесть пакета до отправки. Пакет подсказывает, что читать, но не заменяет проверку результата.
 
 [Обзор оркестрации](../../backend-orchestration.md)
 
 ## Discovery Context и Context Package {#discovery-context-context-package}
 
-Discovery Pipeline передаёт проверенный контекст от проектирования к dispatch. `/grilling` ведёт
+Discovery Pipeline передаёт проверенный контекст от проектирования к dispatch. [`/grilling`](../../skills/grilling.md) ведёт
 `Live Artifact` со списком кандидатных путей и добавляет путь только после явного согласия
-пользователя. `/to-spec` сохраняет утверждённый список в эпике под
-`## Relevant Files (Discovery Context)`. `/to-tickets` назначает каждый путь подходящему
+пользователя. [`/to-spec`](../../skills/to-spec.md) сохраняет утверждённый список в эпике под
+`## Relevant Files (Discovery Context)`. [`/to-tickets`](../../skills/to-tickets.md) назначает каждый путь подходящему
 tracer-bullet тикету и строит Path inventory. Один вызов дешёвой модели (advisory) может добавить
 только точные зависимости из этого Path inventory. Его ответ не считается ни evidence, ни authority.
 
@@ -22,16 +22,24 @@ python .harness/orchestration/coordinator.py --repo . context-package register \
   --max-package-tokens 60000
 ```
 
-`context_builder.py` не вызывает LLM и работает по закреплённым (pinned) base и candidate commits.
+Сборка пакета не вызывает LLM и работает по закреплённым (pinned) base и candidate commits.
 Пакет содержит:
 
 - точный diff;
-- 5–10 стартовых файлов с причинами;
+- стартовые файлы с причинами, не больше `context_package_policy.max_starting_files`
+  (по умолчанию 30);
 - ограниченный граф символов и зависимостей;
 - связанные тесты;
 - краткие карточки ADR и прецедентов;
 - SHA-256 и размер в байтах каждого файла;
 - оценку токенов с запасом.
+
+Структуру кода пакет берёт из [Repo Map](../../concepts/repo-map.md), а карточки решений — из
+`docs/adr/` проекта. Если вы включили [память проекта](../../concepts/memory.md), пакет получает
+из неё ещё и указатели на прошлые решения и уроки. Готовый пакет
+batch агент может прочитать и сам: [MCP-сервер](../../concepts/mcp.md) отдаёт его инструментом
+`context_package`, а карту проекта инструментом `repo_map`. Лимиты карты и пакета заданы в
+[настройках верификации](../../getting-started/settings/orchestration/verification.md#context).
 
 Побайтно одинаковые файлы (например, зеркало `.harness/instructions/*` ↔ `harness/project/instructions/*`)
 остаются стартовыми файлами, но оценка учитывает их содержимое один раз. Причина второй копии
@@ -99,3 +107,12 @@ Coordinator не переиспользует пакет, если его заф
 Brief передаёт краткую сводку: стартовые файлы, связанные тесты, прецеденты и закреплённые commits.
 Полный diff хранится один раз, в пакете. Пакет не заменяет неизменяемый brief и не отменяет
 обязательные self-report, heartbeat, review и QA.
+
+## Смотрите также {#see-also}
+
+- [Context Package и управление контекстом](../../concepts/context.md): зачем нужен пакет и как он экономит окно модели.
+- [Repo Map](../../concepts/repo-map.md): как карта кода выбирает файлы и связи.
+- [Память проекта](../../concepts/memory.md): какие решения и уроки попадают в указатели пакета.
+- [MCP-сервер](../../concepts/mcp.md): как агент запрашивает контекст инструментом, а не из brief.
+- [Верификация](../../getting-started/settings/orchestration/verification.md): поля `repo_map_policy` и `context_package_policy`.
+- [CLI и конфигурация](../../reference/cli.md): команды `harness memory`, `repo-map` и бюджет контекста.

@@ -109,7 +109,7 @@ defaults. Behavior when optional fields are absent is described separately.
 | `language` | Required string: `ru` or `en`. Language of code-review reports and the PR body template. |
 | `base_branch` | Required non-empty string. Project release/base branch: epic setup uses it as the base for the integration branch; without an epic, it is the fallback base. Example: `main`. |
 | `branch_pattern` | Required non-empty string containing a valid regular expression for issue branch names. Enforced by branch hooks. Example: `^feature/issue-[0-9]+-.+`. |
-| `qa_gate_commands` | Required array of strings; the schema requires each string to be non-empty. QA gate runs commands in order. An empty array is valid configuration, but qa-gate stops and asks you to supply checks. |
+| `qa_gate_commands` | Required array of strings; the schema requires each string to be non-empty. The [QA gate](../../guides/qa-gate.md) runs commands in order. An empty array is valid configuration, but qa-gate stops and asks you to supply checks. |
 | `pr_checklist` | Optional pull request checklist: up to 32 single-line items, each with a non-whitespace character. The author addresses relevant items in the corresponding body sections. |
 | `shell` | Optional string: `bash` or `powershell`. If absent, qa-gate uses `bash`. |
 | `tracker` | Optional explicit tracker selection object. Requires `tracker.type`; GitHub/GitLab also require host and project. |
@@ -118,11 +118,11 @@ defaults. Behavior when optional fields are absent is described separately.
 | `test_runner` | Optional isolated single-test runner object. Requires `test_runner.command`; build and database are separate opt-ins. |
 | `test_author` | Optional object: the test-author executor for the short `/fast-implement` route: runtime, model, and effort are explicit. The full route uses the approved developer brief's selection. |
 | `hook_policy` | Optional object with required profile and optional escalations. If the entire object is absent, the profile resolves to `standard`. |
-| `story_points` | Optional scoring scale and routing thresholds object. The four threshold and scale fields are required when present; `hours` is optional. Without it, story-point routing is not configured. |
-| `memory` | Optional object containing only the required `memory.enabled` field. Without the object, memory is off. |
+| `story_points` | Optional scoring scale and routing thresholds object. The four threshold and scale fields are required when present; `hours` is optional. Without the object, to-tickets uses the same thresholds as the template: `3` and `5`. |
+| `memory` | Optional object containing only the required `memory.enabled` field: it enables [project memory](../../concepts/memory.md). Without the object, memory is off. |
 | `memory_policy` | Optional object selecting sources, redaction rules, and the memory budget. All six fields are required when present. |
-| `release` | Optional object with release settings: version files, changelog and fragment directory. All three nested fields are optional. |
-| `standards_rag` | Optional object with settings for local hybrid RAG search over engineering standards and its evaluation thresholds. Every nested field is optional. |
+| `release` | Optional object with [release](../../guides/release.md) settings: version files, changelog and fragment directory. All three nested fields are optional. |
+| `standards_rag` | Optional object with fields for search over engineering standards. The harness validates its shape, but the search does not read these values: `.harness/standards.json` configures it. |
 | `quality_metrics` | Optional object with quality metrics policies. It currently has one optional field, `mutation`: the mutation QA policy. |
 
 `shell: bash` runs each QA command through `bash -lc`; `shell: powershell` uses
@@ -143,7 +143,8 @@ built-in pattern `^feature/issue-[0-9]+-.+`.
 
 A valid explicit `tracker` determines the tracker used by health. Without the object, the tracker
 is derived from `origin`, and health warns with suggested configuration. Certificates, proxies,
-and credentials stay in the tracker CLI's personal settings.
+and credentials stay in the tracker CLI's personal settings. The
+[Issue tracker](../../agents/issue-tracker.md) instruction describes how the agent uses these fields.
 
 ## Test write zone and runner
 
@@ -217,12 +218,13 @@ to match and selects the strictest applicable profile. When forming advisory res
 the strictest profile among the base and all escalations. Critical guards remain active in every
 profile, including `minimal`. Neither the `HOOK_PROFILE` variable
 nor tool parameters override this object; the `protect-hook-policy` hook prevents agent tools
-from changing it. The project owner edits the policy. See
-[hook installation and update](../../hooks/install-and-update.md).
+from changing it. The project owner edits the policy. The
+[Hook policy and profiles](../../reference/hooks.md) page describes what each profile changes.
 
 ## Task scoring: story_points
 
-All fields except `hours` are required when the object is present. It is available without the
+By these thresholds, [`/to-tickets`](../../skills/to-tickets.md) chooses the route
+[label](../../reference/labels.md). All fields except `hours` are required when the object is present. It is available without the
 `backend-orchestration` capability.
 
 | Field | Contract |
@@ -244,7 +246,7 @@ check these numeric types but do not prove routing consistency.
 | `memory_policy.source_types` | Array of strings: `adr`, `glossary`, `task_archive`, `qa_finding`, `completion_report`, `ledger`. An empty list permits no sources. |
 | `memory_policy.allow_paths` | Array of non-empty relative POSIX patterns. No absolute paths, `:`, backslashes, empty segments, `.`/`..`, or trailing `/`. An empty list permits no paths. |
 | `memory_policy.redact_rules` | Array of valid regular expressions, each 1–512 characters long. May be empty. |
-| `memory_policy.min_similarity` | Finite number from 0 to 1. Reserved for cosine-vector search; currently does not filter FTS5 ranks. |
+| `memory_policy.min_similarity` | Finite number from 0 to 1. Reserved for cosine-vector search, which does not exist yet. Keep `0`: with a greater value the coordinator builds the Context Package without memory, and `harness memory search` ignores the threshold. |
 | `memory_policy.top_k` | Integer from 1: maximum number of returned memory pointers. |
 | `memory_policy.max_tokens` | Integer from 1: memory budget in tokens. |
 
@@ -287,24 +289,27 @@ and its value.
 
 ## Standards search: standards_rag
 
+`harness health` validates the shape of this object, but the search and evaluation commands do not read it. The
+`rag` section of `.harness/standards.json` configures the search, and the flags of `harness standards eval` set the
+evaluation thresholds. The [standards library guide](../../guides/standards-library.md) describes how to do it.
 Every field is optional; the schema and validator reject other keys inside the object.
 
-| Field | Contract |
-| --- | --- |
-| `standards_rag.enabled` | Boolean: `true` or `false`, default `true`. Enables local hybrid RAG search over engineering standards. |
-| `standards_rag.top_k` | Integer from 1, default `5`: maximum number of standards chunks returned per search query. |
-| `standards_rag.min_recall_at_5` | Number from 0 to 1, default `0.75`: minimum Recall@5 when `harness standards eval` evaluates search. |
-| `standards_rag.max_noise_ratio` | Number from 0 to 1, default `0.5`: maximum allowed share of irrelevant results in the same evaluation. |
+| Field | Contract | What actually applies |
+| --- | --- | --- |
+| `standards_rag.enabled` | Boolean: `true` or `false`, default `true`. | The search needs no switch: `harness standards search` always works |
+| `standards_rag.top_k` | Integer from 1, default `5`. | `rag.top_k` or the `--top-k` flag of `harness standards search` |
+| `standards_rag.min_recall_at_5` | Number from 0 to 1, default `0.75`. | The `--min-recall` flag, default `0.75` |
+| `standards_rag.max_noise_ratio` | Number from 0 to 1, default `0.5`. | The `--max-noise` flag, default `0.5` |
 
-`harness standards eval` takes its thresholds from the `--min-recall` and `--max-noise` flags, which
-have the same defaults. See the [standards library guide](../../guides/standards-library.md).
+<span id="mutation-qa-quality_metricsmutation"></span>
 
-## Mutation QA: quality_metrics.mutation
+## Mutation QA: quality_metrics.mutation {#mutation-qa}
 
 Mutation QA makes small changes (mutants) in the code and checks that the tests notice them. Every
 field is optional; the schema and validator reject other keys inside the objects. Without the object,
 `mode: off` applies and nothing changes for the project. With `advisory` and `blocking`, the separate
-`mutation-qa` phase follows an accepted `qa`. A human edits the policy: the
+`mutation-qa` phase follows an accepted `qa`. The [Mutation QA](../../guides/mutation-qa.md) guide describes how to
+enable it and read the report. A human edits the policy: the
 [`protect-hook-policy`](../../hooks/protect-hook-policy.md) hook prevents agent tools from changing this object.
 
 The language of the changed files selects the tool: `tools.python` names it for Python and
@@ -337,10 +342,10 @@ decorators other than `staticmethod` and `classmethod`.
 | `quality_metrics.mutation.baseline_runs` | Integer from 1, default `1`: how many times the tests run without a mutant before the first mutant. |
 | `quality_metrics.mutation.local_cache_enabled` | Boolean: `true` or `false`, default `true`. Allows the local cache in diagnostic runs and with `advisory`. With `blocking` the cache is not used. |
 | `quality_metrics.mutation.waivers_path` | Relative POSIX path of the file with the equivalent mutants a human confirmed, default `.harness/mutation-waivers.json`. No absolute paths, `:`, backslashes, empty segments, `.`/`..`, or trailing `/`. The `protect-hook-policy` hook protects only the default file from the agent; it does not protect a file at another path. |
-| `quality_metrics.mutation.hardening.enabled` | Boolean, default `true`. Allows the `mutation-hardening` mode, which strengthens a test against a found mutant. |
-| `quality_metrics.mutation.hardening.require_mutant_red` | Boolean, default `true`. Requires proof that the strengthened test fails on the target mutant. |
+| `quality_metrics.mutation.hardening.enabled` | Boolean, default `true`. Intended for the `mutation-hardening` mode, which strengthens a test against a found mutant. The harness only checks the type of the field for now: `false` does not disable the mode. |
+| `quality_metrics.mutation.hardening.require_mutant_red` | Boolean, default `true`. Intended to require proof that the strengthened test fails on the target mutant. The harness only checks the type of the field for now: `false` changes nothing. |
 | `quality_metrics.mutation.hardening.diff_guard` | Boolean, default `true`. Refuses a test diff that removes tests, assertions, or parameters. |
-| `quality_metrics.mutation.hardening.allow_new_test_on_no_coverage` | Boolean, default `true`. Allows a new test for a mutant whose code no test runs. |
+| `quality_metrics.mutation.hardening.allow_new_test_on_no_coverage` | Boolean, default `true`. Intended to allow a new test for a mutant whose code no test runs. The harness only checks the type of the field for now: `false` changes nothing. |
 
 `per_mutant_timeout_min_seconds` is compared with `per_mutant_timeout_cap_seconds` after defaults are
 applied. A lone `per_mutant_timeout_min_seconds: 40` is therefore an error: the upper limit stays 30.
@@ -413,9 +418,12 @@ empty QA command list for passing checks. Test-author also needs the preflight f
 The schema supports the editor and console wizard; health adds business rules such as exactly
 one `{test_id}` and no hook-profile downgrade.
 
-## Next
+<span id="next"></span>
 
-- [All project settings](index.md)
-- [Test-author settings](test-author.md)
-- [Test-author guide](../../agents/test-author.md)
-- [Backend orchestration](../../backend-orchestration.md)
+## See also {#see-also}
+
+- [Project settings](index.md): which other files configure the harness and how to edit them safely.
+- [Test-author settings](test-author.md): the conditions under which `test_paths` and `test_runner` enable the subagent.
+- [orchestration.json](orchestration/index.md): settings of roles, approval and access.
+- [Releasing a version](../../guides/release.md): how `release` is used when the changelog is assembled.
+- [Useful commands](../../guides/commands.md): how to check the file after an edit.

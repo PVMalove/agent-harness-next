@@ -74,7 +74,8 @@ separate process.
 | Approval | The immutable brief binds the plan, the image, the policy digest, and the verification digest. |
 | Secrets | They do not reach the command line, the logs, the audit, or the reports. |
 
-For details, see the [Security](runtime.md) section and ADR 0021.
+The [Rust runtime](runtime.md) page describes the file and token permissions, and the
+[Worker access plan](../guides/orchestration/access.md) chapter describes the access plan of a role.
 
 ## Layers and the delivery model
 
@@ -89,8 +90,9 @@ For details, see the [Security](runtime.md) section and ADR 0021.
 | Runtime boundary | the project adapter | Delivers an already approved brief; it changes neither scope nor state. |
 
 The delivery chain is `capability → skills → project snapshot → .harness/project.json → runtime`.
-`harness init`, `adopt`, and `update` resolve the capability from the catalog, copy the packages, and
-record the lock. Claude Code and Codex find the same snapshot through their native skill roots, and
+[`harness init`, `adopt`, and `update`](../reference/cli.md) resolve the capability from the catalog, copy the
+packages, and record the lock. AI clients find the same snapshot through their
+[skill directories](../runtime-discovery.md), and
 `REGISTRY.md` stays the index of the installed set. After installation the target project runs on its
 own: the source clone of the harness is not needed at run time.
 
@@ -98,25 +100,31 @@ own: the source clone of the harness is not needed at run time.
 
 Context moves between sessions through verifiable artifacts, not through a retelling in chat:
 
-1. `/grilling` proposes candidate paths and writes only the explicitly approved files into the artifact.
-2. `/to-spec` saves this list in the epic, in the `## Relevant Files (Discovery Context)` section.
-3. `/to-tickets` assigns the paths to tickets and builds the Path inventory.
+1. [`/grilling`](../skills/grilling.md) proposes candidate paths and writes only the explicitly approved files into the artifact.
+2. [`/to-spec`](../skills/to-spec.md) saves this list in the epic, in the `## Relevant Files (Discovery Context)` section.
+3. [`/to-tickets`](../skills/to-tickets.md) assigns the paths to tickets and builds the Path inventory.
 4. The context builder reads the pinned commit and collects the exact diff, the start files, the
-   related tests, the ADRs, and the precedent cards into an immutable Context Package.
+   related tests, the architectural decisions, the rules from the standards, and the precedent cards into an
+   immutable [Context Package](../concepts/context.md).
 5. The coordinator registers the package in the ledger and checks its freshness before a new dispatch.
 
 ## Backend orchestration
 
-`backend-orchestration` is an opt-in capability on top of `engineering-suite`. The coordinator owns the
+[`backend-orchestration`](../backend-orchestration.md) is an opt-in capability on top of `engineering-suite`. The coordinator owns the
 batch, the approval of each handoff, scope changes, the QA lane, and the acceptance of reports. A role
 gets an immutable brief, confirms the model self-report, and sends a heartbeat. It cannot widen the
 scope, choose a model, or merge a PR.
 
-The regular `/implement` command goes through `architect → developer → code-review → qa → publish`.
-Review and QA work with the pinned candidate SHA, and the PR stays a separate manual step.
+The regular [`/implement`](../guides/implement.md) command goes through
+`architect → developer → code-review → qa → publish`. A project can set its own stage order with a
+[flow](../guides/custom-flows.md). Review and QA work with the pinned candidate SHA, and the PR stays a separate manual step.
 
-## Next
+<span id="next"></span>
 
-- [Rust runtime](runtime.md)
-- [Quick start](../getting-started/index.md)
-- [Reference](../reference/index.md)
+## See also {#see-also}
+
+- [Rust runtime](runtime.md): the protocol, the store, stopping the process and the failure domains.
+- [Project structure](../project/structure.md): which parts of this scheme are in your repository.
+- [Enable and configure](../guides/orchestration/setup.md): how to start the runtime and the first batch.
+- [Repo Map](../concepts/repo-map.md): the code graph that selects context and checks.
+- [Web console](../demo/index.md): where to see batches, roles and decisions.

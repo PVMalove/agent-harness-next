@@ -1,5 +1,8 @@
 # Skills
 
+This is a quick index of all skills. The detailed pages are in the [map of skills and roles](../skills/index.md),
+and the pinned upstream skills are in the [Upstream](../skills/vendor/index.md) section.
+
 The capability (a named composition in `harness/CAPABILITIES.json`) defines the set of skills. Some upstream skills are overridden for this workflow, some
 are added as first-party, and the rest ship as they are. An override is a deliberate edit
 on top of upstream, not local drift: in a comparison with the locked snapshot such skills show up as
@@ -81,11 +84,35 @@ These skills were added specially for this build — they do not exist upstream.
 | `fix-bug` (skill) | Fixes a `type::bug` or `type::hotfix` ticket through a bugfix batch: chooses the target from the label and `--target`, after a confirmation attaches the bug to its epic or creates `release/X.Y`, writes the changelog fragment before QA and drives the batch to publish. |
 | `pr-composer` (subagent) | Fills in the PR body from the project template and returns the path to the file. |
 
-`pr-composer` ships as a subagent, not as a skill: a session or another skill calls it, and the model
+[`pr-composer`](../agents/pr-composer.md) ships as a subagent, not as a skill: a session or another skill calls it, and the model
 does not pick it on its own.
 
-## Related pages
+## Skills of other capabilities { #other-capabilities }
 
-- [“/implement”](../guides/implement.md)
-- [“/fast-implement”](../guides/fast-implement.md)
-- [CLI](cli.md)
+These skills come with a separate capability, not with `engineering-suite`.
+
+| Skill | Capability | Manual only | Description |
+| --- | --- | --- | --- |
+| [`pilot`](../skills/pilot.md#pilot-skill) | `backend-orchestration` | yes | Starts, shows, and stops an epic run in `auto_pilot` mode. |
+| `standards` | `standards-core` | no | Finds the applicable rules in the [engineering standards library](../guides/standards-library.md). |
+
+## Global skills { #global-skills }
+
+These two skills are installed in the [global layer](../getting-started/index.md), so they also work where
+there is no harness yet. The model can pick them on its own.
+
+| Skill | Description |
+| --- | --- |
+| [`start-project`](../skills/start-project.md) | Starts a new project, or creates, audits, and updates the harness of a project. |
+| [`integrate-project`](../skills/integrate-project.md) | Studies an existing codebase and connects the harness to it. |
+
+<span id="related-pages"></span>
+
+## See also {#see-also}
+
+- [Map of skills and roles](../skills/index.md): detailed skill pages by stage of work.
+- [Upstream skills](../skills/vendor/index.md): descriptions of the pinned skill set.
+- [Useful commands](../guides/commands.md): checking, starting, and cleaning up from the terminal.
+- [Skill discovery](../runtime-discovery.md): the directories agents load skills from.
+- [Skill profiles](../getting-started/settings/skill-profiles.md): how to set the skill set of the project and of a role.
+- [CLI](cli.md): the full list of `harness` commands and their flags.

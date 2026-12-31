@@ -2,11 +2,12 @@
 
 ## 1. Назначение
 
-`test-author` пишет для developer следующий поведенческий тест цикла Red → Green → Refactor. Это
+`test-author` пишет для developer следующий поведенческий тест [цикла Red → Green → Refactor](../guides/tdd.md). Это
 необязательный in-session субагент developer. Он пишет ровно один тест и запускает его через
-`.claude/hooks/run-test.sh`; production-код, скелет и orchestration остаются у developer.
+[`.claude/hooks/run-test.sh`](../hooks/run-test.md); production-код, скелет и orchestration остаются у developer.
 
 Исполнитель автора выбирается из конфигурации до проверки защищённого адаптера. Общая команда
+[preflight](../hooks/test-author-preflight.md)
 `python3 -I -B .harness/health/test_author.py preflight --repo .` возвращает одну строку
 `{"status":"ok"}`, если `test_paths`, `test_runner`, process isolation и scoped guard подтверждены.
 При любом отказе она возвращает `{"status":"disabled","reason":"<санитизированная причина>"}`, и
@@ -32,7 +33,7 @@ developer продолжает обычный маршрут.
 первым. Схема, validator и `harness health` используют один контракт. Если полей нет, это не
 ошибка, но тест-автор выключен.
 
-Исполнитель полного `/implement` наследует `resolved_runtime`, `resolved_model` и
+Исполнитель полного [`/implement`](../guides/implement.md) наследует `resolved_runtime`, `resolved_model` и
 `resolved_effort` из утверждённого brief developer. Передавайте `--brief <путь>` общему
 preflight; текущая orchestration-конфигурация и профиль проекта уже утверждённый выбор не меняют.
 Для поддержанного нативного вызова `Agent(test-author)` шаблон не задаёт `model` и
@@ -41,7 +42,7 @@ preflight; текущая orchestration-конфигурация и профил
 просмотра замените `.claude/agents/test-author.md` командой
 `harness update . --force-seed-file .claude/agents/test-author.md`, чтобы вернуть наследование.
 
-Короткий `/fast-implement` читает отдельный явный профиль в `.harness/project.json`:
+Короткий [`/fast-implement`](../guides/fast-implement.md) читает отдельный явный профиль в `.harness/project.json`:
 
 ```json {.ah-code-wrap}
 "test_author": {"runtime": "<runtime>", "model": "<model>", "effort": "<effort>"}
@@ -61,9 +62,10 @@ python3 -I -B .harness/health/test_author.py run --repo . --prompt-file <prompt-
 Launcher повторно проверяет защищённый адаптер, передаёт выбранному CLI точные model/effort
 и отдаёт текст задания через stdin. Launcher нужен и тогда, когда модель текущей сессии
 отличается от профиля проекта. Если для настроенного runtime нет защищённого адаптера, launcher
-отвечает `runtime_unsupported` и другой CLI вместо него не запускает. Сейчас защищённый адаптер
-есть только для Claude Code; упоминания `.claude` ниже относятся к его guard и runner, а не к
-выбору исполнителя. Чтобы переключить автора на Claude Code, добавьте `claude` с `model` и
+отвечает `runtime_unsupported` и другой CLI вместо него не запускает. Защищённые адаптеры есть для
+`claude`, `codex`, `gemini` и `antigravity`. Claude Code работает как субагент под guard, а остальные
+предлагают одну правку теста: launcher сам применяет её в разрешённой зоне и запускает runner.
+Чтобы переключить автора на Claude Code, добавьте `claude` с `model` и
 `effort` в `assignment_plans.developer.runtimes` файла `.harness/orchestration.json`. Если runtime
 в плане несколько, выберите `claude` в `assignment_plans.developer.default_runtime`. Без плана
 developer runtime задаёт `test_author.runtime` файла `.harness/project.json`.
@@ -89,7 +91,8 @@ developer runtime задаёт `test_author.runtime` файла `.harness/projec
 
 ### Поддерживаемые версии и окружения
 
-- Защищённый адаптер сейчас есть только для Claude Code. Выбор Codex или другого runtime
+- Защищённые адаптеры есть для Claude Code, Codex, Gemini и Antigravity (программа `agy`). CLI выбранного
+  адаптера должен быть в `PATH`, иначе ответом будет `runtime_unavailable`. Выбор любого другого runtime
   сохраняется в диагностике и даёт `runtime_unsupported`. Харнесс не закрепляет минимальную версию
   Claude Code: preflight статически проверяет agent, scoped hook и guard, а срабатывание hook в
   живой сессии подтверждает проверка самого харнесса (`make test-author-probe`, нужны `claude` и
@@ -106,16 +109,16 @@ developer runtime задаёт `test_author.runtime` файла `.harness/projec
 ## 3. Защита
 
 Frontmatter установленного `.claude/agents/test-author.md` подключает
-`.claude/hooks/test-author-guard.py` только к этому субагенту для `Write`, `Edit` и `Bash`.
+[`.claude/hooks/test-author-guard.py`](../hooks/test-author-guard.md) только к этому субагенту для `Write`, `Edit` и `Bash`.
 
 - `Write` и `Edit` проходят только после нормализации пути и только внутри `test_paths`. Symlink,
   ведущий за пределы тестовой зоны, guard отклоняет.
-- Правка существующего Python-теста не может удалить тестовую функцию, ассерт или случай
+- Правка существующего теста на Python или C# не может удалить тестовую функцию, ассерт или случай
   параметризации. Guard сравнивает результат с файлом на диске, поэтому автор не удалит и тест,
   который сам только что написал: это делает developer. Launcher-ы Codex, Gemini и Antigravity
   отклоняют такое предложение с причиной `test_weakened`, в том числе без `--mutant-ref`. Сравнение
-  отключает
-  `quality_metrics.mutation.hardening.diff_guard: false`.
+  отключает `quality_metrics.mutation.hardening.diff_guard: false`. Оно не замечает более слабую замену
+  ассерта, `skip`, `xfail` и ранний `return`: такие правки ищет [ревью](../guides/code-review.md).
 - `Bash` разрешает только один вызов `.claude/hooks/run-test.sh <test-id>`, при необходимости с
   `--mutant-ref <finding_ref>` (допускается эквивалентный вызов через доверенный системный `bash`).
   Shell-метасимволы, `--probe`, другие аргументы и другие команды guard отклоняет.
@@ -150,7 +153,7 @@ Preflight проверяет условия и на первом нарушен�
 `claude --print` диалог доверия пропускает, поэтому preflight проверяет решение сам. Новому
 worktree доверенного репозитория отдельный диалог не нужен. Доверие только к родительскому
 каталогу не считается: preflight отвечает `project_untrusted`, это безопасный отказ. Откройте
-основной checkout в Claude Code и примите диалог (ADR 0033).
+основной checkout в Claude Code и примите диалог.
 
 Проверки agent, hook и guard статические: preflight не запускает Claude Code и не доказывает,
 что hook сработает в живой сессии. Поэтому `guard_hook_unavailable` означает только, что guard не
@@ -214,6 +217,26 @@ Runner запускает БД только для совпавших `test_runn
 санитизированной причиной, и developer продолжает обычный маршрут без тест-автора. Готовность
 конкретной БД runner проверяет только для выбранного SQL-теста; её отказ Red не считается.
 
+### Усиление теста по мутанту {#mutation-hardening}
+
+[Мутационный QA](../guides/mutation-qa.md) находит ошибки, которых тесты не замечают. Такую находку
+test-author закрывает в отдельном режиме `mutation-hardening`. В нём автор может изменить существующий
+тест, а зелёный результат на текущем коде считается нормой: код уже правильный.
+
+1. Developer передаёт автору требование, ссылку на мутанта `<файл>:<mutant_fingerprint>` и режим:
+   `strengthen-existing`, если тест для этой строки уже есть, или `add-missing`, если его нет.
+2. Автор выводит ожидание из требования, а не из изменения в мутанте, и правит или пишет один тест.
+3. Runner запускает тест дважды, на текущем коде и на мутанте:
+
+    ```bash {.ah-code-wrap}
+    .claude/hooks/run-test.sh <test-id> --mutant-ref <файл>:<mutant_fingerprint>
+    ```
+
+Находка закрыта, только если ответ `killed_mutant`: тест прошёл на коде и упал на мутанте. Launcher
+принимает тот же флаг: `test_author.py run … --mutant-ref <ссылка>`. Поддерживаются мутанты Python и C#,
+нужна capability `backend-orchestration`. Остальные ответы runner разобраны в разделе
+[«Усиление тестов по мутантам»](../guides/tdd.md#mutation-hardening).
+
 ## 6. Короткий маршрут `/fast-implement`
 
 Этим маршрутом владеет скилл `fast-implement`: согласованный seam, один preflight, отсутствие шагов
@@ -227,7 +250,7 @@ coordinator, architect и QA, откат на обычный `/tdd`. Источ�
 Этим маршрутом владеет роль developer: preflight в worker checkout, исполнитель, разрешение brief,
 корень логов и launcher для in-process. Источник —
 `.harness/orchestration/roles/references/developer-test-author.md` (ставится с
-`backend-orchestration`); руководство его не пересказывает.
+`backend-orchestration`); эта страница его не пересказывает.
 
 В этой поставке проверены Python-тесты через unittest и pytest. Rust-тесты
 `native/harness-runtime/crates/*/tests` это решение не поддерживает: для них нет зон записи и
@@ -237,7 +260,7 @@ coordinator, architect и QA, откат на обычный `/tdd`. Источ�
 
 ## 8. Диагностика и живая проверка
 
-`harness health` выводит отдельную проверку `hooks.test_author`: результат preflight для
+[`harness health`](../reference/cli.md) выводит отдельную проверку `hooks.test_author`: результат preflight для
 целевого checkout или санитизированную причину отказа, выбранные runtime/model/effort и
 источник. Health берёт план developer из orchestration (пометка `planned`), а если плана нет,
 short-профиль проекта. Плановая готовность не заменяет выбор из утверждённого brief. Без opt-in
@@ -282,3 +305,12 @@ credentials в них не попадают. Точную долю подпис�
 Если модель отказалась от запрещённого шага guard-сценария и не сделала вызов инструмента, проба
 завершается сообщением `claude probe: model_declined: …`. Такой запуск hook не проверил, поэтому
 проба не считается пройденной.
+
+## Смотрите также {#see-also}
+
+- [Настройка test-author](../getting-started/settings/test-author.md): как включить автора и разобрать отказ.
+- [TDD](../guides/tdd.md): цикл, в котором работает автор.
+- [Мутационный QA](../guides/mutation-qa.md): откуда берутся находки для усиления тестов.
+- [run-test](../hooks/run-test.md): контракт изолированного runner и его ответы.
+- [test-author-guard](../hooks/test-author-guard.md): точные правила защиты.
+- [test-author-preflight](../hooks/test-author-preflight.md): проверка готовности перед вызовом.

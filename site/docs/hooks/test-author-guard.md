@@ -16,14 +16,14 @@ Project-wide hooks (`block-scratch-outside-docs-tasks`, `require-bounded-check` 
 
 Guard разрешает ровно три вида вызовов:
 
-- `Write` и `Edit`: путь после нормализации лежит внутри `test_paths`. Symlink, ведущий за пределы
+- `Write` и `Edit`: путь после нормализации лежит внутри [`test_paths`](../getting-started/settings/test-author.md). Symlink, ведущий за пределы
   зоны, и пути под `.git`, `.harness`, `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.grok` guard отклоняет;
-- `apply_patch` второго runtime: каждый путь патча из заголовков `*** Add File:`,
+- `apply_patch` в Codex: каждый путь патча из заголовков `*** Add File:`,
   `*** Update File:`, `*** Delete File:` и `*** Move to:` (абсолютный от `cwd` payload, разбор
   адаптера `apply_patch_payload.py`) проходит ту же проверку, что путь `Write`/`Edit`. Патч, в
   котором хотя бы один путь вне `test_paths`, получает `write_outside_test_paths`, а неразбираемый
   патч получает `patch_unparseable` с подсказкой о формате патча;
-- `Bash`: один вызов `.claude/hooks/run-test.sh <test-id>` или
+- `Bash`: один вызов [`.claude/hooks/run-test.sh <test-id>`](run-test.md) или
   `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>` (допускается эквивалентный вызов
   через доверенный системный `bash`). Shell-метасимволы, `--probe`, другие аргументы и другие команды
   guard отклоняет, а ссылка неверного формата получает `mutant_ref_invalid`.
@@ -94,5 +94,13 @@ review. В Python список случаев guard находит и по им�
 [test-author-guard.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/test-author-guard.py),
 [test_guard.py](https://github.com/PVMalove/agent-harness-next/blob/master/tests/test_author/test_guard.py),
 [test_compatibility.py](https://github.com/PVMalove/agent-harness-next/blob/master/tests/test_author/test_compatibility.py),
-[.harness/instructions/test-author.md](../agents/test-author.md),
-ADR 0035, ADR 0054
+[.harness/instructions/test-author.md](../agents/test-author.md)
+
+## Смотрите также {#see-also}
+
+- [Настройка test-author](../getting-started/settings/test-author.md): как включить тест-автора и задать тестовую зону.
+- [Агент test-author](../agents/test-author.md): роль и границы субагента.
+- [run-test](run-test.md): единственная команда, доступная субагенту.
+- [test-author-preflight](test-author-preflight.md): проверка, что guard подключён.
+- [/fast-implement](../guides/fast-implement.md): где субагент пишет тесты.
+- [Мутационный QA](../guides/mutation-qa.md): настройки diff-guard и работа с мутантами.

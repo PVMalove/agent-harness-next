@@ -70,11 +70,11 @@ Agent Harness Next устанавливает в проект скиллы, hook
 | --- | --- |
 | Python | 3.12 или новее |
 | Git | Каталог проекта уже Git-репозиторий |
-| Runtime | Claude Code, Codex или Gemini CLI: скиллы и hooks подключаются их встроенными механизмами |
+| Runtime | Claude Code, Codex или Gemini CLI: скиллы и hooks подключаются их встроенными механизмами. Hooks есть и для Antigravity и Grok Build, список клиентов даёт [обнаружение skills](../runtime-discovery.md) |
 | ОС | Linux. На Windows нужен поддерживаемый runtime, связь с ним идёт через named pipe |
 | `uv` | Нужен консоли и локальным проверкам harness. Без него health показывает `environment.uv: fail` |
 | `harness-runtime` | Нужен backend-оркестрации. Для сборки из исходников нужен Rust 1.100.1 или новее |
-| Опционально | Docker или rootless Podman для контейнерного worker и QA |
+| Опционально | Docker или rootless Podman для [контейнерного worker и QA](settings/container.md) |
 
 Зависимости вашего проекта harness не устанавливает. Подготовьте их сами по
 [руководству по окружению](settings/environment.md).
@@ -82,7 +82,8 @@ Agent Harness Next устанавливает в проект скиллы, hook
 ## 1. Установите глобальный слой
 
 Глобальный слой ставится один раз на машину. Это минимальный профиль инструкций и скиллы
-`start-project` и `integrate-project`. Параметр `--runtime` можно повторять.
+`start-project` и `integrate-project`. Параметр `--runtime` можно повторять. Кроме клиентов из примера, он
+принимает `antigravity`, `kimi`, `opencode` и `hermes`.
 
 ```bash {.ah-code-wrap}
 python3 bin/install-global.py --target-home "$HOME" \
@@ -156,7 +157,7 @@ Capability задаёт состав snapshot. Выберите одну сбо�
 | `engineering-suite` | Поверх `mattpocock-suite`: инженерный workflow, эпики и тикеты, триаж, review по двум осям, `qa-gate`, подготовка PR. |
 | `backend-orchestration` | Поверх `engineering-suite`: coordinator, роли, briefs, worktrees, ledger и QA lane. |
 
-К сборке можно добавить инженерные стандарты, повторив `--capability`. Без них сборка работает
+<span id="standards"></span>К сборке можно добавить [инженерные стандарты](../guides/standards-library.md), повторив `--capability`. Без них сборка работает
 полностью.
 
 | Дополнение | Что добавляет |
@@ -195,8 +196,8 @@ python3 harness/bin/harness.py health /path/to/repository --json
 | Флаг | Что делает |
 | --- | --- |
 | без флагов | Проверяет локально файлы, каталоги, окружение и Repo Map. |
-| `--fix` | Создаёт отсутствующие каталоги `.harness/` и перегенерирует устаревший registry скиллов. Системные настройки и worktree не трогает. |
-| `--online` | Добавляет проверки трекера: авторизацию `gh`/`glab`, доступность origin, права и метки. Без флага выполняется только локальная `tracker.project`, остальные проверки `tracker.*` пропускаются. |
+| `--fix` | Создаёт отсутствующие каталоги `.harness/`, перегенерирует устаревший registry скиллов, каталоги профилей скиллов и индекс стандартов, дополняет настройки hooks блоком test-author. Системные настройки и worktree не трогает. |
+| `--online` | Добавляет проверки трекера: авторизацию `gh`/`glab`, доступность origin, права и метки. Без флага выполняется только локальная `tracker.project`, остальные проверки `tracker.*` пропускаются. Вместе с `--fix` создаёт недостающие метки. |
 | `--json` | Печатает машиночитаемый отчёт `schema_version: 1`. |
 
 Каждая строка помечена `✅` ok, `⚠️` warn, `❌` fail или `-` skipped. При `fail` команда печатает
@@ -230,7 +231,7 @@ python3 harness/bin/harness.py health /path/to/repository --json
 | `afk`, `pipeline::full` | [`/implement`](../guides/implement.md) | Роли проходят гейты от плана до QA. Нужна `backend-orchestration`. |
 | `hitl` | [`/to-guide`](../skills/to-guide.md) | Агент готовит руководство, а код пишет человек. |
 
-Когда ветка готова, вызовите `/to-pull-requests`: PR откроется после вашего подтверждения, а мерж
+Когда ветка готова, вызовите [`/to-pull-requests`](../skills/to-pull-requests.md): PR откроется после вашего подтверждения, а мерж
 делаете вы. [Рабочий поток](../guides/workflow.md) описывает путь от идеи до PR.
 
 Состояние установки показывают команды:
@@ -241,7 +242,8 @@ python3 harness/bin/harness.py diff /path/to/repository     # расхожден
 python3 harness/bin/harness.py console /path/to/repository  # задачи и отчёты, beta, нужен uv
 ```
 
-[Справочник CLI](../reference/cli.md) перечисляет остальные команды.
+Команды на каждый день собраны на странице [«Полезные команды»](../guides/commands.md), полный список ведёт
+[справочник CLI](../reference/cli.md).
 
 ??? quote ah-skill-text "Промпт для агента: первые команды"
 
@@ -268,20 +270,20 @@ python3 harness/bin/harness.py console /path/to/repository  # задачи и о
 
 Когда первая задача готова, пригодятся страницы об отдельных процессах:
 
-- [Исправление бага](../skills/fix-bug.md){#fix-bug}: команда `/fix-bug` сначала доказывает причину
-  красным тестом. [Порядок работы](../guides/workflow.md#bug) описан в рабочем потоке.
-- [Выпуск релиза](../agents/releases.md){#release}: фрагменты changelog, команда `/release` и
+- [Исправление бага](../guides/fix-bug.md){#fix-bug}: команда `/fix-bug` сначала доказывает причину
+  красным тестом, затем меняет код.
+- [Свой pipeline](../guides/custom-flows.md): как добавить роль, скилл или стадию к штатному порядку.
+- [Мутационный QA](../guides/mutation-qa.md): проверка того, что тесты замечают ошибки в коде.
+- [Выпуск релиза](../guides/release.md){#release}: фрагменты changelog, команда `/release` и
   публикация. Файлы версии задаёт [объект `release`](settings/project.md#release).
 - [FMEA](../concepts/fmea.md){#fmea-rca} и [остановка с RCA](../concepts/error-stops.md): что агент
   восстанавливает сам и когда зовёт человека.
-- [Библиотека инженерных стандартов](../guides/standards-library.md){#standards}: общие правила для
-  ролей и поиск по ним.
 
-## Дальше
+## Смотрите также {#see-also}
 
-- [Рабочий поток](../guides/workflow.md)
-- [CLI и конфигурация](../reference/cli.md)
-- [Обзор архитектуры](../architecture/overview.md)
-- [Rust runtime](../architecture/runtime.md)
-- [Справочник](../reference/index.md)
-- [Веб-консоль](../demo/index.md)
+- [Как устроен Harness](../harness-guide.md): что именно вы установили и как части связаны.
+- [Рабочий поток](../guides/workflow.md): путь задачи от идеи до merge.
+- [Настройки проекта](settings/index.md): какие файлы настроить после установки.
+- [Обновление](../guides/update.md): как перейти на новую версию и сохранить свои правки.
+- [Веб-консоль](../demo/index.md): задачи, оркестрация и отчёты в браузере.
+- [Troubleshooting](../guides/troubleshooting.md): тексты ошибок установки и что с ними делать.

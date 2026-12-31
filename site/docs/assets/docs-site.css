@@ -88,6 +88,15 @@ body {
   background: #fff;
 }
 
+/* Twelve tabs: the current one is underlined, so it is easy to find in a long row. */
+.md-tabs__item--active .md-tabs__link {
+  color: var(--ah-primary);
+  opacity: 1;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35rem;
+}
+
 .md-header__title {
   font-family: var(--ah-mono);
 }
@@ -3463,4 +3472,41 @@ body {
 
 [data-ah-entry][hidden], [data-ah-group][hidden], [data-ah-directory-art][hidden] {
   display: none;
+}
+
+/* "See also" closes a page: a panel of links to the related pages of other tabs. */
+.md-typeset h2#see-also {
+  margin-top: 2.4rem;
+  margin-bottom: 0.6rem;
+  font-size: 1rem;
+}
+
+.md-typeset h2#see-also + ul {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--ah-rule);
+  border-radius: 7px;
+  background: var(--ah-surface);
+  list-style: none;
+}
+
+.md-typeset h2#see-also + ul > li {
+  position: relative;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.md-typeset h2#see-also + ul > li + li {
+  margin-top: 0.4rem;
+}
+
+.md-typeset h2#see-also + ul > li::before {
+  content: "→";
+  position: absolute;
+  left: 0;
+  color: var(--ah-muted);
+}
+
+.md-typeset h2#see-also + ul > li > a {
+  font-weight: 600;
 }

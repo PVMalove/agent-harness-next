@@ -12,7 +12,7 @@ A critical `PreToolUse` hook for commands, reads and searches of files, edits, o
 
 | Reason | What the hook stops | Can a person allow it |
 | --- | --- | --- |
-| `secret-access` | The model would see the secret, or the secret would get into a file with another name or be lost | Yes, [once](hook-response.md) |
+| `secret-access` | The model would see the secret, or the secret would get into a file with another name or be lost | Yes, [once](../concepts/hooks.md#approval) |
 | `secret-leak` | The secret would leave for the network, a published text, the address of a page, or the data of an MCP call | No: a person does this action |
 | `secret-in-commit` | The commit would add a secret to the Git history | Yes, once |
 
@@ -51,3 +51,11 @@ Known limitations:
 ## Source
 
 [protect_secrets.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_secrets.py), [commit_secrets.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/commit_secrets.py), [secret_patterns.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/secret_patterns.py), [text_filters.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/text_filters.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py)
+
+## See also {#see-also}
+
+- [Secrets and tokens](../getting-started/settings/secrets.md): where the harness expects tokens and how to keep them out of Git.
+- [check-prompt-secrets](check-prompt-secrets.md): what to do when a key is already in the prompt.
+- [install-and-update](install-and-update.md): how the `pre-commit` that looks for secrets in a commit is installed.
+- [Useful commands](../guides/commands.md): how to show the agent a needed value once.
+- [Hook policy and profiles](../reference/hooks.md): what the decision journal records.

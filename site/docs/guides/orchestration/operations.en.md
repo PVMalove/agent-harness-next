@@ -76,7 +76,7 @@ python .harness/orchestration/coordinator.py --repo . batch resume-stop \
 The command keeps the accepted reports, the original stop, and `next_action`, marks the failed dispatch as
 `abandoned`, and moves the batch to `awaiting-approval`. The next `dispatch create` requires a new approval and keeps
 the contract of the interrupted role. By default, a human gives that approval; with the
-`--resume-auto` flag, the `auto` policy gives it again until the next stop. The detailed limits are described in the section ["Manual recovery and stage
+`--resume-auto` flag, the automatic policy gives it again until the next stop. The detailed limits are described in the section ["Manual recovery and stage
 repeat"](recovery.md#manual-recovery-and-stage-repeat). For an unknown reason, or to return to an earlier gate, use `batch rewind`. `completed` and `abandoned` are
 final.
 
@@ -284,17 +284,17 @@ The verdict depends on the owner:
 | --- | --- |
 | The owner process is alive (on this host, in the same PID namespace and boot) | refusal `owner-alive`, at any lock age |
 | The owner is on another host | refusal `owner-on-another-host`: run the command on that host |
-| The owner is from another PID namespace or another boot, the lock is younger than `LEDGER_LOCK_STALE_SECONDS` | refusal `owner-in-other-environment`: the pid of a worker from a sandbox (`--unshare-pid`) points to a foreign process, so it cannot be checked |
-| The owner is from another PID namespace or another boot, the lock is older than `LEDGER_LOCK_STALE_SECONDS` | released, `owner-unknown-stale` |
+| The owner is from another PID namespace or another boot, the lock is younger than 3600 seconds | refusal `owner-in-other-environment`: the pid of a worker from a sandbox (`--unshare-pid`) points to a foreign process, so it cannot be checked |
+| The owner is from another PID namespace or another boot, the lock is older than that threshold | released, `owner-unknown-stale` |
 | The owner process has ended (on this host) | released, `owner-dead` |
-| There is no readable owner record, the lock is younger than `LEDGER_LOCK_STALE_SECONDS` (3600 s) | refusal `owner-unknown-recent`; the remedy names how many seconds until the lock can be released |
-| There is no readable owner record, the lock is older than `LEDGER_LOCK_STALE_SECONDS` | released, `owner-unknown-stale` |
+| There is no readable owner record, the lock is younger than 3600 seconds | refusal `owner-unknown-recent`; the remedy names how many seconds until the lock can be released |
+| There is no readable owner record, the lock is older than that threshold | released, `owner-unknown-stale` |
 
 A readable owner record is missing in two cases. First: the lock was taken by an old runtime, and there is no record
 at all. Second: the owner died after it created `owner.json` but before it wrote it; the record is empty or
 unreadable. The age of an unreadable record counts from the mtime of `owner.json`, and without a record, from the
 mtime of the lock directory. While the lock is younger than the threshold, the owner may still be writing itself, so
-the command refuses. An owner that has not written the created record within `LEDGER_LOCK_STALE_SECONDS` is
+the command refuses. An owner that has not written the created record within 3600 seconds is
 considered ended.
 
 Success returns `{"released": true, "reason": ..., "lock": {...}}`, and if there is no lock,
@@ -370,7 +370,7 @@ python .harness/orchestration/coordinator.py --repo . ledger release-lock --forc
 ```
 
 Without `--approved-by`, `--approved-at`, or `--reason`, the command refuses; a `policy:...` approval is rejected,
-and with `human_approval_gate: tty` it must be confirmed on the terminal. No policy, including `auto`, runs this
+and with `human_approval_gate: tty` it must be confirmed on the terminal. No policy, including `auto` and `auto_pilot`, runs this
 command. Before the release, the command writes an audit record with a checksum (`record_sha256`) to `lock-audit/`
 in the state directory: who approved it and when, the reason, the verdict of the check, and the previous state of
 the lock. If the lock could not be released after the record was written, a second record,
@@ -380,7 +380,7 @@ the command "Release ledger lock" with a confirmation.
 
 ## Runtime autostart {#runtime-autostart}
 
-In Claude Code, the `runtime-autostart` hook starts `harness-runtime serve` (ADR 0031), not the
+In Claude Code, the `runtime-autostart` [hook](../../hooks/index.md) starts `harness-runtime serve`, not the
 developer and not the agent. The hook runs outside the agent sandbox, so serve can reach Docker.
 
 - **Start.** Before every `.harness/orchestration/coordinator.py` command, the hook calls
@@ -395,23 +395,25 @@ developer and not the agent. The hook runs outside the agent sandbox, so serve c
   idle: no dispatch in `dispatched` or `working`, no held QA lease, no QA queue and no unfinished
   execution. A store that cannot be read counts as busy. A manual serve never stops by itself.
 - **Journal.** `<runtime directory>/<repo-id>.serve.log` (mode `0600`); the hook message names it.
-- **Stale build.** The hook starts only `native/harness-runtime/target/release/harness-runtime` that
-  is fresh by the dep-info `harness-runtime.d`, `Cargo.lock` and `Cargo.toml`. It never starts a
-  stale build: it only attaches to a running serve and otherwise warns that the build is stale.
+- **Binary.** If the main checkout contains the sources `native/harness-runtime/Cargo.toml`, the hook
+  uses their release build `native/harness-runtime/target/release/harness-runtime`. In other
+  projects, it uses the installed `harness-runtime` from `PATH`.
+- **Stale build.** This rule applies only to a build from sources. The hook checks that it is fresh
+  by the dep-info `harness-runtime.d`, `Cargo.lock` and `Cargo.toml`. It never starts a stale build: it only attaches to a running serve and otherwise warns that the build is stale.
   Rebuild with `cargo build --release --manifest-path native/harness-runtime/Cargo.toml`.
 - **Environment.** Serve gets the environment of Claude Code without the variables the application
-  adds only for hooks (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_PROJECT_DIR` and the others of ADR 0031).
+  adds only for hooks (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_PROJECT_DIR` and others).
 - **Failure.** A serve refusal (exit code 2), a timeout, a missing binary or the sandbox give the
   warning `[runtime-autostart-failed]` with the cause and the journal. The hook never blocks.
-- **Foreign checkout.** The hook starts only the binary of the main checkout of the session project
+- **Foreign checkout.** The hook serves only the main checkout of the session project
   (`CLAUDE_PROJECT_DIR`). The coordinator of another repository, a path to it that a command only
   mentions, or an empty `CLAUDE_PROJECT_DIR` give the warning `[runtime-autostart-failed]
   coordinator репозитория … не относится к основному checkout проекта сессии` (the coordinator of
   the repository does not belong to the main checkout of the session project); no binary starts.
   Start the serve of that repository by hand.
-- **Build trust.** The hook runs `native/harness-runtime/target/release/harness-runtime` of the main
+- **Build trust.** The hook runs the build from `native/harness-runtime/target/release` of the main
   checkout outside the agent sandbox. The dep-info check rejects a stale build but not a replaced
-  file. Do not let the agent write to `target/release` of the main checkout (ADR 0031, section 5).
+  file. Do not let the agent write to `target/release` of the main checkout.
 
 Codex and Windows get no autostart: start `harness-runtime serve --repo <repo>` by hand outside the
 agent sandbox. The remedy of the `[runtime_unavailable]` error says the same. The hook reaches a
@@ -420,19 +422,16 @@ project with `harness update`, which a person runs.
 ## Lifecycle writes in the runtime store epoch {#lifecycle-writes-in-the-runtime-store-epoch}
 
 After `harness-runtime migrate` (`ledger.json` version 4), the Rust runtime accepts every batch and dispatch
-mutation, not a file write and not the `.coordinator.lock` lock (ADR 0020, ADR 0021, section 4). Python does not
+mutation, not a file write and not the `.coordinator.lock` lock. Python does not
 open `runtime.db` and has no fallback write path: without a running runtime, a write command refuses with exit
 code 2 and `[runtime_unavailable]`, and creates and changes nothing.
 
-- **Write unit.** The `_ledger_lock` block of a command became its write unit. The ledger primitives
-  (`write_immutable`, `write_artifact`, `replace`, `delete`) only accumulate mutations, and the command reads its
-  own writes from its own view. On a clean exit from the block, the coordinator sends one `state.write` operation
-  per batch; an exception inside the block sends nothing except the records that the failure saves itself (the
-  attempt record on an access refusal of `qa run` and the `needs_attention` flag on a refusal of `dispatch create`:
-  before the exception, they call `persist_writes`, as the file ledger held them). Each outer `_ledger_lock` block
-  and each `read_state` reads a fresh store snapshot, so the `dispatch wait` poll sees a new `reported` and new
-  heartbeats; reads of a command before the block see the snapshot of its start. A nested block joins the outer
-  unit. If the mutations touch two batches, they go in two transactions: each is atomic, but not both together.
+- **Write unit.** A command accumulates mutations and reads its own writes before it sends them. When the
+  command succeeds, the coordinator sends one `state.write` operation
+  per batch; an interrupted command sends nothing except the records that the failure saves itself (the
+  attempt record on an access refusal of `qa run` and the `needs_attention` flag on a refusal of `dispatch create`).
+  Each `dispatch wait` poll reads a fresh store snapshot, so it sees a new `reported` and new
+  heartbeats. If the mutations touch two batches, they go in two transactions: each is atomic, but not both together.
 - **CAS by revision.** `state.read` returns the `revision` of each row (`batch`, `dispatch`, `dispatch-status`,
   `qa-lane`, the QA queue, the `record` row). The first touch of an existing row carries the revision that the
   command read; the request envelope carries the revision of the batch row (0 at creation). A committed transaction
@@ -446,7 +445,7 @@ code 2 and `[runtime_unavailable]`, and creates and changes nothing.
 - **Idempotency.** The `operations` row (`intent`, `committed`, or `failed`) is written in the same transaction. A
   repeat with the same `operation_id` and the same request digest returns the stored result; the same
   `operation_id` with a different request gives `idempotency_conflict`. `operation_id` equals
-  `sha256(batch_id, expected_revision, operation, payload_digest)` (ADR 0021, section 4). The payload contains
+  `sha256(batch_id, expected_revision, operation, payload_digest)`. The payload contains
   times, so a command restarted after a SIGKILL of the coordinator builds a new key, and the CAS by `revision`
   answers `revision_conflict`, not the stored result: the command must be repeated.
 
@@ -460,9 +459,8 @@ code 2 and `[runtime_unavailable]`, and creates and changes nothing.
 
 Each refusal ends the command with exit code 2 and starts the first `REMEDY:` line with the code in brackets.
 Commands that waited for a busy ledger treat `store_busy` as a busy ledger: `dispatch status` answers
-`ledger_busy`, and the `dispatch wait` poll skips the busy tick and repeats it. In the store epoch, the
-`_ledger_lock` block does not wait for a lock: `store_busy` comes from `state.read` or from sending the write, that
-is, already inside the block. So the release of the QA lane after `qa run` does not wait 30 seconds, as with a file
+`ledger_busy`, and the `dispatch wait` poll skips the busy tick and repeats it. In the store epoch, a command
+does not wait for a lock: `store_busy` comes when it reads or sends a write. So the release of the QA lane after `qa run` does not wait 30 seconds, as with a file
 lock, but passes `store_busy` through at once; the lease and the queue record stay until the lease expires, and
 `qa clear-stale-lease` releases them.
 
@@ -474,7 +472,7 @@ checked record. An ordinary command (read and write) checks only the records aft
 the checkpoint in its own transaction. A missing or damaged checkpoint means a full check, and the next write or
 `ledger validate` rebuilds it without an error. A write builds the missing checkpoint before the `BEGIN IMMEDIATE`
 transaction (the full check runs in a read snapshot that does not block writers), so inside the transaction only the
-tail of the chain is checked (ADR 0020, section 3). An unreadable store gives `store_busy` (the lock is busy) or
+tail of the chain is checked. An unreadable store gives `store_busy` (the lock is busy) or
 `internal` during the check, not `invariant_violation`: send the operator to the snapshot recovery only when the
 chain does not converge.
 
@@ -490,6 +488,77 @@ the ordinary check (there is no cache).
 In the runtime store epoch, `ledger migrate`, `ledger clean`, and `ledger reset` refuse with exit code 2: the
 history is already imported, the store holds no orphaned records, and the command cannot reset it.
 `ledger status` shows the epoch and the number of audit records.
+
+## Log and telemetry {#telemetry}
+
+Harness collects two independent kinds of data. The runtime log records the events of the `harness-runtime`
+process: Saga steps, Autopilot runs, warnings and errors. The
+[`dispatch telemetry`](#reporting-and-token-monitoring-dispatch-telemetry) command records the token use of one role.
+The [`/delivery-stats`](../../skills/delivery-stats.md) skill calculates the totals of an epic.
+
+### Log files {#runtime-log}
+
+The runtime writes the log to `.harness/.sandboxes/logs/runtime/`:
+
+- `runtime-<date>.clef.jsonl`: one JSON event per line. When the file exceeds its size, the runtime renames it to
+  `runtime-<date>.<n>.clef.jsonl`: a higher `n` means older events;
+- `telemetry.sqlite3`: the same events in SQLite.
+
+The directory does not go into Git. By default, the runtime hides secrets before it writes. The `logging` section of
+the [orchestration policies](../../getting-started/settings/orchestration/policies.md#logging) sets the levels, the file size, and the retention.
+
+### The Logs tab of the web console {#logs}
+
+The tab shows console and runtime events in real time. Open the [web console](../../demo/index.md), the
+Orchestration section, the Logs tab.
+
+- **Level.** The buttons All, `INF+`, `WRN+`, and `ERR+` keep the events of this level and more severe ones:
+  information, warnings, or errors.
+- **Source and batch.** The lists All sources and All batches narrow the stream. The search checks the message and the
+  properties.
+- **Field filters.** `source_context`, `saga_id`, `epic_id`, `dispatch_id`, `ticket`, `correlation_id`.
+- **Saga tree.** A click on a Saga keeps its events, and the stage strip shows its steps with their status. The
+  section ["Saga"](recovery.md#saga) explains the steps.
+- **Pause.** Pause stops the list while new events accumulate. Resume adds them.
+
+Expand a row to see all fields of the event. A click on `correlation_id` shows the related events. The tab keeps
+the last 2000 events, so look for older ones in the log files. If the tab says that the runtime is
+unavailable, start `harness-runtime serve`.
+
+### Commands on session events {#runtime-events}
+
+`harness runtime-events` is not telemetry: the command connects your scripts to the start of a session, its end, and
+the stop of the agent. Describe them in `.harness/runtime-events.json`:
+
+```json
+{
+  "runtimes": ["claude", "codex"],
+  "events": {
+    "session_start": ["python3 scripts/on_start.py"],
+    "stop": ["python3 scripts/on_stop.py"]
+  }
+}
+```
+
+```bash
+harness runtime-events . --list-adapters
+harness runtime-events .
+```
+
+The first command shows the supported runtimes and changes nothing. The second one writes the commands to the hook
+files of the selected runtimes:
+
+| Runtime | File | Events |
+| --- | --- | --- |
+| `claude` | `.claude/settings.json` | `session_start`, `session_end`, `stop` |
+| `codex` | `.codex/hooks.json` | `session_start`, `session_end`, `stop` |
+| `gemini` | `.gemini/settings.json` | `session_start`, `session_end`, `stop` |
+| `antigravity` | `.agents/hooks.json` | `session_start`, `stop` |
+| `cursor` | `.cursor/hooks.json` | `session_start`, `session_end`, `stop` |
+
+The script receives the JSON of the event from the runtime on stdin. To disconnect a command, delete it from
+`.harness/runtime-events.json` and run `harness runtime-events .` again: Harness removes only its own unchanged entries and does not touch the
+others. In Codex, trust the new hooks with the `/hooks` command. Secrets in the file are prohibited.
 
 ## Reporting and token monitoring: `dispatch telemetry` {#reporting-and-token-monitoring-dispatch-telemetry}
 
@@ -516,9 +585,9 @@ baseline from `playbook.md` ("Baseline metrics") stays, in the same way, a guide
 
 ## Checkpoint and a new worker session {#checkpoint-and-a-new-worker-session}
 
-A write role (developer, database-migrations, messaging-integration, conflict-resolver) may stretch one dispatch
+A write role (for example, developer or conflict-resolver) may stretch one dispatch
 over several worker sessions if the whole TDD cycle in one session inflates its context. A read-only role
-(architect, verification, qa, code-review) may not: a checkpoint attempt for it is rejected at once.
+(for example, architect or code-review) may not: a checkpoint attempt for it is rejected at once.
 
 Instead of a completion report, the current worker session records a non-final checkpoint: a separate, hashed
 ledger record that cannot be mistaken for a report:
@@ -582,3 +651,12 @@ contains a continuation error, keep the checkpoint and the Git history, then cho
 fixed runtime with a new approval. The new batch must pin the original integration base, the full DoD/commit plan,
 and the saved writer HEAD. Review and QA check the whole final candidate. The recorded briefs, reports, and runtime
 snapshots of the old batch stay as audit evidence.
+
+## See also {#see-also}
+
+- [Recovery](recovery.md): the order of actions for a held batch and an unfinished Saga.
+- [Policies](../../getting-started/settings/orchestration/policies.md): the `stale` time limits, the context thresholds and the log settings.
+- [CLI](../../reference/cli.md): the flags of `harness` commands and the coordinator groups.
+- [delivery-stats](../../skills/delivery-stats.md): how many tokens and how much time an epic took.
+- [Troubleshooting](../troubleshooting.md): installation, health and sandbox failures outside orchestration.
+- [Web console](../../demo/index.md): where to see the state of the runtime, the batch and the lock.

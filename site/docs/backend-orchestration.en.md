@@ -2,7 +2,7 @@
 
 Use `backend-orchestration` for tasks that need independent roles or separate verification. It extends `engineering-suite`. A coordinator session plans the work and advances it under the configured approval policy. Roles do not choose their own model or merge PRs.
 
-## Choose a task
+## Choose a task {#choose-a-task}
 
 - <span id="1-enabling"></span><span id="2-configuring-harnessorchestrationjson"></span><span id="configuration-normalization-and-validation"></span><span id="context-budget-and-preflight"></span><span id="tool-policy-and-context-budget-in-the-brief"></span><span id="operating-loop-policy-attention-approval-ttl-and-extensions"></span>[Enable and configure](guides/orchestration/setup.md).
 - <span id="role-access-access_policy-and-runtime_access"></span><span id="built-in-docker-container-executor"></span><span id="container-worker-status-and-cleanup"></span><span id="qa-git-and-publish-access"></span>[Prepare access and containers](guides/orchestration/access.md).
@@ -13,6 +13,17 @@ Use `backend-orchestration` for tasks that need independent roles or separate ve
 - <span id="clean-room-qa-lane"></span>[Run clean-room QA](guides/orchestration/qa.md).
 - <span id="integration-accounting-after-publish"></span><span id="advisory-tool-call"></span>[Publish the candidate and prepare a PR](guides/orchestration/publish.md).
 - <span id="manual-recovery-and-stage-repeat"></span><span id="batch-hold-and-the-recovery-commands"></span>[Recover stopped work](guides/orchestration/recovery.md).
+- [Check which skills a worker sees](runtime-discovery.md).
+
+## Set the rules {#settings}
+
+The `.harness/orchestration.json` file sets who works and under which rules:
+
+- [File overview](getting-started/settings/orchestration/index.md): the required fields and the order of setup;
+- [Roles and transport](getting-started/settings/orchestration/roles.md): which model runs each role;
+- [Policies](getting-started/settings/orchestration/policies.md): who approves steps and how many retries are allowed;
+- [Access policy](getting-started/settings/orchestration/access.md): the commands, network and caches of a worker;
+- [Verification](getting-started/settings/orchestration/verification.md): which checks QA runs.
 
 ## Who owns the rules {#rule-ownership}
 
@@ -20,9 +31,34 @@ The coordinator applies rules from the installed `.harness/orchestration/playboo
 Manifests in `roles/` define role boundaries. The project's `orchestration.json` chooses assignments,
 checks and policies within those boundaries. A runtime adapter delivers approved work.
 
-`/implement` follows `architect → developer → code-review → qa → publish`.
-`approval_policy` determines report acceptance. Opening a PR requires separate confirmation;
-a person performs the merge.
+[`/implement`](skills/implement.md) follows `architect → developer → code-review → qa → publish`.
+If `.harness/project.json` turns on the [mutation check](guides/mutation-qa.md)
+(`quality_metrics.mutation.mode` is `advisory` or `blocking`), the `mutation-qa` phase runs between
+`qa` and `publish`. Another order of stages is set in [your own pipeline](guides/custom-flows.md).
+
+A bugfix batch (`batch create --kind bugfix`) starts not with the architect but with the
+`diagnostician` role: it commits a reproducing test, the coordinator checks with `batch red-test`
+that the test fails on the base, and only an accepted `confirm-cause` decision opens the developer
+dispatch. Without a human, only `batch auto-decide --ticket-rca-file` under an automatic policy
+confirms the cause, if it is not a hotfix and the cause in the report matches the RCA of the ticket.
+
+`approval_policy` determines report acceptance. Normally, opening a PR requires separate
+confirmation, and a person performs the merge. Under `auto_pilot`, Autopilot itself opens PRs and
+merges ticket PRs into `integration/*`, but the merge into the base branch stays with a person.
+
+## Automation and observation {#automation}
+
+- [Autopilot](guides/orchestration/decisions.md#autopilot) takes the ticket queue of an epic to the
+  final PR without an approval of each step.
+- [Saga](guides/orchestration/recovery.md#saga) keeps the steps of a long operation: where it stopped
+  and what can still be undone.
+- [The logs tab](guides/orchestration/operations.md#logs) shows runtime events in real time, and
+  [the log and telemetry](guides/orchestration/operations.md#telemetry) keep them on disk.
+- [Commands on session events](guides/orchestration/operations.md#runtime-events) run your scripts
+  when an agent starts or finishes work.
+- [A resource profile in a worktree](runtime-discovery.md#worktree-profiles) narrows the set of
+  skills, rules and agents for one branch, and [resource snapshots](runtime-discovery.md#resource-snapshots)
+  pin their content.
 
 ## What gets installed {#what-gets-installed}
 
@@ -51,5 +87,14 @@ briefs or reports.
 
 ## Start here
 
-For a first run, open [enable and configure](guides/orchestration/setup.md).
+For a first run, follow the first four items of ["Choose a task"](#choose-a-task) in order.
 To choose settings with an agent, use the [initial setup prompt](getting-started/settings/orchestration/index.md#agent-setup).
+
+## See also {#see-also}
+
+- [/implement](guides/implement.md): how to start the whole path with one command.
+- [Flows: overview and structure](guides/custom-flows.md): how to add a role or change the order of stages.
+- [Mutation QA](guides/mutation-qa.md): how to check that the tests catch errors.
+- [Context Package and context management](concepts/context.md): what goes into an agent session and why it matters.
+- [Web console](demo/index.md): the pipeline, the decisions and the logs on one screen.
+- [Glossary](reference/glossary.md): the meaning of batch, dispatch, brief and candidate.

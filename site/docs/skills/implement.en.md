@@ -21,7 +21,7 @@ disable-model-invocation: true
 
 The core lives in `SKILL.md`, and conditional procedures live in `references/`: the Claude Code
 runtime (`claude-code-runtime.md`), the full-route test author (`test-author.md`), the issue
-worktree (`issue-worktree.md`), the commit plan
+[worktree](../concepts/worktrees.md) (`issue-worktree.md`), the commit plan
 (`commit-plan.md`), the automatic path (`auto-path.md`), stops and recovery (`recovery.md`), and
 waiting for and observing workers (`workers.md`). The translation below covers the whole text in
 its former order.
@@ -30,7 +30,7 @@ its former order.
 
 **Objective:** take exactly one ticket through `architect → developer → code-review → qa → publish`,
 or through the stages of the ticket's project flow ("Batch preparation" → Flow selection), then offer
-`/to-pull-requests`. This session **is** the coordinator: it creates and observes the dispatches, but
+[`/to-pull-requests`](to-pull-requests.md). This session **is** the coordinator: it creates and observes the dispatches, but
 does not implement the ticket itself.
 
 Language contract: agents communicate with each other and write free-text protocol/state evidence in
@@ -46,14 +46,14 @@ ticket body is the same contract violation the coordinator cannot see.
 
 #### Route
 
-This is the opt-in `backend-orchestration` route. Confirm that the installed coordinator is usable:
+This is the opt-in [`backend-orchestration`](../backend-orchestration.md) route. Confirm that the installed coordinator is usable:
 
 ```bash
 python .harness/orchestration/coordinator.py --repo . dispatch status
 ```
 
-If the command is unavailable or does not read its state, stop. For a `pipeline::fast` ticket,
-offer `/fast-implement`. For a `pipeline::full` ticket, explain that the route needs the
+If the command is unavailable or does not read its state, stop. For a [`pipeline::fast`](../reference/labels.md) ticket,
+offer [`/fast-implement`](fast-implement.md). For a `pipeline::full` ticket, explain that the route needs the
 `backend-orchestration` capability, or that the developer may relabel the ticket `pipeline::fast`
 on the tracker and run `/fast-implement`. A `ledger_busy` answer is not unavailability: another coordinator operation holds
 the ledger lock, so repeat the command after its `retry_after_seconds`. Do not repair and do not
@@ -68,15 +68,15 @@ session sandbox. Continue on
 `"writable": true`. On refusal, report the affected path and the setup command for this runtime.
 For a new issue worktree, verify `runtime status` lists `worktree.create` or that the session can
 write `.git/worktrees`. Probe the report inbox before changing ticket status and check the new
-checkout before creating the batch.
+checkout before creating the batch. See [Session write access](#issue-worktree).
 
 If another batch holds the same unfinished ticket, branch, or worktree, or `concurrency_budget` is
 exhausted, check `batch list --open`, the conflicting dispatch, and its decision packet. Tell the
 developer which batch blocks the work and how to finish it in the normal order. If its worker can no
-longer send a report, first run `batch auto-report`, `batch decision-packet`, `dispatch status`, and
+longer send a report, first run `batch auto-report`, [`batch decision-packet`](../guides/orchestration/decisions.md), `dispatch status`, and
 `ledger validate`, and quote the `startup` assessment of this dispatch: the worker state, the failure
 classification, and what remains unknown. Explain which option applies — waiting, fixing the start, a
-human-approved `batch resume-stop`, `batch rewind`, or cancelling an unsent dispatch — and why the
+human-approved [`batch resume-stop`](../guides/orchestration/recovery.md), `batch rewind`, or cancelling an unsent dispatch — and why the
 others do not fit. Only after that, offer `batch abandon` as a separate explicit human decision about
 the whole batch: show a copy-ready command with the actual batch ID, the verified operator name,
 `--approved-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`, and a reason based on the observed failure. Do not
@@ -97,9 +97,9 @@ gap is a blocker: the coordinator stops, reports it to the developer, and does n
 step.
 
 Start these steps only after the ticket pre-flight in "The coordinator contract" (blockers,
-`status::in-progress`). Read `approval_policy` from `.harness/orchestration.json` first. Under
+`status::in-progress`). Read [`approval_policy`](../getting-started/settings/orchestration/policies.md) from [`.harness/orchestration.json`](../getting-started/settings/orchestration/index.md) first. Under
 `approval_policy: auto`, read `references/auto-path.md` before step 5: it decides who runs
-`batch approve` and every later approval.
+[`batch approve`](../guides/orchestration/run.md) and every later approval.
 
 **Flow selection.** Choose the ticket's flow before step 1. Never guess it, and never edit the ticket
 to record it. The flows file is `<repo>/.harness/flows.json`.
@@ -112,15 +112,15 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
   writer such as `developer`. Apply the first rule that matches:
   1. The ticket names more than one flow, no single flow fits all its paths, or the flow that rule 2
      or 3 gives does not fit them: stop and ask the developer. State the flow that the ticket names,
-     if any. Offer `/to-tickets` to split a ticket with mixed paths.
+     if any. Offer [`/to-tickets`](to-tickets.md) to split a ticket with mixed paths.
   2. The ticket names one flow: use that flow.
   3. No name, and `default_flow` names a flow from `flows`: use `default_flow`.
   4. No name, and `default_flow` is `builtin-backend`: stop and ask the developer which flow applies.
-- **Show the choice.** Run `harness flows . --flow <name>`; a failure is a blocker. Before
+- **Show the choice.** Run [`harness flows . --flow <name>`](../reference/cli.md); a failure is a blocker. Before
   `batch create`, show the developer the flow name, the reason for the choice (the ticket's field,
   `default_flow`, or the developer's answer) and the printed stages, under every `approval_policy`. If
   a flow from the flows file has no `qa` stage or no `purpose: publish` stage, say that
-  `integration prepare` and `/to-pull-requests` refuse its result, and ask whether to continue.
+  [`integration prepare`](../guides/orchestration/publish.md) and `/to-pull-requests` refuse its result, and ask whether to continue.
 - **Pass it.** Give `batch create` the chosen name in `--flow`; `batch preflight` takes no `--flow`. If
   `batch create --supersedes` refuses `--flow` because the source batch has no flow, show the refusal
   and omit `--flow`, as the remedy says.
@@ -175,7 +175,7 @@ to record it. The flows file is `<repo>/.harness/flows.json`.
    **Pipeline cost.** After a passing `batch preflight` and before `batch create`, compare the
    `pipeline::full` label with the ticket's actual size. Show the developer the estimate: the
    preflight's `expected_files` and `expected_changed_lines`, the ticket's `## Story Points`, and
-   `story_points.fast_threshold` from `.harness/project.json`. If every expected file is
+   `story_points.fast_threshold` from [`.harness/project.json`](../getting-started/settings/project.md). If every expected file is
    documentation or skill text (`*.md`, `docs/**`, `site/**`, `skills/**`), or the Story Points are at
    or below `fast_threshold`, offer to relabel the ticket `pipeline::fast` on the tracker and run
    `/fast-implement` instead. The developer decides; wait for the answer under every
@@ -300,7 +300,7 @@ main checkout, and `EnterWorktree` refuses it there. Two paths exist; state whic
     and `skill_profile_sha256` for that role, but neither the snapshot nor the `worker.roles` and
     `worker.default` profiles narrow the subagent's set. If a role must run with its own profile,
     use the `external` path for it. The external worker gets the narrowed set only when its
-    adapter applies the brief snapshot (ADR 0044 §2).
+    adapter applies the brief snapshot.
 
 **The test author in the full route** (`references/test-author.md`). The developer role owns the
 route (preflight, executor, brief permission, log root, in-process launcher and refusals):
@@ -373,7 +373,7 @@ Under `approval_policy: auto`, the coordinator makes each path decision by polic
 `policy:auto`; follow "Automatic path" in `.harness/orchestration/playbook.md`. Do not write
 `--approved-by` or `--approved-at`: run `batch approve`, `dispatch create`, and a planned
 `dispatch resume --trigger` without them. For every pending report that the `report submit` or
-`qa run` chain did not accept, including the publish report, run `batch auto-decide --batch <id>`.
+[`qa run`](../guides/orchestration/qa.md) chain did not accept, including the publish report, run `batch auto-decide --batch <id>`.
 Before `batch auto-decide` on a developer report with a failed check, run the check in "A failed
 check the diff may not cause" below. This is the one exception: when the evidence shows that the
 diff does not cause the failure, do not run `batch auto-decide` and wait for the developer's
@@ -395,7 +395,7 @@ offer waiting, fixing the start, a human-approved `batch resume-stop`, or `batch
 to repeat an earlier gate. If the infrastructure budget is exhausted, the batch stays paused until
 such a human decision. Use the playbook's "Operator recovery" procedure. The original stop stays in
 the history; all later approvals, including recognized 429 continuations, follow `manual_all`
-unless the human's recovery command carries `--resume-auto` (ADR 0047). When you present
+unless the human's recovery command carries `--resume-auto`. When you present
 `batch resume-stop` or `batch rewind` for the human to run, include `--resume-auto` unless the
 human asked to keep the batch manual; then `batch auto-decide` continues the automatic path. Honor
 an approval the human already gave explicitly in this session for the concrete operation; never
@@ -476,7 +476,7 @@ or a change outside the scope.
 Each worker records a model self-report and is observed by the event-driven watchdog; these facts
 serve as evidence and never give a reason to edit the immutable brief.
 
-Use the brief's shared Context Package ID across the architect, the developer, and resumed worker
+Use the brief's shared [Context Package](../guides/orchestration/context.md) ID across the architect, the developer, and resumed worker
 sessions while the pinned base/candidate is unchanged. Before escalating, read only its starting
 files and directly referenced symbols. A changed candidate creates one new shared package for its
 review, not a duplicate per role. Continuations and retries stop at the project budget; a 429 is no
@@ -517,7 +517,7 @@ that the owner may be alive (`owner-alive`, `owner-pid-reused`, `owner-in-other-
 in a PID namespace that sees the coordinators.
 
 Never start `harness-runtime serve` from your own Bash. In Claude Code, the `runtime-autostart` hook
-starts it before the first coordinator command and releases it at the end of the turn (ADR 0031); in
+starts it before the first coordinator command and releases it at the end of the turn; in
 Codex and on Windows, the developer starts it. On a `[runtime-autostart-failed]` warning or a
 `[runtime_unavailable]` refusal, stop the route and relay the cause, the remedy, and the journal path
 (`<repo-id>.serve.log`) to the developer.
@@ -675,7 +675,7 @@ done by `/to-pull-requests` after the merge.
 
 ### Coordinator issue worktree (`references/issue-worktree.md`) { #issue-worktree }
 
-Read this before `batch create` and whenever this session needs write access to an existing issue worktree. It is the coordinator's procedure; workers prepare their checkout as `.harness/instructions/worktrees.md` → Worker checkout environment describes, and the branch rules are in `.harness/instructions/git-workflow.md`.
+Read this before `batch create` and whenever this session needs write access to an existing issue worktree. It is the coordinator's procedure; workers prepare their checkout as [`.harness/instructions/worktrees.md`](../agents/worktrees.md) → Worker checkout environment describes, and the branch rules are in `.harness/instructions/git-workflow.md`.
 
 A coordinator (`/implement`) must create the issue worktree before `batch create`. `batch create`
 refuses a worktree that `git worktree list` does not show: `worktree '<path>' is not registered by git worktree`.
@@ -826,7 +826,7 @@ playbook that continues without a human. This is the definition of the `diagnosi
 1. **An `FMEA: <guid> (<title>)` line**: apply the `recovery` of that
    [FMEA catalog](../concepts/fmea.md) entry, which is the printed remedy
    (`harness fmea show <title|id>` prints the entry), and repeat the failed step. Make at most two
-   such recovery attempts for the same error; the third occurrence is an error stop (ADR 0046). The
+   such recovery attempts for the same error; the third occurrence is an error stop. The
    source also provides for a `fmea` field beside `reason_code` in a hook's JSON answer, but hooks
    do not return it yet: their remedies stay hints. A worker dispatch is still retried only through
    the routes and budgets that `batch decision-packet` shows.
@@ -846,7 +846,7 @@ without waiting for an answer:
    The phase files the bug ticket, or comments on its duplicate, without asking.
 3. Report the stopped ticket, its batch, the draft path and the bug ticket link in one line: this
    is the call to the human. Then take the next free ticket: run the frontier query of
-   `.harness/instructions/issue-tracker.md` → Wayfinding operations on the stopped ticket's parent
+   [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) → Wayfinding operations on the stopped ticket's parent
    epic and keep only `afk` + `pipeline::full` tickets: a `pipeline::fast` ticket goes through
    `/fast-implement`. The query's own order picks the first one. On GitHub or GitLab, claim it by
    that section's Claim operation. Start it from `SKILL.md` → "Route" with its own batch and issue
@@ -946,3 +946,12 @@ extra-prompt-file and the manual Retry reason line are no longer needed.
 ## Source
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/implement/SKILL.md)
+
+## See also {#see-also}
+
+- [The /implement guide](../guides/implement.md): how to run a ticket step by step and what to answer the coordinator.
+- [The Coordinator role](coordinator.md): who accepts reports and runs the batch.
+- [Enable and configure](../guides/orchestration/setup.md): how to install and enable `backend-orchestration`.
+- [Policies](../getting-started/settings/orchestration/policies.md): the `approval_policy` modes, the retry limits, and the autopilot.
+- [Recovery](../guides/orchestration/recovery.md): how to continue a batch after a stop or a failure.
+- [/to-pull-requests](to-pull-requests.md): opening a PR and closing the ticket after the merge.

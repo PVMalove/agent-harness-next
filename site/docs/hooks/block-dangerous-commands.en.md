@@ -8,7 +8,7 @@
 A stop for commands whose effects Git cannot undo: the system, code from the network, publication, infrastructure, databases, and a start of an AI without limits.
 ```
 ## 2. Full description
-A critical hook for `PreToolUse(Bash)` and MCP calls. The other hooks protect the repository and the files. This one protects everything else that the agent can reach from the command line: the machine itself, package registries, the cloud, and databases. The refusal names a safe option. If the stopped command is the one that is needed, a person [allows it once](hook-response.md).
+A critical hook for `PreToolUse(Bash)` and MCP calls. The other hooks protect the repository and the files. This one protects everything else that the agent can reach from the command line: the machine itself, package registries, the cloud, and databases. The refusal names a safe option. If the stopped command is the one that is needed, a person [allows it once](../concepts/hooks.md#approval).
 
 | Reason | What the hook stops | Examples | What the hook offers |
 | --- | --- | --- | --- |
@@ -38,3 +38,11 @@ Known limitation: the hook sees the command, not what a script started by it doe
 ## Source
 
 [dangerous_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/dangerous_commands.py)
+
+## See also {#see-also}
+
+- [Useful commands](../guides/commands.md): how to allow a needed command once.
+- [call-guard](call-guard.md): what is checked inside a script.
+- [Releasing a version](../guides/release.md): how to release a project version without a publication by the agent.
+- [Worker access plan](../guides/orchestration/access.md): which network and commands a worker can use.
+- [Hook policy and profiles](../reference/hooks.md): the reason codes and the lifetimes of permissions.

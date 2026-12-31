@@ -47,9 +47,9 @@ approval.
 После восстановления по умолчанию действует `manual_all`, в том числе для продолжения после 429:
 каждый следующий шаг требует `--approved-by`. Чтобы вернуть batch на автоматический путь, человек
 добавляет `--resume-auto` к одобряемой им команде `resume-stop` или `rewind`. Флаг записывается в
-evidence события восстановления как `resume_policy: auto`, и `approval_policy: auto` снова одобряет
+evidence события восстановления как `resume_policy: auto`, и автоматическая политика (`auto` или `auto_pilot`) снова одобряет
 шаги до следующей остановки, которая записывает новое событие `pause`. Флаг допустим, только если и
-конфиг проекта, и план batch выбрали `auto`. Исходные `auto_stop` и `auto_report` остаются в
+конфиг проекта, и план batch выбрали одну и ту же автоматическую политику. Исходные `auto_stop` и `auto_report` остаются в
 истории. Новый отчёт показывает текущий прогресс и
 `historical_report`. Состояния `blocked` и `failed` удерживают тикет, ветку и worktree: пока они не
 закрыты, новый batch по ним создать нельзя. Оба пути abandon записывают `abandoned` и
@@ -111,7 +111,7 @@ self-report и heartbeat. Этот путь закрыт, если scope изм�
 
 ### Удержание batch и команды `recovery` {#batch-recovery}
 
-Неизвестные, отсутствующие или нечитаемые системные данные не становятся решением (ADR 0026).
+Неизвестные, отсутствующие или нечитаемые системные данные не становятся решением.
 Если строгое чтение отвергает запись batch, `recovery resume` удерживает batch записью
 `recovery/hold/<batch_id>.json` по контракту `operationalHold.v1`. Запись получает состояние `held`
 и отказ с шагом `hold:<причина>`. Причина: `unknown-value`, `missing-value` или
@@ -125,8 +125,8 @@ self-report и heartbeat. Этот путь закрыт, если scope изм�
 `batch decide`, `batch resume`, `batch resume-stop` и `batch rewind`.
 
 Реакция на завершённое исполнение supervised dispatch тоже ждёт. `dispatch status --dispatch`
-показывает отказ как `reaction_error`, а отчёт остаётся в `pending_report`. Если активна политика
-`auto`, `batch auto-decide` записывает остановку `integrity-failure`/`operational-hold`. Отчёт она
+показывает отказ как `reaction_error`, а отчёт остаётся в `pending_report`. Если активна автоматическая
+политика, `batch auto-decide` записывает остановку `integrity-failure`/`operational-hold`. Отчёт она
 никогда не решает и abandon не делает. Без активной политики команда отказывает, как `batch decide`.
 
 Доступными остаются `dispatch heartbeat`, `dispatch cancel`, `batch abandon`,
@@ -154,7 +154,7 @@ runtime в эпохе `runtime-store`. Они не читают stdin и не т
 | --- | --- | --- |
 | 0 | документ `recoveryStatus.v1` с `outcome: done` | действие выполнено |
 | 2 | документ `recoveryStatus.v1` с `outcome: refused` | политика отказала; `refusals` и `diagnostics` называют причину |
-| 2 | пусто, `ERROR:` и `REMEDY:` в stderr | команда не может выполниться: эпоха файлового ledger (remedy `harness-runtime migrate`), отказ `runtime_client` (`[runtime_unavailable]`, `[store_busy]`, `[revision_conflict]`), неполное одобрение или прерывание |
+| 2 | пусто, `ERROR:` и `REMEDY:` в stderr | команда не может выполниться: эпоха файлового ledger (remedy `harness-runtime migrate`), отказ связи с runtime или store (`[runtime_unavailable]`, `[store_busy]`, `[revision_conflict]`), неполное одобрение или прерывание |
 
 Документ `recoveryStatus.v1` образует контракт консоли. Он содержит `contract`, `action`, `outcome`,
 `batch_id`, `observed_at`, `resumable`, `lifecycle`, `hold`, `checks`, `diagnostics`,
@@ -196,12 +196,12 @@ recovery-команды. `recovery status`, `recovery reload`, превью `rec
 выполняются без подтверждения. `recovery resume` записывает терминальное решение coordinator, а
 `recovery fix --apply` перезаписывает конфигурацию, поэтому обе команды запрашивают подтверждение.
 
-Записи восстановления подчиняются той же authority, что и lifecycle (ADR 0020, ADR 0021): Python
+Записи восстановления подчиняются той же authority, что и lifecycle: Python
 решает, Rust store пишет.
 
 | Запись | Решает | Пишет | Правила записи |
 | --- | --- | --- | --- |
-| `recovery/hold/<batch_id>.json`, `recovery/intent/<batch_id>.json` | Python: `operational_hold` и `recovery_api` в единице записи команды | Rust store, `state.write` (протокол 1.5, feature `state.recovery`) | только `create`, затем `replace` по revision строки, `delete` отказывает; поле `batch_id` равно id пути; строка batch существует в той же транзакции; одна запись audit на мутацию; миграции схемы нет |
+| `recovery/hold/<batch_id>.json`, `recovery/intent/<batch_id>.json` | Python в единице записи команды | Rust store, `state.write` (протокол 1.5, feature `state.recovery`) | только `create`, затем `replace` по revision строки, `delete` отказывает; поле `batch_id` равно id пути; строка batch существует в той же транзакции; одна запись audit на мутацию; миграции схемы нет |
 
 Граница гарантии. Recovery восстанавливает только durable подтверждённую работу: lifecycle,
 записанный в ledger, принятые этапы с закреплённым evidence, intent и удержание в runtime store.
@@ -210,5 +210,66 @@ runtime перезапустился, `recovery resume` называет сле�
 `dispatch propose --batch <id> --role developer`) и не создаёт dispatch. Recovery не восстанавливает
 потерянный контекст модели, незакоммиченные файлы worktree и неотправленный отчёт. Для внешних
 эффектов нет гарантии exactly-once: исполнение с неизвестным эффектом coordinator отклоняет как
-`ambiguous-effect` и ждёт решения человека, второй worker не запускается. Эти случаи закрепляет
-regression suite `tests/orchestration/recovery_regression_matrix.py`.
+`ambiguous-effect` и ждёт решения человека, второй worker не запускается.
+
+## Saga: шаги запуска и компенсация {#saga}
+
+Saga — запись о длинной операции, которую runtime разбивает на шаги. По ней видно, на каком шаге
+операция остановилась, что уже сделано и что можно отменить. Runtime ведёт Saga для исполнения роли,
+запуска контейнера, прогона QA и запуска Autopilot, а внутри него — для слияния каждого PR тикета и
+для остановки. Записи хранит runtime store, поэтому они переживают перезапуск `harness-runtime serve`.
+
+### Прочитать Saga {#saga-status}
+
+```bash
+python .harness/orchestration/coordinator.py --repo . saga status
+python .harness/orchestration/coordinator.py --repo . saga status --saga-id <id>
+```
+
+Команда только читает. Без `--saga-id` она показывает незавершённые Saga в `incomplete_sagas`;
+`--contour <имя>` ограничивает вид операции, например `epic_autopilot` или `container_launch`. С
+`--saga-id` ответ содержит шаги, признак `pivot_crossed` и `rollback_plan`. Те же шаги показывает
+«Полоса этапов» на [вкладке «Логи»](operations.md#logs).
+
+| Состояние шага | Что оно означает |
+| --- | --- |
+| `pending`, `running` | шаг ждёт или выполняется |
+| `completed`, `skipped` | шаг завершён или не понадобился |
+| `failed` | шаг не выполнен; причина в поле `error` |
+| `compensating`, `compensated` | runtime отменяет или уже отменил эффект шага |
+
+### Что можно отменить {#saga-compensation}
+
+Вид шага (`kind`) определяет, обратим ли его эффект:
+
+- `reversible`: обратимый шаг, отдельная отмена ему не нужна;
+- `compensatable`: у шага есть отменяющее действие;
+- `pivot`: точка невозврата, например слияние PR.
+
+До `pivot` поле `rollback_plan` перечисляет шаги для отмены в обратном порядке. После него план
+пуст: слитое runtime не отменяет. Если слитое изменение нужно убрать, откройте отдельный revert PR.
+
+Сам runtime отменяет только шаги прерванного запуска контейнера. Для остальных Saga `rollback_plan` —
+это список, а не действие: runtime его не выполняет, шаги отменяет человек.
+
+### Продолжить после сбоя {#saga-recovery}
+
+1. Запустите `harness-runtime serve`, если он остановлен. При запуске runtime сверяет незавершённые
+   исполнения и убирает объекты прерванного запуска контейнера.
+2. Выполните `saga status` и найдите шаг в состоянии `failed` или `running`.
+3. Прочитайте `error` шага и связанные события во вкладке «Логи».
+4. Устраните причину. Для batch используйте [`recovery status`](#batch-recovery) и маршрут, который
+   она называет. Для Autopilot снова выполните [`pilot start`](decisions.md#autopilot-start): он создаёт
+   новую Saga. Прежняя остаётся в `incomplete_sagas`, но работа по ней уже не идёт.
+
+Отдельной команды отката нет: `saga status` не меняет состояние. Остановку Autopilot runtime
+записывает в Saga с ID `<saga_id>:recovery`.
+
+## Смотрите также {#see-also}
+
+- [Решения и повторы](decisions.md): обычный маршрут `retry`, если batch не остановлен.
+- [Диагностика и состояние](operations.md): lock ledger, журнал runtime и коды отказов store.
+- [Остановка и RCA](../../concepts/error-stops.md): как Harness останавливает работу и разбирает причину.
+- [Каталог FMEA](../../concepts/fmea.md): известные отказы и меры для них.
+- [Политики](../../getting-started/settings/orchestration/policies.md): бюджеты повторов, attention и условия автоматического пути.
+- [Веб-консоль](../../demo/index.md): экран batch с командами восстановления.

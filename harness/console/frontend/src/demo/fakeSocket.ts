@@ -2,6 +2,7 @@
    page from the synthetic fixtures of tests/web/fixtures. Nothing leaves the page: no network, no
    file is read, and every command or write is refused with a code the console already shows. */
 import type { SocketLike } from "../ws/client";
+import type { LogEntryPayload } from "../ws/logs";
 import HOME from "../../../../../tests/web/fixtures/home-snapshot.json";
 import OVERVIEW from "../../../../../tests/web/fixtures/harness-overview.json";
 import FEATURES from "../../../../../tests/web/fixtures/features-snapshot.json";
@@ -167,6 +168,66 @@ const WORKER_CONTEXT = {
   readiness: [{ name: "Checkout", state: "ok" }],
 };
 
+/** «Логи»: two QA Sagas of the runtime, one finished and one stopped at the checks, between two
+    console events. The step and event names are those of harness-runtime. */
+const LOG_START = Date.parse("2026-11-08T12:00:00Z");
+const sagaLogs = (sagaId: string, batch: Body, offset: number, steps: readonly [string, string][]): Body[] =>
+  steps.map(([step, event], index) => ({
+    offset: offset + index * 9,
+    level: event === "step_failed" ? "Warning" : "Debug",
+    source: "runtime",
+    source_context: "harness.runtime.saga.step",
+    message: `saga step ${event.replace("step_", "")}`,
+    correlation_id: `corr-${sagaId}`,
+    saga_id: sagaId,
+    step_id: `${sagaId}:qa:${step}`,
+    ...batch,
+    properties: { event: `saga.${event}`, contour: "qa_run", step_name: step, attempt: 1 },
+  }));
+const consoleLog = (offset: number, level: string, message: string): Body => ({
+  offset,
+  level,
+  source: "console",
+  source_context: "harness.console.backend.server",
+  message,
+  properties: {},
+});
+const LOG_ENTRIES: readonly LogEntryPayload[] = [
+  consoleLog(0, "Information", "console server started"),
+  ...sagaLogs("qa-886-1", { batch_id: "b-886", dispatch_id: "d-old", ticket: "#886" }, 5, [
+    ["build_bundle", "step_started"],
+    ["build_bundle", "step_completed"],
+    ["prepare_env", "step_started"],
+    ["prepare_env", "step_completed"],
+    ["run_stages", "step_started"],
+    ["run_stages", "step_completed"],
+    ["collect_evidence", "step_started"],
+    ["collect_evidence", "step_completed"],
+    ["cleanup", "step_started"],
+    ["cleanup", "step_completed"],
+  ]),
+  ...sagaLogs("qa-887-1", { batch_id: "b-887", dispatch_id: "d-qa", ticket: "#887" }, 120, [
+    ["build_bundle", "step_started"],
+    ["build_bundle", "step_completed"],
+    ["prepare_env", "step_started"],
+    ["prepare_env", "step_completed"],
+    ["run_stages", "step_started"],
+    ["run_stages", "step_failed"],
+  ]),
+  consoleLog(180, "Information", "websocket client connected"),
+].map(({ offset, ...entry }, index) => ({
+  seq: index + 1,
+  timestamp: new Date(LOG_START + Number(offset) * 1000).toISOString(),
+  correlation_id: null,
+  saga_id: null,
+  step_id: null,
+  epic_id: null,
+  batch_id: null,
+  dispatch_id: null,
+  ticket: null,
+  ...entry,
+})) as LogEntryPayload[];
+
 const DEMO_REFUSAL = "Демонстрация: команды не выполняются.";
 
 const paged = (value: unknown, cached: boolean): Body => {
@@ -193,6 +254,14 @@ export function answer(request: Body): Body[] {
   if (type in PAGED) return [paged(PAGED[type], true)];
   if (type in UNCACHED) return [paged(UNCACHED[type], false)];
   if (type === "steps.subscribe") return [{ ...FEED.roster }, { ...FEED.steps }];
+  if (type === "logs.subscribe") {
+    const cursor = LOG_ENTRIES.length;
+    return [
+      { kind: "state", cursor, paused: false, runtime_source: "available", runtime_reason: null },
+      { kind: "entries", cursor, dropped: 0, entries: LOG_ENTRIES },
+    ];
+  }
+  if (type === "logs.pause" || type === "logs.resume") return [{ paused: type === "logs.pause" }];
   if (type === "worker.steps") {
     const offset = Number(request.offset) || 0;
     const steps = offset === 0 ? WORKER_STEPS : [];

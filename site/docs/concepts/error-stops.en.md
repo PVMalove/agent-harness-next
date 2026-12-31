@@ -3,12 +3,12 @@
 When the agent hits an error and cannot get back to work by itself, it does not wait for a human.
 The agent writes the root cause to an RCA draft, files a bug ticket at once when the root cause is
 in the harness, and takes the epic's next free ticket, so an automated run does not turn into a
-manual one. The decision is recorded in ADR 0042; the attempt budget, the order for an error
-without `FMEA:` and the bug-ticket publication without confirmation come from ADR 0046.
+manual one. The order applies to [`/implement`](../guides/implement.md) and
+[`/fast-implement`](../guides/fast-implement.md).
 
 ## What an error stop is
 
-An **error stop** is any call to a human caused by an error: a hook block, an unexpected failure,
+An **error stop** is any call to a human caused by an error: a [hook](hooks.md) block, an unexpected failure,
 or a dead end with no analysed way forward. Ordinary agent questions are not error stops: an unclear
 requirement, a choice of solution, and planned confirmation gates such as the seam, opening a PR,
 creating a ticket or a merge. Neither is a stop without an error that a skill prescribes, such as a
@@ -19,9 +19,9 @@ creating a ticket or a merge. Neither is a stop without an error that a skill pr
 The agent handles the error by its output:
 
 1. **There is a `FMEA: <guid> (<title>)` line.** The error belongs to an analysed failure mode of
-   the [FMEA catalog](fmea.md). The agent applies the entry's `recovery` and repeats the failed
-   step. The agent makes at most two recovery attempts for the same error: the third occurrence of
-   that error is an error stop (ADR 0046).
+   the [FMEA catalog](fmea.md). In a hook's JSON answer, the `fmea` field plays the same role. The agent
+   applies the entry's `recovery` and repeats the failed step. The agent makes at most two recovery
+   attempts for the same error: the third occurrence of that error is an error stop.
 2. **There is no `FMEA:` line.** The error has no analysed recovery, so it is an error stop at once.
    The agent does not try the remedy: without a `FMEA:` line it is only a hint for the human and
    the RCA phase. The agent's own slip that the output names directly (a mistyped flag, command or
@@ -76,8 +76,13 @@ catalog together with an automated recovery test. After a [harness update](../gu
 project, the error prints a `FMEA:` line, so the next time the same failure is handled by step 1 of
 the order above and no longer stops the agent.
 
-## Next
+<span id="next"></span>
 
-- [FMEA catalog](fmea.md)
-- [diagnosing-bugs: RCA phase](../skills/diagnosing-bugs.md#rca)
-- [Labels](../reference/labels.md)
+## See also {#see-also}
+
+- [FMEA catalog](fmea.md): how the entry that lets the agent recover by itself is built.
+- [diagnosing-bugs](../skills/diagnosing-bugs.md): the full order of the RCA phase and the draft format.
+- [Labels](../reference/labels.md): `status::*`, `rca::done` and `type::bug`, which this order mentions.
+- [/fix-bug](../guides/fix-bug.md): the route that fixes the filed bug ticket.
+- [Recovery](../guides/orchestration/recovery.md): what to do with the paused batch.
+- [Troubleshooting](../guides/troubleshooting.md): typical failures that a human fixes.

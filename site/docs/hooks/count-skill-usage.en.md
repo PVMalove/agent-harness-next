@@ -8,7 +8,7 @@
 Collection of skill usage statistics.
 ```
 ## 2. Full description
-The `PreToolUse(Skill)` hook counts the calls of each skill for later analysis. It keeps a record and bans nothing, so it does not stop the agent: if the counter cannot be written, the [hook core](hook-response.md) allows the call and reports the error.
+The `PreToolUse(Skill)` hook counts the calls of [each skill](../reference/skills.md) for later analysis. It keeps a record and bans nothing, so it does not stop the agent: if the counter cannot be written, the [hook core](hook-response.md) allows the call and reports the error.
 
 How the hook counts:
 1. It takes the name of the skill from the data of the call. Without a name, it does nothing.
@@ -21,3 +21,9 @@ How the hook counts:
 ## Source
 
 [skill_usage.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/skill_usage.py)
+
+## See also {#see-also}
+
+- [Skills reference](../reference/skills.md): which skills exist and when to call them.
+- [Delivery Stats](../skills/delivery-stats.md): the delivery statistics: the time and the cost of tasks.
+- [hook-response](hook-response.md): why a failure of the counter does not stop the agent.

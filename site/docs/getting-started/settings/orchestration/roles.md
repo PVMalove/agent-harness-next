@@ -18,9 +18,10 @@ manifest не переопределяет. Если файл ещё не нас
 | `provider_profiles.<ключ>.fallback` | Обязательный массив имён резервных профилей в порядке выбора. `[]`: резервов нет. Каждая ссылка должна существовать; циклы валидатор отклоняет. |
 | `provider_profiles.<ключ>.known_limitations` | Обязательный массив непустых строк с известными ограничениями. `[]`: ограничения не перечислены. |
 
-Описание схемы перечисляет capability: `architecture-analysis`, `backend-development`,
-`code-review`, `independent-verification`, `database-migrations`, `messaging-integration`,
-`conflict-resolution`. Это не `enum`: валидатор сверяет возможности профиля с manifest'ами ролей.
+Manifest'ы поставки требуют capability `architecture-analysis`, `backend-development`,
+`frontend-development`, `code-review`, `independent-verification`, `database-migrations`,
+`messaging-integration`, `conflict-resolution`. Список не закрыт: валидатор сверяет возможности
+профиля с manifest'ами ролей, которые установлены в проекте.
 Fallback не меняет runtime уже утверждённого brief.
 
 ```json
@@ -42,12 +43,20 @@ Fallback не меняет runtime уже утверждённого brief.
 
 ## Назначения ролей: assignment_plans
 
-Ключи плана совпадают с именами установленных manifest'ов: `architect`, `developer`,
-`code-review`, `qa`, `verification`, `database-migrations`, `messaging-integration`,
-`conflict-resolver`. В поставке `architect`, `code-review`, `qa` и `verification` работают в
-режиме `read-only`, остальные четыре в режиме `write`. Если назначения непустые, `code-review`
-обязателен. `test-author` помогает developer и отдельного назначения в оркестрации не имеет;
-см. [руководство test-author](../../../agents/test-author.md).
+Ключи плана совпадают с именами установленных manifest'ов. Режим роли задаёт manifest:
+
+| Режим | Роли поставки |
+| --- | --- |
+| `write` | [`developer`](../../../skills/developer.md), `diagnostician`, [`database-migrations`](../../../skills/database-migrations.md), [`messaging-integration`](../../../skills/messaging-integration.md), `frontend-developer`, [`conflict-resolver`](../../../skills/conflict-resolver.md), `rebaser` |
+| `read-only` | [`architect`](../../../skills/architect.md), [`code-review`](../../../skills/code-review-role.md), `review-standards`, `review-spec`, `review-unslop`, `verification`, `qa`, `mutation-qa`, `pr-preparation` |
+
+Если назначения непустые, `code-review` обязателен. Назначьте и роли, до которых batch доходит не
+всегда: `diagnostician` для bugfix batch, `conflict-resolver` для текстового конфликта, `rebaser`
+для сдвинувшейся базы. Если назначения заданы, а `rebaser` среди них нет, coordinator не
+использует маршрут `rebase`.
+Для [мутационного QA](../../../guides/mutation-qa.md) отдельная запись не нужна: если
+`mutation-qa` не назначена, роль берёт назначение `qa`. `test-author` помогает developer и отдельного
+назначения в оркестрации не имеет; см. [руководство test-author](../../../agents/test-author.md).
 
 | Поле | Контракт |
 | --- | --- |
@@ -170,8 +179,8 @@ runtime, model, effort и транспорт. Read-only роль с `write_paths
 В этом примере `code-review` получает `Bash` из своей записи, хотя общий набор `read-only` его не
 содержит. `allowed_tools` задаёт рабочий набор, который coordinator записывает в brief. Он не
 запрещает глобальные инструменты runtime и не заменяет `access_policy`. Правка конфигурации
-действует только на следующие brief; уже утверждённые не меняются. Подробнее в
-[руководстве](../../../backend-orchestration.md).
+действует только на следующие brief; уже утверждённые не меняются. Что ещё записывается в brief,
+описано на странице [«Включение и конфигурация»](../../../guides/orchestration/setup.md).
 
 ## Настроить назначения с агентом {#agent-assignments}
 
@@ -220,8 +229,16 @@ runtime, model, effort и транспорт. Read-only роль с `write_paths
     Do not run workers, change Git state, commit or open a PR.
     ```
 
-## Проверка и следующий шаг
+## Проверка {#validation}
 
-Выполните команды из [индекса](index.md#config-validation). Затем переходите к
-[политикам](policies.md), [доступу](access.md) или [верификации](verification.md).
-Жизненный цикл ролей и handoff описаны в [backend-руководстве](../../../backend-orchestration.md).
+Выполните команды из [индекса](index.md#config-validation): они отклонят неизвестный профиль,
+цикл fallback и роль без подходящих capability.
+
+## Смотрите также {#see-also}
+
+- [Политики](policies.md): кто согласует шаги ролей и сколько повторов им разрешено.
+- [Политика доступа](access.md): сеть, файлы и контейнер для ролей с `transport: external`.
+- [Запуск и отчёты](../../../guides/orchestration/run.md): как роль получает brief, стартует и сдаёт отчёт.
+- [Обнаружение skills и профили](../../../runtime-discovery.md): какой набор скиллов видят in-process роль и внешний worker.
+- [Flow: обзор и устройство](../../../guides/custom-flows.md): как добавить собственную роль и назначить её.
+- [Test-author](../test-author.md): настройка помощника developer, который пишет тесты.

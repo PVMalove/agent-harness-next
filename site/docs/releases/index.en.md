@@ -8,6 +8,7 @@ toc_depth: 2
 
 A short change history: each release has a date, a summary of changes, and collapsed full
 notes. The canonical list with assets is in [GitHub Releases](https://github.com/PVMalove/agent-harness-next/releases).
+The [update guide](../guides/update.md) describes how to move to a new version.
 
 <div class="ah-releases" markdown="1">
 
@@ -15,7 +16,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <p class="ah-release-meta">Added: 21 · Changed: 4 · Fixed: 17 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.5.0">Open on GitHub</a></p>
 
-<p class="ah-release-summary">Highlights: a project can describe its own pipeline in `.harness/flows.json` with its own skills, roles, resource profiles and gates; the <a href="../guides/custom-flows/">Custom skills and pipelines</a> guide shows how. UI tasks get the `frontend-developer` role, a three-axis review and PR preparation. New are the `/pilot` epic autopilot, structured logs and their viewer in the web console and the TUI.</p>
+<p class="ah-release-summary">Highlights: a project can describe its own pipeline in `.harness/flows.json` with its own skills, roles, resource profiles and gates; the <a href="../guides/flow/build/">Custom skills and pipelines</a> guide shows how. UI tasks get the `frontend-developer` role, a three-axis review and PR preparation. New are the `/pilot` epic autopilot, structured logs and their viewer in the web console and the TUI.</p>
 
 ??? note "Full notes"
 
@@ -897,3 +898,11 @@ The full list of additions, changes, and fixes is in the `[2.0.0]` section of
     - The harness reference and the backend orchestration guide are moved from `docs/agents/` into the managed snapshot `.harness/docs/{harness-guide,backend-orchestration}.md` (the source is `harness/docs/`) and are updated by the `harness update` command. The earlier copies in `docs/agents/` of the target project are no longer used and are deleted manually.
 
 </div>
+
+## See also {#see-also}
+
+- [Updating Harness](../guides/update.md): how to move a project to a new version.
+- [Upgrade to 2.0](../guides/upgrade-2-0.md): the order of the move from 1.x and back.
+- [Releasing a version](../guides/release.md): how to keep the same kind of version history in your project.
+- [Harness next releases](../agents/releases.md): how harness is published and how to check a release archive.
+- [Hook installation and update](../hooks/install-and-update.md): what happens to hooks when the version changes.

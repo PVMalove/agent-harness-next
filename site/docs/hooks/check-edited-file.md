@@ -30,10 +30,16 @@
 
 Файл больше 512 КБ hook не читает, а после одного действия проверяет не больше десяти файлов.
 
-Проверка работает в профилях `standard` и `strict`. Она находит только ошибки разбора, поэтому типы, стиль и тесты по-прежнему проверяют команды `qa_gate_commands`.
+Проверка работает в профилях `standard` и `strict`. Она находит только ошибки разбора, поэтому типы, стиль и тесты по-прежнему проверяют команды [`qa_gate_commands`](../getting-started/settings/project.md).
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON события `PostToolUse` через stdin (`AfterTool` в Gemini CLI, `postToolUse` в приложении Grok Build): правка файла, патч или команда оболочки.
 - **Выход (Output/Report):** код `0`. Файл с ошибкой даёт вердикт `warn` с `reason_code` `edited-file-broken`, а модель получает имя файла, строку и причину вместе с результатом действия.
 ## Источник
 
 [edited_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/edited_files.py)
+
+## Смотрите также {#see-also}
+
+- [QA gate и Release Gate](../guides/qa-gate.md): полная проверка типов, стиля и тестов.
+- [session-context](session-context.md): как открытые ошибки возвращаются модели после сжатия контекста.
+- [Политика и профили hooks](../reference/hooks.md): в каких профилях работает проверка.

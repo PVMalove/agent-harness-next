@@ -1,6 +1,6 @@
 # Architect: архитектор
 
-## Интерактивный скилл architect
+## Интерактивный скилл architect { #architect_1 }
 
 Источник: [`SKILL.md`](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/architect/SKILL.md).
 Скилл поставляется в `engineering-suite`, запускается вручную командой `/architect` и возвращает в
@@ -10,11 +10,11 @@
 Принятые в родительской спецификации решения (`## Architecture & Selected Approach`) скилл считает
 закрытыми, а отклонённые (`## Non-Goals & Rejected Alternatives`) — отклонёнными; заново открывает их
 только при новых данных и прямо об этом говорит. Если решение меняет спецификацию, скилл предлагает
-`/to-spec`. Если нужен постоянный ADR, решение оформляют через `domain-modeling` по правилам записи
+[`/to-spec`](to-spec.md). Если нужен постоянный ADR, решение оформляют через [`domain-modeling`](vendor/domain-modeling.md) по правилам записи
 `grilling/references/domain-doc-writes.md`.
 
 Если память включена, скилл перед сравнением вариантов один раз выполняет
-`harness memory search . "<решение, граница и модуль>"`. Статус поиска и статус источника он
+[`harness memory search . "<решение, граница и модуль>"`](../concepts/memory.md). Статус поиска и статус источника он
 трактует по [общему контракту](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/instructions/project-memory.md). Этот контракт задаёт и
 установленный entry point для проекта без внешнего CLI. Возвращённые указатели дают кандидатов в
 прецеденты. Источники со статусом `historical`, `unknown` и неподтверждённые требуют проверки, а
@@ -22,10 +22,16 @@ superseded исключаются. Скилл открывает источни�
 проверяет его hash и применимость к текущим требованиям. Если память недоступна, скилл работает с
 текущими свидетельствами репозитория.
 
+Правила проекта скилл берёт из [библиотеки инженерных стандартов](../guides/standards-library.md): начинает с
+`.harness/standards/INDEX.md`, ищет через `harness standards search` с фильтрами проекта и читает
+документы вместе с локальными переопределениями. Рекомендации уровня theory-only он приводит только как
+предупреждение, а без библиотеки следует правилам проекта. Для решений об интерфейсах и модулях скилл
+пользуется словарём [`codebase-design`](vendor/codebase-design.md).
+
 ## Роль оркестрации `architect`
 
 Интерактивный скилл и роль координатора `architect` разные. Роль работает по своему манифесту и
-Context Package. Скилл не расширяет её tool policy: роль не вызывает поиск по памяти напрямую и
+[Context Package](../guides/orchestration/context.md). Скилл не расширяет её tool policy: роль не вызывает поиск по памяти напрямую и
 сообщает координатору о недостающих свидетельствах. Дальше описан контракт роли.
 
 Источник: [`harness/orchestration/roles/architect.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/roles/architect.md) и общий контракт [`common.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/roles/common.md).
@@ -56,11 +62,15 @@ risk_triggers:
 
 Используйте эту роль перед значимым решением о границе, особенно если решение трудно отменить. Роль только читает и не меняет production code, тесты, миграции или конфигурацию.
 
+В [bugfix batch](../guides/fix-bug.md) ([`batch create --kind bugfix`](../guides/orchestration/run.md)) архитектора нет: план коммитов и `context_seeds` по тем же правилам сдаёт [`diagnostician`](diagnosing-bugs.md#diagnostician), а принятие его отчёта подтверждает причину бага.
+
 Задавайте форму изменения, а не только его поведение, и выбирайте идиому, при которой diff остаётся удобным для review. Шаблонный код, повторённый в каждом месте вызова, добавляет в Python уровень вложенности. Тогда `git diff` показывает каждую строку каждого затронутого блока как удалённую и добавленную заново. Механическое изменение может превысить лимит строк batch, а централизованный context manager или декоратор даёт ту же гарантию в пределах лимита. Если brief запрещает такую идиому, объясните в brief причину, чтобы developer эскалировал вопрос заранее, а не узнал о цене по ходу работы.
 
 Результат: один краткий brief архитектурного решения. В нём границы, жизнеспособные варианты, выбранный вариант, компромиссы, риски, пункты `definition_of_done`, которым он служит, и первые TDD-seams. Доказательство: целевые свидетельства из репозитория и требований, которых координатору хватает для решения. ADR нужен только для существенного необратимого компромисса. Весь brief пишется в `output` completion report: developer получает только это поле, как `accepted_design.output`, и берёт из него seam.
 
-Предложите план коммитов в поле отчёта `commit_plan` как упорядоченные записи `{id, summary, expected_paths, covers}`: одна запись на один коммит, который можно проверить отдельно. `covers` перечисляет номера пунктов Definition of Done (с единицы), которые реализует запись, и каждый пункт должен быть покрыт хотя бы один раз. Каждый путь в `expected_paths` лежит внутри `allowed_paths` brief или назван в поле отчёта `scope_extension: {"paths": [...], "reason": "..."}`: реестр, сгенерированная пара или companion-тест, без которых работа невозможна, идут в план и в `scope_extension`, а не только в `risks`. Тогда batch расширяет scope и сохраняет свой id (ADR 0045): при `approval_policy: auto` расширение внутри write ceiling writer дописывает политика, иначе координатор запускает `batch extend-scope` (см. [«Расширение scope batch»](../guides/orchestration/decisions.md#scope-extension)). `report submit` отклоняет план, который нарушает эти правила, и называет причину. По умолчанию координатор строит план из одной записи на пункт. Если предложенный план отличается от него, поставьте `risks.status: present` и опишите отличие в `risks.details`: тогда отчёт ждёт ручного accept. Accept, ручной или через `batch auto-decide` при `approval_policy: auto`, закрепляет план из отчёта без файла плана.
+Предложите план коммитов в поле отчёта `commit_plan` как упорядоченные записи `{id, summary, expected_paths, covers}`: одна запись на один коммит, который можно проверить отдельно. `covers` перечисляет номера пунктов Definition of Done (с единицы), которые реализует запись, и каждый пункт должен быть покрыт хотя бы один раз. Каждый путь в `expected_paths` лежит внутри `allowed_paths` brief или назван в поле отчёта `scope_extension: {"paths": [...], "reason": "..."}`: реестр, сгенерированная пара или companion-тест, без которых работа невозможна, идут в план и в `scope_extension`, а не только в `risks`. Тогда batch расширяет scope и сохраняет свой id: при [`approval_policy: auto`](../getting-started/settings/orchestration/policies.md) расширение внутри write ceiling writer дописывает политика, иначе координатор запускает `batch extend-scope` (см. [«Расширение scope batch»](../guides/orchestration/decisions.md#scope-extension)). `report submit` отклоняет план, который нарушает эти правила, и называет причину. По умолчанию координатор строит план из одной записи на пункт. Если предложенный план отличается от него, поставьте `risks.status: present` и опишите отличие в `risks.details`: при `approval_policy: auto` риск записывает как принятый `batch auto-decide`, при любой другой политике отчёт ждёт ручного accept. Любой из этих accept закрепляет план из отчёта без файла плана.
+
+Если developer должен прочитать файлы вне буквальных путей `expected_paths`, добавьте в отчёт поле `context_seeds: {"paths": [...], "reason": "..."}`. Каждый путь — это буквальный путь файла относительно корня репозитория: Git отслеживает файл в `snapshot_commit` dispatch, а политика [Repo Map](../concepts/repo-map.md) его разрешает. `report submit` отклоняет glob-шаблоны, `..` и список, где уникальных путей больше `context_package_policy.max_starting_files`. Эти файлы только читают, поэтому лежать внутри `allowed_paths` они не обязаны. После accept координатор собирает для developer Context Package на том же снимке из путей плана и `context_seeds`; без этого поля developer использует пакет архитектора.
 
 Если в Context Package нет ADR или карточки прецедента, которые нужны для решения, эскалируйте блокер с их названием. Не восстанавливайте их чтением всего репозитория.
 
@@ -72,10 +82,18 @@ risk_triggers:
 
 ## 3. Контракты
 
-- **Вход (Input/Brief):** неизменяемый brief координатора: тикет, явные allowed paths, критерии приёмки, запреты, issue-ветка, worktree и требуемые команды проверки.
+- **Вход (Input/Brief):** неизменяемый brief координатора: тикет, явные allowed paths, критерии приёмки, запреты, issue-ветка, [worktree](../concepts/worktrees.md) и требуемые команды проверки.
 - **Процесс (Process):** выбрать только доказательства, которые различают варианты; подготовить brief решения и план коммитов; эскалировать неустранимую неопределённость или необходимость широкой базовой проверки.
 - **Выход (Output/Report):** brief решения, `commit_plan` и completion report со ссылкой на brief; `changed files: none`, `commit SHA: not applicable — read-only role`, пустой `checks_run`.
 
 ## Источник
 
 [architect.md](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/roles/architect.md)
+
+## Смотрите также {#see-also}
+
+- [/developer и роль developer](developer.md): как вносится изменение и что входит в отчёт.
+- [Роль Code Review](code-review-role.md): обязательное ревью кандидата в конвейере.
+- [Библиотека инженерных стандартов](../guides/standards-library.md): как подключить правила кода и переопределить их в проекте.
+- [Решения и повторы](../guides/orchestration/decisions.md): когда принять отчёт, назначить retry или расширить scope.
+- [/to-spec](to-spec.md): запись согласованного решения как спецификации.

@@ -40,9 +40,9 @@ checks, and new code findings require the ordinary fix route.
 After recovery, `manual_all` applies by default, including a continuation after a 429: every later
 step needs `--approved-by`. To return the batch to the automatic route, the human adds
 `--resume-auto` to the `resume-stop` or `rewind` command they approve. The flag is recorded in the
-recovery event's evidence as `resume_policy: auto`, and `approval_policy: auto` approves steps again
+recovery event's evidence as `resume_policy: auto`, and the automatic policy (`auto` or `auto_pilot`) approves steps again
 until the next stop, which records a new `pause` event. The flag is allowed only when both project
-config and batch plan chose `auto`. The source `auto_stop` and `auto_report` stay as history. The new report shows the current progress and `historical_report`.
+config and batch plan chose the same automatic policy. The source `auto_stop` and `auto_report` stay as history. The new report shows the current progress and `historical_report`.
 `blocked` and `failed` hold the ticket/branch/worktree; a repeated batch is forbidden until they are closed.
 Both abandon paths record `abandoned` and `last_accepted`. An old `failed` can be superseded only
 with a proven human abandon; an ordinary failed is not a refusal of the work.
@@ -95,7 +95,7 @@ self-report/heartbeat. A changed scope, unknown commits, or a paused batch exclu
 
 ### Batch hold and the `recovery` commands {#batch-hold-and-the-recovery-commands}
 
-Unknown, missing, or unreadable system data does not become a decision (ADR 0026).
+Unknown, missing, or unreadable system data does not become a decision.
 If strict reading rejects a batch record, `recovery resume` holds the batch with the record
 `recovery/hold/<batch_id>.json` of the `operationalHold.v1` contract: the state is `held`, and the refusal has the step
 `hold:<reason>`, where the reason is `unknown-value`, `missing-value`, or `unreadable-record`. The hold
@@ -108,7 +108,7 @@ While the hold is in effect, these commands refuse with code 2, write nothing, a
 `dispatch self-report`, `dispatch checkpoint`, `report submit`, `qa run`, `dispatch publish`,
 `batch decide`, `batch resume`, `batch resume-stop`, and `batch rewind`. The reaction to a finished
 execution of a supervised dispatch also waits: `dispatch status --dispatch` shows the refusal as
-`reaction_error`, and the report stays in `pending_report`. With an active `auto` policy, `batch auto-decide`
+`reaction_error`, and the report stays in `pending_report`. With an active automatic policy, `batch auto-decide`
 records an `integrity-failure`/`operational-hold` stop and never decides a report and never
 makes an abandon; without an active policy, the command refuses like `batch decide`. The commands that stay available are
 `dispatch heartbeat`, `dispatch cancel`, `batch abandon`, `batch attention check` and `resolve`,
@@ -136,7 +136,7 @@ calls them as a process:
 | --- | --- | --- |
 | 0 | a `recoveryStatus.v1` document with `outcome: done` | the action is done |
 | 2 | a `recoveryStatus.v1` document with `outcome: refused` | the policy refused; `refusals` and `diagnostics` name the reason |
-| 2 | empty, `ERROR:` and `REMEDY:` in stderr | the command cannot run: the file ledger epoch (remedy `harness-runtime migrate`), a `runtime_client` refusal (`[runtime_unavailable]`, `[store_busy]`, `[revision_conflict]`), an incomplete approval, or an interruption |
+| 2 | empty, `ERROR:` and `REMEDY:` in stderr | the command cannot run: the file ledger epoch (remedy `harness-runtime migrate`), a refusal of the connection to the runtime or the store (`[runtime_unavailable]`, `[store_busy]`, `[revision_conflict]`), an incomplete approval, or an interruption |
 
 The `recoveryStatus.v1` document is the console contract. It contains `contract`, `action`, `outcome`,
 `batch_id`, `observed_at`, `resumable`, `lifecycle`, `hold`, `checks`, `diagnostics`,
@@ -175,9 +175,79 @@ The Harness console (`harness console`, the Orchestration section) shows every r
 without confirmation. `recovery resume` records a terminal coordinator decision and `recovery fix --apply`
 overwrites the configuration, so both ask for confirmation.
 
-Recovery records follow the same authority as the lifecycle (ADR 0020, ADR 0021): Python
+Recovery records follow the same authority as the lifecycle: Python
 decides, the Rust store writes.
 
 | Record | Decides | Writes | Write rules |
 | --- | --- | --- | --- |
-| `recovery/hold/<batch_id>.json`, `recovery/intent/<batch_id>.json` | Python: `operational_hold` and `recovery_api` in the command's write unit | Rust store, `state.write` (protocol 1.5, feature `state.recovery`) | only `create`, then `replace` by the row revision, `delete` refuses; the `batch_id` field equals the path id; the batch row exists in the same transaction; one audit record per mutation; no schema migration |
+| `recovery/hold/<batch_id>.json`, `recovery/intent/<batch_id>.json` | Python in the command's write unit | Rust store, `state.write` (protocol 1.5, feature `state.recovery`) | only `create`, then `replace` by the row revision, `delete` refuses; the `batch_id` field equals the path id; the batch row exists in the same transaction; one audit record per mutation; no schema migration |
+
+The limit of the guarantee. Recovery restores only durable, confirmed work: the lifecycle recorded in the ledger,
+accepted stages with pinned evidence, the intent, and the hold in the runtime store. An accepted stage does not run
+again. If the next stage failed, the configuration is invalid, or the runtime restarted, `recovery resume` names the
+next transition (for example, `dispatch propose --batch <id> --role developer`) and does not create a dispatch.
+Recovery does not restore the lost context of the model, uncommitted worktree files, or a report that was not sent.
+External effects have no exactly-once guarantee: the coordinator refuses an execution with an unknown effect as
+`ambiguous-effect` and waits for a human decision; a second worker does not start.
+
+## Saga: steps of a run and compensation {#saga}
+
+A Saga is the record of a long operation that the runtime splits into steps. It shows at which step the operation
+stopped, what is done, and what can be undone. The runtime keeps a Saga for the execution of a role, a container
+launch, a QA run, and an Autopilot run, and within the latter for the merge of each ticket PR and for a stop. The
+runtime store holds the records, so they survive a restart of `harness-runtime serve`.
+
+### Read a Saga {#saga-status}
+
+```bash
+python .harness/orchestration/coordinator.py --repo . saga status
+python .harness/orchestration/coordinator.py --repo . saga status --saga-id <id>
+```
+
+The command only reads. Without `--saga-id`, it shows unfinished Sagas in `incomplete_sagas`; `--contour <name>`
+limits the kind of operation, for example `epic_autopilot` or `container_launch`. With `--saga-id`, the answer
+contains the steps, the `pivot_crossed` flag, and `rollback_plan`. The stage strip on the
+[Logs tab](operations.md#logs) shows the same steps.
+
+| Step state | What it means |
+| --- | --- |
+| `pending`, `running` | the step waits or runs |
+| `completed`, `skipped` | the step is finished or was not needed |
+| `failed` | the step did not succeed; the cause is in `error` |
+| `compensating`, `compensated` | the runtime is undoing or has undone the effect of the step |
+
+### What can be undone {#saga-compensation}
+
+The kind of a step (`kind`) defines whether its effect is reversible:
+
+- `reversible`: a reversible step that needs no separate undo;
+- `compensatable`: the step has an action that undoes it;
+- `pivot`: the point of no return, for example a PR merge.
+
+Before the `pivot`, `rollback_plan` lists the steps to undo in reverse order. After it, the plan is empty: the
+runtime does not undo merged work. To remove a merged change, open a separate revert PR.
+
+The runtime itself undoes only the steps of an interrupted container launch. For other Sagas, `rollback_plan` is a
+list, not an action: the runtime does not execute it, and a human undoes the steps.
+
+### Continue after a failure {#saga-recovery}
+
+1. Start `harness-runtime serve` if it is stopped. At start, the runtime reconciles unfinished executions and removes
+   the objects of an interrupted container launch.
+2. Run `saga status` and find the step in the `failed` or `running` state.
+3. Read the `error` of the step and the related events on the Logs tab.
+4. Remove the cause. For a batch, use [`recovery status`](#batch-hold-and-the-recovery-commands) and the route it
+   names. For Autopilot, run [`pilot start`](decisions.md#autopilot-start) again: it creates a new Saga. The
+   old one stays in `incomplete_sagas`, but no work goes on in it.
+
+There is no separate rollback command: `saga status` does not change the state. The runtime records an Autopilot stop
+in the Saga with the ID `<saga_id>:recovery`.
+
+## See also {#see-also}
+
+- [Decisions and retries](decisions.md): the ordinary `retry` route when the batch is not stopped.
+- [Diagnostics and state](operations.md): the ledger lock, the runtime log and the store refusal codes.
+- [Error stops and RCA](../../concepts/error-stops.md): how Harness stops the work and analyzes the cause.
+- [FMEA catalog](../../concepts/fmea.md): known failures and the measures for them.
+- [Policies](../../getting-started/settings/orchestration/policies.md): the retry budgets, attention and the conditions of the automatic path.
+- [Web console](../../demo/index.md): the batch screen with the recovery commands.

@@ -23,9 +23,15 @@ Coordinator записывает ровно одно текущее состоя
 
 ## 3. Полное описание
 
-Координатор ведёт один backend-batch в `/implement` от начала до конца. Он фиксирует тикет, явный scope записи (`--allowed-path`), ветку и worktree, составляет неизменяемый brief и принимает или отклоняет отчёты ролей. Каждый dispatch проходит approve по `approval_policy`; по умолчанию это `manual_all`, и человек подтверждает каждый шаг. Продуктовый код координатор не пишет. Провайдера и модель он тоже не выбирает: их задаёт конфигурация проекта, а координатор записывает их в brief.
+Координатор ведёт один backend-batch в [`/implement`](implement.md) от начала до конца. Он фиксирует тикет, явный scope записи (`--allowed-path`), ветку и [worktree](../concepts/worktrees.md), составляет неизменяемый brief и принимает или отклоняет отчёты ролей. Каждый dispatch проходит approve по [`approval_policy`](../getting-started/settings/orchestration/policies.md); по умолчанию это `manual_all`, и человек подтверждает каждый шаг. Продуктовый код координатор не пишет. Провайдера и модель он тоже не выбирает: их задаёт конфигурация проекта, а координатор записывает их в brief.
 
-Координатор начинает работу, когда выбран тикет или изменилась его область. Сначала он проверяет блокировки, бюджет параллелизма, дубль незавершённой работы, единственного активного writer и очередь тяжёлого QA. Пересечение файлов с другим batch запуск не блокирует: такие файлы сводят при интеграции. Затем координатор по очереди направляет Architect, write-роль, Code Review и независимый QA.
+Координатор начинает работу, когда выбран тикет или изменилась его область. Сначала он проверяет блокировки, бюджет параллелизма, дубль незавершённой работы, единственного активного writer и очередь тяжёлого QA. Пересечение файлов с другим batch запуск не блокирует: такие файлы сводят при интеграции. Затем координатор по очереди направляет [Architect](architect.md), write-роль, [Code Review](code-review-role.md) и независимый [QA](qa.md), а после него — публикацию.
+
+Порядок ролей меняют три условия:
+
+- [bugfix batch](../guides/fix-bug.md) начинает `diagnostician` вместо Architect;
+- если в batch зафиксирована политика мутаций (`quality_metrics.mutation.mode` равен `advisory` или `blocking`), между QA и публикацией идёт фаза [`mutation-qa`](../guides/mutation-qa.md);
+- проект может описать [собственный flow](../guides/custom-flows.md) с другими стадиями и ролями.
 
 Если после dispatch появился новый факт, coordinator сначала записывает новое решение. Если факт меняет scope, DoD, назначение или обязательное доказательство, текущий dispatch завершается, а изменённую работу планируют и одобряют как новый dispatch. Тайм-аут, несовпадение модели, нехватка доказательств или риск вне brief тоже ведут к новому решению. Уже отправленный brief не правят.
 
@@ -36,6 +42,7 @@ Coordinator записывает ровно одно текущее состоя
 
 ## Integration accounting после publish
 
+Весь путь от publish до merge описан в руководстве [«Публикация и PR»](../guides/orchestration/publish.md).
 Завершённый batch не переоткрывается и не переписывается. После принятого publish coordinator
 записывает связь тикета, issue-ветки, source batch, опубликованного candidate SHA и target SHA
 в отдельную неизменяемую integration-запись:
@@ -55,11 +62,11 @@ Coordinator записывает ровно одно текущее состоя
   rebase не запускается. Иначе команда перебазирует собственную issue-ветку batch на точный SHA
   target и публикует её через `--force-with-lease`. Грязный worktree, worktree не на issue-ветке,
   изменённую remote-ветку и запись в protected-ветки или `integration/*` команда отклоняет. Конфликт
-  возвращает `state: conflict` с данными для resolver. Rebase пишет неизменяемый
-  `IntegrationRefreshRecord`. Старый QA остаётся историей, новую пару подтверждают CI или local-QA,
-  повторный review не нужен (ADR 0014).
-- `integration resolve` передаёт текстовый конфликт с integration target роли `conflict-resolver`
-  (ADR 0015). Чистый rebase команда отклоняет, иначе создаёт resolver batch и brief роли.
+  возвращает `state: conflict` с данными для resolver. Rebase пишет отдельную
+  неизменяемую запись. Старый QA остаётся историей, новую пару подтверждают CI или local-QA,
+  повторный review не нужен.
+- `integration resolve` передаёт текстовый конфликт с integration target роли
+  [`conflict-resolver`](conflict-resolver.md). Чистый rebase команда отклоняет, иначе создаёт resolver batch и brief роли.
   Допустимы два автоматических target SHA; третий требует решения человека с `--extends-budget`.
   При несовместимых требованиях resolver пишет checkpoint, человек отвечает через
   `integration resolver-event --kind human-decision`, и тот же dispatch продолжается через
@@ -70,27 +77,30 @@ Coordinator записывает ровно одно текущее состоя
   очередь QA. Evidence с `verified` команда пишет, только пока пара текущая. Провал проверки она
   сохраняет как finding. Недоступность инфраструктуры даёт отдельный результат: повтор нужен явный,
   через `--retry`, и ограничен лимитом.
-- `integration link-evidence --kind ci|local-qa|resolver` единственным способом привязывает будущие
-  результаты CI, local-QA и resolver. Каждая привязка становится отдельной записью со своей парой
+- `integration link-evidence --kind ci|local-qa|resolver` вручную привязывает к паре результат CI,
+  local-QA или resolver. Каждая привязка становится отдельной записью со своей парой
   SHA и `verification: unverified`. Сами эти проверки команда не запускает.
-
+- `integration collect-ci --pull-request N` читает CI открытого PR и записывает для текущей пары только
+  принятый или проваленный результат. Если CI недоступен, ещё не завершён или относится к другой паре,
+  команда ничего не записывает и подсказывает следующий шаг.
 - `integration next --ticket T --branch B [--pull-request N]` только читает и выбирает следующий шаг
-  продолжения PR (ADR 0017): `unavailable`, `resolver-open`, `refresh`, `route-failure`,
-  `human-decision`, `confirm-pr`, `verify` или `handoff`. Провал проверки обновлённой пары уходит тому
+  продолжения PR: `unavailable`, `resolver-open`, `refresh`, `route-failure`, `human-decision`,
+  `confirm-pr`, `verify`, `release-gate-refused` или `handoff`. После merge команда с
+  `--merge-commit <sha>` сравнивает дерево слитого коммита с проверенным и отвечает `merged` или
+  `merge-tree-mismatch`. Провал проверки обновлённой пары уходит тому
   же resolver в пределах бюджета: `integration resolve` принимает такой провал (`resolver.trigger:
   verification-failure`). Провал исходной пары уходит обычному developer через новый batch того же
-  тикета и ветки (`batch create`, затем обычный конвейер и `integration prepare --batch <новый batch>`).
+  тикета и ветки ([`batch create`](../guides/orchestration/run.md), затем обычный конвейер и `integration prepare --batch <новый batch>`).
   Операционные сбои провалом кода не считаются. Результат `collect-ci` содержит подсказку `next`
   (`wait` либо `local-qa`).
 
 Записи лежат в каталогах `reports/integration*`, `reports/resolver/` и `reports/resolver-events/`
-существующего каталога `reports`, поэтому схема ledger и `ledger migrate` не меняются. Подробности
-на странице [Backend-оркестрация](../backend-orchestration.md).
+существующего каталога `reports`, поэтому схема ledger и `ledger migrate` не меняются.
 
 ## Память в Context Package
 
-Context Package (пакет контекста, который получает роль) в схеме v3 отдельно хранит утверждённые
-`goal` и DoD, ADR-карточки и секцию `memory`. Goal передаётся локально через `batch create --goal`;
+[Context Package](../guides/orchestration/context.md) (пакет контекста, который получает роль) отдельно хранит утверждённые
+`goal` и DoD, ADR-карточки, применимые [инженерные стандарты](../guides/standards-library.md) и секцию `memory`. Goal передаётся локально через `batch create --goal`;
 сборка не обращается к трекеру или сети. Пакет один раз выполняет read-only поиск по goal и DoD в уже
 существующем индексе главного checkout. Указатели содержат ограниченные заголовок, статус, тип
 источника, путь, hash исходных байтов, дату, `superseded_by` и сгенерированную причину включения.
@@ -111,15 +121,15 @@ Builder берёт указатели целиком в исходном пор�
 `inclusion_reason`, входит в `memory_policy.max_tokens` и в остаток общего бюджета токенов и байтов.
 Слишком большой указатель builder пропускает, слот при этом не тратится; основной кодовый контекст
 и ADR-карточки сохраняются. Если в потолок токенов памяти или в общий бюджет не помещается даже
-обязательная пустая секция v3, сборка возвращает ограниченную ошибку бюджета: её служебный объём
+обязательная пустая секция памяти, сборка возвращает ограниченную ошибку бюджета: её служебный объём
 тоже учитывается.
 
 Пакет переиспользуется, только если совпадают закреплённые base и candidate, goal и DoD, режим и
 версия политики отбора, а все `memory.pointers` свежие. Если замороженный источник изменился,
 удалён или отозван, следующий dispatch регистрирует новый пакет, а старый остаётся неизменным для
 уже выданных brief. Новый или обновлённый индекс сам по себе замороженный пакет не заменяет.
-Старый пакет v2 проверяется по исходным полям и integrity hash без перезаписи и как v3 не
-переиспользуется.
+Пакет старой схемы без секции памяти проверяется по исходным полям и integrity hash без перезаписи и
+повторно не используется.
 
 Проверка свежести читает ограниченные исходные байты в main checkout и сверяет выбранную
 generation, allowlist и допустимость проекции. Изменение, удаление, недоступность или отзыв
@@ -134,3 +144,12 @@ admission gate.
 ## Источник
 
 [coordinator.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/coordinator.py)
+
+## Смотрите также {#see-also}
+
+- [Playbook](playbook.md): правила batch, dispatch и отчётов.
+- [Запуск и отчёты](../guides/orchestration/run.md): команды создания batch, dispatch и приёма отчётов.
+- [Решения и повторы](../guides/orchestration/decisions.md): когда принять отчёт, назначить retry или расширить scope.
+- [Публикация и PR](../guides/orchestration/publish.md): путь от принятого QA до merge и проверки пары SHA.
+- [Политики](../getting-started/settings/orchestration/policies.md): режимы `approval_policy`, лимиты retry и автопилот.
+- [/implement](implement.md): полный конвейер тикета с ролями и проверками.

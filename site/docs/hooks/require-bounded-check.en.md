@@ -9,8 +9,8 @@
 
 The `PreToolUse(Bash)` hook reads the command from the input JSON. If the project has no
 `.harness/project.json`, the hook blocks nothing. If the config exists, the hook checks the commands from
-`qa_gate_commands`, a full `pytest`, and a full `python -m unittest`. Such a run requires the
-`qa-gate/scripts/test_summary.py` wrapper, which shortens and cleans the output before it enters the
+[`qa_gate_commands`](../getting-started/settings/project.md), a full `pytest`, and a full `python -m unittest`. Such a run requires the
+[`qa-gate/scripts/test_summary.py`](../skills/qa-gate.md) wrapper, which shortens and cleans the output before it enters the
 session history. A command whose text contains `test_summary.py` passes.
 
 These runs pass without the wrapper:
@@ -48,3 +48,11 @@ block to a warning.
   Python 3.9+ and the neighboring `shell_parser.py`. If the config exists, a Python or module error gives exit code `2`, and the verdict names the reason `hook-check-crashed`, not `unbounded-check`.
 - **Output:** Exit code `0` for an allowed call. For a full run without the wrapper: exit code `2` and a fix
   command in stderr.
+
+## See also {#see-also}
+
+- [The qa-gate skill](../skills/qa-gate.md): the skill with the `test_summary.py` wrapper.
+- [Context Package](../concepts/context.md): why long output harms a session.
+- [project.json](../getting-started/settings/project.md): where the hook takes `qa_gate_commands` from.
+- [run-test](run-test.md): an isolated run of one test.
+- [Hook policy and profiles](../reference/hooks.md): how the `minimal` profile changes the decision.

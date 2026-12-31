@@ -157,8 +157,12 @@ rotate it. See the [CLI reference](../../reference/cli.md#console) for launch in
 4. Check access without printing the value. An agent prompt should request checks of names,
    availability, and authentication results, not read authentication files or reveal a secret.
 
-## Related settings
+<span id="related-settings"></span>
 
-- [Dependencies and environment](environment.md) — host, service, and image environments.
-- [Hook installation and update](../../hooks/install-and-update.md) — managed native config entries.
-- [Container](container.md) — complete executor setup.
+## See also {#see-also}
+
+- [Dependencies and environment](environment.md): how the host, service and image environments differ.
+- [Container](container.md): setup of the executor that receives these variables.
+- [Integrations](integrations.md): the `secret_refs` field and the inventory check.
+- [protect-secrets](../../hooks/protect-secrets.md): which reads and writes of secrets the hook stops.
+- [Worker access plan](../../guides/orchestration/access.md): which variable names a role receives.

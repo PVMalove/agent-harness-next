@@ -5,17 +5,17 @@
 - **Translation / Essence:**
 
 ```text
-Blocking of saving drafts outside the tasks directory
+The edit tools write only inside the project, and PR and comment bodies only to their own directory
 ```
 ## 2. Full description
-The script is a pre-hook (`PreToolUse(Write/Edit)`, called before the file write or edit tools run). Its main goal is to enforce the artifact storage standards (according to `.harness/instructions/artifacts.md` and `.harness/instructions/git-workflow.md`).
+The script is a pre-hook (`PreToolUse(Write/Edit)`, called before the file write or edit tools run). Its main goal is to enforce the [artifact](../agents/artifacts.md) storage standards (according to `.harness/instructions/artifacts.md` and `.harness/instructions/git-workflow.md`).
 
 Internal logic:
 1. Reads JSON from STDIN and extracts `tool_input.file_path` with a JSON parser, normalizing
    Windows separators before the check. A path outside the project (`CLAUDE_PROJECT_DIR`) is blocked with
    a message that names the exit from the project. The exception is the memory of the AI itself. Its
    adapter names the place: `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<slug>/memory/` in Claude Code. When
-   `CLAUDE_PROJECT_DIR` is a linked worktree, a `.json` file directly in the main checkout's
+   `CLAUDE_PROJECT_DIR` is a linked [worktree](../concepts/worktrees.md), a `.json` file directly in the main checkout's
    `.harness/.sandboxes/scratch/inbox/` is also allowed: an external worker writes its role report
    there. The hook finds the main checkout through the worktree's `.git` file and `commondir`. A path that
    cannot be resolved, or a payload without `tool_input.file_path`, is blocked too.
@@ -35,3 +35,10 @@ Internal logic:
 ## Source
 
 [scratch_location.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/scratch_location.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py)
+
+## See also {#see-also}
+
+- [Artifacts and scratchpads](../agents/artifacts.md): where to keep drafts, briefs, and PR bodies.
+- [protect-files](protect-files.md): what commands must not do outside the project.
+- [/to-pull-requests](../skills/to-pull-requests.md): who writes the file with the PR body and deletes it.
+- [Worktrees](../concepts/worktrees.md): how the working directories of tasks are arranged.

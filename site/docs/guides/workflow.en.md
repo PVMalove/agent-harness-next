@@ -5,14 +5,14 @@ and publishes the issue branch. Opening a PR needs separate confirmation; a pers
 
 ## Where to start {#entries}
 
-- **You have a bug or a small ticket.** Run `/triage` to clarify requirements, blockers and execution mode.
+- **You have a bug or a small ticket.** Run [`/triage`](../skills/triage.md) to clarify requirements, blockers and execution mode.
   For an `afk` ticket labeled `pipeline::fast`, use [/fast-implement](fast-implement.md).
-  If the cause of the bug has to be proved first, take the [separate route](#bug).
+  If the cause of the bug has to be proved first, take the [`/fix-bug` route](#bug).
 - **You have an idea or unclear requirements.** Start with [/grilling](../skills/grilling.md).
   In an existing repository, [/grill-with-docs](../skills/grill-with-docs.md) also records decisions.
 - **The work is large and the route is uncertain.** [/wayfinder](../skills/wayfinder.md) helps work through
-  decisions across sessions. After agreement, hand the result to `/to-spec`.
-- **You have an approved specification.** `/to-tickets` splits it into independently verifiable tasks.
+  decisions across sessions. After agreement, hand the result to [`/to-spec`](../skills/to-spec.md).
+- **You have an approved specification.** [`/to-tickets`](../skills/to-tickets.md) splits it into independently verifiable tasks.
 
 If you are unsure about the route, [/ask-matt](../skills/ask-matt.md) helps choose an entry point.
 
@@ -20,14 +20,19 @@ If you are unsure about the route, [/ask-matt](../skills/ask-matt.md) helps choo
 
 1. **Explore the idea.** Agree on the goal, scope and open questions.
 2. **Write the specification.** `/to-spec` saves the agreed specification locally;
-   `/publish-epic` publishes it as an epic and creates the integration branch.
+   [`/publish-epic`](../skills/publish-epic.md) publishes it as an epic and creates the integration branch.
 3. **Prepare tickets.** `/to-tickets` proposes slices, dependencies and estimates before publishing.
-4. **Implement and check.** `/implement` takes roles through orchestration gates;
-   `/fast-implement` handles a small task in the current session; `/to-guide` prepares instructions for a person.
-5. **Prepare the PR.** After publishing the branch, invoke `/to-pull-requests` separately.
+4. **Implement and check.** [`/implement`](implement.md) takes roles through orchestration gates;
+   `/fast-implement` handles a small task in the current session; [`/to-guide`](../skills/to-guide.md) prepares
+   instructions for a person.
+5. **Prepare the PR.** After publishing the branch, invoke
+   [`/to-pull-requests`](../skills/to-pull-requests.md) separately.
    The agent checks the branch and QA evidence and asks to open the PR. A person performs the merge.
 
 A ready ticket does not need to repeat design and specification.
+
+When the epic is closed, invoke [`/delivery-stats`](../skills/delivery-stats.md): the skill counts tokens, the
+estimated cost and the amount of code for each ticket of the epic.
 
 <figure class="ah-diagram">
   <div class="ah-diagram-bar">
@@ -40,7 +45,7 @@ A ready ticket does not need to repeat design and specification.
 
 ## Exploring the idea {#idea}
 
-`/grill-me` supports discussion without a repository. `/grill-with-docs` works in an existing project
+[`/grill-me`](../skills/grill-me.md) supports discussion without a repository. `/grill-with-docs` works in an existing project
 and records terminology and decisions. `/domain-modeling` clarifies the domain in `CONTEXT.md`;
 an ADR records an agreed architectural choice that is hard to reverse.
 
@@ -62,7 +67,8 @@ ticket's result; overlapping files alone do not establish a blocker.
 `/to-tickets` agrees on slices and estimates, then publishes tasks. Labels `hitl` and `afk`
 choose the implementer. An `afk` ticket also gets `pipeline::fast` or `pipeline::full`: that label
 chooses the route. A ready task receives
-`status::ready`; a task with an open blocker receives `status::blocked`.
+`status::ready`; a task with an open blocker receives `status::blocked`. The [Labels](../reference/labels.md)
+page lists all values.
 
 <figure class="ah-diagram">
   <div class="ah-diagram-bar">
@@ -75,7 +81,7 @@ chooses the route. A ready task receives
 
 ## Fixing a bug {#bug}
 
-[/fix-bug](../skills/fix-bug.md) takes a bug through a separate bugfix batch, because its cause has to
+[/fix-bug](fix-bug.md) takes a bug through a separate bugfix batch, because its cause has to
 be proved first. The command works only in a project with `backend-orchestration`; without it, use
 `/fast-implement`. If the cause is still unclear, start with
 [/diagnosing-bugs](../skills/diagnosing-bugs.md): it builds a red feedback loop and finds the cause
@@ -85,17 +91,22 @@ before any code change.
    base: a test that is green on base is rejected.
 2. **Cause.** The developer starts only after the `confirm-cause` decision. The `auto` policy takes it
    itself when the cause matches the ticket's RCA; a hotfix always waits for a human.
-3. **Fix.** The developer fixes the code, the `changelog` stage adds a `patch`/`Fixed` fragment, then
-   review, QA and publish follow.
+3. **Fix.** The developer fixes the code, the fix goes through review, the `changelog` stage adds a
+   `patch`/`Fixed` fragment, then QA and publish follow.
 
 ## Context for roles {#discovery}
 
-With `backend-orchestration` enabled, the coordinator prepares a Context Package: a pinned set of
-sources, tests and decisions for a role. It checks package freshness before dispatching the role.
+With `backend-orchestration` enabled, the coordinator prepares a [Context Package](../concepts/context.md):
+a pinned set of sources, tests and decisions for a role. It checks package freshness before dispatching the role.
 See the [orchestration guide](../backend-orchestration.md) for setup and execution.
 
-## Next step {#next}
+<span id="next"></span>
 
-- [/implement](implement.md): independent roles and gates.
-- [/fast-implement](fast-implement.md): a small ticket in one session.
-- [TDD](tdd.md), [review](code-review.md), [QA](qa-gate.md): how the result is checked.
+## See also {#see-also}
+
+- [/implement](implement.md): how the coordinator takes a ticket through roles and gates.
+- [/fast-implement](fast-implement.md): how a small ticket is done in one session.
+- [Full examples](examples.md): the same routes on concrete tasks.
+- [QA gate and Release Gate](qa-gate.md): what is checked before the PR and before the merge.
+- [Git workflow](../agents/git-workflow.md): the branch, commit and PR rules the agent follows.
+- [Troubleshooting](troubleshooting.md): what to do when a hook or a command refuses.

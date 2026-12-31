@@ -1,8 +1,64 @@
-# Pilot — Pilot baseline
+# Pilot: epic autopilot and baseline
+
+Two things share the name `pilot`. The `/pilot` skill runs the child tickets of an epic in `auto_pilot`
+mode. The "Pilot baseline" document describes how to observe the first batches and collect measurements
+from them. The [`backend-orchestration`](../backend-orchestration.md) capability ships both.
+
+## Interactive skill /pilot { #pilot-skill }
+
+Source: [`SKILL.md`](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/pilot/SKILL.md).
+The skill is started only by hand. [`/implement`](implement.md) takes a single ticket; use `/pilot` when the
+runtime must go through the epic's ticket queue itself: run the tickets, merge the ticket PRs into the
+integration branch, and open the final PR.
+
+| Call | What it does |
+| --- | --- |
+| `/pilot <epic_id>` | Checks readiness, builds the queue of open child tickets, and starts the run |
+| `/pilot status` | Shows the current or last run and the unfinished sagas |
+| `/pilot stop` | Requests an orderly stop of the run |
+| `/pilot saga <saga_id>` | Shows the steps of one saga and its rollback plan |
+
+A saga is the step journal of a run; the runtime uses it to continue after a failure or to roll back.
+
+### Before the start
+
+- [`.harness/orchestration.json`](../getting-started/settings/orchestration/index.md) sets `approval_policy: "auto_pilot"` and
+  `worker_attestation_required: true`, and `human_approval_gate` is not `"tty"`. The mode and the limits of
+  the autopilot are described in [Policies](../getting-started/settings/orchestration/policies.md);
+- `harness-runtime serve` is running, and the `features` of the `coordinator.py runtime status` answer contain
+  `autopilot.start`, `autopilot.status`, `autopilot.stop`, and `saga.status`;
+- the epic has a `## Integration Branch` section. The branch starts with `integration/` and differs from
+  `base_branch`.
+
+When a condition is not met, the skill stops and names it.
+
+### Commands
+
+The skill saves the ticket queue to a JSON file and starts the run through `coordinator.py`:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . pilot start \
+  --epic <epic_id> --integration-branch <integration-branch> \
+  --base-branch <base-branch> --tickets-file <tickets.json>
+python .harness/orchestration/coordinator.py --repo . pilot status
+python .harness/orchestration/coordinator.py --repo . saga status --saga-id <saga_id>
+python .harness/orchestration/coordinator.py --repo . pilot stop
+```
+
+Tickets without an open PR need a worker command: `--worker-command '<command>'`. The runtime accepts only
+the programs `claude`, `codex`, and `harness` in it, without a path and without a shell. The progress of the
+run is on the Logs tab of the [web console](../demo/index.md).
+
+### Limits
+
+The runtime merges ticket PRs only into `integration/*`. It refuses a merge into `base_branch`: the final PR
+of the epic opens without auto-merge, and a human merges it.
+
+## Pilot baseline { #baseline }
 
 Source: [`harness/orchestration/pilot.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/pilot.md).
 
-## 1. Name and localization
+### 1. Name and localization
 
 - **English name:** `Pilot`
 - **Russian translation:**
@@ -11,11 +67,11 @@ Source: [`harness/orchestration/pilot.md`](https://github.com/PVMalove/agent-har
 Пилотная базовая линия
 ```
 
-## 2. Full translation of the source document
+### 2. Full translation of the source document
 
 <div class="ah-skill-text" markdown="1">
 
-### Backend orchestration pilot baseline
+#### Backend orchestration pilot baseline
 
 This guide records the first observable baseline for the optional `backend-orchestration` capability. It is an observation protocol for the coordinator, not a dispatch mechanism or a performance policy.
 
@@ -71,7 +127,7 @@ The resulting baseline is evidence for future decisions. This guide prescribes n
 
 </div>
 
-## 3. Contracts
+### 3. Contracts
 
 - **Input (Input/Brief):** the observation period, the closed batches/tickets, the completion reports, the quality gate logs, the tracker, and the defect severity rule.
 - **Process (Process):** the coordinator collects the same observations without estimates for missing data, and separate queue time from execution time.
@@ -80,3 +136,11 @@ The resulting baseline is evidence for future decisions. This guide prescribes n
 ## Source
 
 [pilot.md](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/pilot.md)
+
+## See also {#see-also}
+
+- [Policies](../getting-started/settings/orchestration/policies.md): the `approval_policy` modes, the retry limits, and the autopilot.
+- [/implement](implement.md): the full pipeline of a ticket with roles and checks.
+- [/delivery-stats](delivery-stats.md): what a closed epic cost.
+- [Web console](../demo/index.md): how the progress of a batch looks in the console.
+- [Diagnostics and state](../guides/orchestration/operations.md): how to watch batches, leases, and the QA queue.

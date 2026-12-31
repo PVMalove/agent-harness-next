@@ -1,104 +1,153 @@
-# Hooks
+# Hook policy and profiles {#hooks}
 
-Hooks are deterministic checks that physically block an action instead of leaving a
-recommendation. A rule written only in an instruction can be missed; a rule written as a
-hook returns a refusal before the command runs.
+This page is the contract of the hooks: the policy key, what each profile changes, the reason codes of a
+refusal, a one-time permission, and the decision journal. The page
+[Hooks and profiles](../concepts/hooks.md) explains why the hooks exist and how they work. The
+[map of hooks](../hooks/index.md) describes the events, the input, and the output of each hook.
 
-The profile is set only in the project configuration, in the `hook_policy` key. Environment variables and
-tool parameters do not affect the profile choice.
+## The hook_policy key {#hook-policy}
 
-## Profiles
+The profile is set only in the file `.harness/project.json`. Environment variables and tool parameters do not
+affect it.
+
+```json
+{
+  "hook_policy": {
+    "profile": "standard",
+    "escalations": [
+      {"profile": "strict", "paths": ["migrations/**"]},
+      {"profile": "strict", "roles": ["review", "qa"]}
+    ]
+  }
+}
+```
+
+- **The profile** is `minimal`, `standard`, or `strict`. Without the key, `standard` applies. When the file or
+  the key cannot be read, the hooks apply `strict`.
+- **An escalation** raises the profile for paths, for roles, or for a combination of them. `harness health`
+  rejects an escalation weaker than the base profile.
+- **Where an escalation applies.** The coordinator checks its conditions and applies the profile to the
+  matching paths and roles. A hook does not know the role and the paths of a command, so it takes the
+  strictest of the base profile and all escalations.
+
+The [project settings](../getting-started/settings/project.md) list all fields and limits.
+
+## Profiles {#profiles}
 
 | Behavior | `minimal` | `standard` | `strict` |
 | --- | --- | --- | --- |
 | Critical guards | yes | yes | yes |
-| Bounded check run | warning | blocks | blocks |
-| Impact-change notice on the first touch of a risky path | no | warning | warning |
-| Reminder about unreported targeted checks | no | yes | yes |
-| Check of a file right after an edit | no | warning | warning |
-| Recheck of sensitive paths on every touch | no | no | yes |
-| Refusal at high-risk boundaries | no | no | yes |
+| A full check run with unbounded output: [require-bounded-check](../hooks/require-bounded-check.md) | warning | blocks | blocks |
+| First touch of a risky path: [impact-first-touch](../hooks/impact-first-touch.md) | no | warning | warning |
+| Unreported targeted checks: [targeted-check-reminder](../hooks/targeted-check-reminder.md) | no | warning | warning |
+| Check of a file right after an edit: [check-edited-file](../hooks/check-edited-file.md) | no | warning | warning |
+| Every edit of a sensitive path: [sensitive-path-recheck](../hooks/sensitive-path-recheck.md) | no | no | warning |
+| High-risk boundary in the coordinator | no | no | refusal |
 
-Without the `hook_policy` key, `standard` applies: the blocking set matches the familiar behavior,
-so an existing project does not change mode without an explicit decision. Escalations only raise the profile
-for the specified paths or roles — the validator rejects an escalation weaker than the base profile.
+**The high-risk boundary** works in the coordinator, not in a hook. Under `strict` it refuses with the error
+`strict_impact_unknown` when a change touches a sensitive path and the verification plan does not prove its
+impact. This protects the start of review and QA, `qa run`, and the publication. The page about the
+[hook core](../hooks/hook-response.md) lists the conditions.
 
-## Critical guards
+<span id="critical-guards"></span>
+<span id="hooks-table"></span>
 
-These checks block in every profile, including `minimal`:
+## Critical guards and reason codes {#rules}
 
-- **Protected branches.** A direct commit or push to the release branch and to `integration/*` is forbidden: work
-  goes into an issue branch, and a human updates the protected branches through a merge.
-- **Pull request merge.** The merge command is blocked unconditionally: a human always performs the merge.
-- **Public attribution.** Traces of an automated executor are forbidden in commit messages and in
-  PR/MR titles and bodies; in tracker text, only attribution is blocked.
-- **Policy protection.** Writes to the hooks settings and directories of any AI and to the Git hooks, and changes to
-  the `hook_policy` key by the agent, are blocked.
-- **Files and secrets.** The agent does not change files outside the project, does not delete the project itself, does
-  not show the values of keys to the model, does not add them to a commit, and does not send them to the network.
-- **Commands that cannot be undone.** The hook stops changes of the system, code from the network, publication, changes
-  of infrastructure, deletion of data, and a start of an AI without limits.
+The critical guards block in every profile, including `minimal`. A refusal always names the reason code. The
+code decides whether a person can allow the action once:
 
-A person can [lift once](../concepts/hooks.md#when-you-need-the-stopped-action) the last two prohibitions and some of the
-others. Nobody can allow a transfer of a secret to the network: a published key can only be revoked.
-
-## Hooks table
-
-| Hook | Event | What it blocks |
+| Hook | Reasons that a person can lift | Final refusal |
 | --- | --- | --- |
-| `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Edits to the settings and hooks of every AI, the Git hooks, and `.mcp.json`, changes to the `hook_policy` and `quality_metrics.mutation` keys and to the `.harness/mutation-waivers.json` file, an answer to a request instead of a person |
-| `block-direct-master` | `PreToolUse(Bash)`; the Git hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | A commit and push to a protected branch; allows only the creation of a new integration or release branch. The Git hooks ask a person in the terminal |
-| `block-pr-merge` | `PreToolUse(Bash)` | A command that merges a PR/MR, also through the API |
-| `block-public-attribution` | `PreToolUse(Bash)` | Forbidden information in commit messages, in PR/MR titles and bodies, and in files passed as the body |
-| `check-branch-name` | `PreToolUse(Bash)` | Creation of a branch whose name does not match `branch_pattern` |
-| `check-worktree-branch-name` | `PreToolUse(EnterWorktree)` | The same name rule for the worktree tool |
-| `block-scratch-outside-docs-tasks` | `PreToolUse(Write, Edit)` | Temporary artifacts outside the allowed directories; the PR title and comments — only through a file in an allowed location |
-| `require-qa-gate` | `PreToolUse(Bash)` | PR/MR creation if QA did not run or failed for the current tree |
-| `require-bounded-check` | `PreToolUse(Bash)` | A full run of the check suite without a summary wrapper; a targeted test is not blocked |
-| `block-dangerous-git` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify`, and others (`git_rules.py`) |
-| `protect-files` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, MCP | A write, a deletion, or a change of permissions outside the project and on a server, a deletion of the checkout, `.git`, or a worktree of another task |
-| `protect-secrets` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep, WebFetch, WebSearch)`, MCP; the Git hook `pre-commit` | A secret shown to the model, its copy under another name, its loss, its transfer to the network or a public text, and a commit with it |
-| `block-dangerous-commands` | `PreToolUse(Bash)`, MCP | Changes of the system (`sudo`, `crontab`), code from the network (`curl … \| sh`), publication, changes of infrastructure, deletion of data in a database, a start of an AI without limits |
-| `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: warns about the first touch of a path whose impact is not computed from the graph |
-| `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `strict`, reports every edit of a sensitive path and writes an evidence record |
-| `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Nothing: in `standard` and `strict`, reminds to report targeted checks if files changed after the report |
-| `check-edited-file` | `PostToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Nothing: in `standard` and `strict`, tells the model that a changed file does not parse |
-| `check-prompt-secrets` | `UserPromptSubmit` | Nothing: warns about a key or a password in the prompt of a person |
-| `session-context` | `SessionStart`, `SubagentStart`, `PreCompact` | Nothing: tells the model the branch, the issue, the bans, and the open errors, and tells a person which part of the protection does not work |
-| `runtime-autostart` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (Claude Code only) | Nothing: before a coordinator command, starts or reuses `harness-runtime serve`; at the end of a turn, releases the owner; a failure is a warning with the cause and the journal |
-| `session-start` | `SessionStart` (Claude Code only) | Nothing: puts the [wrappers of `git`, `gh`, and `glab`](../hooks/call-guard.md) first in the `PATH` of the session |
-| `count-skill-usage` | `PreToolUse(Skill)` | Nothing: counts how often skills are called |
-| `mark-qa-gate-passed` | `PostToolUse(Bash)` | Nothing: records a QA pass marker for direct command runs |
+| [block-direct-master](../hooks/block-direct-master.md) | — | `direct-commit`, `direct-commit-unresolved` |
+| [block-pr-merge](../hooks/block-pr-merge.md) | — | `pr-merge` |
+| [protect-hook-policy](../hooks/protect-hook-policy.md) | `mcp-config-edit` | `agent-config-edit`, `hook-policy-changed`, `hook-policy-protected`, `hook-policy-unparseable`, `self-approval`, `apply-patch-unparseable` |
+| [protect-secrets](../hooks/protect-secrets.md) | `secret-access`, `secret-in-commit` | `secret-leak` |
+| [protect-files](../hooks/protect-files.md) | `outside-workspace`, `project-loss` | — |
+| [block-dangerous-commands](../hooks/block-dangerous-commands.md) | `system-change`, `remote-code`, `publication`, `infrastructure-change`, `data-loss`, `unrestricted-agent` | — |
+| [block-dangerous-git](../hooks/block-dangerous-git.md) | `dangerous-git`, `branch-force-delete` | — |
+| [require-qa-gate](../hooks/require-qa-gate.md) | `qa-gate-missing` | — |
+| [block-public-attribution](../hooks/block-public-attribution.md) | `public-attribution`, `public-metadata-file-unreadable` | — |
+| [check-branch-name](../hooks/check-branch-name.md) | `branch-name` | — |
+| [check-worktree-branch-name](../hooks/check-worktree-branch-name.md) | `worktree-branch-name` | — |
+| [block-scratch-outside-docs-tasks](../hooks/block-scratch-outside-docs-tasks.md) | `scratch-location`, `pr-body-location` | `apply-patch-unparseable` |
 
-The event names come from Claude Code, but the rules are the same for every AI. `PreToolUse(Bash)`
-includes PowerShell commands and the MCP calls that run commands or change a repository;
-`PreToolUse(Write, Edit)` includes edits by patch and file writes through MCP.
+- A failure of any critical guard gives the final refusal `internal-error`.
+- The hook gives the reason `hook-policy-changed` after a command that has already changed a protected file.
+  Before the next command, Claude Code asks the person once whether they know about the change; the other AIs
+  get one refusal.
+- `require-bounded-check` is not critical: in `standard` and `strict` it blocks with the reasons
+  `unbounded-check` and `hook-check-crashed`, and a person can lift both.
+- `check-worktree-branch-name` works only in Claude Code: the other AIs have no such tool.
+- A separate [test-author-guard](../hooks/test-author-guard.md) limits the test-author subagent. It lets the
+  subagent write only to the test zone and run one selected test. The installation copies the file of the
+  guard, and the agent description wires it, so the profile does not affect it.
 
-Separately, a project with the test-author role enabled gets a guard for the test zone
-(`test-author-guard.py`, wired in the agent frontmatter): it does not allow changing tests from the implementing role. It is not part of the standard installation.
+## One-time permission: harness allow {#allow}
 
-## Decision journal
+```bash {.ah-code-wrap}
+harness allow <code>
+```
+
+The code of the request, for example `bxyt-q5av`, comes in the answer of the hook. The command has no other
+arguments. It shows the AI, the directory, the tool, the action without secrets, and the reason, and then asks
+«Разрешить один раз? да/нет» (Allow once? yes/no); it accepts `да`, `yes`, `y`, `нет`, `no`, and `n`. The
+answer "no" is recorded too.
+
+| What | How long it works |
+| --- | --- |
+| The request | one day: you can allow or deny it during this time |
+| The answer of a person | 10 minutes, once, for the same action in the same session and the same directory |
+| The allowed command | until the command ends or this AI starts its next command, but no longer than an hour |
+| The wait of a worker for an answer | up to 5 minutes; if the person did not answer, the next refusals do not wait |
+
+The command needs the terminal of a person: a process that an AI started gets a refusal. Nobody can allow an
+action in a container. The permission covers the whole command, so the [wrappers](../hooks/call-guard.md) and the
+Git hooks inside it do not ask again.
+
+The Git hooks ask the person who runs Git in the terminal, `[y/N]`. The consent lasts 10 minutes; without a
+terminal, Git stops the command.
+
+## Decision journal {#decision-journal}
 
 Every decision of a hook, a wrapper, and a Git hook is a line in the file
 `.harness/.sandboxes/logs/hook-decisions.jsonl` of the main checkout: the time, the AI, the event, the tool, the
-session, and the decision. For a stopped action and for a remark, the line also names the rule, the reason, the action
-itself without secrets, and the answer of a person. So the journal shows what the hooks stopped and who allowed it.
-The prompt of a person does not get into the journal, and the agent cannot change the journal. [`harness health`](../hooks/install-and-update.md#hooks-activity)
-shows the totals of a week.
+session, and the decision. For a stopped action and for a remark, the line also names the rule, the reason, the
+beginning of the action without secrets, and the answer of a person. So the journal shows what the hooks stopped
+and who allowed it. The prompt of a person does not get into the journal, and the agent cannot change the journal.
+A file larger than 4 MB becomes `hook-decisions.jsonl.1`, and a new file continues the journal.
 
-## Policy and audit
+## The check in harness health {#health}
 
-At approval, the coordinator pins the digest of the hooks policy. So a profile change is visible as a change of the
-contract: a reviewed plan describes one policy while execution runs under another, and this is noticed before
-publication, not after.
+| Check | What it shows |
+| --- | --- |
+| `hooks.policy` | The profile and its source, the hook files, the wiring of the critical guards for every AI, the differences from the template |
+| `hooks.activity` | Whether the hooks answer to the trial commands, how many actions they stopped in 7 days by the journal, which AI has never run them |
+| `harness health . --hook <hook_id>` | One hook: the source and the installed file, the events of every AI, and the last decision |
 
-A human changes the profile by editing the project configuration. An agent cannot change either the hooks settings or
-the policy key itself — this is blocked in all profiles. The recovery commands (`ledger lock-status`,
-`qa clear-stale-lease`, `batch rewind`, `dispatch cancel`) are not blocked by any profile: otherwise there would be
-no way out of a refusal.
+The page about [hook installation and update](../hooks/install-and-update.md#hooks-activity) describes how to
+read the result and how to fix the errors.
 
-## Next
+<span id="policy-and-audit"></span>
 
-- [Concepts: hooks and profiles](../concepts/hooks.md)
-- [CLI](cli.md)
-- [Workflow](../guides/workflow.md)
+## Policy and audit {#audit}
+
+At approval, the coordinator pins the digest of the hook policy in the brief. So a profile change is visible as a
+change of the contract: when the reviewed plan describes one policy and the execution runs under another, this is
+noticed before publication.
+
+A person changes the profile by editing the project configuration. The agent cannot change either the hook settings
+or the policy key: this is blocked in all profiles. No profile blocks the
+[recovery](../guides/orchestration/recovery.md) commands (`ledger lock-status`, `qa clear-stale-lease`,
+`batch rewind`, `dispatch cancel`): otherwise there would be no way out of a refusal.
+
+<span id="next"></span>
+
+## See also {#see-also}
+
+- [project.json](../getting-started/settings/project.md): the `hook_policy` fields and the other settings that the hooks depend on.
+- [Map of hooks](../hooks/index.md): the events and the purpose of each hook.
+- [Hook installation and update](../hooks/install-and-update.md): the settings files of every AI, the Git hooks, and the `health` checks.
+- [Useful commands](../guides/commands.md): when to run `harness allow` and `harness health`.
+- [CLI](cli.md): the other `harness` commands.
+- [Troubleshooting](../guides/troubleshooting.md): how to handle frequent refusals.

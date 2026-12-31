@@ -2,7 +2,7 @@
 
 Поток доставки описан в [git-workflow.md](git-workflow.md). Это руководство определяет операции, специфичные для трекера.
 
-Нужный раздел ниже определяется по трекеру проекта так же, как это делает `check-branch-name`: по полю `tracker` в `.harness/project.json`, если оно задано; иначе по `git remote -v`. Remote на `github.com` означает GitHub, remote на хосте `gitlab.` означает GitLab, всё остальное (в том числе отсутствие remote) означает Local markdown. Для совсем другого трекера (Jira, Linear, ...) замените содержимое этого файла описанием его процесса (см. `/setup-matt-pocock-skills`).
+Нужный раздел ниже определяется по трекеру проекта так же, как это делает [`check-branch-name`](../hooks/check-branch-name.md): по полю `tracker` в [`.harness/project.json`](../getting-started/settings/project.md), если оно задано; иначе по `git remote -v`. Remote на `github.com` означает GitHub, remote на хосте `gitlab.` означает GitLab, всё остальное (в том числе отсутствие remote) означает Local markdown. Для совсем другого трекера (Jira, Linear, ...) замените содержимое этого файла описанием его процесса (см. [`/setup-matt-pocock-skills`](../skills/vendor/setup-matt-pocock-skills.md)).
 
 Словарь меток триажа в этом репозитории представляет собой собственную таксономию с пространствами имён: категория `type::*`, режим выполнения `hitl`/`afk`, состояние pipeline `status::*`, необязательный контекст `priority::*`/`severity::*` и контекстные метки `task-report::required`/`resolution::wontfix`. Перед тем как ставить метки или искать по ним, прочитайте [triage-labels.md](triage-labels.md); это относится к любому разделу ниже.
 
@@ -12,19 +12,19 @@
 
 ### Соглашения { #conventions }
 
-- **Создать задачу:** `gh issue create --title "..." --body-file <path>`. Сначала запишите тело в файл: inline heredoc-ы `--body` ломаются на вложенных кавычках и обратных апострофах (см. `/publish-epic`, `/to-tickets`).
+- **Создать задачу:** `gh issue create --title "..." --body-file <path>`. Сначала запишите тело в файл: inline heredoc-ы `--body` ломаются на вложенных кавычках и обратных апострофах (см. [`/publish-epic`](../skills/publish-epic.md), [`/to-tickets`](../skills/to-tickets.md)).
 - **Прочитать задачу:** `gh issue view <number> --comments`; комментарии фильтруйте через `jq` и получайте метки.
 - **Список задач:** `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` с подходящими фильтрами `--label` и `--state`.
 - **Прокомментировать задачу:** `gh issue comment <number> --body-file <path>`; путь берите по [git-workflow.md](git-workflow.md) §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md`).
 - **Поставить или снять метки:** `gh issue edit <number> --add-label "..."` / `--remove-label "..."`.
-- **Заменить метку статуса:** `gh issue edit <number> --repo <host>/<owner>/<name> --remove-label <every previous status::*> --add-label <status::new>` одним вызовом, чтобы у задачи осталась ровно одна метка `status::*`. Так `harness ticket-status` записывает перемещения доски задач.
+- **Заменить метку статуса:** `gh issue edit <number> --repo <host>/<owner>/<name> --remove-label <every previous status::*> --add-label <status::new>` одним вызовом, чтобы у задачи осталась ровно одна метка `status::*`. Так [`harness ticket-status`](../reference/cli.md) записывает перемещения доски задач.
 - **Закрыть:** сначала опубликуйте пояснение через `gh issue comment <number> --body-file <path>`, затем выполните `gh issue close <number>`; inline `--comment "..."` не используйте.
 
 Репозиторий определяется по `git remote -v`: `gh` делает это сам, если запущен внутри клона.
 
 ### Pull request как поверхность триажа { #pull-requests-as-a-triage-surface }
 
-**PR как поверхность запросов: нет.** _(Поставьте `yes`, если репозиторий считает внешние PR запросами функций; флаг читает `/triage`.)_
+**PR как поверхность запросов: нет.** _(Поставьте `yes`, если репозиторий считает внешние PR запросами функций; флаг читает [`/triage`](../skills/triage.md).)_
 
 При значении `yes` PR проходят через те же метки и состояния, что и задачи, с эквивалентами `gh pr`:
 
@@ -58,10 +58,10 @@
 - **Прочитать задачу:** `glab issue view <number> -R <project-url> --comments`. Для машиночитаемого вывода добавьте `-F json`.
 - **Список задач:** `glab issue list -R <project-url> --output json` с подходящими фильтрами `--label`. В `glab issue list` флаг `-F` означает `--output-format` (`details`/`ids`/`urls`), а не JSON.
 - **Прокомментировать задачу:** `GITLAB_HOST=<host> glab api projects/<project-id>/issues/<number>/notes -F body=@<path>`; путь берите по [git-workflow.md](git-workflow.md) §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md`). GitLab называет комментарии «notes». Подкоманда `note` в `glab issue` принимает только inline `--message` и не читает файл, поэтому тело комментария через неё не публикуется.
-- **Поставить или снять метки:** `glab issue update <number> -R <project-url> --label "..."` / `--unlabel "..."`. Несколько меток можно перечислить через запятую или повторением флага. В отличие от `gh`, `--label` с именем метки, которой нет в проекте, не падает: GitLab создаёт её с цветом по умолчанию, поэтому перед первой записью с метками запустите `/setup-labels`.
+- **Поставить или снять метки:** `glab issue update <number> -R <project-url> --label "..."` / `--unlabel "..."`. Несколько меток можно перечислить через запятую или повторением флага. В отличие от `gh`, `--label` с именем метки, которой нет в проекте, не падает: GitLab создаёт её с цветом по умолчанию, поэтому перед первой записью с метками запустите [`/setup-labels`](../skills/setup-labels.md).
 - **Заменить метку статуса:** `glab issue update <number> -R <project-url> --label <status::new> --unlabel <every previous status::*>`. `--unlabel` нужен явно, потому что scoped-метка заменяет своё пространство имён только в GitLab Premium. Так `harness ticket-status` записывает перемещения доски задач.
 - **Закрыть:** `glab issue close <number> -R <project-url>`. `glab issue close` не принимает закрывающий комментарий, поэтому сначала опубликуйте пояснение комментарием (см. выше), затем закрывайте.
-- **Merge request.** GitLab называет PR «merge requests». Используйте `glab mr create -R <project-url> --target-branch <target-branch> --title '<title>' --description-file <path> --yes` (правила целевой ветки и заголовка описаны в [git-workflow.md](git-workflow.md) §2), `glab mr update`, `glab mr view` и так далее. Форма та же, что у `gh pr ...`, но с `mr` вместо `pr`, `--target-branch` вместо `--base`, `--description-file` вместо `--body-file` и `-R <project-url>` в каждой команде. Комментарий к MR идёт через `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests/<number>/notes -F body=@<path>` (`pr-comment-<issue>-<slug>.md`), а не через `glab mr note --message`.
+- **Merge request.** GitLab называет PR «merge requests». Открывайте MR командой `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<branch> -f target_branch=<target-branch> -f title='<title>' -F description=@<path>` (правила целевой ветки и заголовка описаны в [git-workflow.md](git-workflow.md) §2); в ответе JSON есть `iid` и `web_url`. `glab mr create` пишет в `.git/config` до запроса к API, поэтому падает и не создаёт MR, если песочница держит этот файл доступным только на чтение. Для остального используйте `glab mr update`, `glab mr view` и так далее. Форма та же, что у `gh pr ...`, но с `mr` вместо `pr`, `--target-branch` вместо `--base`, `--description-file` вместо `--body-file` и `-R <project-url>` в каждой команде. Комментарий к MR идёт через `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests/<number>/notes -F body=@<path>` (`pr-comment-<issue>-<slug>.md`), а не через `glab mr note --message`.
 
 ### Настройка `glab` { #glab-setup }
 
@@ -112,14 +112,14 @@
 
 ## Операции wayfinding { #wayfinding-operations }
 
-Используются `/wayfinder`. **Карта** хранит тело Notes / Decisions-so-far / Fog; **дочерние** задачи подвешены к ней. Механика зависит от раздела трекера выше:
+Используются [`/wayfinder`](../skills/wayfinder.md). **Карта** хранит тело Notes / Decisions-so-far / Fog; **дочерние** задачи подвешены к ней. Механика зависит от раздела трекера выше:
 
 **GitHub:**
 
 - **Карта:** одна задача с меткой `wayfinder:map`, в теле которой Notes / Decisions-so-far / Fog. `gh issue create --label wayfinder:map`.
 - **Дочерняя задача:** задача, связанная с картой как GitHub sub-issue (`gh api` на endpoint sub-issues), тем же механизмом, которым `/to-tickets` связывает задачи с эпиком (см. [triage-labels.md](triage-labels.md)). Если sub-issues недоступны, добавьте дочернюю задачу в список задач в теле карты и поставьте `Part of #<map>` в начало тела дочерней. Метки: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Это пространство имён отдельно от меток триажа этого репозитория, не смешивайте их. Если карта представляет более крупный эпик, к которому относятся и другие, не-Wayfinder задачи, свяжите их как sub-issues задачи эпика так же, как это делает `/to-tickets`, а не меткой `wayfinder:*`. После взятия в работу задача назначается ведущему разработчику.
 - **Блокировка:** каноническое представление, видимое в UI, дают **нативные зависимости задач** GitHub. Добавьте связь командой `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, где `<blocker-db-id>` означает числовой **database id** блокирующей задачи (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _не_ `#number` и не `node_id`). GitHub сообщает `issue_dependencies_summary.blocked_by` (только открытые блокеры, поэтому это живой гейт). Если зависимости недоступны, вернитесь к строке `Blocked by: #<n>, #<n>` в начале тела дочерней задачи. Задача разблокирована, когда закрыты все блокеры (блокер закрывается после подтверждённого merge, но не при push, публикации, принятом QA или открытом PR).
-- **Запрос frontier:** перечислите открытые дочерние задачи родительской (`gh issue list --state open`, ограниченный её sub-issues или списком задач; родитель означает карту для `/wayfinder` и эпик для `/to-tickets`), отбросьте задачи с открытым блокером (`issue_dependencies_summary.blocked_by > 0` или открытая задача в строке `Blocked by`) либо с исполнителем; побеждает первая в порядке родителя. `/fast-implement`, получив ссылку на эпик вместо конкретной задачи, выполняет тот же запрос и оставляет только задачи `afk` + `pipeline::fast`, но никогда `hitl` (см. [triage-labels.md](triage-labels.md)): задачи `hitl` идут через `/to-guide`, а не через автоподбор. Задачу `pipeline::fast`+`afk`, названную явно, `/implement` по-прежнему принимает и без отказа проводит через полный цикл с гейтами: полный цикл всегда остаётся безопасным запасным вариантом, а метка сужает только автоподбор, но не названную задачу.
+- **Запрос frontier:** перечислите открытые дочерние задачи родительской (`gh issue list --state open`, ограниченный её sub-issues или списком задач; родитель означает карту для `/wayfinder` и эпик для `/to-tickets`), отбросьте задачи с открытым блокером (`issue_dependencies_summary.blocked_by > 0` или открытая задача в строке `Blocked by`) либо с исполнителем; побеждает первая в порядке родителя. [`/fast-implement`](../skills/fast-implement.md), получив ссылку на эпик вместо конкретной задачи, выполняет тот же запрос и оставляет только задачи `afk` + `pipeline::fast`, но никогда `hitl` (см. [triage-labels.md](triage-labels.md)): задачи `hitl` идут через [`/to-guide`](../skills/to-guide.md), а не через автоподбор. Задачу `pipeline::fast`+`afk`, названную явно, [`/implement`](../skills/implement.md) по-прежнему принимает и без отказа проводит через полный цикл с гейтами: полный цикл всегда остаётся безопасным запасным вариантом, а метка сужает только автоподбор, но не названную задачу.
 - **Взять в работу:** `gh issue edit <n> --add-assignee @me` первой записью сессии, до любой другой. Это не даёт двум параллельным сессиям (например, в разных worktree) выбрать одну и ту же frontier-задачу.
 - **Завершить:** `gh issue comment <n> --body-file <path>` (путь по git-workflow.md §1), затем `gh issue close <n>`, затем допишите в Decisions-so-far карты указатель на контекст (суть и ссылка).
 
@@ -142,3 +142,12 @@
 - **Frontier:** просмотрите `.scratch/<effort>/issues/` в поисках файлов, которые открыты, не заблокированы и не взяты; побеждает первый по номеру.
 - **Взять в работу:** выставьте `Status: claimed` и сохраните до начала работы.
 - **Завершить:** допишите ответ под заголовком `## Answer`, выставьте `Status: resolved`, затем допишите в `map.md` указатель на контекст (суть и ссылка) в Decisions-so-far карты.
+
+## Смотрите также {#see-also}
+
+- [Метки триажа](triage-labels.md): значения меток и переходы между состояниями.
+- [Git workflow](git-workflow.md): ветки, коммиты, шаблон тела PR и закрытие тикета.
+- [Настройки project.json](../getting-started/settings/project.md): поля трекера, веток и проверок.
+- [/setup-labels](../skills/setup-labels.md): как создать метки проекта в трекере.
+- [/wayfinder](../skills/wayfinder.md): проектная версия карты решений с режимом исполнения тикетов.
+- [Troubleshooting](../guides/troubleshooting.md): частые сбои и способы их устранить.

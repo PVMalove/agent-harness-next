@@ -2,7 +2,7 @@
 
 В `.harness/orchestration.json` задаются команды проверок, правила выбора тестов и лимиты
 контекста для ролей. Начните с полного QA, затем выделите быстрые проверки для developer и review.
-Repo Map и Context Package настраивайте по размеру проекта и окну контекста модели.
+[Repo Map](../../../concepts/repo-map.md) и [Context Package](../../../concepts/context.md) настраивайте по размеру проекта и окну контекста модели.
 
 «По умолчанию» на этой странице означает поведение, когда поле пропущено. Управляемый
 `.harness/orchestration.example.json` содержит свои примеры значений: проверьте его команды и
@@ -14,10 +14,12 @@ Repo Map и Context Package настраивайте по размеру про�
 | --- | --- |
 | `verification_commands` | Массив непустых строк: shell-команды полного QA. В управляемом примере `[]`; команды проекта задайте явно. Конфиг с пустым списком валиден, но `qa run` без команд откажется запускаться. |
 
-Обычный clean-room QA выполняет весь список в отдельном checkout на `candidate_sha`. Зелёный
+Обычный [clean-room QA](../../../guides/orchestration/qa.md) выполняет весь список в отдельном checkout на `candidate_sha`. Зелёный
 прогон developer или review это доказательство не заменяет. Если SHA изменился, нужен новый QA.
 Правило полного gate перед publish описано в [QA gate](../../../guides/qa-gate.md). Исключение
-для планов тикета в `integration/*` разобрано [ниже](#verification-plans).
+для планов тикета в `integration/*` разобрано [ниже](#verification-plans). Если в `project.json`
+включён [мутационный QA](../../../guides/mutation-qa.md), после принятого QA идёт ещё одна фаза:
+она проверяет сами тесты, и команды из этой таблицы в ней не участвуют.
 
 ## Быстрые проверки ролей {#role-checks}
 
@@ -115,8 +117,7 @@ retry, review **и QA** берут тесты из `base..candidate` (`ticket-di
 `full`. В выбор попадают добавленные и изменённые Python-тесты и соответствующие Rust test
 targets. Если `pyproject.toml` выбранного коммита задаёт `tool.pytest.ini_options.testpaths`,
 Python-тесты вне этих корней в выбор не попадают: тест другого runner (e2e-набор, собственные
-тесты инструмента) иначе завершил бы стадию pytest кодом 4 до запуска тестов (FMEA
-`verification-plan-path-rejected`). Без `testpaths` выбор прежний. Первый developer своего diff
+тесты инструмента) иначе завершил бы стадию pytest кодом 4 до запуска тестов. Без `testpaths` выбор прежний. Первый developer своего diff
 ещё не имеет, поэтому его план строится по ожидаемому diff:
 коммиты `base..snapshot` плюс файлы `--expected-file` из `batch preflight`. Если тестов в diff нет,
 остаются статические стадии, а стадия тестов получает `not_run` с причиной `no-tests-in-diff`.
@@ -126,8 +127,7 @@ Python-тесты вне этих корней в выбор не попадаю
 `custom`. Batch без ожидаемых файлов оставляет первому developer список
 `developer_verification_commands`. Это диагностика ветки тикета: для публикации
 по-прежнему нужен полный gate на финальном SHA. При `false` или цели в ветку по умолчанию
-действует обычный план. Подробный контракт описан в
-[ADR 0023](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0023-incremental-verification.md).
+действует обычный план.
 
 Следующий фрагмент повторяет шаблон из управляемого примера с его порогом и таймаутами; это
 **не значения по умолчанию**. Используйте его, только когда проверите команды и время прогона на
@@ -180,8 +180,8 @@ Repo Map показывает tracked-файлы закреплённого ко
 | `repo_map_policy.redact_paths` | Массив glob-строк, по умолчанию `[]`. Сейчас фильтр убирает совпавший путь из карты целиком, а не только тело файла. |
 | `repo_map_policy.redact_symbols` | Массив glob-строк имён символов, по умолчанию `[]`: скрывает совпавшие функции и классы из карты. |
 | `repo_map_policy.python_source_roots` | Массив glob-шаблонов каталогов относительно корня репозитория, по умолчанию `[]`: корни импорта Python, например `["api_gateway", "libs/*/src"]`. Шаблон сравнивается с каталогом по сегментам пути, поэтому `*` не пересекает `/`. Файл под корнем получает имя модуля относительно самого длинного совпавшего корня и сохраняет имя от корня репозитория. Импорт сначала ищется в корне импортирующего файла, затем в остальных корнях; имя в нескольких корнях ребра не даёт. Без ключа имена модулей считаются только от корня репозитория. `harness health` предупреждает о шаблоне, которому не отвечает ни один каталог. |
-| `repo_map_policy.build_config_globs` | Массив glob-строк путей сборочных и проектных конфигов (по умолчанию встроенный список вроде `pyproject.toml`, `package.json`, `Cargo.toml`, `Makefile`), изменение которых расширяет `ChangeImpact` на весь проект. |
-| `repo_map_policy.capabilities_globs` | Массив glob-строк путей каталога возможностей (по умолчанию `["harness/CAPABILITIES.json"]`), изменение которых расширяет `ChangeImpact` на проверки сборки и упаковки. |
+| `repo_map_policy.build_config_globs` | Не задавайте: ключ есть в JSON Schema, но coordinator отклоняет его как `unknown field`. Действует встроенный список `[".github/*", "scripts/verify.py", "scripts/verification/*"]` и имена вроде `pyproject.toml`, `package.json`, `Cargo.toml`, `Makefile`: если такой файл изменён, обычный план запускает все тесты, а не только связанные. |
+| `repo_map_policy.capabilities_globs` | Не задавайте: ключ есть в JSON Schema, но coordinator отклоняет его как `unknown field`. Действует встроенный список `["harness/CAPABILITIES.json", "skills/*"]`: если такой файл изменён, обычный план тоже запускает все тесты. |
 | `repo_map_policy.max_files` | Целое ≥ 1, по умолчанию `10000`: предел числа файлов. |
 | `repo_map_policy.max_file_bytes` | Целое ≥ 1, по умолчанию `2000000`: предел размера обрабатываемого файла в байтах. |
 | `repo_map_policy.max_path_length` | Целое ≥ 1, по умолчанию `4096`: предел длины пути в символах. |
@@ -214,12 +214,12 @@ Repo Map показывает tracked-файлы закреплённого ко
 используют общий минимум или работают без проверки уровня, если минимум не задан. `tier: full` сам
 по себе полный разбор не гарантирует; `min_tier: full` блокирует dispatch с деградировавшей
 картой. Не снижайте минимум автоматически, чтобы обойти ошибку. Bundle проверяется по lock и
-хешам; во время dispatch по сети ничего не устанавливается. Подробнее в
-[ADR 0008](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0008-repo-map.md).
+хешам; во время dispatch по сети ничего не устанавливается.
 
 ### Бюджет Context Package
 
-Все значения необязательного `context_package_policy` задаются целыми числами ≥ 1.
+Все значения необязательного `context_package_policy` задаются целыми числами ≥ 1. Лимиты карточек
+прецедентов `max_precedent_cards` и `precedent_cards_max_tokens` принимают ещё `0`.
 
 | Поле | Контракт |
 | --- | --- |
@@ -331,8 +331,8 @@ Package такой конфиг отклонит. Успешная провер�
     Explain built-in exclusions, case-sensitive globs and that redact_paths excludes whole
     paths in the current implementation. Preserve existing privacy restrictions.
     Ask whether path-only minimal is sufficient or parser-backed full is needed, then agree
-    separately on global/per-role minimum tiers. Only architect, developer and code-review
-    have role overrides. Full generation can degrade; a required full tier blocks dispatch.
+    separately on global/per-role minimum tiers. Only architect, developer, code-review,
+    review-standards, review-spec and review-unslop have role overrides. Full generation can degrade; a required full tier blocks dispatch.
     Check local bundle provenance/availability without changing it. Explain blockers instead
     of lowering minimum tiers or inventing registry paths. Agree on justified size/time limits.
     Ask for the chosen model's supported context window if local evidence is insufficient.
@@ -358,3 +358,12 @@ Package такой конфиг отклонит. Успешная провер�
 проверяют контракт, но не доказывают, что команды работают в clean-room, образ готов, bundle
 доступен или пакет помещается в реальное окно модели. Это проверяйте отдельно на подходящем
 кандидате; сохранённый успешный прогон другого SHA не заменяет новый QA.
+
+## Смотрите также {#see-also}
+
+- [QA gate и Release Gate](../../../guides/qa-gate.md): какой прогон нужен перед публикацией и чем он отличается от быстрых проверок.
+- [Чистый QA](../../../guides/orchestration/qa.md): как `qa run` готовит checkout и выполняет эти команды.
+- [Контекст для ролей](../../../guides/orchestration/context.md): что входит в Context Package и как читать отказ по бюджету.
+- [Repo Map](../../../concepts/repo-map.md): как строится карта, которую ограничивает `repo_map_policy`.
+- [Мутационный QA](../../../guides/mutation-qa.md): проверка самих тестов после принятого QA.
+- [project.json](../project.md): `qa_gate_commands`, `test_paths` и порог мутационного анализа.

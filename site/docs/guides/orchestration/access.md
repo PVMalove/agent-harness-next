@@ -6,7 +6,7 @@
 
 ## Доступ ролей: `access_policy` и `runtime_access` {#access_policy-runtime_access}
 
-Необязательный раздел `access_policy` задаёт для worker режим sandbox и границы сети и файловой
+Необязательный раздел [`access_policy`](../../getting-started/settings/orchestration/access.md) задаёт для worker режим sandbox и границы сети и файловой
 системы. Без него brief сохраняет `inherit`, а `dispatch send` ведёт себя как раньше. Раздел не
 требует `assignment_plans`: coordinator читает `access_policy`, даже если в конфиге больше ничего
 нет.
@@ -38,7 +38,7 @@
 - `filesystem` называет ресурс: `checkout`, `git_common`, `shared_storage` или `cache`. `path`
   нужен только для `cache`. Элемент `cache` может задать `variable`: имя переменной, через которую
   контейнерный исполнитель сам передаёт разрешённый путь кэша (`--env NAME=<путь>`), например
-  `CARGO_HOME` (ADR 0032). Имя должно быть уникальным среди кэшей и не совпадать с `environment` и
+  `CARGO_HOME`. Имя должно быть уникальным среди кэшей и не совпадать с `environment` и
   с именами, которые задаёт runtime. Кэш без `variable` сохраняет прежний digest плана.
   Coordinator превращает ресурсы в реальные пути worktree, общего Git-каталога и хранилища. Корень
   диска и весь домашний каталог он отклоняет.
@@ -57,8 +57,9 @@
   coordinator не подменяет план молча, не откатывается на `inherit` и ничем не заменяет нативное
   подтверждение. Харнесс поставляет одну реализацию, встроенный контейнерный исполнитель `docker`
   (следующий раздел). Любую другую среду подключает модуль вашего проекта, как `my_runtime:factory`
-  в примере выше. Пока проект не выбрал реализацию, любой `access_policy`, даже `mode: inherit`,
-  блокирует `dispatch send`. `dispatch status` сохраняет статус и доказательство worker
+  в примере выше. Пока проект не выбрал реализацию, `dispatch send` заблокирован для каждой роли,
+  которую называет `access_policy.defaults` или `access_policy.roles`, даже с `mode: inherit`.
+  `dispatch status` сохраняет статус и доказательство worker
   (`runtime_access`).
 
 Если `dispatch send` остановлен, ошибка называет причину. Реализация, которая сама называет свой
@@ -74,8 +75,7 @@
 Значение `extensions.runtime_access: "docker"` выбирает исполнитель из поставки харнесса.
 `harness-runtime` запускает каждый утверждённый external dispatch в отдельном контейнере Docker или
 Podman. Если задан `access_policy.operations.qa.container`, в контейнере идёт и каждая команда QA.
-Контракт исполнителя описывают ADR 0025 и ADR 0022 (разделы «Решения реализации»), а этот раздел
-описывает поставленное поведение.
+Настройку проекта с нуля разбирает страница [«Контейнер»](../../getting-started/settings/container.md).
 
 Пошаговую настройку целевого проекта (предпосылки, сборка образов, кэши, allowlist, блокеры,
 очистка, пример проектного адаптера) даёт англоязычное руководство
@@ -124,8 +124,7 @@ Podman. Если задан `access_policy.operations.qa.container`, в конт
   `operations.qa`. Если `defaults` нет, override роли должен сам содержать `container`, иначе
   загрузка выдаст предупреждение и для него.
 - Воркер в контейнере не может выполнить `dispatch self-report` и `dispatch heartbeat`. Их
-  записывает coordinator на хосте по снимку stdout контейнера и утверждённому плану (ADR 0025,
-  «Решения реализации»).
+  записывает coordinator на хосте по снимку stdout контейнера и утверждённому плану.
 - Исполнитель работает только в эпохе runtime store и только на Linux. На файловом ledger и вне
   Linux `dispatch preflight` блокирует его с remedy: `harness-runtime migrate`, затем
   `harness-runtime serve`.
@@ -236,12 +235,12 @@ rootless), rootless Docker и хосты с SELinux подтверждены т�
 
 ### Контейнерный QA {#docker-qa}
 
-Контейнерный QA включается только заданным `access_policy.operations.qa.container`. Тогда каждая
+Контейнерный [QA](qa.md) включается только заданным `access_policy.operations.qa.container`. Тогда каждая
 команда QA идёт в отдельном foreground-контейнере `--rm --init` из образа, закреплённого в brief
 QA-dispatch, а sidecar и сеть живут весь QA run. Монтирований меньше: каталог clean-room на запись,
-`git_common` только на чтение и `cache` плана. Exit code команды попадает в её stage evidence, а
-окончание классифицирует ADR 0022 (раздел «Решения реализации»). Без `operations.qa.container` QA
-остаётся на хосте. Операции `git` и `publish` coordinator всегда выполняет в своём окружении
+`git_common` только на чтение и `cache` плана. Exit code команды попадает в её stage evidence. Без `operations.qa.container` QA остаётся на хосте.
+Фаза [mutation-qa](../mutation-qa.md) пока выполняется только на хосте, поэтому вместе с
+контейнером QA `batch create` её не примет. Операции `git` и `publish` coordinator всегда выполняет в своём окружении
 (раздел «Доступ QA, Git и publish» ниже).
 
 ## Статус и очистка контейнерного worker {#worker}
@@ -341,3 +340,12 @@ rebase и push coordinator классифицирует как ошибку до
 
 Обойти блокировку инструментом или хуком нельзя. Если действие заблокировано, остановитесь и
 сообщите о блокировке.
+
+## Смотрите также {#see-also}
+
+- [Политика доступа](../../getting-started/settings/orchestration/access.md): каждое поле `access_policy`, `operations` и `extensions`.
+- [Секреты и токены](../../getting-started/settings/secrets.md): как передать значение переменной, не раскрывая его агенту.
+- [Чистый QA](qa.md): что выполняет `qa run` после проверки доступа.
+- [Публикация и PR](publish.md): команды `refresh`, `resolve` и `publish`, которым нужен доступ к Git.
+- [Восстановление](recovery.md): как продолжить batch после отказа среды.
+- [Worktrees](../../concepts/worktrees.md): что лежит в worktree и какие каталоги у него общие.

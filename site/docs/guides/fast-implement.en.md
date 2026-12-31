@@ -10,13 +10,14 @@ direction is not under discussion.
   points.
 - The task fits within one verifiable boundary and does not need independent verification by a
   separate role.
-- A `hitl` ticket never goes through this route: for it there is `/to-guide`, where a human does the
+- A `hitl` ticket never goes through this route: for it there is [`/to-guide`](../skills/to-guide.md), where a human does the
   implementation.
 
 If the command receives an epic instead of a ticket, it takes the first suitable ticket on the
 frontier, that is, the list of the epic's child tickets that are ready for work. A suitable ticket is
 open, not blocked, not taken by anyone, and labeled `pipeline::fast` together with `afk`. If a ticket
-named explicitly has no `pipeline::fast` label, the command stops and suggests `/implement`.
+named explicitly has no `pipeline::fast` label, the command stops and suggests `/implement`. If neither a ticket nor
+an epic is named, the agent asks for an existing ticket.
 
 ## Pre-flight
 
@@ -39,13 +40,16 @@ named explicitly has no `pipeline::fast` label, the command stops and suggests `
 
 ## Steps
 
-1. **Test first.** New behavior starts with a failing test per `/tdd` at the agreed seam.
-2. **Implementation.** Write the minimum code to make the test green, then refactor without changing
-   behavior.
-3. **Review by consent.** Offer `/code-review`; if it is declined, record the refusal explicitly.
-4. **Commit and push.** After separate consent, make a semantic commit and push the issue branch,
-   reporting the hash and the push result.
-5. **Offer publication.** Name `/to-pull-requests` and stop: a human invokes that command.
+1. **Agree on the seam and start with a test.** The agent names the public seam through which it will check the
+   behavior and waits for your confirmation. Then it writes a failing test per [`/tdd`](tdd.md).
+2. **Implementation.** The agent writes the minimum code to make the test green, then refactors without changing
+   behavior. Along the way it runs single tests and the checks from the ticket criteria.
+3. **Review by consent.** The agent offers [`/code-review`](code-review.md). If you decline, it records the
+   refusal explicitly.
+4. **Commit and push.** After separate consent, the agent makes a semantic commit, pushes the issue branch and
+   reports the hash and the push result.
+5. **Offer publication.** The agent names [`/to-pull-requests`](../skills/to-pull-requests.md) and stops: a human
+   invokes that command. [`/qa-gate`](qa-gate.md) runs the full set of checks before the PR is opened.
 
 <figure class="ah-diagram">
   <div class="ah-diagram-bar">
@@ -63,12 +67,16 @@ named explicitly has no `pipeline::fast` label, the command stops and suggests `
 | Who writes the code | the current session | dispatched roles managed by the coordinator |
 | Gates | none | architect → developer → code-review → qa → publish |
 | Approval | human consent for review, commit, and push | approval at every gate by policy |
-| Independent QA | no, a full run at the end of the session | yes, clean-room on the pinned candidate |
+| Independent QA | no, `/qa-gate` does the full run before the PR | yes, clean-room on the pinned candidate |
 | Artifacts | a commit in the issue branch | candidate commit, brief, reports, ledger |
 | Requires capability | no | `backend-orchestration` |
 
-## Next
+<span id="next"></span>
 
-- ["/implement"](implement.md)
-- [TDD](tdd.md)
-- [Code review](code-review.md)
+## See also {#see-also}
+
+- [/implement](implement.md): the full route with independent roles and QA.
+- [/fix-bug](fix-bug.md): the route for a bug whose cause has to be proved.
+- [Test-author settings](../getting-started/settings/test-author.md): how to give the tests to a separate protected subagent.
+- [The fast-implement skill](../skills/fast-implement.md): the exact order of the steps the agent performs.
+- [Error stops and RCA](../concepts/error-stops.md): what the agent does when an error does not clear by itself.

@@ -54,25 +54,30 @@ harness-runtime init --repo /path/to/repository \
 одобрения человека. Порядок описан в [руководстве по миграции на 2.0](../upgrade-2-0.md).
 
 После `init` или миграции `serve` должен работать всё время, пока вы пользуетесь оркестрацией.
-Запускайте его вне песочницы агента:
+Запускайте его вне песочницы агента, а останавливайте командой `harness-runtime stop`:
 
 ```bash {.ah-code-wrap}
 harness-runtime serve --repo /path/to/repository
 python3 .harness/orchestration/coordinator.py --repo . runtime status
 ```
 
-`runtime status` печатает pid, версию и протокол запущенного runtime. Если runtime не запущен, отказывают:
+`runtime status` печатает pid, версию и протокол запущенного runtime. `harness-runtime restart`
+останавливает процесс и сразу запускает новый: он нужен после правки секции
+[`logging`](../../getting-started/settings/orchestration/policies.md#logging) и переменных окружения,
+которые `serve` читает при запуске. Правка `approval_policy` перезапуска не требует. Остановка runtime
+не завершает запущенных worker, но обрывает запуск [Autopilot](decisions.md#autopilot).
+
+Если runtime не запущен, отказывают:
 
 - `coordinator.py` команды `batch`, `dispatch`, `qa` и `recovery`: код 2 и `[runtime_unavailable]`;
 - `harness cleanup`: worktree остаются с причиной «runtime does not answer»;
 - `harness worktree-remove`: та же причина отказа.
 
 Состояние runtime показывают `harness health` (проверка `orchestration.runtime` со строкой «Как
-исправить») и веб-консоль: индикатор «Runtime» в заголовке и команда запуска на страницах
-оркестрации. В Claude Code runtime запускает hook
-[автозапуска](operations.md#runtime-autostart). В Codex и на Windows
-запускайте процесс сами: в отдельном терминале или как пользовательский сервис. Пример для
-`systemd --user`:
+исправить») и [веб-консоль](../../demo/index.md): индикатор «Runtime» в
+заголовке и команда запуска на страницах оркестрации. В Claude Code runtime запускает hook
+[автозапуска](operations.md#runtime-autostart). В Codex и на Windows запускайте процесс сами: в
+отдельном терминале или как пользовательский сервис. Пример для `systemd --user`:
 
 ```ini {.ah-code-wrap}
 # ~/.config/systemd/user/harness-runtime.service
@@ -109,7 +114,8 @@ systemctl --user enable --now harness-runtime.service
 
 При загрузке coordinator нормализует конфиг только в памяти (`normalization.v1`). Для перечисленных
 enum-полей он убирает пробелы по краям, приводит регистр и применяет документированные алиасы
-(`in_process` → `in-process`, `manual-all` → `manual_all`, `low-risk` → `low_risk`). На каждое
+(`in_process` → `in-process`, `manual-all` → `manual_all`, `low-risk` → `low_risk`,
+`auto-pilot` → `auto_pilot`). На каждое
 исправление он выдаёт предупреждение (WARN) с ID поля, а файл не меняет. ID, модели, пути и команды
 он не нормализует. Битый JSON, дубликат ключа, секрет и неоднозначное значение дают ошибку. При
 дубликате ключа coordinator никогда не берёт последнее значение.
@@ -126,7 +132,7 @@ enum-полей он убирает пробелы по краям, привод
 Coordinator не создаёт batch, пока `batch preflight` не подтвердит ограниченный scope. `batch create`
 вызывает preflight сам. Укажите ожидаемые changed paths, один bounded context или сервис и
 размер diff с запасом. Если значения превышают политику проекта, сначала разделите задачу через
-`/to-tickets`. Не отдавайте её architect как задачу на исследование:
+[`/to-tickets`](../../skills/to-tickets.md). Не отдавайте её architect как задачу на исследование:
 
 ```bash
 python .harness/orchestration/coordinator.py --repo . batch preflight \
@@ -149,7 +155,7 @@ Git не удался, список пуст. Как расширить scope у
 
 `context_package_policy` оценивает токены с запасом и резервирует место для системных инструкций.
 Байтовый предел остался только для диагностики и совместимости. `symbol_graph_depth` (по умолчанию 2)
-задаёт глубину import-графа для *каждого* автоматического Context Package. Это касается и пакетов,
+задаёт глубину import-графа для *каждого* автоматического [Context Package](context.md). Это касается и пакетов,
 которые coordinator строит сам при `dispatch create` для architect, developer и code-review, а не
 только ручного `context-package register`.
 
@@ -159,8 +165,8 @@ Git не удался, список пуст. Как расширить scope у
 После правки `harness health` должен пройти.
 
 `max_related_tests` (по умолчанию 25) работает как отдельный предохранитель с явной ошибкой. Если
-import-граф стартовых файлов задевает больше связанных тестов, сборка пакета завершается
-`ContextPackageError`. Она не добавляет молча половину тестов в оценку токенов.
+import-граф стартовых файлов задевает больше связанных тестов, сборка пакета завершается ошибкой и
+не добавляет молча половину тестов в оценку токенов.
 `--max-related-tests` меняет этот предел для одного ручного `context-package register`.
 
 Все role sessions на одних base/candidate используют один неизменяемый общий Context Package.
@@ -236,3 +242,12 @@ dispatch не меняет условия, под которыми его утв
   меняет system prompt.
 
 `harness health` проверяет форму всех трёх разделов.
+
+## Смотрите также {#see-also}
+
+- [orchestration.json](../../getting-started/settings/orchestration/index.md): все поля конфигурации с типами и значениями по умолчанию.
+- [План доступа worker](access.md): сеть, файлы и контейнер для ролей до первого запуска.
+- [Запуск и отчёты](run.md): создание batch, отправка dispatch и приём отчёта.
+- [Миграция с 1.x на 2.0](../upgrade-2-0.md): перенос прежнего ledger в runtime store.
+- [Контейнер](../../getting-started/settings/container.md): подготовка Docker или Podman для исполнителя.
+- [Troubleshooting](../troubleshooting.md): что делать, если runtime или проверка конфигурации отказывает.

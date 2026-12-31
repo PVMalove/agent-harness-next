@@ -503,3 +503,11 @@ does not turn this combination into one of the verified environments in the tabl
 
     --8<-- "agent-prompt.txt:finish"
     ```
+
+## See also {#see-also}
+
+- [Access policy](orchestration/access.md): all fields of `access_policy` and `extensions`.
+- [Secrets and tokens](secrets.md): where the container gets variable values from.
+- [Worker access plan](../../guides/orchestration/access.md): how to check and approve the plan before a role starts.
+- [Clean-room QA](../../guides/orchestration/qa.md): how QA commands run in containers.
+- [Rust runtime](../../architecture/runtime.md): how the runtime supervises and recovers a container.

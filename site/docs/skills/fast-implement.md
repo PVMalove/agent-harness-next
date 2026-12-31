@@ -1,37 +1,37 @@
 # /fast-implement — короткий маршрут реализации
 
 Запускайте `/fast-implement` вручную (в Codex используйте `$fast-implement`) для `afk`-тикета с меткой
-`pipeline::fast`. Навык реализует тикет в текущей сессии через тесты, без шага architect,
+[`pipeline::fast`](../reference/labels.md). Навык реализует тикет в текущей сессии через тесты, без шага architect,
 отдельной роли QA и гейтов координатора. Он не открывает PR, не запускает `qa-gate` и не закрывает тикет.
 
 ## Вход
 
 - Названный тикет, эпик или ничего. По эпику навык сам берёт первый открытый, разблокированный и
   не взятый `afk`-тикет с `pipeline::fast` из самой ранней волны и назначает его на себя.
-- Тикет `hitl` уходит в `/to-guide`, тикет `pipeline::full` — в `/implement`. Без тикета при правиле
-  Issue First навык просит подготовить его через `/to-spec`, `/publish-epic` и `/to-tickets`.
+- Тикет `hitl` уходит в [`/to-guide`](to-guide.md), тикет `pipeline::full` — в `/implement`. Без тикета при правиле
+  Issue First навык просит подготовить его через [`/to-spec`](to-spec.md), [`/publish-epic`](publish-epic.md) и [`/to-tickets`](to-tickets.md).
 
 ## Предполётная проверка
 
 1. Открытые блокеры останавливают работу.
-2. Метка тикета меняется на `status::in-progress` командой из `.harness/instructions/issue-tracker.md` →
+2. Метка тикета меняется на `status::in-progress` командой из [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) →
    Replace the status label; назначение тикета — по Wayfinding operations → Claim там же.
 3. Integration-ветка берётся из `## Integration Branch` или строки `**Integration branch:**`
    локального тикета, иначе из эпика.
 4. Если текущая ветка не подходит под `branch_pattern`, навык создаёт issue-ветку от integration-ветки
-   и пушит её по шагам 1–2 `.harness/instructions/git-workflow.md` §2; подходящая текущая ветка остаётся рабочей.
+   и пушит её по шагам 1–2 [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md) §2; подходящая текущая ветка остаётся рабочей.
 5. Разделы тикета `## Relevant Files (Discovery Context)`, `## Contract touchpoints` и
    `## Out of scope` задают границы изменения, а критерии `Action -> Verify` — проверки. Правка вне
    границ требует вашего одобрения.
 
 ## Реализация и завершение
 
-Шаги реализации выполняются по навыку `developer`: согласование шва до первого теста, `/tdd`,
+Шаги реализации выполняются по навыку `developer`: согласование шва до первого теста, [`/tdd`](tdd.md),
 необязательный тест-автор по протоколу `tdd/references/test-author.md` и проверки `Verify`. Полный
-набор тестов запускает `/qa-gate` перед PR; он выполняет только `qa_gate_commands`, а
+набор тестов запускает [`/qa-gate`](qa-gate.md) перед PR; он выполняет только `qa_gate_commands`, а
 `pre_qa_commands` и оверлеи QA действуют только в `/implement`. Затем навык спрашивает «Провести code review?», ждёт
 разрешения на commit и push и пушит issue-ветку. В конце он предлагает вручную запустить
-`/to-pull-requests <ticket>`. Метка `status::in-progress` остаётся на тикете до слияния:
+[`/to-pull-requests <ticket>`](to-pull-requests.md). Метка `status::in-progress` остаётся на тикете до слияния:
 после него `/to-pull-requests` заменяет её на `status::done`, закрывает тикет и переводит разблокированные зависимые тикеты в `status::ready`.
 
 ## Тест-автор
@@ -60,7 +60,7 @@
   строкой сообщает остановленный тикет, путь черновика и ссылку на баг-тикет — это вызов человека;
 - после фазы RCA навык берёт следующий свободный тикет эпика тем же отбором, что и шаг 2
   «Resolve the ticket», и начинает его с предполётной проверки в чистом checkout; если в текущем
-  есть незакоммиченные правки, для следующего тикета открывается новый worktree;
+  есть незакоммиченные правки, для следующего тикета открывается новый [worktree](../concepts/worktrees.md);
 - навык останавливается и сообщает путь черновика и причину, если у тикета нет эпика, подходящих
   тикетов нет или новый worktree создать нельзя.
 
@@ -69,3 +69,11 @@
 вопроса пишется только баг-тикет фазы RCA или комментарий к дубликату.
 
 [Исходный SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/fast-implement/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [Руководство «/fast-implement»](../guides/fast-implement.md): как выполнить небольшой тикет от запуска до PR.
+- [/implement](implement.md): полный конвейер тикета с ролями и проверками.
+- [/tdd](tdd.md): правила теста и цикл red → green → refactor.
+- [/qa-gate](qa-gate.md): полный локальный прогон проверок перед PR.
+- [/to-pull-requests](to-pull-requests.md): открытие PR и закрытие тикета после merge.

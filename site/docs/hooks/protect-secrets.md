@@ -12,7 +12,7 @@
 
 | Причина | Что остановлено | Может ли человек разрешить |
 | --- | --- | --- |
-| `secret-access` | Секрет увидит модель, он окажется в файле с другим именем или пропадёт | Да, [один раз](hook-response.md) |
+| `secret-access` | Секрет увидит модель, он окажется в файле с другим именем или пропадёт | Да, [один раз](../concepts/hooks.md#approval) |
 | `secret-leak` | Секрет уйдёт в сеть, в публикуемый текст, в адрес страницы или в данные вызова MCP | Нет: такое действие человек выполняет сам |
 | `secret-in-commit` | Коммит добавит секрет в историю Git | Да, один раз |
 
@@ -51,3 +51,11 @@
 ## Источник
 
 [protect_secrets.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_secrets.py), [commit_secrets.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/commit_secrets.py), [secret_patterns.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/secret_patterns.py), [text_filters.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/text_filters.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py)
+
+## Смотрите также {#see-also}
+
+- [Секреты и токены](../getting-started/settings/secrets.md): где harness ждёт токены и как не положить их в Git.
+- [check-prompt-secrets](check-prompt-secrets.md): что делать, если ключ уже вставлен в запрос.
+- [install-and-update](install-and-update.md): как ставится `pre-commit`, который ищет секреты в коммите.
+- [Полезные команды](../guides/commands.md): как показать агенту нужное значение один раз.
+- [Политика и профили hooks](../reference/hooks.md): что записывается в журнал решений.

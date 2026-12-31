@@ -106,11 +106,11 @@ hide:
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="3"></ellipse><path d="M5 5.5v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6M5 11.5v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"></path></svg></span>
-    <div><div class="k">Состояние</div><div class="v">SQLite <em>WAL</em></div><div class="s">schema 7 · audit chain</div></div>
+    <div><div class="k">Состояние</div><div class="v">SQLite <em>WAL</em></div><div class="s">schema 10 · audit chain</div></div>
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m8 10 2 2-2 2M13 14h4"></path></svg></span>
-    <div><div class="k">Runtimes</div><div class="v"><em>Claude Code</em> · <em>Codex</em> · <em>Gemini CLI</em></div><div class="s">hooks и skills нативно</div></div>
+    <div><div class="k">Runtimes</div><div class="v"><em>Claude Code</em> · <em>Codex</em> · <em>Gemini CLI</em></div><div class="s">hooks ещё для Antigravity и Grok Build</div></div>
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span>
@@ -124,8 +124,9 @@ hide:
   <p>Capability задаёт состав скиллов и поведение агента. Сборки взаимоисключающие:
     <code>engineering-suite</code> расширяет <code>mattpocock-suite</code>,
     <code>backend-orchestration</code> расширяет <code>engineering-suite</code>, а
-    <code>project-foundation</code> выбирается отдельно. Когда вы выберете сборку, команда установки
-    и демонстрация выше обновятся.</p>
+    <code>project-foundation</code> выбирается отдельно. К любой сборке можно добавить
+    <a href="guides/standards-library/">инженерные стандарты</a>. Когда вы выберете сборку, команда
+    установки и демонстрация выше обновятся.</p>
 </div>
 
 <div class="ah-cap-grid" id="ah-cap-grid" role="radiogroup" aria-label="Сборка harness">
@@ -162,10 +163,11 @@ hide:
   </div>
   <div class="ah-role-steps" role="list">
     <div class="ah-role-step" role="listitem"><a href="skills/coordinator/"><span class="n">01</span><b>Coordinator</b><span>brief и dispatch</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="skills/developer/"><span class="n">02</span><b>Developer</b><span>реализация в зоне</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="skills/code-review-role/"><span class="n">03</span><b>Code review</b><span>две оси</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="skills/qa/"><span class="n">04</span><b>QA</b><span>полный gate</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
-    <div class="ah-role-step" role="listitem"><a href="guides/orchestration/publish/"><span class="n">05</span><b>Publish</b><span>PR после подтверждения</span></a></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/architect/"><span class="n">02</span><b>Architect</b><span>план и шов</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/developer/"><span class="n">03</span><b>Developer</b><span>реализация в зоне</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/code-review-role/"><span class="n">04</span><b>Code review</b><span>две оси</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="skills/qa/"><span class="n">05</span><b>QA</b><span>полный gate</span></a><span class="ah-role-arrow" aria-hidden="true">→</span></div>
+    <div class="ah-role-step" role="listitem"><a href="guides/orchestration/publish/"><span class="n">06</span><b>Publish</b><span>PR после подтверждения</span></a></div>
   </div>
   <p class="ah-roles-note">Worktree разделяет рабочие файлы и ветки, но права процесса настраиваются отдельно. QA выполняет полный gate, PR открывается только после отдельного подтверждения.</p>
 </div>
@@ -287,16 +289,15 @@ hide:
         ]
       },
       "engineering-suite": {
-        bubble: "<b>Инженерный workflow.</b> Смотрю ledger, dispatch и готовность runtime.",
+        bubble: "<b>Инженерный workflow.</b> Смотрю скиллы, hooks и настройки проекта.",
         done: "<b>Готово.</b> engineering-suite: workflow, review и QA готовы к работе.",
         lines: [
-          ['dim', '== Оркестрация =='],
-          ['ok', '✓ ledger: authority=runtime-store schema_version=7'],
-          ['ok', '✓ незавершённых batch нет'],
-          ['ok', '✓ heartbeat: 300 с по умолчанию'],
-          ['ok', '✓ engineering-suite: 32 skills'],
-          ['ok', '✓ runtime-store: read-only · schema 7'],
-          ['info', 'ℹ Rust runtime: protocol 1.7 · serving'],
+          ['dim', '== Skills =='],
+          ['ok', '✓ engineering-suite: 36 skills'],
+          ['ok', '✓ snapshot: managed files на месте'],
+          ['ok', '✓ hooks: профиль standard подключён'],
+          ['ok', '✓ project.json соответствует схеме'],
+          ['info', 'ℹ orchestration: backend-orchestration capability не выбрана'],
           ['warn', '⚠ Repo Map: minimal (parser bundle отсутствует)'],
           ['dim', '== Итог =='],
           ['sum', '<span class="ah-t-ok">ok=40</span> <span class="ah-t-warn">warn=4</span> <span class="ah-t-fail">fail=0</span> <span class="ah-t-dim">skipped=11</span>']
@@ -307,8 +308,9 @@ hide:
         done: "<b>Готово.</b> backend-orchestration: coordinator, роли и ledger подняты.",
         lines: [
           ['dim', '== Оркестрация =='],
-          ['ok', '✓ ledger: authority=runtime-store schema_version=7'],
-          ['ok', '✓ coordinator: 3 роли готовы'],
+          ['ok', '✓ ledger: authority=runtime-store schema_version=4'],
+          ['ok', '✓ coordinator: роли готовы'],
+          ['info', 'ℹ Rust runtime: protocol 1.11 · serving'],
           ['ok', '✓ незавершённых batch нет'],
           ['ok', '✓ heartbeat: 300 с по умолчанию'],
           ['warn', '⚠ QA lane: ожидает evidence'],
@@ -322,20 +324,20 @@ hide:
       runtime: {
         title: "Rust runtime и store",
         desc: "Только runtime пишет operational state: SQLite WAL, lease с fencing, audit-цепочка и идемпотентные IPC-операции.",
-        code: "$ harness health .\n✓ ledger: authority=runtime-store schema_version=7\n✓ audit chain: 306 records · valid\nℹ runtime: protocol 1.7 · serving",
-        href: "architecture/index.html"
+        code: "$ harness health .\n✓ ledger: authority=runtime-store schema_version=4\n✓ audit chain: 306 records · valid\nℹ runtime: protocol 1.11 · serving",
+        href: "architecture/runtime/index.html"
       },
       verification: {
         title: "Инкрементальные проверки",
         desc: "ChangeImpact и VerificationPlan запускают только затронутые тесты. QA проводит полный clean-room-прогон на финальном SHA.",
         code: "ChangeImpact → VerificationPlan\nfocused: tests/orchestration/test_runtime_client.py\nfull:    make verify (clean-room, final SHA)",
-        href: "getting-started/index.html"
+        href: "guides/qa-gate/index.html"
       },
       gate: {
         title: "Release Gate",
         desc: "Публикация начинается только после полного прогона на финальном SHA и подтверждения человеком.",
         code: "Release Gate\ncandidate: 6a7f748\ntarget:    master\ntree:      match\ndecision:  blocked · QA evidence missing",
-        href: "architecture/index.html"
+        href: "guides/qa-gate/index.html"
       },
       hooks: {
         title: "Профили hooks",
@@ -346,14 +348,14 @@ hide:
       console: {
         title: "Веб-консоль",
         desc: "TUI и браузер работают с одним Сервером консоли: задачи, оркестрация, отчёты и восстановление.",
-        code: "$ python3 harness/bin/harness.py console . --web\nСервер консоли: свободный порт · URL с токеном доступа\nЭкраны: Главная · Доска задач · Оркестрация · Отчёты",
+        code: "$ python3 harness/bin/harness.py console . --web\nСервер консоли: свободный порт · URL с токеном доступа\nЭкраны: Главная · Доска задач · Оркестрация · Отчёты · Настройки",
         href: "demo/index.html"
       },
       security: {
         title: "Безопасность и контейнеры",
         desc: "Изоляция исполнителя, allowlist egress и сохранение native approval.",
         code: "supervisor: outside sandbox\nsockets:    mount denied\negress:     allowlist\nrootless:   Podman · SELinux",
-        href: "architecture/index.html"
+        href: "getting-started/settings/container/index.html"
       }
     };
 

@@ -1,17 +1,17 @@
 # Code review
 
-The review runs on two independent axes, and their reports are not merged. Code can satisfy one axis
-and fail the other: it can be tidy in style but implement the wrong thing. Subagents check both axes
-in parallel from a fixed point: a commit, branch, tag, or merge-base.
+[`/code-review`](../skills/code-review.md) checks changes on two independent axes, and their reports are
+not merged. Code can satisfy one axis and fail the other: it can be tidy in style but implement the
+wrong thing. Subagents check both axes in parallel from a fixed point: a commit, branch, tag, or
+merge-base.
 
 ## Standards
 
-This axis checks conformance to the repository's documented standards and to a baseline of twelve
+This axis checks conformance to the repository's documented [standards](standards-library.md) and to a baseline of twelve
 Fowler code "smells", for example Mysterious Name, Duplicated Code, Primitive Obsession, and
 Repeated Switches. A smell is a judgment, not a hard violation, so it does not count as a defect.
 The axis does not repeat what a linter, formatter, or type checker catches: the tool has already
-reported it. If they conflict,
-the repository standard takes precedence over the baseline.
+reported it. If they conflict, the repository standard takes precedence over the baseline.
 
 ## Spec
 
@@ -45,6 +45,10 @@ Spec — Clean
 - All ticket items are covered; there is no extra behavior.
 ```
 
+In [backend orchestration](../backend-orchestration.md) a separate
+[code-review](../skills/code-review-role.md) role does the review. It checks the pinned candidate and does
+not change code either.
+
 ## What counts as a blocker
 
 - An unmet acceptance criterion.
@@ -57,7 +61,23 @@ A Standards finding is a matter of judgment: it can be accepted as debt if it do
 behavior. A Spec finding is not a matter of judgment: a divergence from the task is either fixed, or
 the task is explicitly reworded.
 
-## Next
+## How to measure the review itself {#measure}
 
-- [QA gate and Release Gate](qa-gate.md)
-- [Examples](examples.md)
+Two tools answer different questions:
+
+- **What did the work cost?** When an epic is closed, [`/delivery-stats`](../skills/delivery-stats.md)
+  builds a local HTML report: tokens by model, cache efficiency, estimated cost and code volume for each
+  ticket. It says nothing about the quality of the findings.
+- **Does the reviewer find defects?** The [review benchmark](review-benchmark.md) runs the reviewer on code
+  with defects known in advance and counts the found and the false ones. You need it when you compare
+  models or prompts.
+
+<span id="next"></span>
+
+## See also {#see-also}
+
+- [The code-review skill](../skills/code-review.md): the full text of the instructions for both axes.
+- [Standards library](standards-library.md): where the Standards axis takes its rules.
+- [Review benchmark](review-benchmark.md): how to compare two reviewers.
+- [QA gate and Release Gate](qa-gate.md): the checks that the review does not replace.
+- [Examples](examples.md): the review as a part of a whole task.

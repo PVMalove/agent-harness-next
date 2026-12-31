@@ -42,6 +42,10 @@ entry with its path in `config`:
 - `.claude/settings.json`
 - `.claude/settings.local.json`
 - `.codex/hooks.json`
+- `.gemini/settings.json`
+- `.agents/hooks.json`
+- `.cursor/hooks.json`
+- `.grok/hooks/agent-harness.json`
 - `.kimi/mcp.json`
 - `opencode.json`
 - `opencode.jsonc`
@@ -132,9 +136,12 @@ external service is available.
     change Git, commit or open a PR as part of inventory registration.
     ```
 
-## Related settings
+<span id="related-settings"></span>
 
-- [Secrets and tokens](secrets.md) — storing values and passing them to a container.
-- [Container](container.md) — configure variable passing and network access separately.
-- [Dependencies and environment](environment.md) — host tools and the worker image.
-- [Runtime discovery](../../runtime-discovery.md) — native roots and skill routes.
+## See also {#see-also}
+
+- [Secrets and tokens](secrets.md): where to store values and how to pass them to a container.
+- [Container](container.md): passing variables and worker network access.
+- [Hook installation and update](../../hooks/install-and-update.md): which entries the harness adds to AI client configs.
+- [MCP server](../../concepts/mcp.md): how to connect the harness's own server to a client.
+- [Skill discovery and profiles](../../runtime-discovery.md): which directories a client reads skills from.

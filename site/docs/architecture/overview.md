@@ -72,7 +72,8 @@ Git владеет историей: кандидат, ветки и worktree о
 | Approval | Неизменяемый brief связывает план, образ, policy digest и verification digest. |
 | Secrets | Не попадают в командную строку, логи, audit и отчёты. |
 
-Подробности в разделе [Безопасность](runtime.md) и в ADR 0021.
+Права файлов и токенов описаны на странице [Rust runtime](runtime.md), а план доступа самой роли — в главе
+[«План доступа worker»](../guides/orchestration/access.md).
 
 ## Слои и модель поставки
 
@@ -87,34 +88,36 @@ Git владеет историей: кандидат, ветки и worktree о
 | Runtime boundary | адаптер проекта | Доставляет уже одобренный brief; scope и state не меняет. |
 
 Цепочка поставки: `capability → skills → project snapshot → .harness/project.json → runtime`.
-`harness init`, `adopt` и `update` разрешают capability по каталогу, копируют пакеты и фиксируют
-lock. Claude Code и Codex находят один и тот же snapshot через свои native skill roots, а
-`REGISTRY.md` остаётся индексом установленного набора. После установки целевой проект работает
+[`harness init`, `adopt` и `update`](../reference/cli.md) разрешают capability по каталогу, копируют пакеты и
+фиксируют lock. AI-клиенты находят один и тот же snapshot через свои
+[каталоги скиллов](../runtime-discovery.md), а `REGISTRY.md` остаётся индексом установленного набора. После установки целевой проект работает
 сам: исходный клон harness ему не нужен.
 
 ## Discovery Pipeline
 
 Контекст переходит между сессиями через проверяемые артефакты, а не через пересказ в чате:
 
-1. `/grilling` предлагает пути-кандидаты и записывает в артефакт только явно одобренные файлы.
-2. `/to-spec` переносит этот список в эпик, в раздел `## Relevant Files (Discovery Context)`.
-3. `/to-tickets` распределяет пути по тикетам и строит Path inventory.
-4. Context builder читает закреплённый коммит и собирает в неизменяемый Context Package точный
-   diff, стартовые файлы, связанные тесты, ADR и precedent cards.
+1. [`/grilling`](../skills/grilling.md) предлагает пути-кандидаты и записывает в артефакт только явно одобренные файлы.
+2. [`/to-spec`](../skills/to-spec.md) переносит этот список в эпик, в раздел `## Relevant Files (Discovery Context)`.
+3. [`/to-tickets`](../skills/to-tickets.md) распределяет пути по тикетам и строит Path inventory.
+4. Context builder читает закреплённый коммит и собирает в неизменяемый [Context Package](../concepts/context.md) точный
+   diff, стартовые файлы, связанные тесты, архитектурные решения, правила из стандартов и precedent cards.
 5. Coordinator регистрирует пакет в ledger и перед новым dispatch проверяет, свежий ли он.
 
 ## Backend orchestration
 
-`backend-orchestration` подключается по желанию поверх `engineering-suite`. Coordinator владеет
+[`backend-orchestration`](../backend-orchestration.md) подключается по желанию поверх `engineering-suite`. Coordinator владеет
 batch, approval каждого handoff, изменениями scope, QA lane и приёмом отчётов. Роль получает
 неизменяемый brief, подтверждает модель через self-report и шлёт heartbeat. Расширить scope,
 выбрать модель или смержить PR роль не может.
 
-Обычный `/implement` проходит `architect → developer → code-review → qa → publish`. Review и QA
-работают с закреплённым candidate SHA, а PR открывается отдельным ручным шагом.
+Обычный [`/implement`](../guides/implement.md) проходит `architect → developer → code-review → qa → publish`.
+Проект может задать свой порядок стадий через [flow](../guides/custom-flows.md). Review и QA работают с закреплённым candidate SHA, а PR открывается отдельным ручным шагом.
 
-## Дальше
+## Смотрите также {#see-also}
 
-- [Rust runtime](runtime.md)
-- [Быстрый старт](../getting-started/index.md)
-- [Справочник](../reference/index.md)
+- [Rust runtime](runtime.md): протокол, store, остановка процесса и домены отказов.
+- [Структура проекта](../project/structure.md): что из этой схемы лежит в вашем репозитории.
+- [Включение и конфигурация](../guides/orchestration/setup.md): как запустить runtime и первый batch.
+- [Repo Map](../concepts/repo-map.md): граф кода, по которому выбираются контекст и проверки.
+- [Веб-консоль](../demo/index.md): где увидеть batch, роли и решения.

@@ -26,6 +26,15 @@ only when it becomes first in the queue. The state and the current owner are vis
 python .harness/orchestration/coordinator.py --repo . qa status
 ```
 
+Which checks QA gets, the full set or a narrow one, is described in the
+[QA gate](../qa-gate.md#qa-scope) guide. When an acceptance criterion names a project command itself, QA
+runs it as a separate stage: see [acceptance commands](../qa-gate.md#acceptance-commands). `qa log` shows
+the log of a run, and the `--tail` flag limits the number of lines:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . qa log --dispatch <qa-dispatch-id> --tail 100
+```
+
 In the runtime-store epoch, a lease records the owner's process identity, fencing token and
 heartbeat time. After expiry, the next `qa run` can reap the lease only when the runtime proves
 the owner is dead (`owner-dead`). A live or unverifiable owner is not treated as finished.
@@ -37,8 +46,8 @@ with the expected host/PID/expiry, approval and reason:
 ```bash
 python .harness/orchestration/coordinator.py --repo . qa clear-stale-lease \
   --expected-host <host> --expected-pid <pid> --expected-expiry <ISO-8601> \
-  --approved-by 'имя coordinator-а' --approved-at <approval-time-utc> \
-  --reason 'проверено, что владелец больше не выполняется'
+  --approved-by '<coordinator name>' --approved-at <approval-time-utc> \
+  --reason 'checked that the owner is no longer running'
 ```
 
 If the lease belongs to a dispatch that stayed `working` with no recorded report, the command
@@ -47,13 +56,14 @@ is `approved` or `null`.
 
 ### Environment preparation and failure categories
 
-The optional `qa_preparation` in `.harness/orchestration.json` sets the environment preparation commands
-(for example, `uv sync --locked`). The optional `qa_environment_probes` (for example, a check that
-the package registry is reachable) and `qa_project_file_checks` (for example, `uv lock --check`) set
-independent facts. Their commands run in the same checkout only after a failed preparation.
-`qa run` runs them and then `verification_commands` in one clean checkout of the exact
-`candidate_commit`. It stops at the first failed command. Without `qa_preparation`
-(configurations with only `verification_commands`), the behavior and the report shape do not change.
+The optional [`qa_preparation`](../../getting-started/settings/orchestration/verification.md) in
+`.harness/orchestration.json` sets the environment preparation commands (for example,
+`uv sync --locked`). The optional `qa_environment_probes` (for example, a check that the package
+registry is reachable) and `qa_project_file_checks` (for example, `uv lock --check`) set independent
+facts. Their commands run in the same checkout only after a failed preparation. `qa run` runs them and
+then `verification_commands` in one clean checkout of the exact `candidate_commit`. It stops at the
+first failed command. Without `qa_preparation` (configurations with only `verification_commands`), the
+behavior and the report shape do not change.
 
 A report and an artifact with preparation carry `qa_stages`. For each executed command, it holds the stage
 (`preparation`, `environment-probe`, `project-file-check`, or `gate`), the exact command, the result,
@@ -268,23 +278,38 @@ sanitized evidence. The full sanitized stdout/stderr is stored outside Git in
 A gate failure remains a QA finding and requires a new approved developer dispatch. The runner does not edit
 code and does not rerun the check on its own.
 
+If the batch froze a [mutation QA](../mutation-qa.md) policy, one more stage, `mutation-qa`, follows the
+accepted QA, and the publication waits for its report.
+
 After accepted QA evidence, the coordinator creates, but does not start, a publish dispatch for the same
 candidate SHA. Only the developer publish pushes this SHA, and neither QA, nor review, nor the adapter
-creates or merges a PR. After publish, a human manually runs `/to-pull-requests <ticket>`: it
-checks the accepted QA evidence of the current SHA and follows the ordinary manual PR workflow without a repeated
-heavy gate. The `require-qa-gate` hook accepts the same evidence itself, so a repeated gate and a
-marker are not needed for a clean checkout whose `HEAD` equals the accepted `candidate_commit` and with `pass` for
-each command of `qa_gate_commands`. Otherwise the earlier path with a marker remains.
+creates or merges a PR. After publish, a human manually runs
+[`/to-pull-requests <ticket>`](../../skills/to-pull-requests.md): it checks the accepted QA evidence of
+the current SHA and follows the ordinary manual PR workflow without a repeated heavy gate. The
+[`require-qa-gate`](../../hooks/require-qa-gate.md) hook accepts the same evidence itself, so a repeated
+gate and a marker are not needed for a clean checkout whose `HEAD` equals the accepted
+`candidate_commit` and with `pass` for each command of `qa_gate_commands`. Otherwise the earlier path
+with a marker remains.
 
-The ordinary entry point is `/implement <ticket>`. This session becomes the coordinator itself and runs
-the described cycle. It takes the ticket through five stages (architect, developer, code-review, qa,
-publish), requests approval under the current `approval_policy`, and watches the heartbeat of each dispatch. One ticket is brought to a terminal batch state
-before the next one starts. A manual run following this guide stays fully valid. For
-it, a ready request to the controlling session can be worded like this:
+The ordinary entry point is [`/implement <ticket>`](../implement.md). This session becomes the
+coordinator itself and runs the described cycle. It takes the ticket through five stages (architect,
+developer, code-review, qa, publish; six with mutation QA), requests approval under the current
+`approval_policy`, and watches the heartbeat of each dispatch. One ticket is brought to a terminal batch
+state before the next one starts. A manual run following this guide stays fully valid. For it, a ready
+request to the controlling session can be worded like this:
 
 ```text
-Выступи coordinator-ом backend batch для issue #123. Прочитай .harness/orchestration/roles/
-и .harness/orchestration/playbook.md. Не запускай роль до моего явного approval. Предложи
-explicit allowed paths, последовательность ролей, immutable brief и требуемые risk gates;
-не меняй protected или integration branch.
+Act as the coordinator of a backend batch for issue #123. Read .harness/orchestration/roles/
+and .harness/orchestration/playbook.md. Do not start a role before my explicit approval. Propose
+explicit allowed paths, the order of the roles, an immutable brief and the required risk gates;
+do not change a protected or integration branch.
 ```
+
+## See also {#see-also}
+
+- [QA gate and Release Gate](../qa-gate.md): which set of checks QA gets and how the tree is compared.
+- [Mutation QA](../mutation-qa.md): the stage that checks the tests themselves.
+- [Publication](publish.md): what happens to the accepted candidate next.
+- [The QA role](../../skills/qa.md): what the executor of this stage receives and returns.
+- [Verification settings](../../getting-started/settings/orchestration/verification.md): the preparation commands, probes and checks.
+- [Access policy](../../getting-started/settings/orchestration/access.md): where QA runs and with which permissions.

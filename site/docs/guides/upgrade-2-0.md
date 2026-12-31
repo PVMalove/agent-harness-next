@@ -1,22 +1,21 @@
 # Миграция с 1.x на 2.0
 
-Здесь описано, как перевести проект с Agent Harness Next 1.x на 2.0.0 и как вернуться на 1.x. Контракт
-миграции и отката задаёт ADR 0020 «Переход operational state с файлового ledger на Rust SQLite WAL
-store», разделы 1, 5 и 6.
+Здесь описано, как перевести проект с Agent Harness Next 1.x на 2.0.0 и как вернуться на 1.x. Если проект
+уже на 2.x, нужно обычное [обновление](update.md).
 
 ## Что меняется
 
-- **Оркестрации нужен Rust runtime.** Operational state хранится в runtime store
-  `state/runtime.db`, и пишет в него только процесс `harness-runtime serve`. Если runtime недоступен,
-  команда отвечает `runtime_unavailable` с кодом 2.
+- **Оркестрации нужен [Rust runtime](../architecture/runtime.md).** Состояние оркестрации хранится в
+  runtime store `state/runtime.db`, и пишет в него только процесс `harness-runtime serve`. Если runtime
+  недоступен, команда отвечает `runtime_unavailable` с кодом 2.
 - **`ledger.json` получает `version: 4`.** Эту версию записывает `harness-runtime migrate` в точке
   фиксации cutover. После этого установка 1.x отказывает с кодом 2.
 - **До migrate coordinator 2.0.0 работает на файловом ledger.** Он продолжает вести batch на
   `ledger.json` версии 3. Новый ledger он не создаёт: проект без состояния оркестрации получает
   runtime store командой `harness-runtime init` (ниже).
-  Контейнерный QA, docker-исполнитель, команды `recovery` и operational hold работают только на
-  runtime store: в файловой эпохе они завершаются с кодом 2, а remedy называет
-  `harness-runtime migrate`.
+  Контейнерный QA, [docker-исполнитель](../getting-started/settings/container.md), команды
+  `recovery` и operational hold работают только на runtime store: в файловой эпохе они завершаются с
+  кодом 2, а remedy называет `harness-runtime migrate`.
 - **Migrate и откат выполняет человек.** Обе команды требуют human approval. Агент их не запускает.
 
 Проекту без состояния оркестрации (нет `.harness/orchestration/state/ledger.json`) миграция не
@@ -29,7 +28,7 @@ harness-runtime init --repo <repo> \
 
 `init` проверяет approval так же, как `migrate`, и отказывает с кодом 2, если в state-каталоге уже
 есть ledger. Coordinator на таком проекте файловый ledger не создаёт: без `init` команды
-`batch create` и `ledger reset` завершаются с кодом 2 и называют эту команду в remedy (ADR 0036).
+`batch create` и `ledger reset` завершаются с кодом 2 и называют эту команду в remedy.
 
 ## Перед обновлением
 
@@ -63,7 +62,7 @@ harness-runtime init --repo <repo> \
 
 Обновление до 2.0.0 и перевод state на runtime store — один шаг `harness update`. Его выполняет
 человек: на `ledger.json` версии 3 update запускает `harness-runtime migrate` с approval из своих
-флагов (ADR 0020, раздел 6).
+флагов.
 
 1. Проверьте предусловия миграции без записи:
 
@@ -87,10 +86,11 @@ harness-runtime init --repo <repo> \
     `harness diff <repo>` заранее покажет изменения управляемых файлов. `harness update` сохраняет
     правки seed-файлов. Если изменены управляемые файлы, update печатает список дрейфа и
     останавливается до установки и до migrate: сохраните нужные правки и повторите команду с
-    `--force-managed-files` и теми же тремя флагами approval. До установки первого файла update повторяет проверку предусловий и при отказе
-    ничего не устанавливает. Без approval на ledger версии 3 он тоже ничего не устанавливает и
-    печатает команду. Бинарник `harness-runtime` он ищет в release-сборке целевого репозитория, затем в
-    release-сборке checkout harness, затем в `PATH`. Проекту без state оркестрации и проекту, уже переведённому на store, approval не нужен.
+    `--force-managed-files` и теми же тремя флагами approval. До установки первого файла update повторяет
+    проверку предусловий и при отказе ничего не устанавливает. Без approval на ledger версии 3 он
+    тоже ничего не устанавливает и печатает команду. Бинарник `harness-runtime` он ищет в release-сборке
+    целевого репозитория, затем в release-сборке checkout harness, затем в `PATH`. Проекту без state
+    оркестрации и проекту, уже переведённому на store, approval не нужен.
 
 3. Проверьте установку:
 
@@ -98,7 +98,7 @@ harness-runtime init --repo <repo> \
     harness health <repo>
     ```
 
-    Устраните каждый `fail` в выводе. Часто health сам печатает команду исправления.
+    Устраните каждый `fail` в выводе. Часто [health](commands.md#health) сам печатает команду исправления.
 
 ## Миграция state
 
@@ -215,8 +215,11 @@ state-каталог возвращают из резервной копии и�
 5. Верните проект на `v1.5.1` и выполните `coordinator.py ledger validate`, как в шагах 4 и 5
    обычного отката.
 
-## Дальше
+## Смотрите также {#see-also}
 
+- [Обновление Harness](update.md): обычный порядок обновления внутри 2.x.
+- [Включение и конфигурация оркестрации](orchestration/setup.md): запуск runtime, сервис `systemd` и проверка настроек.
+- [Rust runtime](../architecture/runtime.md): как устроен процесс и какие коды он возвращает.
 - [Восстановление](orchestration/recovery.md): команды `recovery` для остановленного batch.
 - [Troubleshooting](troubleshooting.md): сообщения CLI, hooks и runtime.
 - [Платформы](../project/platforms.md): что проверяет CI на каждой платформе.

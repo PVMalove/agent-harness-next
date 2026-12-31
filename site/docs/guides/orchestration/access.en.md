@@ -6,7 +6,7 @@ The access plan describes worker permissions. A runtime or executor that proves 
 
 ## Role access: `access_policy` and `runtime_access` {#role-access-access_policy-and-runtime_access}
 
-The optional `access_policy` section sets the sandbox mode and the network and filesystem boundaries for the
+The optional [`access_policy`](../../getting-started/settings/orchestration/access.md) section sets the sandbox mode and the network and filesystem boundaries for the
 worker. Without it, the brief keeps `inherit`, and `dispatch send` behaves as before. The section does not
 require `assignment_plans`: the coordinator reads `access_policy` even in a config that contains only it.
 
@@ -35,7 +35,7 @@ require `assignment_plans`: the coordinator reads `access_policy` even in a conf
   and `integration resolve`. The section "QA, Git, and publish access" below describes what exactly is checked.
 - `filesystem` names a resource: `checkout`, `git_common`, `shared_storage`, or `cache` (only `cache`
   requires `path`). A `cache` item may name a `variable`: the container executor itself passes the
-  resolved cache path under this name (`--env NAME=<path>`), for example `CARGO_HOME` (ADR 0032).
+  resolved cache path under this name (`--env NAME=<path>`), for example `CARGO_HOME`.
   The name is unique among the caches, is not listed in `environment` and is not one the runtime
   sets; a cache without `variable` keeps the previous plan digest. The coordinator turns them into the real paths of the worktree, the shared Git directory, and the
   storage. A disk root and a whole home directory are rejected.
@@ -54,8 +54,8 @@ require `assignment_plans`: the coordinator reads `access_policy` even in a conf
   substitution or rollback to `inherit`, and nothing replaces the native confirmation. The harness
   ships one implementation, the built-in `docker` container executor (next section).
   Your project's module connects any other environment, like `my_runtime:factory` in the example above. While the
-  project has not selected an implementation, any `access_policy`, even `mode: inherit`, blocks
-  `dispatch send`. `dispatch status` keeps the worker status and evidence (`runtime_access`).
+  project has not selected an implementation, `dispatch send` is blocked for every role that
+  `access_policy.defaults` or `access_policy.roles` names, even with `mode: inherit`. `dispatch status` keeps the worker status and evidence (`runtime_access`).
 
 If `dispatch send` is stopped, the error names the cause. An implementation that names its own
 blocker (as `docker` does) also passes its own remedy, and `dispatch preflight` shows its
@@ -68,8 +68,8 @@ verifies the real worker launch; repeat `dispatch preflight`.
 The value `extensions.runtime_access: "docker"` selects the executor that ships with the harness:
 `harness-runtime` starts each approved external dispatch in a separate Docker or
 Podman container, and, when `access_policy.operations.qa.container` is set, also each QA command. The
-executor contract is described in ADR 0025 and ADR 0022 (the "Implementation decisions" sections); this section
-describes the shipped behavior. The English-language guide
+[Container](../../getting-started/settings/container.md) page covers the project setup from scratch.
+The English-language guide
 [`harness/project/instructions/container-executor.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/instructions/container-executor.md), which
 `backend-orchestration` installs as `.harness/instructions/container-executor.md`, gives the step-by-step target-project setup: prerequisites, building
 images, caches, the allowlist, blockers, cleanup, and an example project adapter. Project implementations of
@@ -114,8 +114,7 @@ under the name `docker`.
   still runs in-process, so container QA can be enabled with a single `operations.qa`. Without `defaults`, a role
   override must carry `container` itself; otherwise the loader reports that as well.
 - A container worker cannot run `dispatch self-report` and `dispatch heartbeat`: the coordinator records
-  them on the host from the container's stdout snapshot and the approved plan (ADR 0025, "Implementation
-  decisions").
+  them on the host from the container's stdout snapshot and the approved plan.
 - The executor works only in the runtime store epoch and only on Linux: on the file ledger and outside
   Linux, `dispatch preflight` blocks it with a remedy (`harness-runtime migrate`, then
   `harness-runtime serve`).
@@ -197,12 +196,12 @@ SELinux hosts are confirmed only by the argv matrix and the scripted engine and 
 
 ### Container QA {#docker-qa}
 
-Container QA is enabled only by a set `access_policy.operations.qa.container`: then each
+Container [QA](qa.md) is enabled only by a set `access_policy.operations.qa.container`: then each
 QA command is a separate foreground container `--rm --init` from the image pinned in the brief of the
 QA dispatch, and the sidecar and the network live for the whole QA run. The mounts are narrowed: the clean-room directory for writing,
-`git_common` read-only, and the plan's `cache`. The command's exit code goes into its stage evidence, and
-ADR 0022 (the "Implementation decisions" section) classifies how it ends. Without
-`operations.qa.container`, QA stays on the host, and the coordinator always performs the `git` and `publish` operations
+`git_common` read-only, and the plan's `cache`. The command's exit code goes into its stage evidence. The
+[mutation-qa](../mutation-qa.md) phase runs only on the host for now, so `batch create` does not accept
+it together with a QA container. Without `operations.qa.container`, QA stays on the host, and the coordinator always performs the `git` and `publish` operations
 in its own environment (the section "QA, Git, and publish access" below).
 
 ## Container worker status and cleanup {#container-worker-status-and-cleanup}
@@ -291,3 +290,12 @@ Diagnosis by message:
 
 Bypassing a block with a tool or a hook is not allowed. When something is blocked, stop and report
 it.
+
+## See also {#see-also}
+
+- [Access policy](../../getting-started/settings/orchestration/access.md): every field of `access_policy`, `operations` and `extensions`.
+- [Secrets and tokens](../../getting-started/settings/secrets.md): how to pass a variable value without showing it to an agent.
+- [Clean-room QA](qa.md): what `qa run` does after the access check.
+- [Publish and PR](publish.md): the `refresh`, `resolve` and `publish` commands that need Git access.
+- [Recovery](recovery.md): how to continue a batch after an environment refusal.
+- [Worktrees](../../concepts/worktrees.md): what a worktree contains and which directories it shares.

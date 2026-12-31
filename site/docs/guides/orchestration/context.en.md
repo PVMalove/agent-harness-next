@@ -1,15 +1,15 @@
 # Context for roles
 
-A Context Package pins sources, tests and decisions for a role. The coordinator checks its size and freshness before dispatch. It guides reading but does not replace result verification.
+A [Context Package](../../concepts/context.md) pins sources, tests and decisions for a role. The coordinator checks its size and freshness before dispatch. It guides reading but does not replace result verification.
 
 [Orchestration overview](../../backend-orchestration.md)
 
 ## Discovery Context and Context Package {#discovery-context-and-context-package}
 
-The Discovery Pipeline carries verified context from design to dispatch. `/grilling` maintains a
+The Discovery Pipeline carries verified context from design to dispatch. [`/grilling`](../../skills/grilling.md) maintains a
 `Live Artifact` with candidate paths, but adds a path only after the user explicitly agrees.
-`/to-spec` saves the approved list in the epic under `## Relevant Files (Discovery Context)`.
-`/to-tickets` assigns each path to a suitable tracer-bullet ticket and builds the Path inventory. A single
+[`/to-spec`](../../skills/to-spec.md) saves the approved list in the epic under `## Relevant Files (Discovery Context)`.
+[`/to-tickets`](../../skills/to-tickets.md) assigns each path to a suitable tracer-bullet ticket and builds the Path inventory. A single
 cheap advisory call may add only exact dependencies from this Path inventory. Its output is
 neither evidence nor authority.
 
@@ -23,8 +23,9 @@ python .harness/orchestration/coordinator.py --repo . context-package register \
   --max-package-tokens 60000
 ```
 
-`context_builder.py` does not call an LLM and works from pinned base/candidate commits. The package contains
-the exact diff, 5–10 starting files with reasons, a bounded symbol/dependency graph, related tests,
+The package build does not call an LLM and works from pinned base/candidate commits. The package contains
+the exact diff, starting files with reasons (at most `context_package_policy.max_starting_files`, 30 by
+default), a bounded symbol/dependency graph, related tests,
 short ADR/precedent cards, the SHA-256 of each included file, the byte size, and a conservative token
 estimate. Byte-for-byte identical files (for example, the mirror `.harness/instructions/*` ↔
 `harness/project/instructions/*`) stay starting files, but the estimate counts their content once;
@@ -33,6 +34,13 @@ enters the package as a table of contents if its estimate is not less than
 `context_package_policy.section_index_min_tokens` (20000 by default). `sections` lists the
 headings of levels 1–3 (outside fenced code) with `start_line`/`end_line`; the estimate counts only this
 table of contents, and the role reads only the line ranges it needs. A file without headings is counted whole.
+
+The package takes the code structure from [Repo Map](../../concepts/repo-map.md) and the decision
+cards from the `docs/adr/` directory of the project. When you enable
+[project memory](../../concepts/memory.md), it also gets pointers to earlier decisions and lessons. An
+agent can also read a finished batch package itself: the [MCP server](../../concepts/mcp.md)
+returns it through the `context_package` tool, and the project map through the `repo_map` tool. The
+limits of the map and the package are in the [verification settings](../../getting-started/settings/orchestration/verification.md#context).
 
 A Python file enters as a symbol index at the same threshold. It consists of top-level functions,
 classes, and class methods; anything nested inside functions and methods is not listed. The rest of the file's code
@@ -86,3 +94,12 @@ actual `source_hash`. The remedy suggests `harness memory rebuild .` from the ma
 `--no-memory`. The brief passes a compact summary (starting files, related tests, precedents, and pinned
 commits). The full diff stays in the package once. The package does not replace the immutable brief and does not
 cancel the mandatory self-report, heartbeat, review, or QA.
+
+## See also {#see-also}
+
+- [Context Package and context management](../../concepts/context.md): why the package exists and how it saves the model window.
+- [Repo Map](../../concepts/repo-map.md): how the code map selects files and relationships.
+- [Project memory](../../concepts/memory.md): which decisions and lessons reach the package pointers.
+- [MCP server](../../concepts/mcp.md): how an agent requests context through a tool instead of a brief.
+- [Verification](../../getting-started/settings/orchestration/verification.md): the `repo_map_policy` and `context_package_policy` fields.
+- [CLI and configuration](../../reference/cli.md): the `harness memory` and `repo-map` commands and the context budget.

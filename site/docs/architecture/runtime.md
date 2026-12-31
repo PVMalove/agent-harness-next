@@ -28,8 +28,7 @@ python3 .harness/orchestration/coordinator.py --repo . runtime status
 Serve, который запустил hook `runtime-autostart` (`serve --owner-session`), считается «своим». Он
 хранит владельцев (`runtime.attach`, `runtime.release`) и сам завершается с кодом 0, когда нет ни
 владельцев, ни соединений, а store простаивает. Serve, запущенный вручную, сам не
-останавливается ([автозапуск runtime](../guides/orchestration/operations.md#runtime-autostart),
-ADR 0031).
+останавливается ([автозапуск runtime](../guides/orchestration/operations.md#runtime-autostart)).
 
 ## Остановка и перезапуск
 
@@ -55,7 +54,9 @@ SIGTERM (на Windows Ctrl+Break), дальше работают `stop` и `rest
 ## Store
 
 Operational state хранится в SQLite WAL. Транзакции короткие, внешних вызовов внутри транзакции
-нет. Store версионируется: несовместимую версию схемы runtime отвергает и ничего не пишет.
+нет. Store версионируется: несовместимую версию схемы runtime отвергает и ничего не пишет. Новый проект создаёт
+store командой `harness-runtime init`, проект с файловым ledger переходит на него по
+[руководству миграции](../guides/upgrade-2-0.md).
 
 - **Authority.** `ledger.json` версии 4 и `state/AUTHORITY.json` называют store единственным
   writer operational state.
@@ -83,7 +84,8 @@ cat .harness/orchestration/state/AUTHORITY.json
 - **Windows.** Именованный Job Object без `KILL_ON_JOB_CLOSE`, чтобы исполнение пережило рестарт
   runtime.
 - **Контейнеры.** OCI-образ, метки dispatch и запрет монтировать сокеты движка и runtime. Трафик
-  идёт через allowlist proxy; образы harness не собирает и не публикует.
+  идёт через allowlist proxy; образы harness не собирает и не публикует. Настройка описана на странице
+  [«Контейнерный исполнитель»](../getting-started/settings/container.md).
 - **Recovery.** После SIGKILL reconcile находит контейнерное исполнение по меткам и снова берёт
   его под надзор, доказывает, что процесса нет, или оставляет состояние `unknown`. Lease
   освобождается после остановки и записи exit evidence.
@@ -101,12 +103,12 @@ Reconcile сверяет сохранённый intent с фактическим
 
 ## Verification
 
-- **ChangeImpact** строит `ImpactSet` по графу Repo Map. Неизвестное влияние расширяет проверку,
+- **ChangeImpact** строит `ImpactSet` по графу [Repo Map](../concepts/repo-map.md). Неизвестное влияние расширяет проверку,
   а не сужает её.
 - **VerificationPlan** закрепляется digest в approval: developer и review получают focused
-  проверки, QA получает полный clean-room на финальном SHA.
+  проверки, QA получает [чистый прогон](../guides/orchestration/qa.md) на финальном SHA.
 - **Failed-only** перезапускает точные nodeid; пустой выбор даёт `not_run`, а не успех.
-- **Release Gate** подтверждает пару `{candidate_sha, target_sha}` и сверяет дерево после мержа.
+- **[Release Gate](../guides/qa-gate.md)** подтверждает пару `{candidate_sha, target_sha}` и сверяет дерево после мержа.
 
 ## Домены отказов
 
@@ -124,31 +126,21 @@ Reconcile сверяет сохранённый intent с фактическим
 
 ## Безопасность
 
+Где лежат сами токены и как их сменить, описано на странице
+[«Секреты и токены»](../getting-started/settings/secrets.md).
+
 | Граница | Правило |
 | --- | --- |
 | Runtime socket | Только peer uid/SID и capability-токен; каталог `0700`, сокет `0600`, токен `0600`. |
 | Engine socket | Никогда не монтируется в worker или QA-контейнер. |
 | Approval | Неизменяемый brief связывает план, образ, policy digest и verification digest. |
-| Hooks | Профиль не отключает критические guards; `strict` не блокирует recovery. |
+| [Hooks](../concepts/hooks.md) | Профиль не отключает критические guards; `strict` не блокирует recovery. |
 | Secrets | Не попадают в командную строку, логи, audit и отчёты. |
 
-## Решения
+## Смотрите также {#see-also}
 
-| ADR | Тема |
-| --- | --- |
-| 0019 | Единый Rust runtime и incremental verification |
-| 0020 | Переход operational state на runtime store |
-| 0021 | Authority, IPC и идемпотентность |
-| 0022 | Supervisor процессов и OCI-контейнеров |
-| 0023 | Инкрементальные проверки |
-| 0025 | Встроенный контейнерный исполнитель |
-| 0026 | Консолидация Harness Next и Release Gate |
-| 0030 | Operational store восстановления и сверка с authority lifecycle |
-| 0031 | Автозапуск `harness-runtime serve` на время `/implement` |
-| 0032 | Кэш cargo в QA-контейнерах |
-
-## Дальше
-
-- [Обзор архитектуры](overview.md)
-- [Быстрый старт](../getting-started/index.md)
-- [Справочник](../reference/index.md)
+- [Обзор архитектуры](overview.md): слои системы и владельцы данных.
+- [Диагностика и состояние](../guides/orchestration/operations.md): как проверить runtime, store и lease.
+- [Восстановление](../guides/orchestration/recovery.md): какой командой продолжить работу после сбоя.
+- [Полезные команды](../guides/commands.md): запуск и остановка runtime одной командой.
+- [Каталог FMEA](../concepts/fmea.md): как ошибка становится повтором или остановкой.

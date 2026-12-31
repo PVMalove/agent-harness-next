@@ -21,11 +21,11 @@ with the example just to change one setting.
 
 | Field | Contract |
 | --- | --- |
-| `approval_policy` | String: `manual_all`, `milestone`, `low_risk`, `auto`. Default: `manual_all`. Controls which steps require a human and which the policy approves. See each mode below. |
-| `human_approval_gate` | String: `trusted`, `tty`. Default: `trusted`. `trusted` accepts CLI arguments `--approved-by` / `--approved-at`; `tty` requires interactive terminal confirmation. Only `trusted` is compatible with `auto`. |
+| `approval_policy` | String: `manual_all`, `milestone`, `low_risk`, `auto`, `auto_pilot`. Default: `manual_all`. Controls which steps require a human and which the policy approves. See each mode below. |
+| `human_approval_gate` | String: `trusted`, `tty`. Default: `trusted`. `trusted` accepts CLI arguments `--approved-by` / `--approved-at`; `tty` requires interactive terminal confirmation. Only `trusted` is compatible with `auto` and `auto_pilot`. |
 | `approval_ttl_seconds` | Integer ≥ `1`. Optional. Without this field, explicit approval does not expire. Limits the age of `--approved-at`; `14400` in the managed example is a chosen lifetime, not a default. |
 | `low_risk_paths` | Array of non-empty strings (at least one). Optional. Without allowed paths, nothing qualifies as low risk. Use repository-relative `dir/**`, `**` or an exact file, without a leading `/`, `.`, `..` or empty segments. All batch `allowed_paths` must fit these boundaries. |
-| `worker_attestation_required` | Boolean: `true` / `false`. Default: `false`. `true` requires attestation for all roles. With `false`, it remains mandatory for `architect`, `developer`, `conflict-resolver`, `database-migrations`, `messaging-integration`, `code-review`. `auto` requires `true`. |
+| `worker_attestation_required` | Boolean: `true` / `false`. Default: `false`. `true` requires attestation for all roles. With `false`, it remains mandatory for `architect`, `diagnostician`, `developer`, `database-migrations`, `messaging-integration`, `frontend-developer`, `conflict-resolver`, `rebaser`, `code-review`, `review-standards`, `review-spec`, `review-unslop`, `pr-preparation`. `auto` and `auto_pilot` require `true`. |
 
 ### approval_policy modes
 
@@ -35,6 +35,7 @@ with the example just to change one setting.
 | `milestone` | Automatically accepts a clean `completed` report with no risks, blockers, risk triggers or failed checks. QA, publish and batches with matching risk triggers remain manual milestones. |
 | `low_risk` | The same conditions for automatic acceptance, but only when the entire batch scope fits `low_risk_paths` or allowed legacy zones. Without matching paths, acceptance is not automatic. |
 | `auto` | An automatic route from batch approval to accepted publish inside approved boundaries. Decisions are recorded as `policy:auto` with evidence. Integrity errors, exhausted budgets or a missing automatic route stop the path. Requires `trusted` and attestation for all roles. |
+| `auto_pilot` | A batch follows the same automatic path as `auto`, with the same `trusted` and attestation requirements. In addition, `harness-runtime serve` drives a queue of epic tickets after `pilot start`: it merges ticket PRs into `integration/*` and opens the final PR. The settings are in the [Autopilot](#autopilot) section. |
 
 A fragment with manual approval:
 
@@ -59,12 +60,17 @@ shape, not a recommendation to enable it:
 The policy is pinned when a batch is created. For `auto`, both project config and batch plan
 must continue to select `auto`. A stop (`auto_stop`) turns the automatic route off. `resume-stop`
 and `rewind` preserve history and by default return subsequent steps to `manual_all`. When the
-human approves the recovery with the `--resume-auto` flag, the `auto` policy approves steps again
+human approves the recovery with the `--resume-auto` flag, the automatic policy approves steps again
 until the next stop, which records a new `pause` event; the first `auto_stop` stays unchanged. The
 flag is allowed only when both project config and batch plan chose `auto`. Editing the file does
-not resume a stopped automatic route. Auto policy does not open a PR: separate explicit human
-confirmation is required; auto-merge is forbidden. See the
-[backend guide](../../../backend-orchestration.md) for batches and approvals.
+not resume a stopped automatic route. The same rules apply to `auto_pilot`: config and plan must
+both select `auto_pilot`.
+
+Under `auto`, the coordinator neither opens nor merges a PR: a human confirms the opening separately
+and performs the merge. Under `auto_pilot`, that rule covers the final PR into the base branch: only
+a human merges it, while Autopilot merges ticket PRs into `integration/*`. The
+[Decisions and retries](../../../guides/orchestration/decisions.md) page describes decisions and
+stops.
 
 ## Retries and attention {#retries}
 
@@ -89,7 +95,7 @@ infrastructure budget is `2`, but automatic recovery via
 A developer retry and a worker-session continuation are distinct mechanisms with separate
 limits. Reaching an adaptive threshold is a reason to consider continuation, not permission
 to spawn sessions indefinitely. Checkpoint/resume eligibility depends on the role and dispatch
-state; see the [backend guide](../../../backend-orchestration.md) for the procedure.
+state; see [Diagnostics and state](../../../guides/orchestration/operations.md) for the procedure.
 
 | Field | Contract |
 | --- | --- |
@@ -147,6 +153,92 @@ estimates. A smaller `--expected-context-tokens` cannot reduce that computed flo
 
 `lease_ttl_seconds`, the worker execution timeout and the lifetime of manual approval are
 independent. None replaces the others or resets their restrictions.
+
+## Autopilot {#autopilot}
+
+The `autopilot_policy` section configures the `auto_pilot` mode: which risks the policy accepts by
+itself, what happens when a ticket fails and how the final PR is opened. All fields are optional;
+omitted fields use built-in values. The [Autopilot](../../../guides/orchestration/decisions.md#autopilot)
+section describes how to start the ticket queue and read its state.
+
+| Field | Contract |
+| --- | --- |
+| `autopilot_policy.profile` | String: `dev`, `stage`, `prod`. Default: `prod`. The profile restricts `on_ticket_failure` and `auto_accept_risk_triggers`; the restrictions are listed below. |
+| `autopilot_policy.on_ticket_failure` | String: `stop`, `defer`, `skip`. Default: `stop`. `stop` ends the run on a failed ticket; `defer` and `skip` continue with the next ticket. A `gh` error, a command timeout or a merge refused by GitHub ends the run at any value. |
+| `autopilot_policy.auto_accept_risk_triggers` | Array of unique strings, empty by default. Allowed: `api-public-contract`, `schema-change`, `data-migration`, `outbox`, `queues`, `message-schema-routing`, `transactions`, `authorization-security`, `concurrency-retry`, `retry-dlq`. `report submit` and `qa run` accept a report with the listed triggers by themselves when the profile allows it. A report with any other trigger waits for `batch auto-decide` or a human decision. |
+| `autopilot_policy.max_fix_chain_steps` | Integer ≥ `1`. Default: `3`. Maximum number of steps in a fix chain. |
+| `autopilot_policy.veto_breaker_threshold` | Integer ≥ `1`. Default: `3`. Number of PR vetoes after which the breaker stops the run. |
+| `autopilot_policy.platform_breaker.enabled` | Boolean: `true` / `false`. Default: `true`. Enables the platform-failure breaker. |
+| `autopilot_policy.platform_breaker.failure_threshold` | Integer ≥ `1`. Default: `3`. Number of failures that trips the platform breaker. |
+| `autopilot_policy.platform_breaker.window_seconds` | Integer ≥ `1`. Default: `600`. Window for counting platform failures, in seconds. |
+| `autopilot_policy.final_pr_mode` | String: `draft`, `ready`. Default: `draft`. Opens the final PR as a draft or ready for review. A human merges it in both cases. |
+| `autopilot_policy.budget_ceiling.max_tickets` | Integer ≥ `1`. Default: `20`. Maximum tickets per run. |
+| `autopilot_policy.budget_ceiling.max_total_dispatches` | Integer ≥ `1`. Default: `200`. Maximum dispatches per run. |
+| `autopilot_policy.budget_ceiling.max_wall_seconds` | Integer ≥ `1`. Default: `28800`. Maximum run duration in seconds. |
+
+The profile tightens two fields:
+
+| Profile | `on_ticket_failure` | Triggers that prevent acceptance at submission |
+| --- | --- | --- |
+| `dev` | `stop`, `defer` and `skip` work as written. | None: listing a trigger in `auto_accept_risk_triggers` is enough. |
+| `stage` | `skip` acts as `stop`. | `authorization-security`. |
+| `prod` | `skip` acts as `stop`. | `authorization-security`, `data-migration`, `schema-change`, `transactions`. |
+
+The profile and the trigger list do not replace human approval: `batch auto-decide` accepts a clean
+undecided report even with these triggers and records them in `accepted_risks`.
+
+!!! warning "Some limits do not bound a run yet"
+    The validator checks `max_fix_chain_steps` and every `budget_ceiling` field, but the runtime does
+    not apply them. `platform_breaker` never trips: the first `gh` error ends the run.
+    Autopilot checks vetoes once per run, so `veto_breaker_threshold` trips only at
+    `1`; a veto itself ends the run at any threshold. Do not rely on these fields as a spending
+    guard: limit the ticket list and watch `pilot status`.
+
+A minimal fragment for a trial run:
+
+```json
+{
+  "approval_policy": "auto_pilot",
+  "human_approval_gate": "trusted",
+  "worker_attestation_required": true,
+  "autopilot_policy": {
+    "profile": "prod",
+    "on_ticket_failure": "stop",
+    "final_pr_mode": "draft"
+  }
+}
+```
+
+`harness-runtime serve` needs no restart after a change to `approval_policy` or `autopilot_policy`:
+`pilot start` reads the file again every time.
+
+## Logging {#logging}
+
+The `logging` section controls the `harness-runtime` log: which events it writes, which fields it
+adds and how long it keeps them. The files are in `.harness/.sandboxes/logs/runtime/` and stay out of
+Git. The Logs tab of the [web console](../../../demo/index.md) shows the same events. When the
+section is missing or invalid, the runtime uses the defaults. It reads the section once at startup, so
+run `harness-runtime restart` after a change.
+
+| Field | Contract |
+| --- | --- |
+| `logging.minimum_level.default` | String (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`). Default: `Information`. Base log level. |
+| `logging.minimum_level.override` | Dictionary of `source_context` → level. Keys are dot-separated (`harness.runtime.saga`); the longest matching prefix wins. The defaults are listed below. |
+| `logging.enrich` | Array of unique fields that the runtime adds to an event: `saga_id`, `step_id`, `epic_id`, `batch_id`, `dispatch_id`, `ticket`, `correlation_id`. All are enabled by default. |
+| `logging.redact_secrets` | Boolean: `true` / `false`. Default: `true`. Hides secrets before an event is written to disk or sent to subscribers. |
+| `logging.redirect_in_tui` | Boolean: `true` / `false`. Default: `true`. With `true`, the runtime does not print log events to the terminal; with `false`, it also writes each event to the stderr of the `serve` process. |
+| `logging.write_to.file.enabled` | Boolean: `true` / `false`. Default: `true`. Enables JSONL files named `runtime-<date>.clef.jsonl`. |
+| `logging.write_to.file.max_size` | Integer ≥ `1`. Default: `10485760`. Maximum size of one file in bytes. |
+| `logging.write_to.file.max_age` | Integer ≥ `1`. Default: `14`. File retention in days. |
+| `logging.write_to.file.retained_files` | Integer ≥ `1`. Default: `10`. Maximum number of retained files. |
+| `logging.write_to.sqlite.enabled` | Boolean: `true` / `false`. Default: `true`. Enables the SQLite log `telemetry.sqlite3`. |
+| `logging.write_to.sqlite.retention_days` | Integer ≥ `1`. Default: `14`. SQLite record retention in days. |
+| `logging.write_to.sqlite.max_rows` | Integer ≥ `1`. Default: `100000`. Maximum number of rows in the SQLite table. |
+
+By default, `minimum_level.override` holds five entries: `harness.runtime.saga` and
+`harness.runtime.autopilot` log from `Debug`, while `harness.runtime.ipc`, `harness.runtime.poll` and
+`harness.orchestration.poll` log from `Warning`, so that frequent polling does not push useful events
+out.
 
 ## Deprecated fields {#legacy}
 
@@ -209,15 +301,17 @@ for missing decisions. Instructions are in English; questions and summaries are 
     Put a justified recommendation first and mark it «Рекомендуется»; otherwise ask
     for the missing fact. Preserve established values unless I explicitly change them.
 
-    Ask who should approve workflow steps: manual_all, milestone, low_risk or auto.
+    Ask who should approve workflow steps: manual_all, milestone, low_risk, auto or auto_pilot.
     For a new setup, explain the manual_all default; do not overwrite an existing
     choice automatically. For low_risk, ask for exact allowed paths and show the whole
     allowlist; never choose ** for convenience. Ask about trusted versus tty, whether
     explicit approvals should expire, and attestation for the remaining roles.
-    Keep the six always-attested roles protected even when the flag is false.
-    Do not enable auto without my explicit choice. Explain its trusted-gate and
+    Keep the always-attested roles protected even when the flag is false.
+    Do not enable auto or auto_pilot without my explicit choice. Explain its trusted-gate and
     worker_attestation_required=true prerequisites, stop conditions and separate
     human confirmation for opening a PR. Changing config does not resume auto_stop.
+    For auto_pilot, also explain that it merges ticket PRs into integration/* and
+    opens the final PR itself; agree on autopilot_policy.profile and risk triggers.
 
     Use only fields and values supported by the schema and validator. Distinguish
     built-in defaults from the managed example; do not reset unrelated settings.
@@ -300,8 +394,18 @@ for missing decisions. Instructions are in English; questions and summaries are 
     or open a PR. Never request or store secrets.
     ```
 
-## Validation and next steps
+## Validation {#validation}
 
-After editing, run the commands in the [index](index.md#config-validation).
-Resource and container settings are in [access](access.md); verification commands and plans
-are in [verification](verification.md). This page does not override them.
+After editing, run the commands in the [index](index.md#config-validation). New policies apply to
+batches that you create after the change.
+
+<span id="validation-and-next-steps"></span>
+
+## See also {#see-also}
+
+- [Decisions and retries](../../../guides/orchestration/decisions.md): how the policy accepts reports, where the automatic path stops and how to start Autopilot.
+- [Recovery](../../../guides/orchestration/recovery.md): what to do after `auto_stop` and how to return a batch to the automatic mode.
+- [Diagnostics and state](../../../guides/orchestration/operations.md): attention signals, the runtime log and the Logs tab.
+- [Verification](verification.md): check commands and plans that automatic acceptance depends on.
+- [CLI and configuration](../../../reference/cli.md): coordinator command groups and their parameters.
+- [Error stops and RCA](../../../concepts/error-stops.md): why the harness stops instead of silently repeating an error.

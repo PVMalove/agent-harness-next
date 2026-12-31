@@ -44,6 +44,10 @@
 - `.claude/settings.json`
 - `.claude/settings.local.json`
 - `.codex/hooks.json`
+- `.gemini/settings.json`
+- `.agents/hooks.json`
+- `.cursor/hooks.json`
+- `.grok/hooks/agent-harness.json`
 - `.kimi/mcp.json`
 - `opencode.json`
 - `opencode.jsonc`
@@ -134,9 +138,10 @@ harness health .
     change Git, commit or open a PR as part of inventory registration.
     ```
 
-## Связанные настройки
+## Смотрите также {#see-also}
 
 - [Секреты и токены](secrets.md): где хранить значения и как передавать их контейнеру.
-- [Контейнер](container.md): как настроить передачу переменных и сетевой доступ.
-- [Зависимости и окружение](environment.md): инструменты хоста и worker-образа.
-- [Обнаружение runtime](../../runtime-discovery.md): native roots и маршруты скиллов.
+- [Контейнер](container.md): передача переменных и сетевой доступ worker.
+- [Установка и обновление hooks](../../hooks/install-and-update.md): какие записи harness добавляет в конфиги AI-клиентов.
+- [MCP-сервер](../../concepts/mcp.md): как подключить к клиенту сервер самого harness.
+- [Обнаружение skills и профили](../../runtime-discovery.md): из каких каталогов клиент читает скиллы.

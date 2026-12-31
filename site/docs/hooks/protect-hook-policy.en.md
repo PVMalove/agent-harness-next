@@ -8,7 +8,7 @@
 Protection of the settings that the hooks themselves depend on: the agent does not change the settings and hooks of any AI, the Git hooks, the hooks and mutation QA policies, and does not answer a request instead of a person.
 ```
 ## 2. Full description
-A critical hook for Bash (`PreToolUse` and `PostToolUse`), the file tools, and MCP (`PreToolUse`). It works in all profiles (`minimal`, `standard`, `strict`): it blocks an edit of a protected file before the write, and it finds a change that a started script made right after the command. The decision does not depend on the role or the environment: the hook does not read `HOOK_PROFILE` and similar variables. A human changes the hook policy (ADR 0024, section 1), and also the mutation QA policy with its list of confirmed equivalent mutants (ADR 0054).
+A critical hook for Bash (`PreToolUse` and `PostToolUse`), the file tools, and MCP (`PreToolUse`). It works in all profiles (`minimal`, `standard`, `strict`): it blocks an edit of a protected file before the write, and it finds a change that a started script made right after the command. The decision does not depend on the role or the environment: the hook does not read `HOOK_PROFILE` and similar variables. A human changes the [hook policy](../reference/hooks.md), and also the [mutation QA](../guides/mutation-qa.md) policy with its list of confirmed equivalent mutants.
 
 `protect_hook_policy.py` decides on the fail-closed principle: an error inside the module refuses the action. The `reason_code` of the [verdict](hook-response.md) names the reason.
 
@@ -27,11 +27,11 @@ A critical hook for Bash (`PreToolUse` and `PostToolUse`), the file tools, and M
 | `.harness/project.json` | A change of the `hook_policy` key | `hook-policy-changed` |
 | `.harness/project.json` | A change of the `quality_metrics.mutation` key | `hook-policy-protected` |
 | `.harness/mutation-waivers.json` | Any edit | `hook-policy-protected` |
-| The [decision journal](hook-response.md) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Any edit | `hook-policy-protected` |
-| `.mcp.json` and `.cursor/mcp.json`: programs that the AI starts by itself | An edit without an approval | `mcp-config-edit` |
+| The [decision journal](../reference/hooks.md#decision-journal) `.harness/.sandboxes/logs/hook-decisions.jsonl` | Any edit | `hook-policy-protected` |
+| [`.mcp.json`](../getting-started/settings/integrations.md) and `.cursor/mcp.json`: programs that the AI starts by itself | An edit without an approval | `mcp-config-edit` |
 | The request directory `~/.local/state/harness/approvals` | Any edit | `self-approval` |
 
-A person can [allow once](../concepts/hooks.md#when-you-need-the-stopped-action) an edit of a list of MCP servers; the other refusals are final.
+A person can [allow once](../concepts/hooks.md#approval) an edit of a list of MCP servers; the other refusals are final.
 
 The hook resolves the path through `realpath` relative to the payload `cwd` and compares it by its tail. So a symlink to a protected file, a directory symlink, another checkout or worktree, and the home directory do not change the decision. The hook does not distinguish letter case of names. The exception is a project in a temporary directory, for example a trial repository in `/tmp`: the agent created it, so its settings are free too.
 
@@ -47,11 +47,11 @@ The hook resolves the path through `realpath` relative to the payload `cwd` and 
 
 In Claude Code `PostToolUse` does not arrive after a failed command. So the next Bash call checks the snapshot too: this finds a change that a failed or background command made. Outside Claude Code the hook answers with one block instead of a question. The hook deletes the snapshots of sessions that have not worked for more than one day.
 
-**An answer for a person.** Only a person answers an [approval request](hook-response.md). The hook stops the command `harness allow` under any name of the CLI and the script that sends an answer of the Console before they run, with the code `self-approval`. File tools do not edit the request directory in the user state directory (`~/.local/state/harness/approvals`).
+**An answer for a person.** Only a person answers an approval request. The hook stops the command `harness allow` under any name of the CLI and the script that sends an answer of the Console before they run, with the code `self-approval`. File tools do not edit the request directory in the user state directory (`~/.local/state/harness/approvals`).
 
 An edit of unprotected keys of `.harness/project.json`, a read of the files, a mention of their names in a command, and a write of the `permissions` key that the AI itself makes do not stop the work.
 
-**apply_patch of the second runtime.** The second runtime sends a file edit as `tool_name: "apply_patch"` with the patch body in `tool_input.command`. The `apply_patch_payload.py` adapter parses the patch the same way as the runtime does (a heredoc wrapper `<<EOF`, spaces around the markers, `*** Environment ID:`, `*** End of File`, `*** Move to:`) and turns the header paths `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:` into absolute paths from the payload `cwd`. Each path gets the same decision as `Write`/`Edit`. A patch for several files is blocked if even one path is blocked. For `.harness/project.json`, the protected keys before and after are computed by the runtime's semantics: for Add, the patch content; for Delete and for Move away from the file, the file no longer exists; for Update, the applied chunks (a search for lines tolerant of spaces and typographic characters, as in the runtime). An Update whose lines are not found in the file is `hook-policy-unparseable`. A patch that the runtime itself would reject (no `*** Begin Patch`/`*** End Patch`, an empty path, an empty Update, junk after `*** End Patch`), and a `tool_input.command` that is not a string, is blocked as `apply-patch-unparseable` with a remedy: which patch format to send. A Delete or Move of `.harness/project.json` without the protected keys is allowed: the keys do not change.
+**apply_patch in Codex.** Codex sends a file edit as `tool_name: "apply_patch"` with the patch body in `tool_input.command`. The `apply_patch_payload.py` adapter parses the patch the same way as the runtime does (a heredoc wrapper `<<EOF`, spaces around the markers, `*** Environment ID:`, `*** End of File`, `*** Move to:`) and turns the header paths `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:` into absolute paths from the payload `cwd`. Each path gets the same decision as `Write`/`Edit`. A patch for several files is blocked if even one path is blocked. For `.harness/project.json`, the protected keys before and after are computed by the runtime's semantics: for Add, the patch content; for Delete and for Move away from the file, the file no longer exists; for Update, the applied chunks (a search for lines tolerant of spaces and typographic characters, as in the runtime). An Update whose lines are not found in the file is `hook-policy-unparseable`. A patch that the runtime itself would reject (no `*** Begin Patch`/`*** End Patch`, an empty path, an empty Update, junk after `*** End Patch`), and a `tool_input.command` that is not a string, is blocked as `apply-patch-unparseable` with a remedy: which patch format to send. A Delete or Move of `.harness/project.json` without the protected keys is allowed: the keys do not change.
 
 **apply_patch in Bash.** The same adapter parses the shell form `[cd <directory> &&] apply_patch <<'EOF'`, and the hook checks each operation before the run like the patch above. A body of this form that does not parse gives `apply-patch-unparseable`. A patch in a command of another form is checked by its result, like any command.
 
@@ -61,8 +61,17 @@ Remaining limitations. What a script did is visible only after the command, and 
 - **Input (Input/Brief):** The `PreToolUse` or `PostToolUse` JSON payload through stdin: `tool_name`, `tool_input` (`command`, or `file_path`/`notebook_path` with the edit content; for `apply_patch`, the patch is in `command`), `cwd`, and, for the snapshot, `hook_event_name` and `session_id`.
 - **Output (Output/Report):**
   - **Allow:** code `0` and an empty stderr.
-  - **Manual confirmation:** `hook-policy-changed` before the next command in Claude Code: code `0`, the verdict `ask`, and JSON `hookSpecificOutput.permissionDecision: "ask"` in stdout. For the other AIs this is a refusal. A person lifts the refusal `mcp-config-edit` [by its code](hook-response.md), like the refusals of other hooks. Other reasons never ask.
+  - **Manual confirmation:** `hook-policy-changed` before the next command in Claude Code: code `0`, the verdict `ask`, and JSON `hookSpecificOutput.permissionDecision: "ask"` in stdout. For the other AIs this is a refusal. A person lifts the refusal `mcp-config-edit` by its code, like the refusals of other hooks. Other reasons never ask.
   - **Block:** code `2`, a message with the prefix `[reason_code]` in stderr, and the verdict `block`. Codes: `agent-config-edit`, `mcp-config-edit`, `hook-policy-changed`, `hook-policy-unparseable`, `apply-patch-unparseable` (the `apply_patch` patch does not parse), `self-approval` (the agent answers a request instead of a person), `hook-policy-protected` (the edit changes `quality_metrics.mutation`, `.harness/mutation-waivers.json`, or the decision journal, or the call has no path of a file). All codes are registered in `harness/orchestration/system_fields.v1.json` (`hook.reason_code`).
 ## Source
 
 [protect_hook_policy.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_hook_policy.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py), [apply_patch_payload.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/apply_patch_payload.py), [approvals.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/approvals.py)
+
+## See also {#see-also}
+
+- [Hook policy and profiles](../reference/hooks.md): the `hook_policy` key, the profiles, and the reason codes.
+- [project.json](../getting-started/settings/project.md): how a person changes `hook_policy` and `quality_metrics.mutation`.
+- [Mutation QA](../guides/mutation-qa.md): the mutation QA policy and the list of waivers.
+- [Integrations](../getting-started/settings/integrations.md): how to connect the MCP servers of a project.
+- [install-and-update](install-and-update.md): how to return the hook settings to the template.
+- [Useful commands](../guides/commands.md): how to allow an edit of `.mcp.json` once.

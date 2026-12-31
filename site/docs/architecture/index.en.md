@@ -25,5 +25,17 @@ and starts processes. Git stays the owner of history and candidates.
 
 Start with the overview. It explains who owns what and why the runtime store is the only writer of
 operational state. Then go to the Rust runtime page, which covers the process, IPC, the store, the
-supervisor, and the failure domains. The full normative contracts stay in the repository ADRs. The
-public pages explain the model and do not replace the ADRs.
+supervisor, and the failure domains. The [Orchestration overview](../backend-orchestration.md) describes how to
+use this model at work.
+
+The full normative contracts stay in the architectural decisions of the
+[repository](https://github.com/PVMalove/agent-harness-next). These pages explain the model and do not replace
+them.
+
+## See also {#see-also}
+
+- [Architecture overview](overview.md): who owns what and where the trust boundaries run.
+- [Rust runtime](runtime.md): the process, the store, stopping and the failure domains.
+- [How Harness works](../harness-guide.md): the same system from the user's point of view.
+- [Project structure](../project/structure.md): which files appear in the target repository.
+- [Worktrees](../concepts/worktrees.md): how tasks work in separate directories.
