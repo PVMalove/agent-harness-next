@@ -8,7 +8,7 @@
 Recording a successful QA Gate pass
 ```
 ## 2. Full description
-The `qa-gate` skill calls the `record-qa-gate-pass.sh` script directly (see `SKILL.md`) as its last step, right after all commands from `qa_gate_commands` succeed. The skill runs in an isolated (forked) context and cannot rely on the `mark-qa-gate-passed` hook (PostToolUse) firing reliably for tool calls inside that fork. So the skill writes the marker of a successful test pass itself. The `qa-gate` and `to-pull-requests` skills take the script path from `CLAUDE_PROJECT_DIR`. If the variable is not set (second runtime), they take it from the main worktree: the first entry of `git worktree list --porcelain` where `.claude/hooks/` is installed.
+The [`qa-gate`](../skills/qa-gate.md) skill calls the `record-qa-gate-pass.sh` script directly (see `SKILL.md`) as its last step, right after all commands from [`qa_gate_commands`](../getting-started/settings/project.md) succeed. The skill runs in an isolated (forked) context and cannot rely on the [`mark-qa-gate-passed`](mark-qa-gate-passed.md) hook (PostToolUse) firing reliably for tool calls inside that fork. So the skill writes the marker of a successful test pass itself. The `qa-gate` and [`to-pull-requests`](../skills/to-pull-requests.md) skills take the script path from `CLAUDE_PROJECT_DIR`. If the variable is not set (for example, in Codex), they take it from the main worktree: the first entry of `git worktree list --porcelain` where `.claude/hooks/` is installed.
 
 The `to-pull-requests` skill calls the same script from the PR branch checkout after `coordinator.py qa evidence` has confirmed the current SHA. The script writes the coordinator's accepted QA evidence to the marker without a repeated QA-gate run.
 
@@ -21,3 +21,11 @@ Before the marker, the script appends the pass to the journal `.harness/.sandbox
 ## Source
 
 [record-qa-gate-pass.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/record-qa-gate-pass.sh)
+
+## See also {#see-also}
+
+- [The qa-gate skill](../skills/qa-gate.md): the skill that calls this script.
+- [require-qa-gate](require-qa-gate.md): who reads the marker before a PR is created.
+- [mark-qa-gate-passed](mark-qa-gate-passed.md): the fallback way to write the marker in Claude Code.
+- [/to-pull-requests](../skills/to-pull-requests.md): when the marker is written from the QA evidence of the coordinator.
+- [QA gate and Release Gate](../guides/qa-gate.md): the order of the local checks before a PR.

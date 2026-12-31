@@ -21,12 +21,12 @@ disable-model-invocation: true
 
 ### Setup Labels
 
-`gh issue edit --add-label`/`gh issue create --label` fail on a label that does not exist yet: `gh` never creates it automatically. GitLab does the opposite: a `--label` with a missing label silently creates it with GitLab's default color, so a label applied to a ticket before this skill runs stays wrongly colored. This skill creates every label that the triage taxonomy of this repository needs, with its canonical color, so run it before the first `/triage`, `/publish-epic` or `/to-tickets` run. A local markdown tracker has no labels, so this skill does not apply to it.
+`gh issue edit --add-label`/`gh issue create --label` fail on a label that does not exist yet: `gh` never creates it automatically. GitLab does the opposite: a `--label` with a missing label silently creates it with GitLab's default color, so a label applied to a ticket before this skill runs stays wrongly colored. This skill creates every label that the triage taxonomy of this repository needs, with its canonical color, so run it before the first [`/triage`](triage.md), [`/publish-epic`](publish-epic.md) or [`/to-tickets`](to-tickets.md) run. A local markdown tracker has no labels, so this skill does not apply to it.
 
 #### Process
 
-1. **Read the tables.** Pull every `Label` / `Color` row from `.harness/instructions/triage-labels.md` — the type, execution mode, status and context-label tables, the Wayfinder addendum, the pipeline hint (`pipeline::*`) and the PR kind (`pr::*`). Skip a table without a `Color` column (`priority::*`, `severity::*`, `env::*`): those labels stay the project's choice. Name and hex color only, skip the `Applied by` column; on GitHub skip `Meaning` too, and on GitLab keep its first sentence as the label description. If the file does not exist, ask the user to run `harness update` — it creates the file from the harness templates — and stop.
-2. **Show the plan.** List every label that will be created or updated, together with its color. Confirm with the maintainer before changing the tracker: this changes the shared state of the repository and requires the same discipline as any step of this repository that mutates the tracker (see `.harness/instructions/issue-tracker.md`).
+1. **Read the tables.** Pull every `Label` / `Color` row from [`.harness/instructions/triage-labels.md`](../agents/triage-labels.md) — the type, execution mode, status and context-label tables, the Wayfinder addendum, the pipeline hint (`pipeline::*`) and the PR kind (`pr::*`). Skip a table without a `Color` column (`priority::*`, `severity::*`, `env::*`): those labels stay the project's choice. Name and hex color only, skip the `Applied by` column; on GitHub skip `Meaning` too, and on GitLab keep its first sentence as the label description. If the file does not exist, ask the user to run [`harness update`](../reference/cli.md) — it creates the file from the harness templates — and stop.
+2. **Show the plan.** List every label that will be created or updated, together with its color. Confirm with the maintainer before changing the tracker: this changes the shared state of the repository and requires the same discipline as any step of this repository that mutates the tracker (see [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md)).
 3. **Apply.**
    - **GitHub:** for each label, run `gh label create "<name>" --color "<hex>" --force`. `--force` makes the operation idempotent: it updates the color of an existing label instead of failing, and it touches nothing else (issues that already carry this label are unchanged).
    - **GitLab:** the CLI has no `--force` for label creation, so compare with the existing labels first. `<host>`, `<project-url>`, and `<project-id>` are defined in `.harness/instructions/issue-tracker.md` → GitLab → Conventions.
@@ -53,3 +53,11 @@ are not backfilled with the new labels. The label meanings are in the
 ## Source
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/setup-labels/SKILL.md)
+
+## See also {#see-also}
+
+- [Label reference](../reference/labels.md): the meaning of every label and who sets it.
+- [Triage labels](../agents/triage-labels.md): the rules by which the skills change labels.
+- [Issue tracker](../agents/issue-tracker.md): the commands for GitHub, GitLab, and the local tracker.
+- [/triage](triage.md): checking incoming tickets and choosing the route.
+- [Project settings](../getting-started/settings/project.md): the fields of `.harness/project.json` and their values.

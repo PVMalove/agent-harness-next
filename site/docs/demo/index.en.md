@@ -36,12 +36,12 @@ share one section, so publication opens as the "Publication and Release Gate" ta
 | Section | What it shows |
 | --- | --- |
 | Home | Five key figures led by the Harness version, the runtime topology with live flows and a node inspector, offline and online project health, context, problems, and recent tasks. |
-| Diagnostics | The Features tab shows the readiness, settings, and links of each feature; the Checks tab shows each check result with search, status filters, and the fix command. |
+| Diagnostics | The Features tab shows the readiness, settings, and links of each feature; the Checks tab shows each check result with search, status filters, and the fix command. The checks include the state of hooks. |
 | Update | Update modes with the CLI command, the managed file list with a unified diff, and the Changes, Seed, and Store migration tabs. |
 | Project | The five-stage adoption scheme, the project list, and the Install and composition tab with capabilities, skills, and hooks. |
 | Task board | Spec tickets in five columns from Backlog to Done, filters by number, priority, and blockers, a list mode, and a ticket card with acceptance criteria and the prompt. |
 | Agent activity | Agent sessions grouped by batch with status filters; for the selected session: the step thread, events, branch commits, the Context Package Repo Map, batch chronology, execution, and access. |
-| Orchestration | The batch and dispatch pipeline, flow and quality, runtime, containers and route, pending decisions, and recovery. |
+| Orchestration | The batch and dispatch pipeline, including bugfix and hotfix batches with their own stages; flow and quality, runtime, containers and route, pending decisions, and recovery. The Logs tab shows console and runtime events, the Saga tree, and the state of its steps. |
 | Reports & publish | Role reports with the QA lane, publication with Release Gate and the PR/MR draft, evidence, and chronology. |
 | Harness | Execution architecture and loop, runtime and adapter infrastructure, maintenance with safe cleanup, and the harness command catalog. |
 | Repo Map | Files and symbols in the General and By task modes, RAG memory, and the link graph with hubs. |
@@ -69,8 +69,10 @@ The console runs only the commands from its catalog: the same `harness` and
 console asks for a confirmation and explains the reason: deleting data, a coordinator decision, an
 external change, overwriting files, or a download from the network. A project runs only one mutating
 command at a time. A human makes decisions, for example a batch approve, in the console with the same
-commands, and the coordinator and runtime check them again. The AI chat in Settings writes only to the
-draft.
+commands, and the coordinator and runtime check them again. The pending decisions also include an action of
+a running worker that a hook stopped: you can allow it once or deny it. The same request of an ordinary AI
+session is answered with the [`harness allow`](../guides/commands.md) command in your terminal.
+The AI chat in Settings writes only to the draft.
 
 ### Limits of the demo
 
@@ -81,6 +83,15 @@ draft.
 - files, Git, and `.harness` are not read and not changed;
 - no network is used: the page itself answers for the server, and draft edits last only until reload.
 </div>
+
+## See also {#see-also}
+
+- [Configuring in the console](../console-configuration.md): the draft, versions, and applying the project configuration.
+- [Useful commands](../guides/commands.md): starting the console, checking the project, and answering a hook stop.
+- [Diagnostics and state](../guides/orchestration/operations.md): the same batches, runtime events, and Sagas from the CLI.
+- [/fix-bug](../guides/fix-bug.md): the stages of a bugfix batch that the pipeline shows.
+- [Review benchmark](../guides/review-benchmark.md): where the runs, metrics, and findings for adjudication come from.
+- [How hooks work](../concepts/hooks.md): what hooks stop and how to allow an action once.
 
 <script>
   (function () {
@@ -94,7 +105,7 @@ draft.
       "open-project": ["Project", "The five-stage adoption scheme, the project list, and the install and composition of capabilities."],
       board: ["Task board", "Spec tickets in five columns, filters by number, priority, and blockers, and a ticket card with acceptance criteria and the prompt."],
       "agent-activity": ["Agent activity", "Agent sessions grouped by batch; for a session: the step thread, events, commits, the Context Package Repo Map, chronology, execution, and access."],
-      orchestration: ["Orchestration", "The batch and dispatch pipeline, flow and quality, runtime, containers and route, decisions, and recovery."],
+      orchestration: ["Orchestration", "The batch and dispatch pipeline, flow and quality, runtime, containers and route, decisions, recovery, and logs with the Saga tree."],
       reports: ["Reports & publish", "Role reports with the QA lane, publication with Release Gate and the PR/MR draft, evidence, and chronology."],
       harness: ["Harness", "Execution architecture and loop, runtime and adapter infrastructure, maintenance, cleanup, and the command catalog."],
       "repo-map": ["Repo Map", "Files and symbols in the General and By task modes, RAG memory, and the link graph with hubs."],

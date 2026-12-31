@@ -37,7 +37,7 @@ table below. Network/environment values describe the selected plan; without a po
 | `access_policy.defaults.network.hosts` | Array of explicit DNS names, without URL, port or wildcard; up to 253 characters, with labels up to 63. Required inside an authored `network`. Without a network component, the resolver uses `[]`. |
 | `access_policy.defaults.filesystem[].resource` | Required in each entry: `checkout`, `git_common`, `shared_storage`, `cache`. The `filesystem` array is optional; the selected plan defaults to `[]`. |
 | `access_policy.defaults.filesystem[].path` | Non-empty string without NUL. Required only for `cache` and forbidden for other resources. Relative paths resolve against the worktree; the resolver expands `~`. |
-| `access_policy.defaults.filesystem[].variable` | Optional environment-variable name, only for `cache`, matching `[A-Za-z_][A-Za-z0-9_]*`. The container executor itself passes `--env <name>=<resolved cache path>` to the container, for example `CARGO_HOME`. The value comes from the plan, not from the serve environment. The name is unique among the component's caches, differs from every name in `environment`, and is not one of the names the runtime sets (`HOME`, `TMPDIR`, `CARGO_TARGET_DIR`, proxy names and others from [ADR 0032](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0032-qa-cargo-cache.md)). |
+| `access_policy.defaults.filesystem[].variable` | Optional environment-variable name, only for `cache`, matching `[A-Za-z_][A-Za-z0-9_]*`. The container executor itself passes `--env <name>=<resolved cache path>` to the container, for example `CARGO_HOME`. The value comes from the plan, not from the serve environment. The name is unique among the component's caches, differs from every name in `environment`, and is not one of the names the runtime sets (`HOME`, `TMPDIR`, `CARGO_TARGET_DIR`, proxy names and others). |
 | `access_policy.defaults.filesystem[].access` | Required in each entry: `read` or `write`. Actual environment permissions are checked separately, not inferred from configuration text. |
 
 `checkout`, `git_common` and `shared_storage` roots are resolved from the worktree and project
@@ -47,8 +47,10 @@ operational scratch separately: `filesystem: []` does not remove execution/repor
 
 ## Role overrides {#role-overrides}
 
-`access_policy.roles.<ключ>` accepts manifest names: `architect`, `developer`, `code-review`,
-`qa`, `verification`, `conflict-resolver`, `database-migrations`, `messaging-integration`.
+`access_policy.roles.<ключ>` accepts the shipped manifest names: `architect`, `diagnostician`,
+`developer`, `database-migrations`, `messaging-integration`, `frontend-developer`, `code-review`,
+`review-standards`, `review-spec`, `review-unslop`, `verification`, `qa`, `mutation-qa`,
+`conflict-resolver`, `rebaser`, `pr-preparation`. The schema rejects any other name.
 Each override replaces the **entire named component**; other components come from defaults.
 The field formats and restrictions are the same as above:
 
@@ -78,12 +80,13 @@ override**. Its own entries have the same format:
 A read-only QA role does not mean the coordinator operation cannot write its clean-room
 checkout, Git metadata or shared storage. Operational requirements are checked separately.
 `qa run` and publish use a pinned plan; integration local-QA/refresh/resolve commands read the
-operation plan from current configuration. See the [backend guide](../../../backend-orchestration.md).
+operation plan from current configuration. The [Worker access plan](../../../guides/orchestration/access.md)
+page explains how to prepare access before a launch.
 
 ## The mutation-qa phase: operations.mutation_qa {#mutation-qa}
 
 `operations` is a separate top-level object, not a part of `access_policy.operations`. It sets the
-container and the limits of the mutation QA phase. [`quality_metrics.mutation`](../project.md) of
+container and the limits of the [mutation QA](../../../guides/mutation-qa.md) phase. [`quality_metrics.mutation`](../project.md) of
 `project.json` decides when the phase is enabled and which threshold it checks. The object and all
 its fields are optional, except `path` and `access` of each cache.
 
@@ -319,10 +322,21 @@ for missing decisions and show the complete resulting plan before writing config
     extensions, build/pull images, migrate state, change Git, commit or open a PR.
     ```
 
-## Validation and next steps
+## Validation {#validation}
 
 Start with [configuration validation](index.md#config-validation). `dispatch preflight` then
 checks a specific execution environment without creating a container. Use arguments from the
 installed coordinator's help, not an invented dispatch ID. Engine/image availability, variable
 names and access evidence are checked separately from JSON. Resolve refusals before send;
-do not remove restrictions to bypass a blocker. QA commands are in [verification](verification.md).
+do not remove restrictions to bypass a blocker.
+
+<span id="validation-and-next-steps"></span>
+
+## See also {#see-also}
+
+- [Worker access plan](../../../guides/orchestration/access.md): how the plan is checked, launched and cleaned up in practice.
+- [Container](../container.md): engine, image and network preparation.
+- [Secrets and tokens](../secrets.md): where to keep the values whose names `environment` lists.
+- [Clean-room QA](../../../guides/orchestration/qa.md): what uses the plan of the `qa` operation.
+- [Mutation QA](../../../guides/mutation-qa.md): the threshold, tools and report of the phase whose limits are set here.
+- [call-guard](../../../hooks/call-guard.md): which commands and writes a hook forbids regardless of this policy.

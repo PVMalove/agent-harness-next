@@ -27,6 +27,15 @@ python .harness/orchestration/coordinator.py --repo . qa run \
 python .harness/orchestration/coordinator.py --repo . qa status
 ```
 
+Какие проверки получает QA, полный набор или узкий, описывает
+[QA gate](../qa-gate.md#qa-scope). Если критерий приёмки сам называет команду проекта, QA выполняет её
+отдельной стадией: см. [команды приёмки](../qa-gate.md#acceptance-commands). Журнал запуска показывает
+`qa log`, флаг `--tail` ограничивает число строк:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . qa log --dispatch <qa-dispatch-id> --tail 100
+```
+
 В эпохе runtime store lease содержит идентичность процесса владельца, fencing token и время
 heartbeat. После истечения срока следующий `qa run` может снять lease только того владельца, чью
 смерть доказал runtime (`owner-dead`). Живой владелец или владелец, которого нельзя проверить, не
@@ -48,13 +57,14 @@ python .harness/orchestration/coordinator.py --repo . qa clear-stale-lease \
 
 ### Подготовка окружения и категории провала
 
-Необязательное поле `qa_preparation` в `.harness/orchestration.json` задаёт команды подготовки
-окружения (например, `uv sync --locked`). Необязательные `qa_environment_probes` (например,
-проверка доступности реестра пакетов) и `qa_project_file_checks` (например, `uv lock --check`)
-дают независимые факты. Их команды выполняются в том же checkout и только после упавшей подготовки.
-`qa run` выполняет подготовку, затем `verification_commands` в одном чистом checkout точного
-`candidate_commit` и останавливается на первой упавшей команде. Без `qa_preparation` (только с
-`verification_commands`) поведение и форма report не меняются.
+Необязательное поле [`qa_preparation`](../../getting-started/settings/orchestration/verification.md) в
+`.harness/orchestration.json` задаёт команды подготовки окружения (например, `uv sync --locked`).
+Необязательные `qa_environment_probes` (например, проверка доступности реестра пакетов) и
+`qa_project_file_checks` (например, `uv lock --check`) дают независимые факты. Их команды выполняются в
+том же checkout и только после упавшей подготовки. `qa run` выполняет подготовку, затем
+`verification_commands` в одном чистом checkout точного `candidate_commit` и останавливается на первой
+упавшей команде. Без `qa_preparation` (только с `verification_commands`) поведение и форма report не
+меняются.
 
 Report и артефакт с подготовкой содержат `qa_stages`. Для каждой выполненной команды там есть
 стадия (`preparation`, `environment-probe`, `project-file-check` или `gate`), точная команда,
@@ -279,19 +289,22 @@ CLI flags, выполнение coordinator на хосте и POSIX-фикст�
 Провал gate остаётся QA finding и требует нового одобренного developer dispatch. Runner не правит
 код и не перезапускает проверку сам.
 
-После принятого QA evidence coordinator создаёт, но не запускает publish dispatch для того же
-candidate SHA. Этот SHA пушит только developer publish. Ни QA, ни review, ни adapter не создают и
-не мержат PR. После publish человек сам запускает `/to-pull-requests <ticket>`. Скилл проверяет
-принятое QA evidence текущего SHA и ведёт обычный ручной PR workflow без повторного тяжёлого gate.
-Хук `require-qa-gate` сам принимает то же evidence. Повторный gate и маркер не нужны, если
-checkout чистый, `HEAD` равен принятому `candidate_commit`, а каждая команда `qa_gate_commands`
-имеет `pass`. Иначе действует прежний путь с маркером.
+Если в batch закреплена политика [мутационного QA](../mutation-qa.md), после принятого QA идёт ещё одна
+стадия, `mutation-qa`, и публикация ждёт её отчёт.
 
-Обычная точка входа: `/implement <ticket>`. Эта сессия сама становится coordinator и ведёт
-описанный цикл. Она проводит тикет через пять стадий (architect, developer, code-review, qa,
-publish), запрашивает approval по действующей `approval_policy` и следит за heartbeat каждого
-dispatch. Сессия доводит batch одного тикета до терминального состояния и только потом берёт
-следующий. Ручной запуск по этому руководству тоже работает. Запрос для управляющей сессии тогда
+После принятого QA evidence coordinator создаёт, но не запускает publish dispatch для того же candidate
+SHA. Этот SHA пушит только developer publish. Ни QA, ни review, ни adapter не создают и не мержат PR.
+После publish человек сам запускает [`/to-pull-requests <ticket>`](../../skills/to-pull-requests.md).
+Скилл проверяет принятое QA evidence текущего SHA и ведёт обычный ручной PR workflow без повторного
+тяжёлого gate. Hook [`require-qa-gate`](../../hooks/require-qa-gate.md) сам принимает то же evidence.
+Повторный gate и маркер не нужны, если checkout чистый, `HEAD` равен принятому `candidate_commit`, а
+каждая команда `qa_gate_commands` имеет `pass`. Иначе действует прежний путь с маркером.
+
+Обычная точка входа: [`/implement <ticket>`](../implement.md). Эта сессия сама становится coordinator и
+ведёт описанный цикл. Она проводит тикет через пять стадий (architect, developer, code-review, qa,
+publish; с мутационным QA их шесть), запрашивает approval по действующей `approval_policy` и следит за
+heartbeat каждого dispatch. Сессия доводит batch одного тикета до терминального состояния и только потом
+берёт следующий. Ручной запуск по этому руководству тоже работает. Запрос для управляющей сессии тогда
 может выглядеть так:
 
 ```text
@@ -300,3 +313,12 @@ dispatch. Сессия доводит batch одного тикета до те�
 explicit allowed paths, последовательность ролей, immutable brief и требуемые risk gates;
 не меняй protected или integration branch.
 ```
+
+## Смотрите также {#see-also}
+
+- [QA gate и Release Gate](../qa-gate.md): какой набор проверок получает QA и как сверяется дерево.
+- [Мутационный QA](../mutation-qa.md): стадия, которая проверяет сами тесты.
+- [Публикация](publish.md): что происходит с принятым candidate дальше.
+- [Роль QA](../../skills/qa.md): что получает и что возвращает исполнитель этой стадии.
+- [Настройки проверок](../../getting-started/settings/orchestration/verification.md): команды подготовки, пробы и проверки.
+- [Политика доступа](../../getting-started/settings/orchestration/access.md): где и с какими правами работает QA.

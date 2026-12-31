@@ -8,7 +8,7 @@
 Ban on PR/MR auto-merge / Blocking of the agent running the commands `gh pr merge` and `glab mr merge` (including the alias `glab mr accept`) to keep merging under manual control.
 ```
 ## 2. Full description
-This script is an interceptor (a PreToolUse hook for Bash) that implements the "Zero Auto-Merge" policy described in the workflow documentation `.harness/instructions/git-workflow.md`, in the same way for GitHub (`gh`) and GitLab (`glab`).
+This script is an interceptor (a PreToolUse hook for Bash) that implements the "Zero Auto-Merge" policy described in the workflow documentation [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md), in the same way for GitHub (`gh`) and GitLab (`glab`).
 The hook's responsibility is to stop the AI agent from completing the lifecycle of a Pull Request or Merge Request on its own by merging it.
 
 `pr_commands.py` makes the decision: the shared parser `shell_parser.py` gives it the programs that the command starts.
@@ -27,3 +27,11 @@ The hook's responsibility is to stop the AI agent from completing the lifecycle 
 ## Source
 
 [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+
+## See also {#see-also}
+
+- [Git workflow](../agents/git-workflow.md): who merges a PR and when.
+- [/to-pull-requests](../skills/to-pull-requests.md): what the agent does instead of a merge: it opens a PR and follows it until a person decides.
+- [Publish and PR](../guides/orchestration/publish.md): how the coordinator handles the publication and the PR.
+- [call-guard](call-guard.md): the ban of a merge inside a script.
+- [Hooks and profiles](../concepts/hooks.md): why nobody can lift this refusal.

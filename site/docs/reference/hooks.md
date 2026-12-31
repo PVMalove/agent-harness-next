@@ -1,104 +1,148 @@
-# Hooks
+# Политика и профили hooks {#hooks}
 
-Hook проверяет действие агента до того, как оно выполнится, и может его заблокировать. Правило из
-инструкции агент может не заметить. Правило в hook возвращает отказ до выполнения команды.
+Здесь собран контракт hooks: ключ политики, что меняет каждый профиль, коды причин отказа, разовое
+разрешение и журнал решений. Зачем нужны hooks и как они устроены, объясняет страница
+[«Hooks и профили»](../concepts/hooks.md). События, вход и выход каждого hook описаны в
+[карте hooks](../hooks/index.md).
 
-Профиль задают только в конфигурации проекта, в ключе `hook_policy`. Переменные окружения и
-параметры инструментов на выбор профиля не влияют.
+## Ключ hook_policy {#hook-policy}
 
-## Профили
+Профиль задают только в файле `.harness/project.json`. Переменные окружения и параметры инструментов на
+него не влияют.
+
+```json
+{
+  "hook_policy": {
+    "profile": "standard",
+    "escalations": [
+      {"profile": "strict", "paths": ["migrations/**"]},
+      {"profile": "strict", "roles": ["review", "qa"]}
+    ]
+  }
+}
+```
+
+- **Профиль** — `minimal`, `standard` или `strict`. Без ключа действует `standard`. Если файл или ключ
+  нельзя прочитать, hooks применяют `strict`.
+- **Эскалация** повышает профиль для путей, ролей или их сочетания. Эскалацию слабее базового профиля
+  `harness health` отвергает.
+- **Где действует эскалация.** Coordinator проверяет её условия и применяет профиль к нужным путям и
+  ролям. Hook не знает роль и пути команды, поэтому берёт самый строгий профиль из базового и всех
+  эскалаций.
+
+Все поля и ограничения перечислены в [настройках проекта](../getting-started/settings/project.md).
+
+## Профили {#profiles}
 
 | Поведение | `minimal` | `standard` | `strict` |
 | --- | --- | --- | --- |
-| Критические guard-ы | да | да | да |
-| Ограниченный прогон проверок | предупреждение | блокирует | блокирует |
-| Уведомление об изменении влияния при первом касании рискованного пути | нет | предупреждение | предупреждение |
-| Напоминание о неотчитанных точечных проверках | нет | да | да |
-| Проверка файла сразу после правки | нет | предупреждение | предупреждение |
-| Повторная проверка чувствительных путей при каждом касании | нет | нет | да |
-| Отказ на границах высокого риска | нет | нет | да |
+| Критические guards | да | да | да |
+| Полный прогон проверок без ограничения вывода: [require-bounded-check](../hooks/require-bounded-check.md) | предупреждение | блокирует | блокирует |
+| Первое касание рискованного пути: [impact-first-touch](../hooks/impact-first-touch.md) | нет | предупреждение | предупреждение |
+| Неотчитанные точечные проверки: [targeted-check-reminder](../hooks/targeted-check-reminder.md) | нет | предупреждение | предупреждение |
+| Проверка файла сразу после правки: [check-edited-file](../hooks/check-edited-file.md) | нет | предупреждение | предупреждение |
+| Каждая правка чувствительного пути: [sensitive-path-recheck](../hooks/sensitive-path-recheck.md) | нет | нет | предупреждение |
+| Граница высокого риска в coordinator | нет | нет | отказ |
 
-Без ключа `hook_policy` действует `standard`. Его блокирующий набор совпадает с прежним
-поведением, поэтому существующий проект не меняет режим без явного решения. Эскалация только
-повышает профиль для указанных путей или ролей. Эскалацию слабее базового профиля валидатор
-отвергает.
+**Граница высокого риска** работает не в hook, а в coordinator. Под `strict` он отказывает с ошибкой
+`strict_impact_unknown`, если изменение задевает чувствительный путь, а его влияние не доказано планом
+проверок. Так защищены запуск ревью и QA, `qa run` и публикация. Условия разобраны на странице
+[ядра hooks](../hooks/hook-response.md).
 
-## Критические guards
+<span id="guards"></span>
+<span id="hooks_1"></span>
 
-Эти проверки блокируют в любом профиле, включая `minimal`:
+## Критические guards и коды причин {#rules}
 
-- **Защищённые ветки.** Агент не может коммитить и пушить напрямую в ветку выпуска и в
-  `integration/*`. Работа идёт в issue-ветке, защищённые ветки обновляет человек через мерж.
-- **Merge pull request.** Hook всегда блокирует команду мержа: мержит только человек.
-- **Публичная атрибуция.** Hook блокирует следы автоматизированного исполнителя в сообщениях
-  коммитов, заголовках и телах PR/MR. В тексте трекера он блокирует только атрибуцию.
-- **Защита политики.** Hook блокирует запись агента в настройки и каталоги hooks любого ИИ, в
-  Git-hooks и правку ключа `hook_policy`.
-- **Файлы и секреты.** Агент не меняет файлы вне проекта, не удаляет сам проект, не показывает модели
-  значения ключей, не добавляет их в коммит и не отправляет в сеть.
-- **Команды, которые не отменить.** Hook останавливает изменения системы, код из сети, публикацию,
-  правку инфраструктуры, удаление данных и запуск ИИ без ограничений.
+Критические guards блокируют в любом профиле, включая `minimal`. Отказ всегда называет код причины. От
+кода зависит, может ли человек разрешить действие один раз:
 
-Два последних запрета и часть остальных человек может [снять один раз](../concepts/hooks.md#_4). Отправку секрета в сеть не разрешает никто: опубликованный ключ остаётся только отозвать.
-
-## Таблица hooks
-
-| Hook | Событие | Что блокирует |
+| Hook | Причины, которые снимает человек | Окончательный отказ |
 | --- | --- | --- |
-| `protect-hook-policy` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, `PostToolUse(Bash)` | Правку настроек и hooks каждого ИИ, Git-hooks и `.mcp.json`, изменение ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json`, ответ на запрос вместо человека |
-| `block-direct-master` | `PreToolUse(Bash)`; Git-hooks `pre-commit`, `pre-merge-commit`, `pre-push`, `reference-transaction` (`git_hook.py`) | Коммит и push в защищённую ветку; разрешает только создание новой integration- или release-ветки. Человека Git-hooks спрашивают в терминале |
-| `block-pr-merge` | `PreToolUse(Bash)` | Команду, которая сливает PR/MR, в том числе через API |
-| `block-public-attribution` | `PreToolUse(Bash)` | Запрещённые сведения в сообщениях коммитов, заголовках и телах PR/MR и в файлах, переданных как тело |
-| `check-branch-name` | `PreToolUse(Bash)` | Создание ветки, имя которой не соответствует `branch_pattern` |
-| `check-worktree-branch-name` | `PreToolUse(EnterWorktree)` | То же правило имени для worktree-инструмента |
-| `block-scratch-outside-docs-tasks` | `PreToolUse(Write, Edit)` | Временные артефакты вне разрешённых каталогов; заголовок PR и комментарии пишутся только через файл в разрешённом месте |
-| `require-qa-gate` | `PreToolUse(Bash)` | Создание PR/MR, если QA не проходил или провалился для текущего дерева |
-| `require-bounded-check` | `PreToolUse(Bash)` | Полный прогон набора проверок без обёртки сводкой; точечный тест не блокируется |
-| `block-dangerous-git` | `PreToolUse(Bash)` | Разрушительные операции: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify` и другие (`git_rules.py`) |
-| `protect-files` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, MCP | Запись, удаление и смену прав вне проекта и на сервере, удаление checkout, `.git` и чужого worktree |
-| `protect-secrets` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep, WebFetch, WebSearch)`, MCP; Git-hook `pre-commit` | Показ секрета модели, его копию под другим именем, потерю, отправку в сеть или публичный текст и коммит с ним |
-| `block-dangerous-commands` | `PreToolUse(Bash)`, MCP | Изменения системы (`sudo`, `crontab`), код из сети (`curl … \| sh`), публикацию, правку инфраструктуры, удаление данных в базе, запуск ИИ без ограничений |
-| `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: предупреждает о первом касании пути, влияние которого не вычисляется по графу |
-| `sensitive-path-recheck` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: в `strict` сообщает о каждой правке чувствительного пути и пишет запись доказательства |
-| `targeted-check-reminder` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)`, `Stop`, `SubagentStop` | Ничего: в `standard` и `strict` напоминает отчитать точечные проверки, если файлы менялись после отчёта |
-| `check-edited-file` | `PostToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)` | Ничего: в `standard` и `strict` сообщает модели, что изменённый файл не разбирается |
-| `check-prompt-secrets` | `UserPromptSubmit` | Ничего: предупреждает о ключе или пароле в запросе человека |
-| `session-context` | `SessionStart`, `SubagentStart`, `PreCompact` | Ничего: сообщает модели ветку, тикет, запреты и открытые ошибки, а человеку — какая часть защиты не работает |
-| `runtime-autostart` | `PreToolUse(Bash)`, `Stop`, `SubagentStop` (только Claude Code) | Ничего: перед командой coordinator запускает или переиспользует `harness-runtime serve`, в конце хода освобождает владельца; при сбое выводит предупреждение с причиной и журналом |
-| `session-start` | `SessionStart` (только Claude Code) | Ничего: ставит [обёртки `git`, `gh` и `glab`](../hooks/call-guard.md) первыми в `PATH` сессии |
-| `count-skill-usage` | `PreToolUse(Skill)` | Ничего: считает частоту вызова скиллов |
-| `mark-qa-gate-passed` | `PostToolUse(Bash)` | Ничего: записывает маркер прохождения QA для прямого запуска команд |
+| [block-direct-master](../hooks/block-direct-master.md) | — | `direct-commit`, `direct-commit-unresolved` |
+| [block-pr-merge](../hooks/block-pr-merge.md) | — | `pr-merge` |
+| [protect-hook-policy](../hooks/protect-hook-policy.md) | `mcp-config-edit` | `agent-config-edit`, `hook-policy-changed`, `hook-policy-protected`, `hook-policy-unparseable`, `self-approval`, `apply-patch-unparseable` |
+| [protect-secrets](../hooks/protect-secrets.md) | `secret-access`, `secret-in-commit` | `secret-leak` |
+| [protect-files](../hooks/protect-files.md) | `outside-workspace`, `project-loss` | — |
+| [block-dangerous-commands](../hooks/block-dangerous-commands.md) | `system-change`, `remote-code`, `publication`, `infrastructure-change`, `data-loss`, `unrestricted-agent` | — |
+| [block-dangerous-git](../hooks/block-dangerous-git.md) | `dangerous-git`, `branch-force-delete` | — |
+| [require-qa-gate](../hooks/require-qa-gate.md) | `qa-gate-missing` | — |
+| [block-public-attribution](../hooks/block-public-attribution.md) | `public-attribution`, `public-metadata-file-unreadable` | — |
+| [check-branch-name](../hooks/check-branch-name.md) | `branch-name` | — |
+| [check-worktree-branch-name](../hooks/check-worktree-branch-name.md) | `worktree-branch-name` | — |
+| [block-scratch-outside-docs-tasks](../hooks/block-scratch-outside-docs-tasks.md) | `scratch-location`, `pr-body-location` | `apply-patch-unparseable` |
 
-Имена событий взяты из Claude Code, но правила одинаковы для всех ИИ. `PreToolUse(Bash)` включает
-команды PowerShell и вызовы MCP, которые запускают команды или меняют репозиторий, а
-`PreToolUse(Write, Edit)` — правки патчем и запись файлов через MCP.
+- Сбой любого критического guard даёт окончательный отказ `internal-error`.
+- Причину `hook-policy-changed` hook называет после команды, которая уже изменила защищённый файл. Claude
+  Code перед следующей командой один раз спрашивает человека, знает ли он об этом изменении; остальные ИИ
+  получают один отказ.
+- `require-bounded-check` не критический: в `standard` и `strict` он блокирует с причинами
+  `unbounded-check` и `hook-check-crashed`, и обе снимает человек.
+- `check-worktree-branch-name` работает только в Claude Code: у остальных ИИ нет такого инструмента.
+- Субагента test-author ограничивает отдельный [test-author-guard](../hooks/test-author-guard.md). Он
+  разрешает писать только в тестовую зону и запускать один выбранный тест. Файл guard копирует установка,
+  а подключает его описание агента, поэтому профиль на него не влияет.
 
-В проект с включённой ролью test-author отдельно ставится guard тестовой зоны
-(`test-author-guard.py`, подключён во frontmatter агента). Он не даёт реализующей роли менять тесты.
-В стандартную установку guard не входит.
+## Разовое разрешение: harness allow {#allow}
+
+```bash {.ah-code-wrap}
+harness allow <код>
+```
+
+Код запроса, например `bxyt-q5av`, приходит в ответе hook. Других аргументов у команды нет. Она показывает
+ИИ, каталог, инструмент, действие без секретов и причину, а затем спрашивает «Разрешить один раз? да/нет».
+Ответ «нет» тоже записывается.
+
+| Что | Сколько действует |
+| --- | --- |
+| Запрос | сутки: столько его можно разрешить или отклонить |
+| Ответ человека | 10 минут, один раз, для того же действия в той же сессии и том же каталоге |
+| Разрешённая команда | до конца команды или до следующей команды этого ИИ, но не дольше часа |
+| Ожидание ответа worker-ом | до 5 минут; если человек не ответил, следующие отказы не ждут |
+
+Команде нужен терминал человека: процесс, который запустил ИИ, получит отказ. В контейнере разрешить
+действие нельзя. Разрешение распространяется на всю команду, поэтому [обёртки](../hooks/call-guard.md) и
+Git-hooks внутри неё второй раз не спрашивают.
+
+Самого человека Git-hooks спрашивают в терминале `[y/N]`. Согласие действует 10 минут, а без терминала
+Git останавливает команду.
 
 ## Журнал решений {#decision-journal}
 
-Каждое решение hook-а, обёртки и Git-hook-а записано строкой в файл
+Каждое решение hook, обёртки и Git-hook записано строкой в файл
 `.harness/.sandboxes/logs/hook-decisions.jsonl` основного checkout: время, ИИ, событие, инструмент,
-сессия и решение. У остановленного действия и у замечания названы ещё правило, причина, само действие
+сессия и решение. У остановленного действия и у замечания названы ещё правило, причина, начало действия
 без секретов и ответ человека. Поэтому по журналу видно, что hooks остановили и кто это разрешил.
-Запрос человека в журнал не попадает, а менять журнал агент не может. Итоги за неделю показывает
-[`harness health`](../hooks/install-and-update.md#hooks-activity).
+Запрос человека в журнал не попадает, а менять журнал агент не может. Файл больше 4 МБ становится
+`hook-decisions.jsonl.1`, и запись продолжается в новый.
 
-## Политика и аудит
+## Проверка в harness health {#health}
 
-При approval coordinator закрепляет digest политики hooks. Поэтому смена профиля видна как
-изменение контракта. Если проверенный план описывает одну политику, а исполнение идёт при другой,
-это заметно до публикации.
+| Проверка | Что показывает |
+| --- | --- |
+| `hooks.policy` | Профиль и его источник, файлы hooks, подключение критических guards у каждого ИИ, отличия от шаблона |
+| `hooks.activity` | Отвечают ли hooks на пробные команды, сколько действий они остановили за 7 дней по журналу, какой ИИ ещё ни разу их не запускал |
+| `harness health . --hook <hook_id>` | Один hook: исходный и установленный файл, события каждого ИИ и последнее решение |
+
+Как читать результат и чем исправлять ошибки, описано на странице
+[установки и обновления hooks](../hooks/install-and-update.md#hooks-activity).
+
+## Политика и аудит {#audit}
+
+При approval coordinator закрепляет digest политики hooks в brief. Поэтому смена профиля видна как
+изменение контракта: если проверенный план описывает одну политику, а исполнение идёт при другой, это
+заметно до публикации.
 
 Профиль меняет человек, когда правит конфигурацию проекта. Агент не может изменить ни настройки
-hooks, ни ключ политики: это блокируется во всех профилях. Команды восстановления
-(`ledger lock-status`, `qa clear-stale-lease`, `batch rewind`, `dispatch cancel`) не блокирует ни один
-профиль, иначе из отказа не было бы выхода.
+hooks, ни ключ политики: это блокируется во всех профилях. Команды
+[восстановления](../guides/orchestration/recovery.md) (`ledger lock-status`, `qa clear-stale-lease`,
+`batch rewind`, `dispatch cancel`) не блокирует ни один профиль, иначе из отказа не было бы выхода.
 
-## Дальше
+## Смотрите также {#see-also}
 
-- [Концепции: hooks и профили](../concepts/hooks.md)
-- [CLI](cli.md)
-- [Рабочий поток](../guides/workflow.md)
+- [project.json](../getting-started/settings/project.md): поля `hook_policy` и другие настройки, от которых зависят hooks.
+- [Карта hooks](../hooks/index.md): события и назначение каждого hook.
+- [Установка и обновление hooks](../hooks/install-and-update.md): файлы настроек каждого ИИ, Git-hooks и проверки `health`.
+- [Полезные команды](../guides/commands.md): когда выполнять `harness allow` и `harness health`.
+- [CLI](cli.md): остальные команды `harness`.
+- [Диагностика](../guides/troubleshooting.md): разбор частых отказов.

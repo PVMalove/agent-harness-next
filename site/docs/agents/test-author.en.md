@@ -3,12 +3,13 @@
 ## 1. Purpose
 
 `test-author` is an optional in-session developer subagent for the next behavior test of the
-Red → Green → Refactor cycle. It writes exactly one test and runs it through
-`.claude/hooks/run-test.sh`. The developer keeps the production code, the skeleton, and the
+[Red → Green → Refactor cycle](../guides/tdd.md). It writes exactly one test and runs it through
+[`.claude/hooks/run-test.sh`](../hooks/run-test.md). The developer keeps the production code, the skeleton, and the
 orchestration.
 
 The executor is selected from the configuration before the check of the protected adapter. The
-common command `python3 -I -B .harness/health/test_author.py preflight --repo .` returns the single
+common [preflight](../hooks/test-author-preflight.md) command
+`python3 -I -B .harness/health/test_author.py preflight --repo .` returns the single
 line `{"status":"ok"}` when `test_paths`, `test_runner`, process isolation, and the scoped guard are
 confirmed. On any refusal it returns `{"status":"disabled","reason":"<sanitized reason>"}`, and the
 developer continues the usual route.
@@ -33,7 +34,7 @@ in each other. Otherwise preflight answers `write_zone_rejected`, for example fo
 not the first one. The schema, the validator, and `harness health` use one contract. Missing fields
 are not an error, but they turn the test author off.
 
-The full `/implement` route inherits `resolved_runtime`, `resolved_model` and `resolved_effort` from
+The full [`/implement`](../guides/implement.md) route inherits `resolved_runtime`, `resolved_model` and `resolved_effort` from
 the approved developer brief. Pass `--brief <path>` to the common preflight. Later orchestration
 changes and the short profile of the project do not change that approved choice. The native
 `Agent(test-author)` template sets no `model` and no effort; the developer calls it without
@@ -41,7 +42,7 @@ model/effort overrides. A stale local fixed model or effort gives `test_author_c
 Review the template diff before you replace the seed with
 `harness update . --force-seed-file .claude/agents/test-author.md`, which restores the inheritance.
 
-The short `/fast-implement` route reads a separate explicit profile in `.harness/project.json`:
+The short [`/fast-implement`](../guides/fast-implement.md) route reads a separate explicit profile in `.harness/project.json`:
 
 ```json {.ah-code-wrap}
 "test_author": {"runtime": "<runtime>", "model": "<model>", "effort": "<effort>"}
@@ -60,9 +61,10 @@ python3 -I -B .harness/health/test_author.py run --repo . --prompt-file '<prompt
 
 The launcher checks the protected adapter again, passes the exact model and effort, and sends the
 task through stdin. It does this also when the current session uses another model. A runtime
-without a protected adapter gets `runtime_unsupported`; another CLI never replaces it. Only Claude
-Code has such an adapter now; the `.claude` paths below refer to its guard and runner, not to the
-selection of the executor. To switch the author to Claude Code, add `claude` with `model` and
+without a protected adapter gets `runtime_unsupported`; another CLI never replaces it. Protected adapters
+exist for `claude`, `codex`, `gemini` and `antigravity`. Claude Code works as a subagent under the guard;
+the others propose one test edit, and the launcher itself applies it in the allowed zone and starts the
+runner. To switch the author to Claude Code, add `claude` with `model` and
 `effort` to `assignment_plans.developer.runtimes` of `.harness/orchestration.json`. When the plan
 has several runtimes, select `claude` in `assignment_plans.developer.default_runtime`. Without a
 developer plan, `test_author.runtime` of `.harness/project.json` sets the runtime.
@@ -89,8 +91,9 @@ the test reads them without write access, and the database starts only for the m
 
 ### Supported versions and environments
 
-- Only Claude Code has a protected adapter now; a selection of Codex or another runtime stays in
-  the diagnostics and gives `runtime_unsupported`. The harness does not pin a minimum Claude Code
+- Protected adapters exist for Claude Code, Codex, Gemini and Antigravity (the `agy` program). The CLI of
+  the selected adapter must be in `PATH`, otherwise the answer is `runtime_unavailable`. A selection of any
+  other runtime stays in the diagnostics and gives `runtime_unsupported`. The harness does not pin a minimum Claude Code
   version: preflight statically checks the agent, the scoped hook, and the guard, and the own check
   of the harness (`make test-author-probe`, which needs `claude` and a login) confirms that the hook
   fires in a live session.
@@ -106,15 +109,18 @@ the test reads them without write access, and the database starts only for the m
 ## 3. Protection
 
 The frontmatter of the installed `.claude/agents/test-author.md` attaches
-`.claude/hooks/test-author-guard.py` to this subagent only, for `Write`, `Edit`, and `Bash`.
+[`.claude/hooks/test-author-guard.py`](../hooks/test-author-guard.md) to this subagent only, for `Write`,
+`Edit`, and `Bash`.
 
 - `Write` and `Edit` pass only after path normalization and only inside `test_paths`. A symlink
   that leads out of the test zone is refused.
-- An edit of an existing Python test file must not remove a test function, an assertion, or a
+- An edit of an existing Python or C# test file must not remove a test function, an assertion, or a
   parameter case. The guard compares the result with the file on disk, so the author cannot delete a
   test it has just written either; the developer does that. The Codex, Gemini and Antigravity
   launchers refuse such a proposal with `test_weakened`, also without `--mutant-ref`. Set
-  `quality_metrics.mutation.hardening.diff_guard` to `false` to turn the comparison off.
+  `quality_metrics.mutation.hardening.diff_guard` to `false` to turn the comparison off. It does not
+  notice a weaker replacement assertion, `skip`, `xfail` or an early `return`: the
+  [review](../guides/code-review.md) looks for such edits.
 - `Bash` allows only one call of `.claude/hooks/run-test.sh <test-id>`, optionally with
   `--mutant-ref <finding_ref>` (an equivalent call through the trusted system `bash` is allowed).
   Shell metacharacters, `--probe`, other arguments, and other commands are refused.
@@ -150,7 +156,7 @@ the repository when the checkout is its linked worktree from `git worktree list`
 `claude --print` skips the trust dialog, so preflight checks the decision itself. A new worktree of
 a trusted repository needs no dialog of its own. Trust that only a parent directory has does not
 count: preflight answers `project_untrusted`, a safe refusal. Open the main checkout in Claude Code
-and accept the dialog (ADR 0033).
+and accept the dialog.
 
 The checks of the agent, the hook, and the guard are static: preflight does not start Claude Code
 and does not prove that the hook fires in a live session. So `guard_hook_unavailable` means only
@@ -215,11 +221,35 @@ database server, or the selected test. Preflight stores a refusal of the setting
 author. The readiness of a specific database is checked only for the selected SQL test; its refusal
 is not a Red.
 
+### Strengthening a test against a mutant {#mutation-hardening}
+
+[Mutation QA](../guides/mutation-qa.md) finds mistakes that the tests do not notice. Test-author closes such
+a finding in the separate `mutation-hardening` mode. In it the author may change an existing test, and a
+green result on the current code is normal: the code is already correct.
+
+1. The developer passes the requirement, the mutant reference `<file>:<mutant_fingerprint>` and the mode to
+   the author: `strengthen-existing` when a test for this line already exists, or `add-missing` when there is
+   none.
+2. The author derives the expectation from the requirement, not from the change in the mutant, and edits or
+   writes one test.
+3. The runner runs the test twice, on the current code and on the mutant:
+
+    ```bash {.ah-code-wrap}
+    .claude/hooks/run-test.sh <test-id> --mutant-ref <file>:<mutant_fingerprint>
+    ```
+
+The finding is closed only by the answer `killed_mutant`: the test passed on the code and failed on the
+mutant. The launcher takes the same flag: `test_author.py run … --mutant-ref <reference>`. Python and C#
+mutants are supported, and the `backend-orchestration` capability is required. The section
+["Strengthening tests against mutants"](../guides/tdd.md#mutation-hardening) explains the other answers of
+the runner.
+
 ## 6. The short `/fast-implement` route
 
 The `fast-implement` skill owns this route: the agreed seam, the single preflight, the absence of
 coordinator, architect and QA steps, and the fallback to the usual `/tdd`. Read
-`.harness/skills/fast-implement/SKILL.md` → Test author (installed with `engineering-suite`). The
+`.harness/skills/fast-implement/SKILL.md` → Test author (installed with `engineering-suite`), or its
+[page on this site](../skills/fast-implement.md). The
 configuration it uses is in section 2, and the cycle is in section 5.
 
 ## 7. The full `/implement` route
@@ -227,27 +257,18 @@ configuration it uses is in section 2, and the cycle is in section 5.
 The developer role owns this route: preflight in the worker checkout, the executor, the brief
 permission, the log root and the in-process launcher. Read
 `.harness/orchestration/roles/references/developer-test-author.md` (installed with
-`backend-orchestration`); this guide does not restate it.
+`backend-orchestration`); this page does not restate it.
 
 This release verifies Python tests through unittest and pytest. Rust tests in
 `native/harness-runtime/crates/*/tests` are not supported by this solution: no write zones and no
 separate runner were added for them. A configurable argv is not itself restricted to Python, but it
 does not establish the support of another stack. Usual Rust QA stays required for Rust changes.
 
+<span id="how-to-enable-the-test-author"></span>
+
 ## 8. Diagnostics and live check
 
-### How to enable the test author
-
-1. Set `test_paths` and `test_runner` (section 2) and add a `test_author` block with runtime, model
-   and effort to `.harness/project.json`. When `.harness/orchestration.json` has a developer plan,
-   `harness health --fix` adds the block from that plan itself; it does not change an existing
-   block.
-2. Open Claude Code once in the main checkout of the repository and accept the trust dialog. The
-   worktrees of this repository need no trust of their own.
-3. Run `harness health` and do the step under each `hooks.test_author_*` line with the status warn.
-   The lines check the conditions one by one, so repeat health until all of them are ok.
-
-`harness health` reports `hooks.test_author`: the readiness of preflight or a sanitized refusal,
+[`harness health`](../reference/cli.md) reports `hooks.test_author`: the readiness of preflight or a sanitized refusal,
 and the selected runtime, model and effort with their source. Health uses the developer plan of the
 orchestration, marked `planned`, and otherwise the short profile of the project. A planned
 readiness does not replace an approved brief. Without opt-in the check is skipped with a reason; an
@@ -268,6 +289,8 @@ fixes it — a command or a fragment of the configuration:
 | `hooks.test_author_probe` | the isolation probe of the runner | the step for the reason: bubblewrap, user namespaces, location of the checkout |
 
 Guard and probe run scripts of the project, so their lines are skipped before the trust.
+`harness health --fix` adds a missing `test_author` block from the developer plan. The
+[test-author settings](../getting-started/settings/test-author.md#enable) describe the order of enabling.
 
 Health runs no Claude process, no selected test, no build and no database, and changes no trust.
 The isolation probe creates and removes a temporary sandbox under the shared `runs/`. A static
@@ -290,3 +313,12 @@ of a subscription quota can be absent from the runtime data and is never calcula
 If the model declines a forbidden step of the guard scenario and makes no tool call, the probe
 ends with `claude probe: model_declined: …`. Such a run did not exercise the hook, so the probe
 does not pass.
+
+## See also {#see-also}
+
+- [Test-author settings](../getting-started/settings/test-author.md): how to enable the author and resolve a refusal.
+- [TDD](../guides/tdd.md): the cycle the author works in.
+- [Mutation QA](../guides/mutation-qa.md): where the findings for strengthening tests come from.
+- [run-test](../hooks/run-test.md): the contract of the isolated runner and its answers.
+- [test-author-guard](../hooks/test-author-guard.md): the exact protection rules.
+- [test-author-preflight](../hooks/test-author-preflight.md): the readiness check before the call.

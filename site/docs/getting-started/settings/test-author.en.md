@@ -1,9 +1,9 @@
 # Test-author
 
-`test-author` is an optional developer helper: it writes **one behavior test** for the next
+[`test-author`](../../agents/test-author.md) is an optional developer helper: it writes **one behavior test** for the next
 Red → Green → Refactor step and runs it through the protected runner. Production code, skeletons,
 refactoring and orchestration remain with the developer. This is an in-session subagent, not a
-separate ledger role. If protection is unavailable, ordinary TDD continues without an unprotected author.
+separate ledger role. If protection is unavailable, ordinary [TDD](../../guides/tdd.md) continues without an unprotected author.
 
 ## Enable the test author {#enable}
 
@@ -46,7 +46,7 @@ user choice, **not defaults**. See [project.json](project.md) for the overall co
 | `test_runner.database.test_ids` | Required non-empty array of unique non-empty strings: `fnmatchcase` selectors. Only a matching test starts the database. |
 | `test_runner.database.command` | Required non-empty argv without `{test_id}` or NUL. Starts a separate foreground database server inside the sandbox. |
 | `test_runner.database.ready_command` | Required non-empty argv without `{test_id}` or NUL. Checks server readiness; argv does not perform shell substitution. |
-| `test_author.runtime` | Required in the short profile: ID matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Protected adapters support `claude`, `codex`, and `gemini`. Other IDs return `runtime_unsupported`. |
+| `test_author.runtime` | Required in the short profile: ID matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Protected adapters support `claude`, `codex`, `gemini` and `antigravity`. Other IDs return `runtime_unsupported`. |
 | `test_author.model` | Required explicit CLI ID/alias matching `[A-Za-z0-9][A-Za-z0-9._:-]*`, without spaces. No default model. |
 | `test_author.effort` | Required: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. Schema validity does not prove that the chosen CLI supports a value. No default. |
 
@@ -59,10 +59,10 @@ test SQL on the production engine. See the [runner contract](../../hooks/run-tes
 
 ## Short /fast-implement route {#short-route}
 
-The short route selects runtime/model/effort **from the project's `test_author`**, even when the
-current session uses a different model. Before the first test, the developer agrees on the
-requirement and seam: the public boundary where behavior is tested. This route adds no
-coordinator, architect or independent QA.
+The short [`/fast-implement`](../../guides/fast-implement.md) route selects runtime/model/effort **from
+the project's `test_author`**, even when the current session uses a different model. Before the first
+test, the developer agrees on the requirement and seam: the public boundary where behavior is tested.
+This route adds no coordinator, architect or independent QA.
 
 At the installed target project's root, inspect selection and protection:
 
@@ -88,10 +88,10 @@ the chosen model/effort plus the task through stdin. An unsupported runtime is n
 
 ## Full /implement route {#full-route}
 
-The author inherits `resolved_runtime`, `resolved_model` and `resolved_effort` from the
-**approved developer brief**. The short profile and later orchestration changes do not alter
-that selection. `.claude/agents/test-author.md` sets no `model` and no effort override;
-the developer calls `Agent(test-author)` without model/effort overrides.
+In the [`/implement`](../../guides/implement.md) route the author inherits `resolved_runtime`,
+`resolved_model` and `resolved_effort` from the **approved developer brief**. The short profile and
+later orchestration changes do not alter that selection. `.claude/agents/test-author.md` sets no `model`
+and no effort override; the developer calls `Agent(test-author)` without model/effort overrides.
 
 For an external developer, the harness and protection must be installed **in the worker
 worktree**. A worktree of a trusted repository needs no trust dialog of its own; if the main
@@ -117,7 +117,7 @@ Main-checkout protection with a separate worker worktree answers `checkout_misma
 in-process developer calls the author through its worktree's launcher:
 `python3 -I -B <worker_worktree>/.harness/health/test_author.py run --repo <worker_worktree> --brief <brief> --prompt-file <file>`.
 A refusal keeps ordinary TDD with its reason. Refusal creates no new dispatch, blocker or ledger
-record. The complete [test-author contract](../../agents/test-author.md) describes the cycle
+record. The [complete test-author contract](../../agents/test-author.md) describes the cycle
 and independent test expectations.
 
 ## Activation conditions {#activation}
@@ -137,19 +137,24 @@ and independent test expectations.
   repository**. Do not repair this by writing an auth/trust file; open the project and accept the
   dialog.
 - For Claude Code, preflight checks the agent and its scoped hook. The live probe confirms hook execution.
-- For Codex, include the public signatures and the original test-file text in the prompt. The
-  adapter accepts one edit and one pytest node ID. It applies the edit within the allowed paths
-  and returns the isolated runner's JSON. The test receives the checkout read-only.
+- For Codex, Gemini and Antigravity, include the public signatures and the original test-file text in the
+  prompt. The adapter accepts one edit and one pytest node ID. It applies the edit within the allowed
+  paths and returns the isolated runner's JSON. The test receives the checkout read-only.
+- Antigravity needs the `agy` program in `PATH`. The adapter passes `effort` to it only with the value
+  `none`, `low`, `medium`, `high`, `xhigh` or `max`.
 
-The guard confines `Write`/`Edit` to the test zone and `Bash` to one `run-test.sh <test-id>` call,
-optionally with `--mutant-ref <finding_ref>` (including through trusted system Bash). It also refuses
-an edit that removes a test function, an assertion or a parameter case from a Python test. Shell metacharacters, `--probe` and extra author
+The [guard](../../hooks/test-author-guard.md) confines `Write`/`Edit` to the test zone and `Bash` to one
+`run-test.sh <test-id>` call (including through trusted system Bash). When
+[strengthening tests against mutants](../../guides/tdd.md#mutation-hardening), the call also takes
+`--mutant-ref <finding_ref>`. The guard also refuses an edit that removes a test function, an assertion or
+a parameter case from a Python or C# test. Shell metacharacters, `--probe` and extra author
 commands are refused. `--probe` is for preflight/developer diagnostics, not bypassing the guard.
 
 ## Preflight refusal reasons {#refusals}
 
-Checks stop at the first refusal. Correct the cause and retry; do not disable the guard to get
-`ok`. This table covers executor selection and protected-adapter checks together.
+[Preflight](../../hooks/test-author-preflight.md) stops at the first refusal. Correct the cause and
+retry; do not disable the guard to get `ok`. This table covers executor selection and protected-adapter
+checks together.
 
 | Code | Cause → action |
 | --- | --- |
@@ -173,14 +178,15 @@ Checks stop at the first refusal. Correct the cause and retry; do not disable th
 | `orchestration_unavailable` | Planned diagnostics cannot load orchestration → check the installed backend; this does not select a short profile for the user. |
 | `preflight_failed` | Unknown/invalid/overlong response or preflight failure → inspect installed protection; arbitrary text is not `ok`. |
 
-`agent_tool_unavailable` is the developer's decision when the brief lacks an `Agent` tool,
-rather than a general-preflight JSON reason. Launcher-stage refusals include `runtime_unavailable`,
+`agent_tool_unavailable` means that the approved brief does not allow the `Agent` tool. For Codex, Gemini
+and Antigravity the preflight itself returns this reason. For Claude Code the developer records it when
+deciding not to call the author. Launcher-stage refusals include `runtime_unavailable`,
 `prompt_missing`, `prompt_unavailable` and `author_unavailable`: check the selected CLI, task file
 and process completion. They never authorize an unprotected launch.
 
 ## Live check {#live-check}
 
-`harness health .` shows `hooks.test_author`, selected runtime/model/effort and source. It diagnoses
+[`harness health .`](../../reference/cli.md) shows `hooks.test_author`, selected runtime/model/effort and source. It diagnoses
 the developer plan with a `planned` marker, falling back to the short profile when no plan exists.
 This does not replace an approved brief. Missing opt-in is skipped; an unavailable optional author
 warns without breaking the ordinary route. Health runs no LLM, test, build or database.
@@ -254,3 +260,12 @@ Activation refusal instead leaves ordinary TDD without new blocker/ledger state.
 
     --8<-- "agent-prompt.txt:finish"
     ```
+
+## See also {#see-also}
+
+- [Test-author](../../agents/test-author.md): the full contract of the agent and the cycle with it.
+- [TDD](../../guides/tdd.md): the test rules and strengthening tests against mutants.
+- [Roles](orchestration/roles.md): where to set the developer executor and allow the `Agent` tool.
+- [run-test](../../hooks/run-test.md): how the runner isolates one test.
+- [test-author-guard](../../hooks/test-author-guard.md): what the guard forbids the author.
+- [Troubleshooting](../../guides/troubleshooting.md): what to do when a check does not pass.

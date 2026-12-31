@@ -19,7 +19,7 @@
 записано наблюдение `context_pressure` уровня `critical` (см. ниже). Голое утверждение даёт
 `unknown`.
 
-**Домены отказа.** Каждый routing record содержит `failure`: ровно один домен ADR 0019
+**Домены отказа.** Каждый routing record содержит `failure`: ровно один домен
 (`environment_preparation`, `infrastructure`, `policy`, `tooling`, `code_test`, `timeout`,
 `cancelled`, `unknown`) с доказательством этого домена в полях `domain`, `method`, `matched` и
 `source`. `method` принимает значения:
@@ -58,7 +58,7 @@
 retry с доменом `code_test`.
 
 Coordinator отказывает в developer retry по отчёту code-review, qa, verification или publish, если
-домен не `code_test`. Отказ имеет тип `UnprovenFailureError` и содержит `failure`.
+домен не `code_test`. Отказ содержит `failure`.
 `batch decide --decision retry` возвращает `failure` и remedy и ничего не пишет. При
 `approval_policy: auto` тот же отказ становится остановкой `no-automatic-route`/`unknown-reason`, и
 её evidence сохраняет `failure`. Та же остановка завершает автоматический developer retry с доменом
@@ -123,7 +123,8 @@ Report с нарушением не считается evidence: его findings
 `bypass-rerun`: новый dispatch той же стадии на том же SHA (для verification на её
 зарегистрированном candidate) без нового candidate commit. `batch decide` требует `--note` с
 описанием нарушения, а сам report не принимается и не закрывается через override-warning. Для нового
-dispatch всегда нужно явное approval (`--approved-by`) при любой `approval_policy`, кроме `auto`.
+dispatch всегда нужно явное approval (`--approved-by`) при любой `approval_policy`, кроме
+`auto` и `auto_pilot`.
 `bypass-rerun` не расходует `retry_policy.max_developer_retries`. Для architect, developer и publish
 `block-bypass` отклоняется: такой report по-прежнему получает `retry` с developer-категорией
 (`code`, `requirements`, `candidate-change`) или `block`.
@@ -192,7 +193,7 @@ developer-retry статус `closed` с SHA коммитов или `open` с �
 not descend from snapshot_commit <snapshot>: the retry rewrote the history it continues (amend,
 squash or reset)`. Remedy: восстановить переписанные коммиты из `git reflog`, повторить исправление
 новыми коммитами без amend и squash и отчитаться новым HEAD. Retry rebase-отчёта legacy-записи
-stale-base (`base_rebase_required`, записанной до ADR 0014) по-прежнему проверяется от её rebase
+stale-base (`base_rebase_required`, записанной старой версией Harness) по-прежнему проверяется от её rebase
 target.
 
 Rebase-fix-forward тоже остаётся маршрутом существующего developer-retry, а не новым переходом.
@@ -212,7 +213,7 @@ Routing record дополнительно называет `rebase_target_commit
 `decision-packet` показывает её в `route_preview.retry`. Решение только предлагает target:
 `integration_base_commit` batch до accept не меняется.
 
-Маршрут `rebase` (ADR 0034) переносит уже принятого кандидата без developer-а. Его выбирает
+Маршрут `rebase` переносит уже принятого кандидата без developer-а. Его выбирает
 coordinator, когда база ушла вперёд, а исправлять нечего: accept отчёта code-review или qa без
 incomplete items, или retry отчёта code-review, qa или publish с `--reason-category
 candidate-change` без перенесённых пунктов и без `--retry-role developer`. Условие — роль `rebaser`
@@ -228,7 +229,7 @@ Dispatch `rebaser` переносит коммиты на `rebase_target_commit`
 отчёт `blocked` уходит в developer-retry по маршруту `rebase-fix-forward`.
 
 Target попадает в brief только через dispatch с явным approval при любой `approval_policy`, кроме
-`auto`. Approval другой политики для него отклоняется. `dispatch propose` показывает переход с полем
+`auto` и `auto_pilot`. Approval другой политики для него отклоняется. `dispatch propose` показывает переход с полем
 `rebase_target_sha`, а brief получает `rebase_target_commit`. Кроме этого brief, поле заполнено
 только у developer-retry замещающего batch (см. «Замещающий batch» ниже). У остальных brief оно
 равно `null`, в том числе у developer dispatch legacy-записи stale-base:
@@ -270,8 +271,7 @@ clean, а пара показывается для delta-review. Accept тако
 `integration_base_commit` = target. Так же действует accept более позднего retry, чей candidate уже
 стоит на этом target. Retry ещё не принятого rebase-отчёта, как и его `tooling-retry`, считает от
 target и `changed_files`, и коммиты `carried_item_closure`. Если tip уйдёт ещё раз, review и QA
-проверяют закреплённый candidate, а ветку обновляет `integration refresh` при подготовке PR
-(ADR 0014).
+проверяют закреплённый candidate, а ветку обновляет `integration refresh` при подготовке PR.
 
 Batch может стартовать на ветке с коммитами более раннего batch того же тикета: его
 `branch_start_commit` строго потомок `integration_base_commit`. Такой batch считает свои изменения
@@ -416,7 +416,8 @@ routing record маршрута `supersede` называет `previous_role`, `n
 - `rebase_target_commit`: эта base, если `start_commit` её не содержит. Тогда первый developer
   становится developer-retry маршрута rebase внутри retry. Он перебазирует коммиты на target,
   исправляет поверх и сдаёт пары `rebased_from`. `report submit` возвращает `rebase_check`. Такому
-  dispatch нужно явное approval с transition digest при любой `approval_policy`, кроме `auto`.
+  dispatch нужно явное approval с transition digest при любой `approval_policy`, кроме
+  `auto` и `auto_pilot`.
   Target остаётся в brief, пока продолжаемый snapshot его не содержит. Так бывает, например, после
   retry ещё не перебазированного отчёта.
 
@@ -470,7 +471,7 @@ ledger.
 оказывался нужен файл вне scope (реестр, сгенерированная пара, тест изменяемого модуля), отчёт
 отклонялся, и batch приходилось бросать через `batch abandon` и пересоздавать через
 `batch create --supersedes` с повтором флагов, одобрений и стадий. Маршрут `scope-extension`
-(ADR 0045) дописывает одобренные пути в тот же batch: `batch_id` сохраняется, а принятые стадии не
+дописывает одобренные пути в тот же batch: `batch_id` сохраняется, а принятые стадии не
 повторяются. `supersede` остаётся для тупика, но для недостающего пути не нужен.
 
 **Запрос в отчёте.** Роль просит путь необязательным полем отчёта `scope_extension`:
@@ -492,13 +493,13 @@ ledger.
 - Architect включает в `commit_plan` путь вне `allowed_paths`, только если объявил его в
   `scope_extension`: реестр, сгенерированная пара или companion-тест идут в план и в
   `scope_extension`, а не только в `risks`. План с необъявленным путём вне scope `report submit` не
-  записывает и называет пути (FMEA `report-plan-outside-scope`).
+  записывает и называет пути.
 - Другая write-роль (conflict-resolver, rebaser, профильный writer), которая сообщила
-  `changed_files` вне `write_paths`, тоже получает отказ `report submit` с перечнем файлов (FMEA
-  `report-changed-files-outside-scope`). Сценарий восстановления: отменить эту часть коммита и сдать
+  `changed_files` вне `write_paths`, тоже получает отказ `report submit` с перечнем файлов. Сценарий
+  восстановления: отменить эту часть коммита и сдать
   отчёт `blocked` со `scope_extension`, чтобы роль запустилась снова в расширенном scope. Изменение
   developer вне `write_paths` по-прежнему записывается как `scope_warnings` (см.
-  [шаг 4](run.md#4-coordinator-cli-lifecycle) в главе «Запуск и отчёты»).
+  [«Coordinator CLI и lifecycle»](run.md#4-coordinator-cli-lifecycle) в главе «Запуск и отчёты»).
 
 **Кто одобряет расширение.** При `approval_policy: auto` расширение дописывает сама политика с
 `approved_by: policy:auto`, в цепочке `report submit` или в `batch auto-decide`, если запрошенные
@@ -518,8 +519,8 @@ python .harness/orchestration/coordinator.py --repo . batch extend-scope \
 внутри scope, если причины нет и если пути выходят за write ceiling writer. Ответ содержит
 `added_paths`, действующие `allowed_paths`, число записей `scope_extensions` и `next_action`. После
 расширения отчёт решается как обычно. Ручной `accept` или `override-warning` отчёта, чьё расширение
-ещё не применено, coordinator отклоняет (FMEA `scope-extension-pending`): иначе следующий dispatch
-получил бы пути вне своего scope. Под `approval_policy: auto` `batch auto-decide` дописывает такое
+ещё не применено, coordinator отклоняет: иначе следующий dispatch
+получил бы пути вне своего scope. При автоматической политике `batch auto-decide` дописывает такое
 расширение сам.
 
 **Запись и действующий scope.** `allowed_paths` batch всегда равен плану. Одобренное расширение
@@ -542,28 +543,28 @@ approved_at, approver, dispatch_id, extended_at}`. `approver` равен `human`
 ### Поле `route`: routing record, decision packet и audit
 
 Каждое решение `retry` и `abandon` в `batch decide` записывает выбранный маршрут восстановления в
-`routing.route`. Это одно значение закрытого набора `RECOVERY_ROUTES`: `developer-retry`,
+`routing.route`. Это одно значение закрытого набора: `developer-retry`,
 `same-candidate-rerun` (новый code-review, qa или publish на том же SHA), `verification`,
 `architect-retry` и `abandon`. Остальные значения `batch decide` записывает только при особых
 условиях или не записывает вовсе:
 
 - `report-completion` `batch decide` не записывает. Его называет `completion` в ответе
   `report submit`, когда цепочка политики после записанного report остановилась (см.
-  [шаг 4](run.md#4-coordinator-cli-lifecycle) в главе «Запуск и отчёты» и
+  [«Coordinator CLI и lifecycle»](run.md#4-coordinator-cli-lifecycle) и
   [«Занятый ledger»](operations.md#ledger-report-complete-ledger-release-lock)).
 - `carry-over` записывают `accept` или `override-warning` с `--findings-file` и `batch carry-over`
-  (см. [шаг 4](run.md#4-coordinator-cli-lifecycle)). Это routing record с
+  (см. [«Coordinator CLI и lifecycle»](run.md#4-coordinator-cli-lifecycle)). Это routing record с
   `previous_role: developer`, `next_role` и `next_action` `code-review`, `candidate_commit`,
   `carried_item_ids` и `rationale`, без `reason_category` и `decided_at`. К `next_action` он не
   применяется: следующий шаг идёт через оценку риска, как при любом accept developer. Тот же
   маршрут записывает `accept` или `override-warning` read-only отчёта с `--carry-incomplete` (см.
-  [шаг 4](run.md#4-coordinator-cli-lifecycle)). Тогда `previous_role` равна стадии отчёта, а
+  [«Coordinator CLI и lifecycle»](run.md#4-coordinator-cli-lifecycle)). Тогда `previous_role` равна стадии отчёта, а
   `next_role` и `next_action` задают обычный следующий шаг её accept.
 - `tooling-retry` записывает `retry` с категорией `tooling` (см. выше), а также `retry --narrowed`,
   если пункт содержит `tooling_blocker`.
 - `bypass-rerun` записывает `retry` с категорией `block-bypass` (см. выше).
 - `narrowed-retry` записывает `retry --narrowed` по невыполненным пунктам read-only отчёта (см.
-  [шаг 4](run.md#4-coordinator-cli-lifecycle)). Его routing record дополнительно называет
+  [«Coordinator CLI и lifecycle»](run.md#4-coordinator-cli-lifecycle)). Его routing record дополнительно называет
   `carried_item_ids`.
 - `fix-forward` записывает `retry`, который ведёт в `developer-retry` с непустым закрытым списком
   перенесённых пунктов (см. выше).
@@ -634,13 +635,14 @@ retry вычислить нельзя (например, упало настро
 `"dispatch_id": null`, `decision` и `route` `supersede`, ссылкой на abandoned batch в `evidence`
 (`batch_id`, `last_accepted`, `architect`) и `{"kind": "human", ...}`. Вид approver определяет путь,
 которым решение утверждено, а не строка имени. Деталь входит в ту же audit-запись и ту же
-контрольную сумму, что и переход batch. Маршрут вне `RECOVERY_ROUTES` coordinator отклоняет с
+контрольную сумму, что и переход batch. Маршрут вне закрытого набора coordinator отклоняет с
 remedy при записи и при чтении batch.
 
 ## Автоматический путь `approval_policy: auto` {#approval_policy-auto}
 
-Политика `auto` действует, пока конфигурация проекта и план batch выбирают `auto` и в batch нет
-`auto_stop`. Сессия не передаёт `--approved-by` и `--approved-at`. Политика согласует:
+Автоматическую политику задаёт [`approval_policy`](../../getting-started/settings/orchestration/policies.md): `auto` или `auto_pilot`. Она действует, пока
+конфигурация проекта и план batch выбирают одно и то же значение и batch не остановлен. Этот раздел
+относится к обоим значениям; отличия `auto_pilot` описаны в разделе [Autopilot](#autopilot). Сессия не передаёт `--approved-by` и `--approved-at`. Политика согласует:
 
 - `batch approve`: `coordinator_approval.approved_by` равен `policy:auto`;
 - `dispatch create`, включая вехи `publish`, `risk-trigger`, `risk-reassessment-required`,
@@ -650,7 +652,7 @@ remedy при записи и при чтении batch.
 - расширение scope из поля отчёта `scope_extension`, если пути остаются внутри write ceiling
   writer (см. [«Расширение scope batch»](#scope-extension)).
 
-Явный `--approved-by` при `auto` остаётся approval человека. Каждое согласование политики
+Явный `--approved-by` при автоматической политике остаётся approval человека. Каждое согласование политики
 записывается одной хешируемой записью в `batch.auto_decisions` (`sequence`, `kind`, `dispatch_id`,
 `approved_by`, `approved_at`, `rationale`, `evidence`). Валидация ledger пересчитывает
 `record_sha256` и сверяет запись с согласованием, которое она называет.
@@ -697,11 +699,13 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 политика записывает, когда runtime store удерживает batch. Отчёт она тогда не решает и abandon не
 делает, а удержание снимает только `recovery resume` (раздел
 [«Удержание batch и команды `recovery`»](recovery.md#batch-recovery)). Остановка не создаёт решения
-и не ослабляет валидацию. После остановки каждый шаг batch требует `--approved-by`, и вернуться в
-`auto` batch не может.
+и не ослабляет валидацию. После остановки каждый шаг batch требует `--approved-by`. Вернуть
+batch на автоматический путь может только человек: `batch resume-stop --resume-auto` или
+`batch rewind --resume-auto` действуют до следующей остановки, если конфигурация и план batch
+по-прежнему выбирают автоматическую политику. Без этого флага batch остаётся на ручном согласовании.
 
-Остановку `no-automatic-route`/`unknown-reason` политика записывает и при отказе
-`UnprovenFailureError` от read-only стадии или publish (см. «Домены отказа»). Решение тогда не
+Остановку `no-automatic-route`/`unknown-reason` политика записывает и при недоказанном
+отказе read-only стадии или publish (см. «Домены отказа»). Решение тогда не
 записывается, а evidence остановки сохраняет `failure`. Ту же остановку с `sign: read-only-check`
 политика записывает вместо `retry`, когда отчёт code-review не содержит находок и его единственное
 препятствие — непройденная проверка (`fail` или `not_run`): дефект diff не доказан, поэтому повтор
@@ -777,8 +781,112 @@ python .harness/orchestration/coordinator.py --repo . batch auto-report --batch 
 ```
 
 Если отчёт ещё не записан, команда записывает остановку, которую показывает ledger, или выводит
-живой отчёт с `recorded: false`. Политика не открывает и не мержит PR: PR открывается только после
-явного подтверждения человека, а auto-merge запрещён.
+живой отчёт с `recorded: false`. `batch auto-decide` не открывает и не мержит PR. При `auto` PR
+открывается только после явного подтверждения человека. При `auto_pilot` PR открывает и мержит
+процесс Autopilot, но слияние в базовую ветку всегда остаётся за человеком.
+
+## Autopilot: очередь тикетов эпика {#autopilot}
+
+Autopilot проводит очередь тикетов одного эпика до финального PR. Он работает внутри процесса
+`harness-runtime serve`: берёт тикеты в порядке зависимостей, находит их PR или запускает команду,
+которая их создаёт, сливает эти PR в `integration/*` и открывает PR из `integration/*` в базовую ветку.
+Финальный PR сливает человек. Запуск начинает только команда `pilot start` или скилл
+[`/pilot`](../../skills/pilot.md), который сам собирает очередь тикетов.
+
+### Включить Autopilot {#autopilot-enable}
+
+1. В `.harness/orchestration.json` задайте `approval_policy: "auto_pilot"`. Вместе с ним обязательны
+   `human_approval_gate: "trusted"` и `worker_attestation_required: true`.
+2. Настройте [`autopilot_policy`](../../getting-started/settings/orchestration/policies.md#autopilot):
+   профиль `dev`, `stage` или `prod`, допустимые риск-триггеры и действие при провале тикета.
+3. Запустите `harness-runtime serve --repo .` сами: в отдельном терминале или как
+   [сервис](setup.md#runtime). Процесс, который поднял hook
+   [автозапуска](operations.md#runtime-autostart), не подходит: он останавливается, когда ход сессии
+   завершён, и обрывает запуск Autopilot. Перезапускать `serve` после правки политики не нужно:
+   `pilot start` каждый раз читает `.harness/orchestration.json` заново.
+4. Установите и авторизуйте `gh` в окружении этого процесса: Autopilot работает с PR только на GitHub.
+   Создайте в репозитории метку `pr::integration`, без неё `gh` не откроет финальный PR.
+
+Список `auto_accept_risk_triggers` действует, когда `report submit` или `qa run` сам принимает чистый
+отчёт. Отчёт с триггером вне списка остаётся без решения. То же происходит, если триггер запрещает
+профиль: `dev` не запрещает ничего, `stage` запрещает `authorization-security`, `prod` — ещё
+`data-migration`, `schema-change` и `transactions`. Решение человека при этом не требуется:
+`batch auto-decide` принимает такой чистый отчёт, как и при `auto`, и записывает триггеры в
+`accepted_risks`.
+
+### Запустить эпик {#autopilot-start}
+
+Опишите очередь в JSON-файле. Без `--tickets-file` очередь пуста.
+
+```json
+[
+  {"ticket_id": "101", "branch": "feature/issue-101-schema"},
+  {"ticket_id": "102", "branch": "feature/issue-102-api", "depends_on": ["101"]}
+]
+```
+
+`ticket_id` и `branch` обязательны. `depends_on` задаёт только порядок: если тикет провалился, а
+действие при провале — `defer` или `skip`, зависящие от него тикеты всё равно выполняются.
+ID содержит от 1 до 64 символов: латинские буквы, цифры, `.`, `_`, `-`, первым стоит буква или
+цифра. Символ `#` не допускается. Неизвестная зависимость или цикл останавливают запуск.
+
+```bash
+python .harness/orchestration/coordinator.py --repo . pilot start \
+  --epic 100 --integration-branch integration/payments --tickets-file queue.json
+python .harness/orchestration/coordinator.py --repo . pilot status
+python .harness/orchestration/coordinator.py --repo . pilot stop
+```
+
+- `--base-branch` задаёт цель финального PR. По умолчанию это `base_branch` из
+  `.harness/project.json`, а если его нет — `master`.
+- `--worker-command` задаёт команду для тикета, у которого ещё нет открытого PR. Программа — только
+  `claude`, `codex` или `harness`. Autopilot дописывает к команде ID тикета, его ветку и ветку
+  интеграции. Команда ограничена 300 секундами, а `pilot stop` её отменяет.
+
+В репозитории одновременно идёт один запуск Autopilot. Второй `pilot start` получает отказ.
+
+### Что делает запуск {#autopilot-run}
+
+1. Autopilot берёт тикеты по одному в порядке зависимостей.
+2. Для тикета он ищет открытый PR (не draft) из ветки тикета в `integration/*`. Если PR нет, он
+   запускает `--worker-command` и ищет снова. Если команда завершилась с ошибкой или PR так и нет,
+   тикет считается проваленным.
+3. Autopilot сливает PR тикета в `integration/*` методом squash, если HEAD SHA не изменился с момента,
+   когда он нашёл PR. Иначе PR попадает в `skipped_prs` и остаётся открытым.
+4. После очереди он проверяет PR, которые остались открытыми в `integration/*`. `CHANGES_REQUESTED` или
+   упавший CI завершает запуск без финального PR. Незавершённые проверки тоже завершают запуск без
+   него: дождитесь их и повторите `pilot start`.
+5. Если препятствий нет, Autopilot открывает финальный PR с меткой `pr::integration` и ждёт человека
+   (`awaiting_human_merge`).
+
+!!! warning "Autopilot не проверяет CI и ревью перед слиянием PR тикета"
+    Проверки и ревью он смотрит только после очереди и только у открытых PR. Если они должны блокировать
+    слияние, включите на GitHub защиту веток `integration/*`.
+
+Провал тикета обрабатывает поле `on_ticket_failure`: `stop` останавливает запуск, `defer` и `skip`
+переходят к следующему тикету. Профили `stage` и `prod` выполняют `skip` как `stop`. Ошибка `gh`,
+тайм-аут команды или отказ GitHub слить PR обрывают запуск при любом значении поля.
+
+Финальный PR может не содержать проваленный или пропущенный тикет, поэтому сверьте `merged_prs` с
+очередью. Перед повторным `pilot start` уберите слитые тикеты из очереди и из `depends_on`: открытого PR
+у них уже нет, и Autopilot сочтёт их проваленными.
+
+### Проверить состояние {#autopilot-status}
+
+`pilot status` показывает, идёт ли запуск (`running`), какой запуск начат последним (`active`), отчёт
+последнего завершённого запуска (`last_report`) и ошибку, которая оборвала запуск (`last_error`). После
+такой ошибки `last_report` остаётся от прежнего запуска, поэтому сверьте `saga_id`. В отчёте смотрите:
+
+| Поле | Что показывает |
+| --- | --- |
+| `state` | `awaiting_human_merge` — финальный PR открыт; `stopped` — запуск остановлен; `idle` — запуск закончился без финального PR из-за ревью или CI |
+| `merged_prs`, `skipped_prs` | слитые и пропущенные PR тикетов |
+| `final_pr` | финальный PR, который ждёт человека |
+| `stop_reason`, `breaker` | почему запуск остановился |
+| `saga_id` | ID для `saga status` и фильтра во вкладке «Логи» |
+
+Статус хранится в памяти процесса и пропадает после его перезапуска. Шаги запуска остаются в
+[Saga](recovery.md#saga).
 
 ## Approval, привязанный к digest перехода {#approval-digest}
 
@@ -803,7 +911,7 @@ dispatch: остаётся только необязывающее предуп�
 `min_tier` (общий минимум для репозитория) и `min_tier_by_role` (переопределение по роли, ключи
 только `architect`, `developer`, `code-review`, `review-standards`, `review-spec`, `review-unslop`). Тогда порядок такой: override роли, затем
 `min_tier`, затем отсутствие gate. Если для роли задан минимум, а tier закреплённого Context Package
-ниже требуемого (порядок уровней по ADR 0008: `minimal` < `full`), coordinator отклоняет и
+ниже требуемого (порядок уровней: `minimal` < `full`), coordinator отклоняет и
 `dispatch propose`, и `dispatch create` ещё до approval. Причина называет роль, фактический и
 требуемый tier. Проверка выполняется в общем пути до ветвления на `propose` и `create`, поэтому
 готовый `--transition-digest` её не обходит. Роль, которой нет в `min_tier_by_role`, без общего
@@ -858,3 +966,12 @@ Continuation создаётся только из checkpoint и только с 
 `batch attention resolve --batch <id> --note '…' --approved-by … --approved-at …` подтверждает открытые findings (то же событие повторно не поднимается) и пишет
 событие в `attention_events`. Если настроен `human_notifier`, coordinator вызывает его, когда ставит
 флаг. Сбой адаптера записывается как `failed` и флаг не отменяет.
+
+## Смотрите также {#see-also}
+
+- [Политики](../../getting-started/settings/orchestration/policies.md): поля `approval_policy`, `autopilot_policy` и бюджеты повторов.
+- [Восстановление](recovery.md): как снять удержание batch, повторить этап и прочитать Saga.
+- [Чистый QA](qa.md): откуда берётся решение по отчёту QA.
+- [Code review](../code-review.md): какие findings возвращают работу разработчику.
+- [Остановка и RCA](../../concepts/error-stops.md): как читать причину и remedy отказа.
+- [Публикация и PR](publish.md): что происходит после решения `completed`.

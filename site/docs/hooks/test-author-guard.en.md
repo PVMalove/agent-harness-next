@@ -15,14 +15,14 @@ and the others) remain in force and fire in the same way as for any agent.
 
 The guard allows exactly three kinds of calls:
 
-- `Write` and `Edit` — the path after normalization lies inside `test_paths`; a symlink that leads outside
+- `Write` and `Edit` — the path after normalization lies inside [`test_paths`](../getting-started/settings/test-author.md); a symlink that leads outside
   the zone, and paths under `.git`, `.harness`, `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.grok` are rejected;
-- `apply_patch` of the second runtime — each path of the patch from the headers `*** Add File:`,
+- `apply_patch` in Codex — each path of the patch from the headers `*** Add File:`,
   `*** Update File:`, `*** Delete File:`, and `*** Move to:` (absolute from the payload `cwd`, parsed by the
   `apply_patch_payload.py` adapter) passes the same check as a `Write`/`Edit` path; a patch with at least
   one path outside `test_paths` gets `write_outside_test_paths`, and an unparseable patch gets
   `patch_unparseable` with a hint about which patch format to send;
-- `Bash` — one call of `.claude/hooks/run-test.sh <test-id>` or
+- `Bash` — one call of [`.claude/hooks/run-test.sh <test-id>`](run-test.md) or
   `.claude/hooks/run-test.sh <test-id> --mutant-ref <finding_ref>` (an equivalent call through the
   trusted system `bash` is allowed); shell metacharacters, `--probe`, other arguments, and other
   commands are rejected, and a reference in a wrong format gets `mutant_ref_invalid`.
@@ -92,5 +92,13 @@ a failure, the refusal gets the reason of this check or `guard_unavailable`.
 [test-author-guard.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/test-author-guard.py),
 [test_guard.py](https://github.com/PVMalove/agent-harness-next/blob/master/tests/test_author/test_guard.py),
 [test_compatibility.py](https://github.com/PVMalove/agent-harness-next/blob/master/tests/test_author/test_compatibility.py),
-[.harness/instructions/test-author.md](../agents/test-author.md),
-ADR 0035, ADR 0054
+[.harness/instructions/test-author.md](../agents/test-author.md)
+
+## See also {#see-also}
+
+- [Test-author settings](../getting-started/settings/test-author.md): how to enable the test author and set the test zone.
+- [The test-author agent](../agents/test-author.md): the role and the limits of the subagent.
+- [run-test](run-test.md): the only command available to the subagent.
+- [test-author-preflight](test-author-preflight.md): the check that the guard is wired.
+- [/fast-implement](../guides/fast-implement.md): where the subagent writes tests.
+- [Mutation QA](../guides/mutation-qa.md): the diff-guard settings and the work with mutants.

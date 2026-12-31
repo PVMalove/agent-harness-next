@@ -53,15 +53,20 @@ A project with a 1.x ledger needs a one-time `harness-runtime migrate` instead, 
 human; the [upgrade guide](../upgrade-2-0.md) describes the procedure.
 
 After `init` or the migration, `serve` must keep running while you use orchestration. Start it
-outside the agent sandbox:
+outside the agent sandbox and stop it with `harness-runtime stop`:
 
 ```bash {.ah-code-wrap}
 harness-runtime serve --repo /path/to/repository
 python3 .harness/orchestration/coordinator.py --repo . runtime status
 ```
 
-`runtime status` prints the pid, the version, and the protocol of the running runtime. Without the
-runtime, these commands refuse:
+`runtime status` prints the pid, the version, and the protocol of the running runtime.
+`harness-runtime restart` stops the process and starts a new one right away: use it after a change to
+the [`logging`](../../getting-started/settings/orchestration/policies.md#logging) section or to the
+environment variables that `serve` reads at startup. A change to `approval_policy` needs no restart. A
+runtime stop does not end running workers, but it interrupts an [Autopilot](decisions.md#autopilot) run.
+
+Without the runtime, these commands refuse:
 
 - the `coordinator.py` commands `batch`, `dispatch`, `qa`, and `recovery`: exit code 2 and
   `[runtime_unavailable]`;
@@ -69,7 +74,7 @@ runtime, these commands refuse:
 - `harness worktree-remove`: the same refusal reason.
 
 `harness health` shows the runtime state in the `orchestration.runtime` check, with a "how to fix"
-line. The web console shows a "Runtime" indicator in the header and the start command on the
+line. The [web console](../../demo/index.md) shows a "Runtime" indicator in the header and the start command on the
 orchestration pages. In Claude Code, the
 [autostart](operations.md#runtime-autostart) hook starts the runtime. In
 Codex and on Windows, keep the process running yourself: in a separate terminal or as a user
@@ -110,7 +115,8 @@ Use the [field reference](../../getting-started/settings/orchestration/index.md)
 ### Configuration normalization and validation {#configuration-normalization-and-validation}
 
 The coordinator normalizes supported enum values in memory (`normalization.v1`), trimming spaces,
-normalizing case and resolving documented aliases. Each correction emits a warning; the file stays
+normalizing case and resolving documented aliases (`in_process` → `in-process`, `manual-all` →
+`manual_all`, `low-risk` → `low_risk`, `auto-pilot` → `auto_pilot`). Each correction emits a warning; the file stays
 unchanged. IDs, models, paths and commands are not normalized. Invalid JSON, duplicate keys,
 secrets and ambiguous values are errors. A duplicate key never silently keeps the last value.
 
@@ -125,7 +131,7 @@ secrets and ambiguous values are errors. A duplicate key never silently keeps th
 
 A new batch is not created until `batch preflight` confirms a bounded scope. `batch create`
 calls it automatically. Specify the expected changed paths, one bounded context or service, and a
-conservative diff size. Split values above the project policy first through `/to-tickets`;
+conservative diff size. Split values above the project policy first through [`/to-tickets`](../../skills/to-tickets.md);
 do not pass them to the architect as a discovery task:
 
 ```bash
@@ -150,14 +156,14 @@ list is empty. How to extend the scope of a created batch is described in
 `context_package_policy` uses a conservative token estimate and reserves room for the system
 instructions. The byte limit remains only for diagnostic compatibility. `symbol_graph_depth`
 (2 by default) in this policy controls the import-graph depth for *every* automatic
-Context Package. This also covers the packages that the coordinator builds itself at `dispatch create` for
+[Context Package](context.md). This also covers the packages that the coordinator builds itself at `dispatch create` for
 the architect, developer, and code-review, not only a manual `context-package register`.
 `--max-package-tokens` on `context-package register` is only a stricter ceiling for a single
 package. The coordinator rejects a value above the configured `context_package_policy.max_tokens`
 with an error and does not apply it silently. Only an edit to `context_package_policy.max_tokens`
 in the project config raises the limit, and it must be deliberate and must pass `harness health`. `max_related_tests` (25 by default)
 is a separate fail-loud safeguard. If the import graph of the starting files touches more
-related_tests than this limit, the package build ends with `ContextPackageError`. It does not silently
+related_tests than this limit, the package build ends with an error. It does not silently
 drag half of the test suite into the token estimate. `--max-related-tests` overrides the limit for
 a single manual `context-package register`. All role sessions on the same base/candidate
 reuse one immutable shared Context Package. A new package is built only for a new
@@ -228,3 +234,12 @@ dispatch does not change the conditions under which the dispatch was approved:
   An unknown name fails closed. No extension adds a model tool or changes the system prompt.
 
 `harness health` checks the shape of all three sections. The coordinator reads authored policies without `assignment_plans` and merges them with defaults.
+
+## See also {#see-also}
+
+- [orchestration.json](../../getting-started/settings/orchestration/index.md): every configuration field with its type and default.
+- [Worker access plan](access.md): network, files and container for roles before the first launch.
+- [Run and report](run.md): creating a batch, sending a dispatch and accepting a report.
+- [Upgrade from 1.x to 2.0](../upgrade-2-0.md): moving the previous ledger into the runtime store.
+- [Container](../../getting-started/settings/container.md): preparing Docker or Podman for the executor.
+- [Troubleshooting](../troubleshooting.md): what to do when the runtime or a configuration check refuses.

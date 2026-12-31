@@ -13,6 +13,17 @@ Capability `backend-orchestration` раздаёт задачу независи�
 - <span id="clean-room-qa-lane"></span>[Выполнить чистый QA](guides/orchestration/qa.md).
 - <span id="integration-accounting-publish"></span><span id="advisory-tool-call"></span>[Опубликовать candidate и подготовить PR](guides/orchestration/publish.md).
 - <span id="_8"></span><span id="batch-recovery"></span>[Восстановить остановленную работу](guides/orchestration/recovery.md).
+- [Проверить, какие скиллы видит worker](runtime-discovery.md).
+
+## Настройте правила {#settings}
+
+Файл `.harness/orchestration.json` задаёт, кто работает и по каким правилам:
+
+- [Обзор файла](getting-started/settings/orchestration/index.md): обязательные поля и порядок настройки;
+- [Роли и транспорт](getting-started/settings/orchestration/roles.md): какая модель выполняет каждую роль;
+- [Политики](getting-started/settings/orchestration/policies.md): кто согласует шаги и сколько повторов допустимо;
+- [Политика доступа](getting-started/settings/orchestration/access.md): команды, сеть и кэши worker;
+- [Верификация](getting-started/settings/orchestration/verification.md): какие проверки запускает QA.
 
 ## Кто задаёт правила {#_1}
 
@@ -20,14 +31,34 @@ Coordinator применяет правила из установленного 
 Manifest-файлы в `roles/` задают границы ролей. Проектный `orchestration.json` выбирает назначения,
 проверки и политики в этих границах. Runtime adapter передаёт ролям утверждённые задания.
 
-`/implement` ведёт порядок `architect → developer → code-review → qa → publish`.
+[`/implement`](skills/implement.md) ведёт порядок `architect → developer → code-review → qa → publish`.
+Если в `.harness/project.json` включена [мутационная проверка](guides/mutation-qa.md)
+(`quality_metrics.mutation.mode` равен `advisory` или `blocking`), между `qa` и `publish` добавляется
+фаза `mutation-qa`. Другой порядок этапов задают в [своём pipeline](guides/custom-flows.md).
+
 Bugfix batch (`batch create --kind bugfix`) начинает не с архитектора, а с роли `diagnostician`:
 она коммитит воспроизводящий тест, координатор проверяет командой `batch red-test`, что тест падает на
 базе, и только принятое решение `confirm-cause` открывает dispatch developer. Без человека причину
-подтверждает только `batch auto-decide --ticket-rca-file` при `approval_policy: auto`, если это не
+подтверждает только `batch auto-decide --ticket-rca-file` при автоматической политике, если это не
 hotfix и причина в отчёте совпала с RCA тикета.
-`approval_policy` решает, как принимать отчёт роли. Агент открывает PR только после отдельного
-подтверждения, мерж делает человек.
+
+`approval_policy` решает, как принимать отчёт роли. Обычно агент открывает PR только после отдельного
+подтверждения, а мерж делает человек. При `auto_pilot` Autopilot сам открывает PR и сливает PR
+тикетов в `integration/*`, но слияние в базовую ветку остаётся за человеком.
+
+## Автоматизация и наблюдение {#automation}
+
+- [Autopilot](guides/orchestration/decisions.md#autopilot) проводит очередь тикетов эпика до
+  финального PR без согласования каждого шага.
+- [Saga](guides/orchestration/recovery.md#saga) хранит шаги длинной операции: где она остановилась и
+  что ещё можно отменить.
+- [Вкладка «Логи»](guides/orchestration/operations.md#logs) показывает события runtime в реальном
+  времени, а [журнал и телеметрия](guides/orchestration/operations.md#telemetry) хранят их на диске.
+- [Команды на события сессии](guides/orchestration/operations.md#runtime-events) запускают ваши
+  скрипты, когда агент начинает или заканчивает работу.
+- [Профиль ресурсов в worktree](runtime-discovery.md#worktree-profiles) сужает набор скиллов, правил и
+  агентов для одной ветки, а [снимки ресурсов](runtime-discovery.md#resource-snapshots) закрепляют их
+  содержимое.
 
 ## Что устанавливается {#_2}
 
@@ -55,5 +86,14 @@ coordinator роль пишет на русском с `"report_language": "ru"`
 
 ## С чего начать {#start-here}
 
-Для первого запуска откройте [включение и конфигурацию](guides/orchestration/setup.md).
+Для первого запуска пройдите по порядку четыре первых пункта раздела [«Выберите задачу»](#choose-task).
 Чтобы выбрать значения вместе с агентом, используйте [стартовый промпт настройки](getting-started/settings/orchestration/index.md#agent-setup).
+
+## Смотрите также {#see-also}
+
+- [/implement](guides/implement.md): как запустить весь путь одной командой.
+- [Flow: обзор и устройство](guides/custom-flows.md): как добавить роль или поменять порядок этапов.
+- [Мутационный QA](guides/mutation-qa.md): как проверить, что тесты ловят ошибки.
+- [Context Package и управление контекстом](concepts/context.md): что попадает в сессию агента и почему это важно.
+- [Веб-консоль](demo/index.md): конвейер, решения и логи на одном экране.
+- [Глоссарий](reference/glossary.md): значения терминов batch, dispatch, brief и candidate.

@@ -1,7 +1,11 @@
 # Переводы
 
-Здесь собраны русские тексты скиллов, описания hooks, манифесты ролей и руководства агентов. Имена
-команд и поля контрактов оставлены в исходном написании. Страницы upstream-скиллов отделяют
+Это сводный указатель русских текстов: скиллы, hooks, субагенты и инструкции агентов на одной странице с
+поиском. Он нужен, когда известно имя, но неизвестен раздел. Сами тексты живут в своих местах меню: скиллы —
+в каталоге [Скиллы](../../skills/index.md), hooks — в каталоге [Hooks](../../hooks/index.md), субагенты и
+инструкции — в разделе [Агенты](../../agents/index.md).
+
+Имена команд и поля контрактов оставлены в исходном написании. Страницы upstream-скиллов отделяют
 закреплённый источник от проектных переопределений.
 
 <div data-ah-directory>
@@ -12,94 +16,96 @@
 <p role="status" aria-live="polite"></p>
 <details data-ah-group><summary>Скиллы</summary>
 <ul><li data-ah-entry><a href="../../skills/">Карта навыков и ролей</a></li>
-<li data-ah-entry><a href="../skills/">Скиллы</a></li></ul>
+<li data-ah-entry><a href="../skills/">Краткий указатель скиллов</a></li></ul>
 <details data-ah-group><summary>Идея и исследование</summary>
-<ul><li data-ah-entry><a href="../../skills/ask-matt/">Ask Matt: Спроси Мэтта</a></li>
-<li data-ah-entry><a href="../../skills/wayfinder/">Wayfinder: Поиск пути</a></li>
-<li data-ah-entry><a href="../../skills/grilling/">Grilling: Жёсткое интервью</a></li>
-<li data-ah-entry><a href="../../skills/grill-me/">Grill Me: Прожарь меня</a></li>
-<li data-ah-entry><a href="../../skills/grill-with-docs/">Grill With Docs: Прожарь с документами</a></li>
-<li data-ah-entry><a href="../../skills/diagnosing-bugs/">diagnosing-bugs: Диагностика ошибок</a></li>
-<li data-ah-entry><a href="../../skills/triage/">Triage: Триаж</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/ask-matt/">Ask Matt: спроси Мэтта</a></li>
+<li data-ah-entry><a href="../../skills/wayfinder/">Wayfinder: поиск пути</a></li>
+<li data-ah-entry><a href="../../skills/grilling/">Grilling: жёсткое интервью</a></li>
+<li data-ah-entry><a href="../../skills/grill-me/">Grill Me: прожарь меня</a></li>
+<li data-ah-entry><a href="../../skills/grill-with-docs/">Grill With Docs: прожарь с документами</a></li>
+<li data-ah-entry><a href="../../skills/diagnosing-bugs/">diagnosing-bugs: диагностика ошибок</a></li>
+<li data-ah-entry><a href="../../skills/triage/">Triage: триаж</a></li></ul>
 </details>
 <details data-ah-group><summary>Спецификация и тикеты</summary>
-<ul><li data-ah-entry><a href="../../skills/to-spec/">To Spec: В спецификацию</a></li>
-<li data-ah-entry><a href="../../skills/publish-epic/">Publish Epic: Публикация эпика</a></li>
-<li data-ah-entry><a href="../../skills/to-tickets/">To Tickets: В тикеты</a></li>
-<li data-ah-entry><a href="../../skills/to-guide/">To Guide: В руководство</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/to-spec/">/to-spec — техническая спецификация</a></li>
+<li data-ah-entry><a href="../../skills/publish-epic/">/publish-epic — публикация эпика</a></li>
+<li data-ah-entry><a href="../../skills/to-tickets/">/to-tickets — декомпозиция на тикеты</a></li>
+<li data-ah-entry><a href="../../skills/to-guide/">/to-guide — руководство для ручной реализации</a></li></ul>
 </details>
 <details data-ah-group><summary>Реализация</summary>
-<ul><li data-ah-entry><a href="../../skills/architect/">Architect: Архитектор</a></li>
-<li data-ah-entry><a href="../../skills/implement/">Implement: Реализация</a></li>
-<li data-ah-entry><a href="../../skills/fast-implement/">Fast Implement: Быстрая реализация</a></li>
-<li data-ah-entry><a href="../../skills/tdd/">tdd: Разработка через тесты</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/architect/">Architect: архитектор</a></li>
+<li data-ah-entry><a href="../../skills/implement/">Implement: реализация</a></li>
+<li data-ah-entry><a href="../../skills/fast-implement/">/fast-implement — короткий маршрут реализации</a></li>
+<li data-ah-entry><a href="../../skills/developer/">Developer: разработчик</a></li>
+<li data-ah-entry><a href="../../skills/tdd/">tdd: разработка через тесты</a></li></ul>
 </details>
 <details data-ah-group><summary>Качество и публикация</summary>
-<ul><li data-ah-entry><a href="../../skills/code-review/">Code Review: Ревью кода</a></li>
-<li data-ah-entry><a href="../../skills/qa-gate/">QA Gate: Гейт обеспечения качества</a></li>
-<li data-ah-entry><a href="../../skills/delivery-stats/">Delivery Stats: Статистика поставки</a></li>
-<li data-ah-entry><a href="../../skills/to-pull-requests/">To Pull Requests: К pull request&#x27;ам</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/code-review/">/code-review — ревью по двум осям</a></li>
+<li data-ah-entry><a href="../../skills/qa-gate/">QA Gate: гейт обеспечения качества</a></li>
+<li data-ah-entry><a href="../../skills/delivery-stats/">Delivery Stats: статистика поставки</a></li>
+<li data-ah-entry><a href="../../skills/to-pull-requests/">/to-pull-requests — PR, закрытие тикета и интеграционный PR</a></li>
+<li data-ah-entry><a href="../../skills/release/">Release: выпуск релиза</a></li>
+<li data-ah-entry><a href="../../skills/fix-bug/">Fix bug: исправление бага</a></li></ul>
 </details>
 <details data-ah-group><summary>Настройка</summary>
-<ul><li data-ah-entry><a href="../../skills/start-project/">Start Project: Начать проект</a></li>
-<li data-ah-entry><a href="../../skills/integrate-project/">Integrate Project: Интеграция проекта</a></li>
-<li data-ah-entry><a href="../../skills/setup-labels/">Setup Labels: Настройка меток</a></li>
-<li data-ah-entry><a href="../../skills/database-migrations/">Database Migrations: Миграции базы данных</a></li>
-<li data-ah-entry><a href="../../skills/messaging-integration/">Messaging Integration: Интеграция сообщений</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/start-project/">Start Project: начать проект</a></li>
+<li data-ah-entry><a href="../../skills/integrate-project/">Integrate Project: интеграция проекта</a></li>
+<li data-ah-entry><a href="../../skills/setup-labels/">Setup Labels: настройка меток</a></li>
+<li data-ah-entry><a href="../../skills/database-migrations/">Database Migrations: миграции базы данных</a></li>
+<li data-ah-entry><a href="../../skills/messaging-integration/">Messaging Integration: интеграция сообщений</a></li></ul>
 </details>
 <details data-ah-group><summary>Роли оркестрации</summary>
-<ul><li data-ah-entry><a href="../../skills/coordinator/">Coordinator: Координатор</a></li>
-<li data-ah-entry><a href="../../skills/developer/">Developer: Разработчик</a></li>
+<ul><li data-ah-entry><a href="../../skills/coordinator/">Coordinator: координатор</a></li>
 <li data-ah-entry><a href="../../skills/verification/">Verification: повтор проверки candidate</a></li>
-<li data-ah-entry><a href="../../skills/code-review-role/">Code Review: Ревью кода</a></li>
-<li data-ah-entry><a href="../../skills/qa/">QA: Обеспечение качества</a></li>
-<li data-ah-entry><a href="../../skills/conflict-resolver/">Conflict Resolver: Разрешение конфликтов</a></li>
-<li data-ah-entry><a href="../../skills/playbook/">Playbook: Руководство по оркестрации</a></li>
-<li data-ah-entry><a href="../../skills/pilot/">Pilot: Пилотная базовая линия</a></li></ul>
+<li data-ah-entry><a href="../../skills/code-review-role/">Code Review: ревью кода</a></li>
+<li data-ah-entry><a href="../../skills/qa/">QA: обеспечение качества</a></li>
+<li data-ah-entry><a href="../../skills/conflict-resolver/">Conflict Resolver: разрешение конфликтов</a></li>
+<li data-ah-entry><a href="../../skills/playbook/">Playbook: руководство по оркестрации</a></li>
+<li data-ah-entry><a href="../../skills/pilot/">Pilot: автопилот эпика и базовая линия</a></li></ul>
 </details>
 <details data-ah-group><summary>Upstream</summary>
-<ul><li data-ah-entry><a href="../../skills/vendor/">Upstream skills</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/vendor/">Upstream-скиллы</a></li></ul>
 <details data-ah-group><summary>Идея и исследование</summary>
-<ul><li data-ah-entry><a href="../../skills/vendor/ask-matt/">ask-matt: Выбор рабочего маршрута</a></li>
-<li data-ah-entry><a href="../../skills/vendor/wayfinder/">wayfinder: Карта крупной работы</a></li>
-<li data-ah-entry><a href="../../skills/vendor/grilling/">grilling: Стресс-тест идеи</a></li>
-<li data-ah-entry><a href="../../skills/vendor/grill-me/">grill-me: Проверка замысла вопросами</a></li>
-<li data-ah-entry><a href="../../skills/vendor/grill-with-docs/">grill-with-docs: Интервью с фиксацией решений</a></li>
-<li data-ah-entry><a href="../../skills/vendor/research/">research: Исследование источников</a></li>
-<li data-ah-entry><a href="../../skills/vendor/domain-modeling/">domain-modeling: Моделирование предметной области</a></li>
-<li data-ah-entry><a href="../../skills/vendor/codebase-design/">codebase-design: Проектирование модулей</a></li>
-<li data-ah-entry><a href="../../skills/vendor/prototype/">prototype: Проверочный прототип</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/vendor/ask-matt/">ask-matt: выбор рабочего маршрута</a></li>
+<li data-ah-entry><a href="../../skills/vendor/wayfinder/">wayfinder: карта крупной работы</a></li>
+<li data-ah-entry><a href="../../skills/vendor/grilling/">grilling: стресс-тест идеи</a></li>
+<li data-ah-entry><a href="../../skills/vendor/grill-me/">grill-me: проверка замысла вопросами</a></li>
+<li data-ah-entry><a href="../../skills/vendor/grill-with-docs/">grill-with-docs: интервью с фиксацией решений</a></li>
+<li data-ah-entry><a href="../../skills/vendor/research/">research: исследование источников</a></li>
+<li data-ah-entry><a href="../../skills/vendor/domain-modeling/">domain-modeling: моделирование предметной области</a></li>
+<li data-ah-entry><a href="../../skills/vendor/codebase-design/">codebase-design: проектирование модулей</a></li>
+<li data-ah-entry><a href="../../skills/vendor/prototype/">prototype: проверочный прототип</a></li></ul>
 </details>
 <details data-ah-group><summary>Спецификация и тикеты</summary>
-<ul><li data-ah-entry><a href="../../skills/vendor/triage/">triage: Разбор входящих задач</a></li>
-<li data-ah-entry><a href="../../skills/vendor/to-spec/">to-spec: Публикация спецификации</a></li>
-<li data-ah-entry><a href="../../skills/vendor/to-tickets/">to-tickets: Декомпозиция на тикеты</a></li>
-<li data-ah-entry><a href="../../skills/vendor/to-questionnaire/">to-questionnaire: Передача вопроса эксперту</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/vendor/triage/">triage: разбор входящих задач</a></li>
+<li data-ah-entry><a href="../../skills/vendor/to-spec/">to-spec: публикация спецификации</a></li>
+<li data-ah-entry><a href="../../skills/vendor/to-tickets/">to-tickets: декомпозиция на тикеты</a></li>
+<li data-ah-entry><a href="../../skills/vendor/to-questionnaire/">to-questionnaire: передача вопроса эксперту</a></li></ul>
 </details>
 <details data-ah-group><summary>Реализация</summary>
-<ul><li data-ah-entry><a href="../../skills/vendor/implement/">implement: Реализация по задаче</a></li>
-<li data-ah-entry><a href="../../skills/vendor/tdd/">tdd: Разработка через тесты</a></li>
-<li data-ah-entry><a href="../../skills/vendor/diagnosing-bugs/">diagnosing-bugs: Диагностика ошибок</a></li>
-<li data-ah-entry><a href="../../skills/vendor/code-review/">code-review: Проверка изменений</a></li>
-<li data-ah-entry><a href="../../skills/vendor/improve-codebase-architecture/">improve-codebase-architecture: Углубление архитектуры</a></li>
-<li data-ah-entry><a href="../../skills/vendor/resolving-merge-conflicts/">resolving-merge-conflicts: Разрешение конфликтов Git</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/vendor/implement/">implement: реализация по задаче</a></li>
+<li data-ah-entry><a href="../../skills/vendor/tdd/">tdd: разработка через тесты</a></li>
+<li data-ah-entry><a href="../../skills/vendor/diagnosing-bugs/">diagnosing-bugs: диагностика ошибок</a></li>
+<li data-ah-entry><a href="../../skills/vendor/code-review/">code-review: проверка изменений</a></li>
+<li data-ah-entry><a href="../../skills/vendor/improve-codebase-architecture/">improve-codebase-architecture: углубление архитектуры</a></li>
+<li data-ah-entry><a href="../../skills/vendor/resolving-merge-conflicts/">resolving-merge-conflicts: разрешение конфликтов Git</a></li></ul>
 </details>
 <details data-ah-group><summary>Инструкции и процессы</summary>
-<ul><li data-ah-entry><a href="../../skills/vendor/setup-matt-pocock-skills/">setup-matt-pocock-skills: Настройка инженерных навыков</a></li>
-<li data-ah-entry><a href="../../skills/vendor/writing-for-agents/">writing-for-agents: Документы для агентов</a></li>
-<li data-ah-entry><a href="../../skills/vendor/handoff/">handoff: Передача контекста</a></li>
-<li data-ah-entry><a href="../../skills/vendor/wizard/">wizard: Интерактивный мастер действий</a></li>
-<li data-ah-entry><a href="../../skills/vendor/teach/">teach: Обучение в рабочем окружении</a></li>
-<li data-ah-entry><a href="../../skills/vendor/wait-what/">wait-what: Повторное объяснение</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/vendor/setup-matt-pocock-skills/">setup-matt-pocock-skills: настройка инженерных скиллов</a></li>
+<li data-ah-entry><a href="../../skills/vendor/writing-for-agents/">writing-for-agents: документы для агентов</a></li>
+<li data-ah-entry><a href="../../skills/vendor/handoff/">handoff: передача контекста</a></li>
+<li data-ah-entry><a href="../../skills/vendor/wizard/">wizard: интерактивный мастер действий</a></li>
+<li data-ah-entry><a href="../../skills/vendor/teach/">teach: обучение в рабочем окружении</a></li>
+<li data-ah-entry><a href="../../skills/vendor/wait-what/">wait-what: повторное объяснение</a></li></ul>
 </details>
 </details>
 </details>
 <details data-ah-group><summary>Агенты</summary>
 <ul><li data-ah-entry><a href="../../agents/">Карта агентов и руководств</a></li></ul>
 <details data-ah-group><summary>Субагенты</summary>
-<ul><li data-ah-entry><a href="../../agents/code-review-standards/">Code Review Standards: Ревью по стандартам</a></li>
-<li data-ah-entry><a href="../../agents/code-review-spec/">Code Review Spec: Ревью по спецификации</a></li>
-<li data-ah-entry><a href="../../agents/pr-composer/">PR Composer: Составитель PR</a></li>
+<ul><li data-ah-entry><a href="../../agents/code-review-standards/">Code Review Standards: ревью по стандартам</a></li>
+<li data-ah-entry><a href="../../agents/code-review-spec/">Code Review Spec: ревью по спецификации</a></li>
+<li data-ah-entry><a href="../../agents/pr-composer/">PR Composer: составитель PR</a></li>
 <li data-ah-entry><a href="../../agents/test-author/">Test-author: тест-автор</a></li></ul>
 </details>
 <details data-ah-group><summary>Процесс и Git</summary>
@@ -118,7 +124,7 @@
 </details>
 <details data-ah-group><summary>Hooks</summary>
 <ul><li data-ah-entry><a href="../../hooks/">Карта hooks</a></li>
-<li data-ah-entry><a href="../hooks/">Hooks</a></li></ul>
+<li data-ah-entry><a href="../hooks/">Политика и профили hooks</a></li></ul>
 <details data-ah-group><summary>Git и ветки</summary>
 <ul><li data-ah-entry><a href="../../hooks/block-dangerous-git/">block-dangerous-git</a></li>
 <li data-ah-entry><a href="../../hooks/block-direct-master/">block-direct-master</a></li>
@@ -161,3 +167,10 @@
 </details>
 </details>
 </div>
+
+## Смотрите также {#see-also}
+
+- [Краткий указатель скиллов](../skills.md): какой скилл вызвать для задачи.
+- [Политика и профили hooks](../hooks.md): какие проверки обязательны, а какие зависят от профиля.
+- [Глоссарий](../glossary.md): определения терминов, которые встречаются в переводах.
+- [Руководства](../../guides/index.md): пошаговые сценарии, в которых эти скиллы применяются.

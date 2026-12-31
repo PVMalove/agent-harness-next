@@ -32,7 +32,7 @@ If this repository treats external pull requests (merge requests on GitLab) as a
 
 #### Roles { #roles }
 
-This project uses a namespace-based, enterprise-style label taxonomy. Every triaged issue has exactly one `type::*` label and exactly one `status::*` label. While the issue holds `status::specs`, the execution-mode axis below is not yet applied (see that role). In every other state, the issue also carries exactly one of `hitl`/`afk`. Optional `priority::*`/`severity::*` labels are purely informational and are not part of this required-axis check. If any required axis has zero or several labels, flag it and ask the maintainer before you do anything else.
+This project uses a namespace-based, enterprise-style label taxonomy. Every triaged issue has exactly one [`type::*`](../reference/labels.md) label and exactly one `status::*` label. While the issue holds `status::specs`, the execution-mode axis below is not yet applied (see that role). In every other state, the issue also carries exactly one of `hitl`/`afk`. Optional `priority::*`/`severity::*` labels are purely informational and are not part of this required-axis check. If any required axis has zero or several labels, flag it and ask the maintainer before you do anything else.
 
 **Type** (`type::*`):
 
@@ -46,7 +46,7 @@ This project uses a namespace-based, enterprise-style label taxonomy. Every tria
 
 **Workflow state** (`status::*`) — where the issue is in the pipeline:
 
-- `status::specs` — design/specification writing: an epic or a large task is still being turned into a specification and decomposed into tickets (applied by `/publish-epic` to a new epic and when triage routes an epic-sized issue). Too early to take into development; the execution mode is not defined yet.
+- `status::specs` — design/specification writing: an epic or a large task is still being turned into a specification and decomposed into tickets (applied by [`/publish-epic`](publish-epic.md) to a new epic and when triage routes an epic-sized issue). Too early to take into development; the execution mode is not defined yet.
 - `status::ready` — fully specified and ready to be picked up (by an agent if `afk`, by a maintainer if `hitl`)
 - `status::in-progress` — currently being worked on in an active session
 - `status::blocked` — blocked either by the dependency on another ticket or because triage is waiting for more information from the reporter (in either case, post triage notes; see the triage notes template below)
@@ -56,13 +56,13 @@ This project uses a namespace-based, enterprise-style label taxonomy. Every tria
 - `hitl` — human in the loop; an architecture review, testing, or maintainer approval is required
 - `afk` — away from keyboard; an agent can do this on its own
 
-**Route** (`pipeline::*`) — `afk` only. A `status::ready` + `afk` issue carries exactly one: `pipeline::fast` for a small change with a settled direction, otherwise `pipeline::full`. `/fast-implement` takes only `pipeline::fast` and `/implement` only `pipeline::full`, so without it the issue reaches no implementation route. Triage computes no story points.
+**Route** (`pipeline::*`) — `afk` only. A `status::ready` + `afk` issue carries exactly one: `pipeline::fast` for a small change with a settled direction, otherwise `pipeline::full`. [`/fast-implement`](fast-implement.md) takes only `pipeline::fast` and [`/implement`](implement.md) only `pipeline::full`, so without it the issue reaches no implementation route. Triage computes no story points.
 
 **Context labels** — applied when needed and not part of the axes above:
 
 - `resolution::wontfix` — the request was explicitly rejected. Apply it at closing time (see "Apply the outcome" below), not during ordinary triage.
 
-`task-report::required` is also a context label, but `triage` neither applies nor reads it. `/publish-epic` and `/to-tickets` apply it, and `/to-pull-requests` acts on it. See `.harness/instructions/triage-labels.md`.
+`task-report::required` is also a context label, but `triage` neither applies nor reads it. `/publish-epic` and [`/to-tickets`](to-tickets.md) apply it, and [`/to-pull-requests`](to-pull-requests.md) acts on it. See [`.harness/instructions/triage-labels.md`](../agents/triage-labels.md).
 
 An unlabeled issue implicitly means "needs triage". There is no special label for this state; the required axes are simply missing.
 
@@ -70,11 +70,11 @@ These are the actual label strings for this repository. See `.harness/instructio
 
 Never apply the upstream canonical labels (`ready-for-agent`, `ready-for-human`, `needs-triage`, `needs-info`, `wontfix`) or an `epic::<slug>` label. This repository groups a ticket under an epic with the tracker's parent link: a GitHub sub-issue, on GitLab a `## Parent: #<epic>` section plus an issue `relates_to` link, or the folder structure of the local tracker (see `.harness/instructions/issue-tracker.md#wayfinding-operations`). Explain this if a maintainer asks for an epic label.
 
-State transitions: analyze an unlabeled issue to determine its `type::*` label and whether it is `hitl` or `afk`. Then move it to `status::ready` (with the agreed `pipeline::*` for `afk`) or `status::blocked` (a dependency or missing information). If it is too large to specify in one triage pass, set `status::specs` and point the maintainer to `/to-spec`. `status::blocked` returns to `status::ready` as soon as the blocker clears or the reporter replies. `/to-pull-requests` moves the dependent tickets of a closed ticket, and `/implement`/`/fast-implement` re-check blockers in pre-flight. `triage` does not perform this cleanup on its own initiative. A maintainer may override this at any time. Flag transitions that look unusual and ask before you continue.
+State transitions: analyze an unlabeled issue to determine its `type::*` label and whether it is `hitl` or `afk`. Then move it to `status::ready` (with the agreed `pipeline::*` for `afk`) or `status::blocked` (a dependency or missing information). If it is too large to specify in one triage pass, set `status::specs` and point the maintainer to [`/to-spec`](to-spec.md). `status::blocked` returns to `status::ready` as soon as the blocker clears or the reporter replies. `/to-pull-requests` moves the dependent tickets of a closed ticket, and `/implement`/`/fast-implement` re-check blockers in pre-flight. `triage` does not perform this cleanup on its own initiative. A maintainer may override this at any time. Flag transitions that look unusual and ask before you continue.
 
 #### Tracker commands
 
-Before the first tracker command (list, comment, label change, close), read [references/tracker-commands.md](#tracker-commands-reference). Issue text and comment bodies follow the Project-Only Metadata rule in `.harness/instructions/git-workflow.md` §1: they describe the project and carry no generated-by or AI-generated mark.
+Before the first tracker command (list, comment, label change, close), read [references/tracker-commands.md](#tracker-commands-reference). Issue text and comment bodies follow the Project-Only Metadata rule in [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md) §1: they describe the project and carry no generated-by or AI-generated mark.
 
 #### Invocation
 
@@ -103,7 +103,7 @@ Show the count and a one-line summary for each item. Let the maintainer choose.
 
 3. **Verify the claim.** Before you start grilling, make sure the claim is real. For a bug, reproduce it by the reporter's steps. For a PR, confirm that the diff does what it claims: check it out and run the relevant tests or commands. Report what happened: confirmed (with the code path), failed, or insufficiently detailed (a strong signal to route to `status::blocked` while waiting for more information). A confirmed verification makes the agent brief much more reliable.
 
-4. **Grill (if needed).** If the request needs to be specified in more detail, run `/grilling` with `/domain-modeling`. Grill it into shape a few questions at a time, sharpen the domain terms, and follow `/grilling`'s `references/domain-doc-writes.md` before any glossary or ADR edit. Use the grilling verdict in step 5: `kill` → Rejected; `needs-clarification` → `status::blocked` with the blocking unknowns in the triage notes; `go` → `status::ready` or `status::specs`.
+4. **Grill (if needed).** If the request needs to be specified in more detail, run [`/grilling`](grilling.md) with [`/domain-modeling`](vendor/domain-modeling.md). Grill it into shape a few questions at a time, sharpen the domain terms, and follow `/grilling`'s `references/domain-doc-writes.md` before any glossary or ADR edit. Use the grilling verdict in step 5: `kill` → Rejected; `needs-clarification` → `status::blocked` with the blocking unknowns in the triage notes; `go` → `status::ready` or `status::specs`.
 
 5. **Apply the outcome:**
    - `status::ready` + `afk` + the agreed `pipeline::*` — post an agent brief comment ([AGENT-BRIEF.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/triage/AGENT-BRIEF.md)).
@@ -144,7 +144,7 @@ If an issue or PR has previous triage notes, read them, check whether the report
 
 #### `references/tracker-commands.md` { #tracker-commands-reference }
 
-Read and list issues (and PRs/MRs, if they are in scope) with the commands from `.harness/instructions/issue-tracker.md` for the configured tracker. On GitLab, `<host>`, `<project-url>`, and `<project-id>` are defined in the GitLab → Conventions section of that guide. Write each comment body to a file first, at the path from `.harness/instructions/git-workflow.md` §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md`, or `pr-comment-<issue>-<slug>.md` for a PR/MR).
+Read and list issues (and PRs/MRs, if they are in scope) with the commands from [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) for the configured tracker. On GitLab, `<host>`, `<project-url>`, and `<project-id>` are defined in the GitLab → Conventions section of that guide. Write each comment body to a file first, at the path from `.harness/instructions/git-workflow.md` §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md`, or `pr-comment-<issue>-<slug>.md` for a PR/MR).
 
 - **Comment:** GitHub `gh issue comment <n> --body-file <path>`; GitLab `GITLAB_HOST=<host> glab api projects/<project-id>/issues/<n>/notes -F body=@<path>` (on GitLab, comments are called notes).
 - **Label replacement:** one command that adds the new label and removes the previous label with the same `key::` prefix. GitHub `gh issue edit <n> --remove-label <old> --add-label <new>`; GitLab `glab issue update <n> -R <project-url> --unlabel <old> --label <new>`. On GitLab Free, a `key::value` label is an ordinary label (mutually exclusive scoped labels exist only in Premium). A single `--label` would leave both `status::*` labels on the issue and break the invariant of the skill's [Roles](#roles) section: exactly one `status::*` label.
@@ -174,3 +174,11 @@ A PR (a merge request on GitLab) runs through the same roles and states as an is
 ## Source
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/triage/SKILL.md)
+
+## See also {#see-also}
+
+- [Label reference](../reference/labels.md): the meaning of every label and who sets it.
+- [Triage labels](../agents/triage-labels.md): the rules by which the skills change labels.
+- [/diagnosing-bugs](diagnosing-bugs.md): finding the cause of a bug and the RCA phase.
+- [/fix-bug](fix-bug.md): fixing a bug or a hotfix through a bugfix batch.
+- [/setup-labels](setup-labels.md): creating the labels in the tracker.

@@ -7,13 +7,13 @@ PR и закрытие тикета идут через `/to-pull-requests`.
 
 ## Подготовка
 
-1. Навык читает тикет и проверяет блокеры. Если тикет в `status::specs` или без `hitl`, он
+1. Навык читает тикет и проверяет блокеры. Если тикет в [`status::specs`](../reference/labels.md) или без `hitl`, он
    спрашивает, продолжать ли.
 2. Границы берутся из разделов тикета `## Relevant Files (Discovery Context)` и
    `## Contract touchpoints` и сверяются с кодом. Раздел `## Out of scope` в руководство не попадает.
    Файл вне границ навык отмечает как требующий одобрения мейнтейнера.
 3. Навык назначает тикет на мейнтейнера и меняет метку на `status::in-progress` командами из
-   `.harness/instructions/issue-tracker.md` (Wayfinding operations → Claim и Replace the status label).
+   [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) (Wayfinding operations → Claim и Replace the status label).
 
 ## Руководство
 
@@ -23,7 +23,7 @@ PR и закрытие тикета идут через `/to-pull-requests`.
 2. карта файлов;
 3. шаги с промптами;
 4. проверка;
-5. действия после реализации: `/code-review`, коммит и push, затем `/to-pull-requests <ID>` для
+5. действия после реализации: [`/code-review`](code-review.md), коммит и push, затем `/to-pull-requests <ID>` для
    PR/MR и, после слияния, для закрытия тикета. Навык подставляет реальные `<ID>` и
    `<target-branch>` и не копирует команды трекера.
 
@@ -33,6 +33,13 @@ PR/MR, открытый через `/to-pull-requests <ID>`, получает м
 Каждый промпт самодостаточен, начинается с теста и ссылается на критерий приёмки и его команду
 `Verify`. Проверка берётся из критериев `Action -> Verify` тикета или раздела
 `## Acceptance & Verification Criteria` спецификации. Руководство пишется на языке из
-`.harness/project.json` и сохраняется в `docs/tasks/`, для дочерней задачи — в каталог эпика.
+[`.harness/project.json`](../getting-started/settings/project.md) и сохраняется в `docs/tasks/`, для дочерней задачи — в каталог эпика.
 
 [Исходный SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/to-guide/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [/to-tickets](to-tickets.md): разбиение спецификации на тикеты.
+- [/developer и роль developer](developer.md): как вносится изменение и что входит в отчёт.
+- [/to-pull-requests](to-pull-requests.md): открытие PR и закрытие тикета после merge.
+- [Артефакты](../agents/artifacts.md): где лежат черновики спецификаций и тикетов.

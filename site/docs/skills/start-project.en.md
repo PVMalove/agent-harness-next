@@ -40,8 +40,8 @@ incomplete instead of guessing another installation.
    personal, or another explicit domain. Classification selects workflows; it does not constrain
    what the project may become.
 3. Resolve the decisions that change the next artifact. For an unshaped idea, read and follow
-   `skills/vendor/mattpocock/productivity/grilling/SKILL.md`. Use `research`, `to-questionnaire`,
-   `prototype`, or `domain-modeling` only when its registry description matches the current branch.
+   `skills/vendor/mattpocock/productivity/grilling/SKILL.md`. Use [`research`](vendor/research.md), [`to-questionnaire`](vendor/to-questionnaire.md),
+   [`prototype`](vendor/prototype.md), or [`domain-modeling`](vendor/domain-modeling.md) only when its registry description matches the current branch.
    Tracker-dependent workflows such as `to-spec` and `wayfinder` begin after a repository and its
    tracker contract exist.
 4. Keep disposable thinking in the session. Once purpose, intended outcome, recurring work, and
@@ -75,8 +75,8 @@ explicitly requests one.
      agent-facing instructions;
    - `mattpocock-suite` for the unmodified upstream engineering skills;
    - `engineering-suite` instead of `mattpocock-suite` for this harness's ticket, review, QA and PR
-     workflow configured in `.harness/project.json`;
-   - `backend-orchestration`, which includes `engineering-suite`, only for the gated `/implement`
+     workflow configured in [`.harness/project.json`](../getting-started/settings/project.md);
+   - [`backend-orchestration`](../backend-orchestration.md), which includes `engineering-suite`, only for the gated [`/implement`](implement.md)
      route;
    - no additional package merely because it is available.
 3. When the owner names a team preset, or the project has `.harness/catalogs.json`, list presets
@@ -101,7 +101,7 @@ explicitly requests one.
    For `engineering-suite` and `backend-orchestration`, also pass every value the manifest
    confirmed: `--language`, `--pr-base-branch`, `--branch-pattern`, `--qa-gate-command` (repeat in
    run order), `--tracker-type`, `--tracker-host`, `--tracker-project`, `--test-path` (repeatable).
-   Without a terminal, `harness init` silently takes the default for every omitted value.
+   Without a terminal, [`harness init`](../reference/cli.md) silently takes the default for every omitted value.
 
    On Windows/PowerShell there is no `python3` (use `python`), and line
    continuation is `` ` ``, not `\`.
@@ -118,7 +118,7 @@ explicitly requests one.
    owner asked for it. Other capabilities create no `.harness/project.json` and no hooks.
 
    When the manifest includes `backend-orchestration`, the new project needs its runtime store
-   before the first `batch create`. The store needs a human approval, so do not run the command
+   before the first [`batch create`](../guides/orchestration/run.md). The store needs a human approval, so do not run the command
    yourself. Show the owner the command with the real path, ask them to run it with their own
    approval, and wait for their confirmation:
 
@@ -132,9 +132,9 @@ explicitly requests one.
    --replace-conflicts` only for an explicit migration after reviewing same-name conflicts.
    `harness update` does not write `hook_policy`; leave the `hook_policy` of an existing project to
    its owner.
-7. Keep MCP servers, plugins, hooks, and runtime settings in their native project files. When such
+7. Keep [MCP](../concepts/mcp.md) servers, plugins, hooks, and runtime settings in their native project files. When such
    files exist, inventory their relative paths, hashes, runtimes, verification action, and secret
-   environment-variable names in `.harness/integrations.json`; never copy credentials into Git.
+   environment-variable names in [`.harness/integrations.json`](../getting-started/settings/integrations.md); never copy credentials into Git.
 
 Assemble is complete when the confirmed manifest is represented by committed project files, every
 package has source and hash provenance, and no unconfirmed integration or workflow was added.
@@ -154,7 +154,7 @@ Prove each layer separately:
 If the current session cannot rescan discovery, report steps 4 and 5 as the exact remaining fresh-
 session check. Finish by naming the project type, installed capabilities, excluded surfaces,
 verification evidence, and next useful action. With a GitHub or GitLab tracker under
-`engineering-suite` or `backend-orchestration`, that action is `/setup-labels`.
+`engineering-suite` or `backend-orchestration`, that action is [`/setup-labels`](setup-labels.md).
 
 #### `references/engineering-setup.md` { #engineering-setup }
 
@@ -172,7 +172,7 @@ value from the repository, confirm it in the manifest, and pass it as a flag:
   integration branches (default: `--base-branch`).
 - `--branch-pattern` — the issue-branch regex (default `^feature/issue-[0-9]+-.+`).
 - `--qa-gate-command` — repeat once per command, in run order; this becomes `qa_gate_commands`
-  (default: empty, and `/qa-gate` then stops and asks).
+  (default: empty, and [`/qa-gate`](qa-gate.md) then stops and asks).
 - `--tracker-type github|gitlab|local`, `--tracker-host`, `--tracker-project` — default: derived
   from `origin`.
 - `--test-path` (repeatable) and `--test-runner-command` — the test author's write zone and runner;
@@ -192,7 +192,7 @@ Without a terminal, `harness init` takes the default for every omitted flag with
   `"access": "install-allowed"` with the reviewed index's SHA-256 in `sha256`; that change is the
   owner's decision after they review the index and the preset.
 - `pr_checklist` in `.harness/project.json` holds up to 32 single-line project questions that
-  every PR body answers with project evidence (`.harness/instructions/git-workflow.md`). `harness init` has no flag for it: add it through a
+  every PR body answers with project evidence ([`.harness/instructions/git-workflow.md`](../agents/git-workflow.md)). `harness init` has no flag for it: add it through a
   preset or by editing the file, then run `harness health`.
 
 ##### Explicit invocation
@@ -241,10 +241,10 @@ stays `ok` and shows the totals.
 ##### `backend-orchestration` only
 
 - **Runtime store.** The owner runs `harness-runtime init` as `SKILL.md` Assemble step 5 shows.
-- **`pre_qa_commands`** in `.harness/orchestration.json` — project checks that the QA gate runs on
+- **`pre_qa_commands`** in [`.harness/orchestration.json`](../getting-started/settings/orchestration/index.md) — project checks that the QA gate runs on
   the candidate after environment preparation. Developer and review dispatches do not run them, and
   a new batch pins the list. Fill it from the CI checks the audit found and the owner confirmed.
-  `/fast-implement` and `/qa-gate` do not use it.
+  [`/fast-implement`](fast-implement.md) and `/qa-gate` do not use it.
 - **Workflow overlays.** `harness workflow-overlays <repo> --manifest <file>` previews named-slot
   edits (`post-developer`, `pre-review`, `qa-preparation`, `pre-qa`) to `.harness/orchestration.json`;
   `--apply` writes them with a backup. A YAML manifest needs a Python with PyYAML.
@@ -260,3 +260,11 @@ stays `ok` and shows the totals.
 ## Source
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/global-skills/start-project/SKILL.md)
+
+## See also {#see-also}
+
+- [Quick start](../getting-started/index.md): installing the harness and the first run.
+- [/integrate-project](integrate-project.md): connecting the harness to an existing project.
+- [Integrations](../getting-started/settings/integrations.md): how the project's MCP servers, plugins, and hooks are recorded.
+- [/setup-labels](setup-labels.md): creating the labels in the tracker.
+- [/grill-with-docs](grill-with-docs.md): an interview that updates the glossary and decisions.

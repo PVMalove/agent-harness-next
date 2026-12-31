@@ -2,7 +2,7 @@
 
 The delivery workflow is in [git-workflow.md](git-workflow.md). This guide defines tracker-specific operations.
 
-Detect which section below applies from the project tracker, the same resolution `check-branch-name` uses: the `tracker` field of `.harness/project.json` when it is set; otherwise `git remote -v` — a `github.com` remote → GitHub; a `gitlab.`-hosted remote → GitLab; anything else, including no remote at all, → Local markdown. For a different tracker entirely (Jira, Linear, ...), replace this file's content with a description of that workflow instead — see `/setup-matt-pocock-skills`.
+Detect which section below applies from the project tracker, the same resolution [`check-branch-name`](../hooks/check-branch-name.md) uses: the `tracker` field of [`.harness/project.json`](../getting-started/settings/project.md) when it is set; otherwise `git remote -v` — a `github.com` remote → GitHub; a `gitlab.`-hosted remote → GitLab; anything else, including no remote at all, → Local markdown. For a different tracker entirely (Jira, Linear, ...), replace this file's content with a description of that workflow instead — see [`/setup-matt-pocock-skills`](../skills/vendor/setup-matt-pocock-skills.md).
 
 This repo's triage label vocabulary is a first-party namespaced taxonomy — `type::*` category, `hitl`/`afk` execution mode, `status::*` pipeline state, optional `priority::*`/`severity::*` context, plus the `task-report::required`/`resolution::wontfix` context labels — see [triage-labels.md](triage-labels.md) before applying or querying labels, whichever section below applies.
 
@@ -12,19 +12,19 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 ### Conventions { #conventions }
 
-- **Create an issue**: `gh issue create --title "..." --body-file <path>`. Write the body to a file first — inline `--body` heredocs break on nested quotes/backticks (see `/publish-epic`, `/to-tickets`).
+- **Create an issue**: `gh issue create --title "..." --body-file <path>`. Write the body to a file first — inline `--body` heredocs break on nested quotes/backticks (see [`/publish-epic`](../skills/publish-epic.md), [`/to-tickets`](../skills/to-tickets.md)).
 - **Read an issue**: `gh issue view <number> --comments`, filtering comments by `jq` and also fetching labels.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Comment on an issue**: `gh issue comment <number> --body-file <path>`, with the path from [git-workflow.md](git-workflow.md) §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md`)
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Replace the status label**: `gh issue edit <number> --repo <host>/<owner>/<name> --remove-label <every previous status::*> --add-label <status::new>` in one call, so the ticket keeps exactly one `status::*` label; `harness ticket-status` writes the task board's moves this way.
+- **Replace the status label**: `gh issue edit <number> --repo <host>/<owner>/<name> --remove-label <every previous status::*> --add-label <status::new>` in one call, so the ticket keeps exactly one `status::*` label; [`harness ticket-status`](../reference/cli.md) writes the task board's moves this way.
 - **Close**: post the explanation first with `gh issue comment <number> --body-file <path>`, then run `gh issue close <number>`; never an inline `--comment "..."`.
 
 Infer the repo from `git remote -v` — `gh` does this automatically when run inside a clone.
 
 ### Pull requests as a triage surface { #pull-requests-as-a-triage-surface }
 
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
+**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; [`/triage`](../skills/triage.md) reads this flag.)_
 
 When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
 
@@ -58,10 +58,10 @@ Issues and specs for this repo live as GitLab issues. Use the [`glab`](https://g
 - **Read an issue**: `glab issue view <number> -R <project-url> --comments`. Use `-F json` for machine-readable output.
 - **List issues**: `glab issue list -R <project-url> --output json` with appropriate `--label` filters. In `glab issue list`, `-F` is `--output-format` (`details`/`ids`/`urls`), not JSON.
 - **Comment on an issue**: `GITLAB_HOST=<host> glab api projects/<project-id>/issues/<number>/notes -F body=@<path>`, with the path from [git-workflow.md](git-workflow.md) §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md`). GitLab calls comments "notes". The `note` subcommand of `glab issue` takes only an inline `--message` and cannot read a file, so it is not used for a comment body.
-- **Apply / remove labels**: `glab issue update <number> -R <project-url> --label "..."` / `--unlabel "..."`. Multiple labels can be comma-separated or by repeating the flag. Unlike `gh`, a `--label` that names a label missing from the project doesn't fail: GitLab creates it with its default color, so run `/setup-labels` before the first labelled write.
+- **Apply / remove labels**: `glab issue update <number> -R <project-url> --label "..."` / `--unlabel "..."`. Multiple labels can be comma-separated or by repeating the flag. Unlike `gh`, a `--label` that names a label missing from the project doesn't fail: GitLab creates it with its default color, so run [`/setup-labels`](../skills/setup-labels.md) before the first labelled write.
 - **Replace the status label**: `glab issue update <number> -R <project-url> --label <status::new> --unlabel <every previous status::*>`; the `--unlabel` is explicit because a scoped label replaces its namespace only on GitLab Premium. `harness ticket-status` writes the task board's moves this way.
 - **Close**: `glab issue close <number> -R <project-url>`. `glab issue close` does not accept a closing comment, so post the explanation first as a comment (see above), then close.
-- **Merge requests**: GitLab calls PRs "merge requests". Use `glab mr create -R <project-url> --target-branch <target-branch> --title '<title>' --description-file <path> --yes` (target branch and title rules in [git-workflow.md](git-workflow.md) §2), `glab mr update`, `glab mr view`, etc. — the same shape as `gh pr ...` with `mr` in place of `pr`, `--target-branch` in place of `--base`, `--description-file` in place of `--body-file`, and `-R <project-url>` on every command. An MR comment goes through `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests/<number>/notes -F body=@<path>` (`pr-comment-<issue>-<slug>.md`), not `glab mr note --message`.
+- **Merge requests**: GitLab calls PRs "merge requests". Open one with `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<branch> -f target_branch=<target-branch> -f title='<title>' -F description=@<path>` (target branch and title rules in [git-workflow.md](git-workflow.md) §2); the JSON answer carries `iid` and `web_url`. `glab mr create` writes `.git/config` before the API request, so it fails without creating the MR when a sandbox keeps that file read-only. Use `glab mr update`, `glab mr view`, etc. — the same shape as `gh pr ...` with `mr` in place of `pr`, `--target-branch` in place of `--base`, `--description-file` in place of `--body-file`, and `-R <project-url>` on every command. An MR comment goes through `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests/<number>/notes -F body=@<path>` (`pr-comment-<issue>-<slug>.md`), not `glab mr note --message`.
 
 ### `glab` setup { #glab-setup }
 
@@ -112,14 +112,14 @@ Read the file at the referenced path. The user will normally pass the path or th
 
 ## Wayfinding operations { #wayfinding-operations }
 
-Used by `/wayfinder`. The **map** holds the Notes / Decisions-so-far / Fog body; **child** tickets hang off it. Mechanics depend on the tracker section above:
+Used by [`/wayfinder`](../skills/wayfinder.md). The **map** holds the Notes / Decisions-so-far / Fog body; **child** tickets hang off it. Mechanics depend on the tracker section above:
 
 **GitHub:**
 
 - **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue (`gh api` on the sub-issues endpoint) — the same mechanism `/to-tickets` uses to link tickets to an epic (see [triage-labels.md](triage-labels.md)). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`) — a separate namespace from this repo's triage labels, don't conflate them. If the map represents a larger epic that other, non-Wayfinder tickets also belong to, link those tickets as sub-issues of the epic issue the same way `/to-tickets` does, rather than a `wayfinder:*` label. Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: GitHub's **native issue dependencies** — the canonical, UI-visible representation. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only — the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed (a blocker closes after its merge is confirmed, never on push, publish, accepted QA or an open PR).
-- **Frontier query**: list the parent issue's open children (`gh issue list --state open`, scoped to its sub-issues / task list — the map for `/wayfinder`, the epic for `/to-tickets`), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in parent order wins. `/fast-implement`, handed an epic reference instead of a specific ticket, runs this same query and keeps only `afk` + `pipeline::fast` tickets, never a `hitl` one (see [triage-labels.md](triage-labels.md)) — that execution mode routes through `/to-guide`, not this auto-pick. A `pipeline::fast`+`afk` ticket named explicitly is still accepted by `/implement` and run through the full gated cycle without refusing — the full cycle is always a safe fallback; the label only narrows auto-pick, never a named ticket.
+- **Frontier query**: list the parent issue's open children (`gh issue list --state open`, scoped to its sub-issues / task list — the map for `/wayfinder`, the epic for `/to-tickets`), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in parent order wins. [`/fast-implement`](../skills/fast-implement.md), handed an epic reference instead of a specific ticket, runs this same query and keeps only `afk` + `pipeline::fast` tickets, never a `hitl` one (see [triage-labels.md](triage-labels.md)) — that execution mode routes through [`/to-guide`](../skills/to-guide.md), not this auto-pick. A `pipeline::fast`+`afk` ticket named explicitly is still accepted by [`/implement`](../skills/implement.md) and run through the full gated cycle without refusing — the full cycle is always a safe fallback; the label only narrows auto-pick, never a named ticket.
 - **Claim**: `gh issue edit <n> --add-assignee @me` — the session's first write, before any other write. Prevents two concurrent sessions (e.g. parallel worktrees) from picking the same frontier ticket.
 - **Resolve**: `gh issue comment <n> --body-file <path>` (path per git-workflow.md §1), then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
 
@@ -142,3 +142,12 @@ Everything below runs on GitLab Free. Epics, the `blocks`/`is_blocked_by` issue 
 - **Frontier**: scan `.scratch/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
 - **Claim**: set `Status: claimed` and save before any work.
 - **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+
+## See also {#see-also}
+
+- [Triage labels](triage-labels.md): what the labels mean and how the states change.
+- [Git workflow](git-workflow.md): branches, commits, the PR body template and ticket closure.
+- [project.json settings](../getting-started/settings/project.md): the tracker, branch and check fields.
+- [/setup-labels](../skills/setup-labels.md): how to create the project labels in the tracker.
+- [/wayfinder](../skills/wayfinder.md): the project version of the decision map with an execution mode on each ticket.
+- [Troubleshooting](../guides/troubleshooting.md): common failures and how to fix them.

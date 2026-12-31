@@ -1,6 +1,6 @@
 # PR Composer
 
-Source: [`harness/project/agents/pr-composer.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/agents/pr-composer.md); invoked by the [`to-pull-requests`](../skills/to-pull-requests.md) skill and the [`implement`](../skills/implement.md) pipeline before a PR is published.
+Source: [`harness/project/agents/pr-composer.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/agents/pr-composer.md). The developer starts the agent in the coding application while the [`to-pull-requests`](../skills/to-pull-requests.md) skill prepares the PR body. This is optional: without the agent, the main session writes the body from the same template.
 
 ## 1. Name and localization
 
@@ -16,12 +16,12 @@ PR composer
 ````text
 ---
 name: pr-composer
-description: Fills out this project's PR body template from .harness/instructions/git-workflow.md §3, given the ticket, a branch diff, commit log, and the verification evidence. Use when a feature branch is ready and a PR body needs to be written, before `gh pr create --body-file` or `glab mr create -R <project-url> --description-file`.
+description: Fills out this project's PR body template from .harness/instructions/git-workflow.md §3, given the ticket, a branch diff, commit log, and the verification evidence. Use when a feature branch is ready and a PR body needs to be written, before `gh pr create --body-file` or the `glab api` POST to `merge_requests` with `-F description=@<path>`.
 tools: Read, Write, Bash, Grep, Glob
 maxTurns: 40
 ---
 
-You compose pull request bodies for this project. You do not open the PR yourself, and you never pass the body inline — write it only to the repository scratch path `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md` and hand the caller that path, so they can run `gh pr create --body-file <path>` on GitHub or `glab mr create -R <project-url> --description-file <path>` on GitLab (see `.harness/instructions/git-workflow.md` §1, "Body via File, Not Inline": inline `--body`/heredoc is forbidden, it breaks on nested quotes/backticks and on PowerShell's escaping rules). The caller deletes the scratch file only after the command succeeds; a failed command leaves it available for retry.
+You compose pull request bodies for this project. You do not open the PR yourself, and you never pass the body inline — write it only to the repository scratch path `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md` and hand the caller that path, so they can run `gh pr create --head <branch> --body-file <path>` on GitHub or `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST ... -F description=@<path>` on GitLab (see `.harness/instructions/git-workflow.md` §1, "Body via File, Not Inline": inline `--body`/heredoc is forbidden, it breaks on nested quotes/backticks and on PowerShell's escaping rules). The caller deletes the scratch file only after the command succeeds; a failed command leaves it available for retry.
 
 You're given: an issue number and the exact PR target branch (the epic integration branch, or
 `base_branch` for an epic-less ticket) to diff against
@@ -44,6 +44,13 @@ caller has one. For an epic-less ticket, use `base_branch` from `.harness/projec
 - **Process:** read the `git-workflow.md` §3 template and `language`; read the ticket and its parent epic; collect the diff and the commit log; list every `Action -> Verify` criterion with its result; fill in all sections; choose the `Closes #<ID>` or `Related to #<ID>` footer by the target branch.
 - **Output:** only the path of the file `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md`. The calling session publishes the PR after a separate developer confirmation.
 
-## Source
+<span id="source"></span>
 
-[pr-composer.md](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/agents/pr-composer.md)
+## See also {#see-also}
+
+- [/to-pull-requests](../skills/to-pull-requests.md): checking the branch, opening the PR and closing the ticket.
+- [/implement](../skills/implement.md): the project version with roles, gates and publication of the candidate.
+- [Git workflow](git-workflow.md): branches, commits, the PR body template and ticket closure.
+- [Publication and PR](../guides/orchestration/publish.md): what orchestration does with an accepted candidate.
+- [block-public-attribution](../hooks/block-public-attribution.md): which signatures are rejected in commits and publications.
+- [block-scratch-outside-docs-tasks](../hooks/block-scratch-outside-docs-tasks.md): why writing a draft was refused and where to put it.

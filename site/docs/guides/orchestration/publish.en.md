@@ -2,6 +2,10 @@
 
 Accepted publish completes the pipeline for the candidate. PR preparation separately checks the integration branch and verification evidence. Opening a PR requires confirmation; a person merges it.
 
+The `approval_policy: "auto_pilot"` mode works differently: [Autopilot](decisions.md#autopilot)
+itself merges ticket PRs into `integration/*` and opens the final PR. The merge into the base branch
+stays with a human. This page describes the ordinary path without Autopilot.
+
 [Orchestration overview](../../backend-orchestration.md)
 
 ## PR preparation role (`pr-preparation`) {#pr-preparation-role}
@@ -22,7 +26,7 @@ when set to `false` or `null`.
 
 In `.harness/flows.json`, a `pr-preparation` stage must not set `purpose: "publish"`, and every
 path from that stage to terminal `end` must cross a `human-approval` gate. Under
-`approval_policy: auto`, execution stops at `flow.human-approval`, so only a human actor (not
+an automatic policy (`auto` or `auto_pilot`), execution stops at `flow.human-approval`, so only a human actor (not
 `policy:*`) can confirm the PR bound to the current clean revision:
 
 ```bash
@@ -124,12 +128,12 @@ A clean rebase returns `state: rebased`, `new_candidate_sha`, and `verification_
 call the resolver, and does not spend its two cycles. A text conflict returns `state: conflict` and
 `resolver` (`conflicting_files`, `candidate_sha`, `target_sha`, `worktree`, `cycles_spent: 0`);
 the rebase is aborted, and the branch and the worktree stay as they were. A rebase writes an immutable
-`IntegrationRefreshRecord` in `reports/integration-refresh/` (the earlier and the new candidate, the target,
+record in `reports/integration-refresh/` (the earlier and the new candidate, the target,
 the commits before and after). The old QA stays as historical evidence, and the new candidate is confirmed by CI
 or local-QA of the pair through `link-evidence`; a repeated review because of a refresh is not needed. A conflict and work
-that needs a developer follow the rebase route from ADR 0012, and `refresh` does not depend on it.
+that needs a developer follow a separate [rebase route](decisions.md#retry-routing-and-the-abandon-decision), and `refresh` does not depend on it.
 
-`resolve` is the text conflict route (the `conflict-resolver` role, ADR 0015). It writes nothing to
+`resolve` is the text conflict route (the [`conflict-resolver`](../../skills/conflict-resolver.md) role). It writes nothing to
 Git and rejects a clean rebase, because that is the work of `refresh`. A conflict becomes a new batch
 of the `resolver` kind next to the ticket's finished batch, and the brief, reports, and history of the finished batch do not change:
 
@@ -187,7 +191,7 @@ attempts to fix the same target. An accepted resolution follows a narrow route: 
 is skipped, but QA and CI or local-QA of the new candidate/target pair are required
 (`integration status` keeps `verification.required`).
 
-`collect-ci` collects CI proof for the combined result of the PR (ADR 0016):
+`collect-ci` collects CI proof for the combined result of the PR:
 
 ```bash
 python .harness/orchestration/coordinator.py --repo . integration collect-ci \
@@ -235,7 +239,7 @@ a separate `state: unavailable` without findings. A retry is possible only with 
 `max_infrastructure_retries`, after which `state: exhausted` occurs. A manually linked
 `local-qa` stays `unverified` and does not close the verification of the pair.
 
-`next` is the read-only PR continuation step (ADR 0017). It writes nothing to Git, the ledger, dispatch, or the PR and
+`next` is the read-only PR continuation step. It writes nothing to Git, the ledger, dispatch, or the PR and
 does not contact the tracker. It classifies `status`, the evidence, open resolver batches, and the budget
 events:
 
@@ -260,7 +264,7 @@ a resolver, the route is `resolver` (a behavioral incompatibility after a clean 
 resolver fix; the budget `cycles_total`/`cycles_spent`/`remaining`/`internal_fix_budget` and
 `fixes_on_target` are in the response; on exhaustion, `human-decision` with
 `integration resolver-event --extends-budget`). If the pair is the original one, the route is `developer`:
-the task's own defect goes to the ordinary developer with review and QA (ADR 0012). The finished source
+the task's own defect goes to the ordinary developer with review and QA. The finished source
 batch is terminal, and `batch decide` on it refuses. So the `next` hint names an executable
 path: a new batch of the same ticket and issue branch through the ordinary `/implement` route
 (`batch create --ticket T --branch B --worktree W --integration-ref I`, then architect, developer,
@@ -319,3 +323,12 @@ python .harness/orchestration/advisory.py classify-risk --text "data migration f
 The advisory output is not an authorization: the coordinator/contract validation path does not accept it as a
 basis to create a dispatch, lower a risk, accept QA, or change a scope. The only
 authoritative source of risk stays `coordinator.py risk assess`.
+
+## See also {#see-also}
+
+- [/to-pull-requests](../../skills/to-pull-requests.md): the command that takes this process to an open PR.
+- [pr-composer](../../agents/pr-composer.md): who writes the title and the description of the PR.
+- [/qa-gate](../qa-gate.md): the local check before a PR outside orchestration.
+- [Recovery](recovery.md): what to do when the batch stopped before publish.
+- [Release](../release.md): what follows the merge of the integration branch.
+- [delivery-stats](../../skills/delivery-stats.md): the summary of a finished epic.

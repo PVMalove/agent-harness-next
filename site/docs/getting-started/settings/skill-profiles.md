@@ -184,10 +184,12 @@ harness context-budget .
     file, install skills, change Git, commit or open a PR.
     ```
 
-## Связанные настройки {#related}
+<span id="related"></span>
 
-- [Обнаружение runtime](../../runtime-discovery.md): как профиль попадает в main
-  checkout, worktree и внешний worker.
+## Смотрите также {#see-also}
+
+- [Обнаружение skills и профили](../../runtime-discovery.md): как профиль попадает в main checkout, worktree и внешний worker.
 - [Роли и транспорт](orchestration/roles.md): роли оркестрации и их транспорт.
-- [Справочник CLI](../../reference/cli.md#context-budget): `context-budget` и `worktree-skills`.
-- [/start-project](../../skills/start-project.md): первичная настройка профилей и бюджета.
+- [CLI и конфигурация](../../reference/cli.md): команды `context-budget` и `worktree-skills`.
+- [Свои скиллы и pipeline](../../guides/flow/build.md): профили ресурсов для стадий своего flow.
+- [Start Project](../../skills/start-project.md): первичная настройка профилей и бюджета.

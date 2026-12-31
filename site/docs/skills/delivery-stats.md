@@ -23,7 +23,7 @@ disable-model-invocation: true
 
 **Цель:** после того как эпик и его дочерние тикеты закрыты, покажите, во что на самом деле обошлась поставка: отдельной HTML-панелью и кратким резюме в этой сессии.
 
-Скилл только читает. Он читает локальные транскрипты сессий, историю git этого репозитория и трекер задач, записывает один HTML-файл и ничего никуда не отправляет.
+Скилл только читает. Он читает локальные транскрипты сессий, историю git этого репозитория и [трекер задач](../agents/issue-tracker.md), записывает один HTML-файл и ничего никуда не отправляет.
 
 #### Маршрут
 
@@ -74,3 +74,11 @@ python .harness/reporting/delivery_stats.py --repo . --epic <current-epic> \
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/delivery-stats/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [/to-pull-requests](to-pull-requests.md): открытие PR и закрытие тикета после merge.
+- [/publish-epic](publish-epic.md): публикация эпика и integration-ветка.
+- [Hook count-skill-usage](../hooks/count-skill-usage.md): как считаются запуски скиллов.
+- [/pilot и базовая линия](pilot.md): автопилот эпика и измерения первых batch.
+- [Выпуск версии](../guides/release.md): как провести выпуск по шагам и что проверить.

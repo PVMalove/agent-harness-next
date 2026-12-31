@@ -186,10 +186,12 @@ Harness builds the profile directories and the resolved file: do not edit them b
     file, install skills, change Git, commit or open a PR.
     ```
 
-## Related settings {#related}
+<span id="related"></span>
 
-- [Runtime discovery](../../runtime-discovery.md): how a profile reaches the main checkout,
-  worktrees and the external worker.
+## See also {#see-also}
+
+- [Skill discovery and profiles](../../runtime-discovery.md): how a profile reaches the main checkout, worktrees and the external worker.
 - [Roles and transport](orchestration/roles.md): orchestration roles and their transport.
-- [CLI reference](../../reference/cli.md#context-budget): `context-budget` and `worktree-skills`.
-- [/start-project](../../skills/start-project.md): initial setup of profiles and the budget.
+- [CLI and configuration](../../reference/cli.md): the `context-budget` and `worktree-skills` commands.
+- [Custom skills and pipelines](../../guides/flow/build.md): resource profiles for the stages of your own flow.
+- [Start Project](../../skills/start-project.md): initial setup of profiles and the budget.

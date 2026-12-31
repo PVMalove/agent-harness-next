@@ -60,9 +60,9 @@ policy и память. `orchestration.json` описывает, как coordina
 
 Кроме двух контрактов, у проекта есть настройки, которые задаются отдельно:
 
-- `.harness/integrations.json`: инвентарь native-конфигов. В нём пути, sha256, runtime'ы,
+- [`.harness/integrations.json`](integrations.md): инвентарь native-конфигов. В нём пути, sha256, runtime'ы,
   `secret_refs` и действие `verify`. Файл проверяет `files.integrations`.
-- `.harness/skill-profiles.json`: необязательные профили скиллов для main checkout и внешних
+- [`.harness/skill-profiles.json`](skill-profiles.md): необязательные профили скиллов для main checkout и внешних
   worker-ов и бюджет стартового контекста. Профили собирает `harness update`, проверяют
   `files.skill_profiles` и `files.context_budget`.
 - `.harness/flows.json`: необязательный каталог ресурсов, именованные профили и графы flow с
@@ -72,26 +72,27 @@ policy и память. `orchestration.json` описывает, как coordina
 - `.harness/hook-policy.json`: его генерирует установщик, вручную файл не правят. Дрейф показывает
   `hooks.policy`, исправляет `harness update`. Формат и проверка описаны в
   [установке hooks](../../hooks/install-and-update.md).
-- Native-конфиги `.claude/settings.json`, `.claude/settings.local.json`, `.codex/hooks.json`,
-  `.mcp.json`, `.kimi/mcp.json`, `opencode.json`, `opencode.jsonc`: их читает свой runtime. Harness
+- `.harness/standards.json`: языки, технологии и масштаб проекта для
+  [библиотеки стандартов](../../guides/standards-library.md). Файл необязательный: его
+  создаёте вы, а установщик кладёт рядом только схему. Проверяет его `standards.config`.
+- Native-конфиги: `.mcp.json`, `.claude/settings.json`, `.kimi/mcp.json`, `opencode.json`, `opencode.jsonc` и
+  настройки hooks каждого AI-клиента, например `.claude/settings.local.json`, `.codex/hooks.json` и
+  `.gemini/settings.json`. Их читает свой runtime. Harness
   учитывает их в инвентаре. При установке hooks он добавляет управляемые записи и сохраняет
   остальные настройки. Заменить файл целиком можно только отдельным явным действием.
-- Секреты: `secret_refs` и `access_policy.*.environment` содержат только имена. Значения хранят
+- [Секреты](secrets.md): `secret_refs` и `access_policy.*.environment` содержат только имена. Значения хранят
   авторизация CLI, окружение или native-конфиг интеграции. Контейнер получает их из окружения
   `harness-runtime serve`. Токены IPC и консоли создаются отдельно.
-- Зависимости: Python 3.12 или новее, `uv` и Git. Backend-оркестрации нужен `harness-runtime`
+- [Зависимости](environment.md): Python 3.12 или новее, `uv` и Git. Backend-оркестрации нужен `harness-runtime`
   (для сборки нужен Rust 1.100.1 или новее), контейнеру нужен Docker или Podman. Проверки окружения
   имеют префикс `environment.*`. Зависимости вашего проекта harness не устанавливает.
-
-Они описаны на страницах [«Профили скиллов»](skill-profiles.md), [«Интеграции»](integrations.md),
-[«Секреты и токены»](secrets.md) и [«Зависимости и окружение»](environment.md).
 
 ## Flow проекта {#flows}
 
 `.harness/flows.json` описывает, через какие стадии проходит задача. Coordinator исполняет граф: при
 создании batch он закрепляет выбранный flow и ведёт задачу по его стадиям. Здесь перечислены правила
-полей, а как добавить свой скилл и собрать свой pipeline, по шагам показывает руководство
-[«Свои скиллы и pipeline»](../../guides/custom-flows.md).
+полей. Устройство flow объясняет [обзор](../../guides/custom-flows.md), а собрать свой pipeline по шагам помогает
+руководство [«Свои скиллы и pipeline»](../../guides/flow/build.md).
 
 ```json
 {
@@ -153,7 +154,8 @@ policy и память. `orchestration.json` описывает, как coordina
 `harness flows <repo> [--flow NAME]` проверяет файл и печатает выбранный flow в JSON; без файла
 команда печатает `{"source": "builtin"}`. `harness health` показывает тот же результат в проверке
 `files.flows`. Role-стадиям нужны role manifests capability `backend-orchestration`; без них обе
-проверки сообщают об этом явной ошибкой.
+проверки сообщают об этом явной ошибкой. Причины ошибок и способы исправления собраны в
+[диагностике flow](../../guides/flow/troubleshooting.md).
 
 ## Где лежат схемы
 
@@ -199,12 +201,21 @@ python3 .harness/orchestration/coordinator.py --repo . config validate --fix --d
 При загрузке coordinator нормализует enum-поля только в памяти и предупреждает о каждом
 исправлении. Файл при этом не меняется. ID, модели, пути и команды coordinator не нормализует.
 Дубликат ключа, секрет и неоднозначное значение coordinator считает ошибками и не выбирает
-последнее значение. Подробности в [руководстве по backend-оркестрации](../../backend-orchestration.md).
+последнее значение. Подробности в [обзоре оркестрации](../../backend-orchestration.md).
 
 ## Страницы раздела
 
 - [project.json](project.md): все поля `.harness/project.json`. Язык, ветки, QA gate, трекер,
   тестовая зона, hook policy, story points, память.
+- [Профили скиллов](skill-profiles.md): `.harness/skill-profiles.json`, профили для main checkout и
+  ролей, зависимости скиллов и бюджет стартового контекста.
+- [Интеграции](integrations.md): `.harness/integrations.json`, native-конфиги, `secret_refs` и `verify`.
+- [Секреты и токены](secrets.md): доступ к модели, секреты интеграций, токены runtime и консоли.
+- [Зависимости и окружение](environment.md): Python, uv, Git, Rust и runtime, Docker или Podman, окружение.
+- [Контейнер](container.md): хост, образы, сеть, токен, проверки и типичные ошибки.
+
+Настройки `orchestration.json` вынесены на вкладку «Оркестрация»:
+
 - [orchestration.json](orchestration/index.md): обязательные поля, проверка и карта остальных страниц.
 - [Роли и транспорт](orchestration/roles.md): профили провайдеров, планы назначения, языки
   общения и политика инструментов.
@@ -214,16 +225,14 @@ python3 .harness/orchestration/coordinator.py --repo . config validate --fix --d
   контейнерным исполнителем.
 - [Верификация](orchestration/verification.md): команды QA, профили и планы проверки, Repo Map и
   Context Package.
-- [Профили скиллов](skill-profiles.md): `.harness/skill-profiles.json`, профили для main checkout и
-  ролей, зависимости скиллов и бюджет стартового контекста.
-- [Интеграции](integrations.md): `.harness/integrations.json`, native-конфиги, `secret_refs` и `verify`.
-- [Секреты и токены](secrets.md): доступ к модели, секреты интеграций, токены runtime и консоли.
-- [Зависимости и окружение](environment.md): Python, uv, Git, Rust и runtime, Docker или Podman, окружение.
-- [Контейнер](container.md): хост, образы, сеть, токен, проверки и типичные ошибки.
-- [Test-author](test-author.md): поля, условия включения, причины отказа и живая проверка.
 
-## Соседние руководства
+[Настройка test-author](test-author.md) находится на вкладке «QA и тесты»: там поля, условия включения, причины
+отказа и живая проверка.
 
-- [Backend-оркестрация](../../backend-orchestration.md): запуск, batch, approval и recovery.
-- [Настройка проекта в консоли](../../console-configuration.md): мастер настройки и диагностика.
-- [Test-author: руководство агента](../../agents/test-author.md): полный контракт роли.
+## Смотрите также {#see-also}
+
+- [project.json](project.md): с какого файла начать настройку.
+- [Настройка проекта в консоли](../../console-configuration.md): те же поля в мастере с рекомендациями и версиями.
+- [CLI и конфигурация](../../reference/cli.md): команды `health`, `diff` и `update` с флагами.
+- [Политика и профили hooks](../../reference/hooks.md): как `hook_policy` меняет поведение проверок.
+- [Troubleshooting](../../guides/troubleshooting.md): что означают ошибки конфигурации.

@@ -23,7 +23,7 @@ disable-model-invocation: true
 
 **Objective:** after an epic and its child tickets are done, report what the delivery actually cost — as a standalone HTML dashboard and a short summary in this session.
 
-Read-only. The skill reads local session transcripts, the git history of this repository, and the issue tracker, writes one HTML file, and sends nothing anywhere.
+Read-only. The skill reads local session transcripts, the git history of this repository, and the [issue tracker](../agents/issue-tracker.md), writes one HTML file, and sends nothing anywhere.
 
 #### Route
 
@@ -74,3 +74,11 @@ Do not edit the transcripts, the rate card, or the git history to make a number 
 ## Source
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/delivery-stats/SKILL.md)
+
+## See also {#see-also}
+
+- [/to-pull-requests](to-pull-requests.md): opening a PR and closing the ticket after the merge.
+- [/publish-epic](publish-epic.md): publishing the epic and the integration branch.
+- [The count-skill-usage hook](../hooks/count-skill-usage.md): how skill runs are counted.
+- [/pilot and the baseline](pilot.md): the epic autopilot and the measurements of the first batches.
+- [Releasing a version](../guides/release.md): how to run a release step by step and what to check.

@@ -1,23 +1,31 @@
 # Запуск и отчёты
 
-Coordinator ведёт batch, отдельную единицу работы над тикетом. Каждый dispatch передаёт роли неизменяемое задание. Пройдите планирование, отправку и приём отчёта по порядку.
+[Coordinator](../../skills/coordinator.md) ведёт batch, отдельную единицу работы над тикетом. Каждый dispatch передаёт роли неизменяемое задание. Пройдите планирование, отправку и приём отчёта по порядку.
 
 [Обзор оркестрации](../../backend-orchestration.md)
 
 ## Выбрать роли и спланировать batch {#3-batch}
 
-В базовом наборе четыре write-роли и четыре read-only роли.
+Обычный batch проходит `architect → developer → code-review → qa → publish`. Остальные роли
+подключаются по условию из таблицы. Исполнителя, модель и транспорт каждой роли задают
+[назначения проекта](../../getting-started/settings/orchestration/roles.md).
 
 | Роль | Режим | Когда назначать |
 | --- | --- | --- |
 | `developer` | write | Обычное backend-изменение внутри сервиса или bounded context. |
 | `database-migrations` | write | Миграция схемы или данных, её rollout и rollback. |
 | `messaging-integration` | write | Outbox, routing, схема сообщений, retry или DLQ. |
+| `frontend-developer` | write | Изменение интерфейса. Выбирается ключом `batch create --writer-role frontend-developer` или этапом собственного [flow](../custom-flows.md). Нужны скилл `modern-web-guidance` и, если назначения в проекте заданы, назначение этой роли. |
+| `diagnostician` | write | Первая роль bugfix batch вместо architect: доказывает причину и коммитит тест, который её воспроизводит. |
 | `conflict-resolver` | write | Текстовый конфликт ветки тикета с integration SHA, который ушёл вперёд. Назначается только маршрутом `integration resolve`. |
+| `rebaser` | write | База сдвинулась, а candidate уже принят. Роль переносит его на новую вершину без нового кода; руками её не планируют. |
 | `architect` | read-only | Граничное решение, которое трудно отменить. |
 | `qa` | read-only | Нужна независимая проверка через интерфейс, которым пользуется проект. |
 | `code-review` | read-only | Обязателен для перечисленных high-risk triggers. Выдаёт отдельные отчёты Standards и Spec. |
 | `verification` | read-only | Developer report остановился по операционной причине (`verification-infrastructure`, `transport`, `context-pressure`), а candidate уже есть и не менялся. Роль заново запускает утверждённые проверки на закреплённом candidate. |
+| `mutation-qa` | read-only | После принятого QA, если в проекте включён [мутационный QA](../mutation-qa.md). Фазу выполняет runner командой `qa run`. |
+| `review-standards`, `review-spec`, `review-unslop` | read-only | Ревью по одной оси в собственном [flow](../custom-flows.md) вместо составного `code-review`. |
+| `pr-preparation` | read-only | Проверяемые данные будущего PR в собственном flow; см. [«Публикация и PR»](publish.md). |
 
 Одна задача может пройти несколько ролей. Но handoff внутри batch всегда последовательный, и
 активный writer в batch только один. Batch с пересекающимися файлами могут идти параллельно, каждый
@@ -33,7 +41,7 @@ coordinator не получит оба независимых отчёта `code
 После developer dispatch coordinator детерминированно оценивает риски candidate commit по DoD,
 изменённым файлам и триггерам, которые назвал developer. Оценка решает, когда составной read-only
 `code-review` **обязателен**, но не когда он *разрешён*. Review можно создать для любого candidate,
-и конвейер `/implement` делает это всегда. Оси Standards и Spec остаются отдельными evidence.
+и конвейер [`/implement`](../../skills/implement.md) делает это всегда. Оси Standards и Spec остаются отдельными evidence.
 Отдельный QA dispatch coordinator создаёт только после принятого review, если review обязателен.
 Обязательный полный QA gate в clean-room нельзя заменить локальной проверкой developer. Каждый новый
 candidate commit после finding или упавшего QA снова проходит оценку риска.
@@ -43,7 +51,7 @@ candidate commit после finding или упавшего QA снова про
 Режим, независимый от runtime, не имеет команды «запустить всех». Coordinator CLI ведёт записи по
 пути `planned → awaiting-approval ↔ active → completed`. Состояния `paused`, `blocked` и `failed`
 восстановимы, `abandoned` означает окончательный отказ. После ручного восстановления действует
-политика `manual_all`, если человек не вернул batch в `auto` флагом `--resume-auto` команды
+политика `manual_all`, если человек не вернул batch на автоматический путь флагом `--resume-auto` команды
 `batch resume-stop` или `batch rewind`.
 
 Что делает coordinator при каждой `approval_policy`:
@@ -59,6 +67,8 @@ candidate commit после finding или упавшего QA снова про
   согласует каждый шаг, а `batch auto-decide` решает по отчётам (см.
   [«Автоматический путь `approval_policy: auto`»](decisions.md#approval_policy-auto) в главе
   «Решения и повторы»). Открытие PR и merge остаются ручными.
+- `auto_pilot`: batch идёт по пути `auto`, а очередь тикетов эпика, их PR в `integration/*` и
+  финальный PR ведёт [Autopilot](decisions.md#autopilot). Финальный PR мержит человек.
 
 1. Создайте batch в состоянии `planned`, затем отдельно утвердите его:
 
@@ -97,7 +107,9 @@ candidate commit после finding или упавшего QA снова про
    developer dispatch. Порядок жёсткий: coordinator отклоняет `dispatch create --role developer`,
    пока в том же batch нет architect-отчёта, принятого через `batch decide --decision accept`.
    Правило проверяет `coordinator.py`, поэтому оно действует и для ручного CLI, и для
-   `/implement`. CLI сохраняет неизменяемый brief до передачи:
+   `/implement`. В bugfix batch место architect занимает `diagnostician`: developer получает работу
+   после решения `confirm-cause`. Как его запустить, описано в руководстве
+   [`/fix-bug`](../fix-bug.md). CLI сохраняет неизменяемый brief до передачи:
 
    ```bash
    # сначала dry run: показывает канонический переход и его digest, brief не пишет
@@ -183,7 +195,7 @@ candidate commit после finding или упавшего QA снова про
    coordinator снова проверяет report, поэтому старый записанный отчёт с неизвестным результатом
    тоже получит отказ. Неизменяемый report не редактируют. Для уже записанного отчёта или
    остановленного batch оператор отдельно выбирает существующий маршрут восстановления. После
-   `resume-stop` политика `auto` возвращается, только если человек передал `--resume-auto`.
+   `resume-stop` автоматическая политика возвращается, только если человек передал `--resume-auto`.
 
    До следующего dispatch coordinator записывает отдельное решение. При `manual_all` или нечистом
    report человек принимает report, делает override предупреждения или требует retry. При
@@ -456,8 +468,8 @@ candidate он не регистрирует. Read-only роль вместо SH
 state-каталоге оркестрации. `dispatch logs --dispatch <id>` возвращает страницу тех же событий. С
 `--follow` команда печатает каждое событие строкой JSON, пока worker работает, и после его выхода
 заканчивает итоговой строкой. Цикл `--follow` не держит замок ledger, поэтому не мешает
-self-report, heartbeat и сдаче отчёта. Экран worker в веб-консоли показывает тот же журнал во
-время работы.
+self-report, heartbeat и сдаче отчёта. Экран worker в [веб-консоли](../../demo/index.md) показывает
+тот же журнал во время работы.
 
 Открытие панели, обновление и переподключение не вызывают модель. Окно можно закрыть, worker при
 этом не остановится. Запрос нативного разрешения подтверждает человек, и это подтверждение не даёт
@@ -476,9 +488,16 @@ provenance отдельно. `fail` и `not_run` остаются как ест�
 
 ## Необязательный внешний adapter {#5-adapter}
 
-Capability `backend-orchestration` поставляет три стандартных адаптера:
-`.harness/adapters/claude_worker.py` для Claude Code, `.harness/adapters/codex_worker.py` для
-Codex и `.harness/adapters/gemini_worker.py` для Gemini CLI. Их устанавливают `harness init` и `adopt`, а обычный `harness update <repo>` восстанавливает
+Capability `backend-orchestration` поставляет четыре стандартных адаптера в `.harness/adapters/`:
+
+| Runtime | Адаптер |
+| --- | --- |
+| Claude Code | `claude_worker.py` |
+| Codex | `codex_worker.py` |
+| Gemini CLI | `gemini_worker.py` |
+| Antigravity | `antigravity_worker.py`, запускает программу `agy` |
+
+Их устанавливают `harness init` и `adopt`, а обычный `harness update <repo>` восстанавливает
 отсутствующие файлы и обновляет управляемые версии. В настройках консоли есть состояния, просмотр
 плана и явное подтверждение. Текущий состав capability сохраняется.
 
@@ -488,7 +507,7 @@ Codex и `.harness/adapters/gemini_worker.py` для Gemini CLI. Их устан
 python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/claude_worker.py
 ```
 
-Для Codex замените путь адаптера на `/path/to/project/.harness/adapters/codex_worker.py`, для Gemini CLI — на `/path/to/project/.harness/adapters/gemini_worker.py`.
+Для другого runtime замените имя адаптера.
 Coordinator запускает `.py` своим Python в checkout worker. Модель и effort адаптер берёт из
 неизменяемого brief.
 
@@ -512,7 +531,8 @@ hooks не установлены, адаптер отказывает в зап
 нужна операция, которую hook остановил, запрос появляется в Console вместе с другими решениями: hook ждёт
 ответа до 5 минут, а разрешение действует один раз.
 
-Оба адаптера отклоняют `qa`, `purpose: publish`, другой transport и отсутствующий `allowed_tools`.
+Адаптеры отклоняют роли `qa` и `mutation-qa`, `purpose: publish`, другой transport и отсутствующий
+`allowed_tools`.
 Если отсоединённый worker вышел рано, даже с кодом `0`, адаптер возвращает ошибку запуска и конец
 лога. `harness health` сверяет установленные адаптеры с версией харнесса (`orchestration.adapters`)
 и ищет `claude`, `codex` и `gemini` в PATH окружения `harness-runtime serve`
@@ -520,8 +540,9 @@ hooks не установлены, адаптер отказывает в зап
 coordinator. Проверка `orchestration.rebaser_route` показывает, доступна ли роль rebaser: без
 настройки (zero-config), по назначению проекта (`assignment_plans.rebaser`), не установлена или не
 назначена. В двух последних случаях сдвинутую базу ведёт developer-retry `rebase-fix-forward`;
-batch-и на закреплённом runtime без rebaser проверка перечисляет, не меняя их snapshot. Для проверки команды без модели есть `dispatch --dry-run`, для тестового исполняемого
-файла `--claude-bin`/`--codex-bin`, для строк developer-retry `--extra-prompt-file`.
+batch-и на закреплённом runtime без rebaser проверка перечисляет, не меняя их snapshot. Для проверки
+команды без модели есть `dispatch --dry-run`, для тестового исполняемого файла `--claude-bin`,
+`--codex-bin`, `--gemini-bin` и `--agy-bin`, для строк developer-retry `--extra-prompt-file`.
 
 Для `transport: "external"` проект передаёт `--adapter <path>` в `dispatch send`. Adapter отвечает
 только за транспорт. Coordinator передаёт этому исполняемому файлу одобренный неизменяемый brief
@@ -536,16 +557,17 @@ adapter проекта.
 Не задавайте лимиты токенов или «правильный» уровень параллелизма на глаз. В первом периоде pilot
 записывайте по каждому закрытому тикету число запусков агентов, токены на batch, время quality gate
 и дефекты после интеграции, вместе с источником и пропущенными данными. Форма и единые правила
-подсчёта лежат в `.harness/orchestration/pilot.md`.
+подсчёта лежат в `.harness/orchestration/pilot.md` и разобраны на странице [«Pilot»](../../skills/pilot.md).
 
 Полный нормативный источник: `.harness/orchestration/playbook.md`. Границы отдельных ролей лежат в
 `.harness/orchestration/roles/`. Если удобство конкретного runtime противоречит этому контракту,
 приоритет у manifest, неизменяемого brief и явного approval.
 
-Архитектурный контракт маршрута целиком зафиксирован в
-[ADR 0003](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0003-orchestration-core.md):
-opt-in capability, отдельное approval для dispatch, review и QA одного SHA, локальное очищенное от
-секретов evidence и adapter только для транспорта.
-[ADR 0005](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0005-implement-pipeline.md)
-фиксирует, что `/implement` по умолчанию стал конвейером под управлением coordinator, а также model
-self-report, dispatch watchdog, transport для каждой роли и дефолты без конфигурации.
+## Смотрите также {#see-also}
+
+- [Решения и повторы](decisions.md): что решить по отчёту, как вернуть работу и как запустить Autopilot.
+- [Роли и транспорт](../../getting-started/settings/orchestration/roles.md): назначение runtime, модели и транспорта каждой роли.
+- [/implement](../implement.md): тот же путь командой скилла, без ручного вызова coordinator.
+- [/fix-bug](../fix-bug.md): bugfix batch с диагностикой и воспроизводящим тестом.
+- [Flow: обзор и устройство](../custom-flows.md): другой порядок ролей и собственные этапы.
+- [Диагностика и состояние](operations.md): что проверить, если worker молчит или ledger занят.

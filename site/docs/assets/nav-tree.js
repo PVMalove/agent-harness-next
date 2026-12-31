@@ -1,5 +1,7 @@
 (function () {
   var expandedGroups = {};
+  // A larger tab opens with its inactive groups collapsed.
+  var LARGE_TAB_PAGES = 20;
 
   function closeDrawer() {
     var drawer = document.getElementById("__drawer");
@@ -53,7 +55,12 @@
       [/\/orchestration\/roles\//, "account-group"],
       [/\/orchestration\/policies\//, "shield-check"],
       [/\/orchestration\/access\//, "lock"],
+      [/mutation-qa|review-benchmark/, "test-tube"],
       [/verification|qa-gate|\/qa\//, "check-decagram"],
+      [/custom-flows|\/guides\/flow\//, "source-branch"],
+      [/\/concepts\/mcp\//, "connection"],
+      [/\/concepts\/memory\//, "database"],
+      [/\/concepts\/repo-map\//, "sitemap"],
       [/database|migration/, "database"],
       [/diagnos|troubleshoot/, "bug"],
       [/research|ask-matt|wayfinder/, "magnify"],
@@ -120,6 +127,13 @@
         (sidebar.querySelector(".md-nav--primary") || sidebar).prepend(close);
       }
     }
+    // A group that holds only its index page is an ordinary page link.
+    sidebar.querySelectorAll("li.md-nav__item--nested").forEach(function (item) {
+      var link = pageLink(item);
+      if (!link || countPages(item)) return;
+      item.replaceChildren(link);
+      item.classList.remove("md-nav__item--nested");
+    });
     sidebar.querySelectorAll(".md-nav__item:not(.md-nav__item--nested) > a.md-nav__link").forEach(function (link) {
       if (link.closest(".md-nav--secondary")) return;
       var icon = "var(--ah-nav-icon-" + pageIcon(link, base) + ")";
@@ -132,9 +146,8 @@
         mobileLabel.style.setProperty("--ah-nav-page", icon);
       }
     });
-    var catalog = Array.from(sidebar.querySelectorAll("li.md-nav__item--nested")).find(function (item) {
-      var link = pageLink(item);
-      return link && new URL(link.href).pathname.endsWith("/reference/translations/");
+    var largeTabs = Array.from(sidebar.querySelectorAll(".md-nav--primary > .md-nav__list > li.md-nav__item--nested")).filter(function (tab) {
+      return countPages(tab) > LARGE_TAB_PAGES;
     });
     sidebar.querySelectorAll("li.md-nav__item--nested").forEach(function (item) {
       if (item.classList.contains("ah-nav-enhanced")) return;
@@ -147,7 +160,7 @@
       if (Object.prototype.hasOwnProperty.call(expandedGroups, checkbox.id)) {
         checkbox.checked = expandedGroups[checkbox.id];
       } else {
-        checkbox.checked = !catalog || !catalog.contains(item) || item.classList.contains("md-nav__item--active");
+        checkbox.checked = item.classList.contains("md-nav__item--active") || !largeTabs.some(function (tab) { return tab.contains(item); });
       }
       var title = (link ? link.textContent : original.textContent).trim();
       var total = countPages(item);

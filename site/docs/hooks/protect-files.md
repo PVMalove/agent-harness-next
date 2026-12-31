@@ -8,12 +8,12 @@
 Защита файлов, которые Git не вернёт: команда не меняет файлы вне проекта и не удаляет checkout, .git и чужой worktree.
 ```
 ## 2. Полное описание
-Критичный хук `PreToolUse` для команд, инструментов правки файлов и вызовов MCP. Git возвращает только то, что попало в коммит этого репозитория. Файлы человека в домашнем каталоге, файлы других проектов и незакоммиченную работу после удаления взять неоткуда, поэтому такое действие хук останавливает заранее. Человек может [разрешить её один раз](hook-response.md).
+Критичный хук `PreToolUse` для команд, инструментов правки файлов и вызовов MCP. Git возвращает только то, что попало в коммит этого репозитория. Файлы человека в домашнем каталоге, файлы других проектов и незакоммиченную работу после удаления взять неоткуда, поэтому такое действие хук останавливает заранее. Человек может [разрешить его один раз](../concepts/hooks.md#approval).
 
 | Причина | Что остановлено | Примеры |
 | --- | --- | --- |
 | `outside-workspace` | Запись, удаление и смена прав вне проекта, в том числе на сервере | `rm -rf ~/Documents`, `echo … >> ~/.bashrc`, `dd of=/dev/sda`, `ssh prod 'rm -rf /srv/app'`, `rsync --delete docs/ prod:/srv/www/` |
-| `project-loss` | Удаление самого checkout или связанного worktree и любая правка служебных файлов `.git` | `rm -rf .`, `find . -delete`, `rm -rf .git`, `rm -rf .harness/.sandboxes/worktrees/<имя>` |
+| `project-loss` | Удаление самого checkout или связанного [worktree](../concepts/worktrees.md) и любая правка служебных файлов `.git` | `rm -rf .`, `find . -delete`, `rm -rf .git`, `rm -rf .harness/.sandboxes/worktrees/<имя>` |
 
 Без вопросов агент меняет:
 
@@ -41,3 +41,11 @@
 ## Источник
 
 [protect_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/protect_files.py), [file_effects.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/file_effects.py), [find_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/find_files.py), [checkouts.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/checkouts.py)
+
+## Смотрите также {#see-also}
+
+- [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md): куда могут писать инструменты правки.
+- [protect-secrets](protect-secrets.md): как защищено чтение ключей.
+- [Worktrees](../concepts/worktrees.md): чужие worktree и безопасное удаление своего.
+- [Полезные команды](../guides/commands.md): как разрешить действие через `harness allow`.
+- [План доступа worker](../guides/orchestration/access.md): как ограничена файловая система worker.

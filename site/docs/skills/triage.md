@@ -32,7 +32,7 @@ disable-model-invocation: true
 
 #### Роли { #roles }
 
-Проект использует таксономию меток с пространствами имён в корпоративном стиле. У каждого issue после triage ровно одна метка `type::*` и ровно одна метка `status::*`. Пока у issue `status::specs`, ось режима выполнения ниже ещё не применяется (см. эту роль). В остальных случаях у issue также ровно одна из меток `hitl`/`afk`. Необязательные метки `priority::*`/`severity::*` только информируют и в проверку обязательных осей не входят. Если на какой-то обязательной оси нет меток или их несколько, отметьте это и спросите мейнтейнера, прежде чем делать что-то ещё.
+Проект использует таксономию меток с пространствами имён в корпоративном стиле. У каждого issue после triage ровно одна метка [`type::*`](../reference/labels.md) и ровно одна метка `status::*`. Пока у issue `status::specs`, ось режима выполнения ниже ещё не применяется (см. эту роль). В остальных случаях у issue также ровно одна из меток `hitl`/`afk`. Необязательные метки `priority::*`/`severity::*` только информируют и в проверку обязательных осей не входят. Если на какой-то обязательной оси нет меток или их несколько, отметьте это и спросите мейнтейнера, прежде чем делать что-то ещё.
 
 **Тип** (`type::*`):
 
@@ -46,7 +46,7 @@ disable-model-invocation: true
 
 **Состояние** (`status::*`): где issue стоит в конвейере.
 
-- `status::specs`: проектирование и написание спецификации. Эпик или большую задачу ещё превращают в спецификацию и делят на тикеты. Метку ставит `/publish-epic` на новый эпик, а также triage при направлении крупной задачи на проработку. Брать в разработку рано, режим выполнения ещё не выбран.
+- `status::specs`: проектирование и написание спецификации. Эпик или большую задачу ещё превращают в спецификацию и делят на тикеты. Метку ставит [`/publish-epic`](publish-epic.md) на новый эпик, а также triage при направлении крупной задачи на проработку. Брать в разработку рано, режим выполнения ещё не выбран.
 - `status::ready`: всё описано, можно брать в работу (агенту, если `afk`, мейнтейнеру, если `hitl`).
 - `status::in-progress`: над issue сейчас работают в активной сессии.
 - `status::blocked`: issue заблокирован зависимостью от другого тикета или тем, что triage ждёт дополнительных сведений от автора. В обоих случаях опубликуйте triage notes (шаблон ниже).
@@ -56,13 +56,13 @@ disable-model-invocation: true
 - `hitl` (human-in-the-loop): нужен архитектурный review, тестирование или одобрение мейнтейнера;
 - `afk` (away-from-keyboard): агент может сделать работу сам.
 
-**Маршрут** (`pipeline::*`): только для `afk`. У issue с `status::ready` + `afk` ровно одна такая метка: `pipeline::fast` для небольшого изменения с решённым направлением, иначе `pipeline::full`. `/fast-implement` берёт только `pipeline::fast`, а `/implement` только `pipeline::full`, поэтому без метки issue не попадает ни в один маршрут реализации. Story points triage не считает.
+**Маршрут** (`pipeline::*`): только для `afk`. У issue с `status::ready` + `afk` ровно одна такая метка: `pipeline::fast` для небольшого изменения с решённым направлением, иначе `pipeline::full`. [`/fast-implement`](fast-implement.md) берёт только `pipeline::fast`, а [`/implement`](implement.md) только `pipeline::full`, поэтому без метки issue не попадает ни в один маршрут реализации. Story points triage не считает.
 
 **Контекстные метки**: ставятся, когда нужны, и не входят в обязательные оси выше.
 
 - `resolution::wontfix`: запрос явно отклонён. Метка ставится при закрытии (см. «Применение результата» ниже), а не в обычном triage.
 
-`task-report::required` тоже контекстная метка, но `triage` её не ставит и не читает. Её ставят `/publish-epic` и `/to-tickets`, а `/to-pull-requests` действует по ней. См. `.harness/instructions/triage-labels.md`.
+`task-report::required` тоже контекстная метка, но `triage` её не ставит и не читает. Её ставят `/publish-epic` и [`/to-tickets`](to-tickets.md), а [`/to-pull-requests`](to-pull-requests.md) действует по ней. См. [`.harness/instructions/triage-labels.md`](../agents/triage-labels.md).
 
 Issue без меток по умолчанию значит «нужен triage». Отдельной метки для этого состояния нет: просто нет обязательных осей.
 
@@ -70,11 +70,11 @@ Issue без меток по умолчанию значит «нужен triage
 
 Никогда не ставьте канонические upstream-метки (`ready-for-agent`, `ready-for-human`, `needs-triage`, `needs-info`, `wontfix`) или метку `epic::<slug>`. Этот репозиторий привязывает тикет к эпику родительской связью трекера: sub-issue в GitHub, раздел `## Parent: #<epic>` и связь issue `relates_to` в GitLab или структура каталогов локального markdown-трекера (см. `.harness/instructions/issue-tracker.md#wayfinding-operations`). Если мейнтейнер просит метку эпика, объясните это.
 
-Переходы состояний. Разберите issue без меток: определите метку `type::*` и режим `hitl` или `afk`, затем поставьте `status::ready` (для `afk` вместе с согласованной `pipeline::*`) или `status::blocked` (зависимость или нехватка сведений). Если issue слишком велик, чтобы описать его за один проход triage, поставьте `status::specs` и направьте мейнтейнера к `/to-spec`. `status::blocked` возвращается в `status::ready`, когда блокер снят или автор ответил. Зависимые тикеты закрытого тикета переводит `/to-pull-requests`, а `/implement`/`/fast-implement` перепроверяют блокеры в pre-flight. `triage` по своей инициативе такую проверку не запускает. Мейнтейнер может переопределить состояние в любой момент. Если переход выглядит необычно, отметьте это и спросите, прежде чем продолжать.
+Переходы состояний. Разберите issue без меток: определите метку `type::*` и режим `hitl` или `afk`, затем поставьте `status::ready` (для `afk` вместе с согласованной `pipeline::*`) или `status::blocked` (зависимость или нехватка сведений). Если issue слишком велик, чтобы описать его за один проход triage, поставьте `status::specs` и направьте мейнтейнера к [`/to-spec`](to-spec.md). `status::blocked` возвращается в `status::ready`, когда блокер снят или автор ответил. Зависимые тикеты закрытого тикета переводит `/to-pull-requests`, а `/implement`/`/fast-implement` перепроверяют блокеры в pre-flight. `triage` по своей инициативе такую проверку не запускает. Мейнтейнер может переопределить состояние в любой момент. Если переход выглядит необычно, отметьте это и спросите, прежде чем продолжать.
 
 #### Команды трекера
 
-Перед первой командой трекера (список, комментарий, смена метки, закрытие) прочитайте [references/tracker-commands.md](#tracker-commands-reference). Текст issue и тела комментариев следуют правилу Project-Only Metadata из `.harness/instructions/git-workflow.md` §1: они описывают проект и не содержат пометок generated-by или AI-generated.
+Перед первой командой трекера (список, комментарий, смена метки, закрытие) прочитайте [references/tracker-commands.md](#tracker-commands-reference). Текст issue и тела комментариев следуют правилу Project-Only Metadata из [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md) §1: они описывают проект и не содержат пометок generated-by или AI-generated.
 
 #### Вызов
 
@@ -103,7 +103,7 @@ Issue без меток по умолчанию значит «нужен triage
 
 3. **Проверьте утверждение.** До любого grilling проверьте, что утверждение верно. Для бага воспроизведите его по шагам автора. Для PR убедитесь, что diff делает то, что заявлено: сделайте checkout и запустите нужные тесты или команды. Сообщите результат: подтверждено (с путём в коде), не удалось или не хватает деталей. Последнее сильно указывает на `status::blocked` до получения сведений. Подтверждённая проверка делает brief для агента гораздо надёжнее.
 
-4. **Grilling (при необходимости).** Если запрос нужно доработать, запустите `/grilling` вместе с `/domain-modeling`. Доводите запрос до формы раундами вопросов, уточняйте термины домена и перед правкой глоссария или ADR соблюдайте правила из `references/domain-doc-writes.md` навыка `/grilling`. Вердикт grilling определяет шаг 5: `kill` → отклонение; `needs-clarification` → `status::blocked` с блокирующими неизвестными в заметках triage; `go` → `status::ready` или `status::specs`.
+4. **Grilling (при необходимости).** Если запрос нужно доработать, запустите [`/grilling`](grilling.md) вместе с [`/domain-modeling`](vendor/domain-modeling.md). Доводите запрос до формы раундами вопросов, уточняйте термины домена и перед правкой глоссария или ADR соблюдайте правила из `references/domain-doc-writes.md` навыка `/grilling`. Вердикт grilling определяет шаг 5: `kill` → отклонение; `needs-clarification` → `status::blocked` с блокирующими неизвестными в заметках triage; `go` → `status::ready` или `status::specs`.
 
 5. **Примените результат:**
    - `status::ready` + `afk` + согласованная `pipeline::*`: опубликуйте комментарий с brief для агента ([AGENT-BRIEF.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/triage/AGENT-BRIEF.md)).
@@ -144,7 +144,7 @@ Issue без меток по умолчанию значит «нужен triage
 
 #### `references/tracker-commands.md` { #tracker-commands-reference }
 
-Читайте и перечисляйте issues (и PR/MR, если они входят в область) командами из `.harness/instructions/issue-tracker.md` для настроенного трекера. В GitLab `<host>`, `<project-url>` и `<project-id>` заданы в разделе GitLab → Conventions этого руководства. Тело каждого комментария сначала запишите в файл по пути из `.harness/instructions/git-workflow.md` §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md` или `pr-comment-<issue>-<slug>.md` для PR/MR).
+Читайте и перечисляйте issues (и PR/MR, если они входят в область) командами из [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) для настроенного трекера. В GitLab `<host>`, `<project-url>` и `<project-id>` заданы в разделе GitLab → Conventions этого руководства. Тело каждого комментария сначала запишите в файл по пути из `.harness/instructions/git-workflow.md` §1 (`.harness/.sandboxes/pr_body/issue-comment-<issue>-<slug>.md` или `pr-comment-<issue>-<slug>.md` для PR/MR).
 
 - **Комментарий:** GitHub `gh issue comment <n> --body-file <path>`; GitLab `GITLAB_HOST=<host> glab api projects/<project-id>/issues/<n>/notes -F body=@<path>` (в GitLab комментарии называются notes).
 - **Замена метки:** одна команда добавляет новую метку и снимает прежнюю с тем же префиксом `key::`. GitHub `gh issue edit <n> --remove-label <old> --add-label <new>`; GitLab `glab issue update <n> -R <project-url> --unlabel <old> --label <new>`. В GitLab Free метка `key::value` обычная (взаимоисключающие scoped labels есть только в Premium). Поэтому голый `--label` оставит на issue обе метки `status::*` и нарушит правило из раздела скилла [Роли](#roles): ровно одна метка `status::*`.
@@ -174,3 +174,11 @@ PR (в GitLab merge request) проходит те же роли и состоя
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/triage/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [Справочник меток](../reference/labels.md): значение каждой метки и кто её ставит.
+- [Метки триажа](../agents/triage-labels.md): правила, по которым скиллы меняют метки.
+- [/diagnosing-bugs](diagnosing-bugs.md): поиск причины бага и фаза RCA.
+- [/fix-bug](fix-bug.md): исправление бага или hotfix через bugfix batch.
+- [/setup-labels](setup-labels.md): создание меток в трекере.

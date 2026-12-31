@@ -28,7 +28,7 @@ python3 .harness/orchestration/coordinator.py --repo . runtime status
 A serve that the `runtime-autostart` hook started (`serve --owner-session`) is an own one: it keeps
 its owners (`runtime.attach`, `runtime.release`) and exits with code 0 by itself once no owner is
 left, no connection is open and the store is idle. A manual serve never stops by itself
-([runtime autostart](../guides/orchestration/operations.md#runtime-autostart), ADR 0031).
+([runtime autostart](../guides/orchestration/operations.md#runtime-autostart)).
 
 ## Stop and restart
 
@@ -54,7 +54,9 @@ connects to the runtime named pipe.
 ## Store
 
 Operational state is SQLite WAL with short transactions and no external calls inside a transaction.
-The store is versioned: an incompatible schema version is rejected without a write.
+The store is versioned: an incompatible schema version is rejected without a write. A new project creates the
+store with `harness-runtime init`; a project with a file ledger moves to it by the
+[upgrade guide](../guides/upgrade-2-0.md).
 
 - **Authority.** `ledger.json` version 4 and `state/AUTHORITY.json` name the store as the only
   writer of operational state.
@@ -82,7 +84,8 @@ proves nothing: an object from another namespace or another boot does not count 
 - **Windows.** A named Job Object without `KILL_ON_JOB_CLOSE`, so that the execution survives a
   runtime restart.
 - **Containers.** An OCI image, dispatch labels, and a ban on mounting the engine and runtime
-  sockets. Egress goes through an allowlist proxy. The harness does not build or publish images.
+  sockets. Egress goes through an allowlist proxy. The harness does not build or publish images. The
+  [Container](../getting-started/settings/container.md) page describes the setup.
 - **Recovery.** Reconcile after SIGKILL adopts the container execution by its labels, proves that
   the process is absent, or leaves the state `unknown`. The lease is released after the stop and after
   the exit evidence is written.
@@ -100,12 +103,12 @@ from this observation. The runtime does not change the batch lifecycle on its ow
 
 ## Verification
 
-- **ChangeImpact** builds an `ImpactSet` from the Repo Map graph. An unknown impact widens the
+- **ChangeImpact** builds an `ImpactSet` from the [Repo Map](../concepts/repo-map.md) graph. An unknown impact widens the
   check and does not narrow it.
 - **VerificationPlan** is pinned by a digest in the approval. The developer and the review get focused
-  checks, and QA gets a full clean-room run on the final SHA.
+  checks, and QA gets a [clean-room run](../guides/orchestration/qa.md) on the final SHA.
 - **Failed-only** reruns the exact nodeids. An empty selection is `not_run`, not a success.
-- **Release Gate** confirms the `{candidate_sha, target_sha}` pair and compares the tree after the merge.
+- **[Release Gate](../guides/qa-gate.md)** confirms the `{candidate_sha, target_sha}` pair and compares the tree after the merge.
 
 ## Failure domains
 
@@ -123,31 +126,24 @@ Besides these five, the runtime vocabulary has the domains `tooling`, `cancelled
 
 ## Security
 
+The [Secrets and tokens](../getting-started/settings/secrets.md) page describes where the tokens are stored and
+how to change them.
+
 | Boundary | Rule |
 | --- | --- |
 | Runtime socket | Only the peer uid/SID and a capability token; directory `0700`, socket `0600`, token `0600`. |
 | Engine socket | Never mounted into a worker or a QA container. |
 | Approval | The immutable brief binds the plan, the image, the policy digest, and the verification digest. |
-| Hooks | A profile does not disable the critical guards; `strict` does not block recovery. |
+| [Hooks](../concepts/hooks.md) | A profile does not disable the critical guards; `strict` does not block recovery. |
 | Secrets | They do not reach the command line, the logs, the audit, or the reports. |
 
-## Decisions
+<span id="decisions"></span>
+<span id="next"></span>
 
-| ADR | Topic |
-| --- | --- |
-| 0019 | A single Rust runtime and incremental verification |
-| 0020 | Moving operational state to the runtime store |
-| 0021 | Authority, IPC, and idempotence |
-| 0022 | The supervisor of processes and OCI containers |
-| 0023 | Incremental checks |
-| 0025 | The built-in container executor |
-| 0026 | The consolidation of Harness Next and the Release Gate |
-| 0030 | The operational recovery store and its reconciliation with the authority lifecycle |
-| 0031 | The autostart of `harness-runtime serve` for `/implement` |
-| 0032 | The cargo cache in QA containers |
+## See also {#see-also}
 
-## Next
-
-- [Architecture overview](overview.md)
-- [Quick start](../getting-started/index.md)
-- [Reference](../reference/index.md)
+- [Architecture overview](overview.md): the layers of the system and the data owners.
+- [Diagnostics and state](../guides/orchestration/operations.md): how to check the runtime, the store and leases.
+- [Recovery](../guides/orchestration/recovery.md): which command continues the work after a failure.
+- [Useful commands](../guides/commands.md): starting and stopping the runtime with one command.
+- [FMEA catalog](../concepts/fmea.md): how an error becomes a retry or a stop.

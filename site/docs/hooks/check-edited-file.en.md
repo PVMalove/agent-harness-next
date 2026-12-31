@@ -30,10 +30,16 @@ After an edit and after a command that wrote files, the hook reads the changed f
 
 The hook does not read a file larger than 512 KB, and it checks at most ten files after one action.
 
-The check works in the `standard` and `strict` profiles. It finds only parse errors, so the `qa_gate_commands` still check types, style, and tests.
+The check works in the `standard` and `strict` profiles. It finds only parse errors, so the [`qa_gate_commands`](../getting-started/settings/project.md) still check types, style, and tests.
 ## 3. Contracts
 - **Input (Input/Brief):** The JSON of the `PostToolUse` event through stdin (`AfterTool` in Gemini CLI, `postToolUse` in the Grok Build app): an edit of a file, a patch, or a shell command.
 - **Output (Output/Report):** code `0`. A file with an error gives the verdict `warn` with the `reason_code` `edited-file-broken`, and the model gets the name of the file, the line, and the reason together with the result of the action.
 ## Source
 
 [edited_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/edited_files.py)
+
+## See also {#see-also}
+
+- [QA gate and Release Gate](../guides/qa-gate.md): the full check of types, style, and tests.
+- [session-context](session-context.md): how the open errors return to the model after a compaction of the context.
+- [Hook policy and profiles](../reference/hooks.md): in which profiles the check works.

@@ -8,9 +8,9 @@
 ## 2. Полное описание
 
 Хук `PreToolUse(Bash)` не даёт запустить полный тестовый прогон без обёртки
-`qa-gate/scripts/test_summary.py`. Обёртка сокращает и очищает вывод, прежде чем он попадёт в
+[`qa-gate/scripts/test_summary.py`](../skills/qa-gate.md). Обёртка сокращает и очищает вывод, прежде чем он попадёт в
 историю сессии. Хук читает команду из входного JSON. Если в проекте нет `.harness/project.json`,
-хук ничего не блокирует. Если конфиг есть, хук проверяет команды из `qa_gate_commands`, полный
+хук ничего не блокирует. Если конфиг есть, хук проверяет команды из [`qa_gate_commands`](../getting-started/settings/project.md), полный
 `pytest` и полный `python -m unittest`. Команда, в тексте которой есть `test_summary.py`, проходит.
 
 Без обёртки проходят:
@@ -49,3 +49,11 @@ process substitution или heredoc оболочки хук блокирует. 
   возвращает код `2`, а вердикт называет причину `hook-check-crashed`, а не `unbounded-check`.
 - **Выход:** код `0` для разрешённого вызова. Для полного прогона без обёртки код `2` и команда
   исправления в stderr.
+
+## Смотрите также {#see-also}
+
+- [Скилл qa-gate](../skills/qa-gate.md): скилл с обёрткой `test_summary.py`.
+- [Context Package](../concepts/context.md): почему длинный вывод вредит сессии.
+- [project.json](../getting-started/settings/project.md): откуда hook берёт `qa_gate_commands`.
+- [run-test](run-test.md): изолированный запуск одного теста.
+- [Политика и профили hooks](../reference/hooks.md): как профиль `minimal` меняет решение.

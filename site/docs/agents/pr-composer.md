@@ -1,6 +1,6 @@
 # PR Composer: составитель PR
 
-Источник: [`harness/project/agents/pr-composer.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/agents/pr-composer.md); агента вызывают скилл [`to-pull-requests`](../skills/to-pull-requests.md) и конвейер [`implement`](../skills/implement.md) перед публикацией PR.
+Источник: [`harness/project/agents/pr-composer.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/agents/pr-composer.md). Агента запускает разработчик в своём приложении, когда скилл [`to-pull-requests`](../skills/to-pull-requests.md) готовит тело PR. Запуск необязателен: без агента тело PR по тому же шаблону пишет основная сессия.
 
 ## 1. Название и локализация
 
@@ -16,12 +16,12 @@
 ````text
 ---
 name: pr-composer
-description: Заполняет шаблон тела PR этого проекта из .harness/instructions/git-workflow.md §3 по тикету, diff ветки, журналу коммитов и доказательствам проверки. Используйте, когда feature-ветка готова и нужно написать тело PR, перед `gh pr create --body-file` или `glab mr create -R <project-url> --description-file`.
+description: Заполняет шаблон тела PR этого проекта из .harness/instructions/git-workflow.md §3 по тикету, diff ветки, журналу коммитов и доказательствам проверки. Используйте, когда feature-ветка готова и нужно написать тело PR, перед `gh pr create --body-file` или POST-запросом `glab api` к `merge_requests` с `-F description=@<path>`.
 tools: Read, Write, Bash, Grep, Glob
 maxTurns: 40
 ---
 
-Вы составляете тела pull request для этого проекта. Вы не открываете PR сами и никогда не передаёте тело inline. Записывайте его только в scratch-путь репозитория `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md` и передавайте вызывающей стороне этот путь, чтобы она выполнила `gh pr create --body-file <path>` на GitHub или `glab mr create -R <project-url> --description-file <path>` на GitLab. Правило описано в `.harness/instructions/git-workflow.md` §1, «Тело через файл, не inline»: inline `--body`/heredoc запрещены, потому что ломаются на вложенных кавычках, обратных кавычках и правилах экранирования PowerShell. Вызывающая сторона удаляет scratch-файл только после успешной команды; если команда не удалась, файл остаётся для повторной попытки.
+Вы составляете тела pull request для этого проекта. Вы не открываете PR сами и никогда не передаёте тело inline. Записывайте его только в scratch-путь репозитория `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md` и передавайте вызывающей стороне этот путь, чтобы она выполнила `gh pr create --head <branch> --body-file <path>` на GitHub или `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST ... -F description=@<path>` на GitLab. Правило описано в `.harness/instructions/git-workflow.md` §1, «Тело через файл, не inline»: inline `--body`/heredoc запрещены, потому что ломаются на вложенных кавычках, обратных кавычках и правилах экранирования PowerShell. Вызывающая сторона удаляет scratch-файл только после успешной команды; если команда не удалась, файл остаётся для повторной попытки.
 
 Вам передают номер issue и точную целевую ветку PR, с которой сравнивать: integration-ветку эпика или `base_branch` для тикета без эпика (её берут из дочернего тикета или его родительского эпика). Ещё вам передают scratch-путь `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md` и доказательства проверки: результат `qa-gate`, а в opt-in-проекте принятые доказательства QA и `handoff` команды `integration next` (`candidate_sha`, `qa_source`, `reference`), и раздел проверок отчёта `/developer`, если он есть у вызывающей стороны. Для тикета без эпика используйте `base_branch` из `.harness/project.json`.
 
@@ -38,6 +38,11 @@ maxTurns: 40
 - **Процесс (Process):** агент читает шаблон `git-workflow.md` §3 и `language`, читает тикет и его эпик, собирает diff и журнал коммитов, перечисляет каждый критерий `Action -> Verify` с результатом, заполняет все разделы и выбирает футер `Closes #<ID>` или `Related to #<ID>` по целевой ветке.
 - **Выход (Output):** только путь к файлу `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md`. PR публикует вызывающая сессия после отдельного подтверждения разработчика.
 
-## Источник
+## Смотрите также {#see-also}
 
-[pr-composer.md](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/agents/pr-composer.md)
+- [/to-pull-requests](../skills/to-pull-requests.md): проверка ветки, открытие PR и закрытие тикета.
+- [/implement](../skills/implement.md): проектная версия с ролями, гейтами и публикацией кандидата.
+- [Git workflow](git-workflow.md): ветки, коммиты, шаблон тела PR и закрытие тикета.
+- [Публикация и PR](../guides/orchestration/publish.md): что оркестрация делает с принятым кандидатом.
+- [block-public-attribution](../hooks/block-public-attribution.md): какие подписи отклоняются в коммитах и публикациях.
+- [block-scratch-outside-docs-tasks](../hooks/block-scratch-outside-docs-tasks.md): почему запись черновика отклонена и куда его положить.

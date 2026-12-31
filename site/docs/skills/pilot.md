@@ -1,8 +1,64 @@
-# Pilot: пилотная базовая линия
+# Pilot: автопилот эпика и базовая линия
+
+Именем `pilot` названы две вещи. Скилл `/pilot` запускает дочерние тикеты эпика в режиме `auto_pilot`.
+Документ «Пилотная базовая линия» описывает, как наблюдать за первыми batch и собирать по ним
+измерения. Обе поставляет capability [`backend-orchestration`](../backend-orchestration.md).
+
+## Интерактивный скилл /pilot { #pilot-skill }
+
+Источник: [`SKILL.md`](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/pilot/SKILL.md).
+Скилл запускают только вручную. Один тикет ведёт [`/implement`](implement.md), а `/pilot` нужен, когда
+runtime должен сам пройти очередь тикетов эпика: выполнить их, слить PR тикетов в integration-ветку и
+открыть итоговый PR.
+
+| Вызов | Что делает |
+| --- | --- |
+| `/pilot <epic_id>` | Проверяет готовность, собирает очередь открытых дочерних тикетов и запускает прогон |
+| `/pilot status` | Показывает текущий или последний прогон и незавершённые саги |
+| `/pilot stop` | Запрашивает корректную остановку прогона |
+| `/pilot saga <saga_id>` | Показывает шаги одной саги и план отката |
+
+Сага — это журнал шагов прогона, по которому runtime продолжает работу после сбоя или откатывает её.
+
+### Что нужно до запуска
+
+- в [`.harness/orchestration.json`](../getting-started/settings/orchestration/index.md) заданы `approval_policy: "auto_pilot"`,
+  `worker_attestation_required: true`, а `human_approval_gate` не равен `"tty"`. Режим и лимиты
+  автопилота описаны в разделе [«Политики»](../getting-started/settings/orchestration/policies.md);
+- `harness-runtime serve` запущен, а ответ `coordinator.py runtime status` содержит в `features` значения
+  `autopilot.start`, `autopilot.status`, `autopilot.stop` и `saga.status`;
+- у эпика есть раздел `## Integration Branch`. Ветка начинается с `integration/` и отличается от
+  `base_branch`.
+
+Если условие не выполнено, скилл останавливается и называет его.
+
+### Команды
+
+Скилл сохраняет очередь тикетов в JSON-файл и запускает прогон через `coordinator.py`:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . pilot start \
+  --epic <epic_id> --integration-branch <integration-branch> \
+  --base-branch <base-branch> --tickets-file <tickets.json>
+python .harness/orchestration/coordinator.py --repo . pilot status
+python .harness/orchestration/coordinator.py --repo . saga status --saga-id <saga_id>
+python .harness/orchestration/coordinator.py --repo . pilot stop
+```
+
+Для тикетов без открытого PR нужна команда воркера: `--worker-command '<команда>'`. Runtime принимает в ней
+только программы `claude`, `codex` и `harness`, без пути и без оболочки. Ход прогона видно на вкладке
+«Логи» [веб-консоли](../demo/index.md).
+
+### Границы
+
+Runtime сливает PR тикетов только в `integration/*`. Слияние в `base_branch` он отклоняет: итоговый PR
+эпика открывается без auto-merge, и сливает его человек.
+
+## Пилотная базовая линия { #baseline }
 
 Источник: [`harness/orchestration/pilot.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/pilot.md).
 
-## 1. Название и локализация
+### 1. Название и локализация
 
 - **Английское название:** `Pilot`
 - **Русский перевод:**
@@ -11,11 +67,11 @@
 Пилотная базовая линия
 ```
 
-## 2. Полный перевод исходного документа
+### 2. Полный перевод исходного документа
 
 <div class="ah-skill-text" markdown="1">
 
-### Пилотная базовая линия backend-оркестрации
+#### Пилотная базовая линия backend-оркестрации
 
 Это руководство задаёт первую наблюдаемую базовую линию для необязательной capability `backend-orchestration`. Это протокол наблюдения для координатора. Он не запускает dispatch и не задаёт политику производительности.
 
@@ -71,7 +127,7 @@
 
 </div>
 
-## 3. Контракты
+### 3. Контракты
 
 - **Вход (Input/Brief):** период наблюдения, закрытые batch/тикеты, completion reports, журналы quality gate, трекер и правило серьёзности дефектов.
 - **Процесс (Process):** координатор собирает одинаковые наблюдения, не заменяет отсутствующие данные оценками и отделяет время в очереди от времени выполнения.
@@ -80,3 +136,11 @@
 ## Источник
 
 [pilot.md](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/pilot.md)
+
+## Смотрите также {#see-also}
+
+- [Политики](../getting-started/settings/orchestration/policies.md): режимы `approval_policy`, лимиты retry и автопилот.
+- [/implement](implement.md): полный конвейер тикета с ролями и проверками.
+- [/delivery-stats](delivery-stats.md): во что обошёлся закрытый эпик.
+- [Веб-консоль](../demo/index.md): как выглядит ход batch в консоли.
+- [Диагностика и состояние](../guides/orchestration/operations.md): как наблюдать за batch, lease и очередью QA.

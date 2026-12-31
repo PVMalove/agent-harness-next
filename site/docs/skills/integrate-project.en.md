@@ -44,9 +44,9 @@ If step 6 found a meaningful history and there is no existing decision-record co
 
 #### Install
 
-Continue from the "Assemble" section of `global-skills/start-project/SKILL.md`, starting at step 2 and onward, using this audit in place of its step 1 (which the Audit stage of this skill already covers more deeply), together with its "Finish" section unchanged. A repository that reaches this skill has, by definition, no existing harness, so Assemble step 5 (`harness init`) applies, not step 6 (`harness update`/`adopt`) — unless the Audit found an already present `.harness/harness.lock` file, in which case stop and switch fully to `start-project`: that is routine harness maintenance, not a first integration.
+Continue from the "Assemble" section of `global-skills/start-project/SKILL.md`, starting at step 2 and onward, using this audit in place of its step 1 (which the Audit stage of this skill already covers more deeply), together with its "Finish" section unchanged. A repository that reaches this skill has, by definition, no existing harness, so Assemble step 5 ([`harness init`](../reference/cli.md)) applies, not step 6 (`harness update`/`adopt`) — unless the Audit found an already present `.harness/harness.lock` file, in which case stop and switch fully to `start-project`: that is routine harness maintenance, not a first integration.
 
-Pass the branch pattern, base branches, tracker, and QA commands this audit found to `harness init` as the flags in Assemble step 5, and install and verify `hook_policy` as that step states for `engineering-suite` and `backend-orchestration`. The repository's own hooks stay in their native files: `harness init` merges them with the managed entries and does not replace them.
+Pass the branch pattern, base branches, tracker, and QA commands this audit found to `harness init` as the flags in Assemble step 5, and install and verify `hook_policy` as that step states for `engineering-suite` and [`backend-orchestration`](../backend-orchestration.md). The repository's own hooks stay in their native files: `harness init` merges them with the managed entries and does not replace them.
 
 #### Reconstruct decision history (optional)
 
@@ -64,3 +64,11 @@ Read [RECONSTRUCT-HISTORY.md](https://github.com/PVMalove/agent-harness-next/blo
 ## Source
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/global-skills/integrate-project/SKILL.md)
+
+## See also {#see-also}
+
+- [Quick start](../getting-started/index.md): installing the harness and the first run.
+- [/start-project](start-project.md): creating a new project with the harness.
+- [Project settings](../getting-started/settings/project.md): the fields of `.harness/project.json` and their values.
+- [/setup-labels](setup-labels.md): creating the labels in the tracker.
+- [CLI](../reference/cli.md): the full list of `harness` commands and their flags.

@@ -2,7 +2,7 @@
 
 `.harness/orchestration.json` defines verification commands, test selection rules and context
 limits for roles. Start with full QA, then identify focused developer and review checks.
-Configure Repo Map and Context Package for the project's size and the model's available context.
+Configure [Repo Map](../../../concepts/repo-map.md) and [Context Package](../../../concepts/context.md) for the project's size and the model's available context.
 
 Here, “default” means behavior when a field is omitted. The managed
 `.harness/orchestration.example.json` contains separate example values: check its commands and
@@ -14,10 +14,12 @@ limits against your project. The JSON fragments below extend an existing configu
 | --- | --- |
 | `verification_commands` | Array of non-empty strings: shell commands for full QA. The managed example uses `[]`; project commands must be configured explicitly. An empty list is valid configuration, but `qa run` refuses to run without checks. |
 
-Ordinary clean-room QA runs the full list in a separate checkout at `candidate_sha`.
+Ordinary [clean-room QA](../../../guides/orchestration/qa.md) runs the full list in a separate checkout at `candidate_sha`.
 A passing developer or review run does not replace that evidence. A changed SHA needs new QA;
 the full gate required before publish is described in [QA gate](../../../guides/qa-gate.md).
 The exception for ticket plans targeting `integration/*` is covered [below](#verification-plans).
+When `project.json` enables [mutation QA](../../../guides/mutation-qa.md), one more phase follows an
+accepted QA: it checks the tests themselves and does not use the commands from this table.
 
 ## Focused role checks {#role-checks}
 
@@ -115,8 +117,7 @@ review **and QA** plans select tests from `base..candidate` (`ticket-diff`), wit
 to `full`. Added/modified Python tests and corresponding Rust test targets are included.
 When `pyproject.toml` of the selected commit sets `tool.pytest.ini_options.testpaths`, Python tests
 outside those roots are left out: a test of another runner (an e2e suite, a tool's own tests) would
-otherwise end the pytest stage with exit code 4 before any test runs (FMEA
-`verification-plan-path-rejected`). Without `testpaths`, the selection is unchanged.
+otherwise end the pytest stage with exit code 4 before any test runs. Without `testpaths`, the selection is unchanged.
 The first developer has no diff of its own yet, so its plan uses the expected diff: the
 `base..snapshot` commits plus the `--expected-file` paths from `batch preflight`. If the diff
 contains no tests, static stages remain and the test stage is `not_run` with reason
@@ -126,8 +127,7 @@ every static stage of the policy stays, so add a mandatory check such as `script
 `custom` stage. A batch without expected files keeps `developer_verification_commands` for the
 first developer. This diagnoses the ticket branch; publish
 still requires the full gate on the final SHA. With `false` or a default-branch target, ordinary
-planning applies. The detailed contract is in
-[ADR 0023](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0023-incremental-verification.md).
+planning applies.
 
 The next fragment is the template from the managed example, with its threshold and timeouts,
 **not defaults**. Use it only after checking commands and run times in your project.
@@ -180,8 +180,8 @@ generated files and binary files. An empty allow-list does not remove those excl
 | `repo_map_policy.redact_paths` | Array of glob strings, default `[]`. The current filter excludes the entire matching path from the map, rather than just the file body. |
 | `repo_map_policy.redact_symbols` | Array of symbol-name glob strings, default `[]`: hides matching functions/classes from the map. |
 | `repo_map_policy.python_source_roots` | Array of directory glob patterns relative to the repository root, default `[]`: Python import roots, for example `["api_gateway", "libs/*/src"]`. A pattern is matched against a directory segment by segment, so `*` does not cross `/`. A file under a root gets its module name relative to the longest matching root and keeps its name from the repository root. An import is looked up in the importing file's root first, then in the other roots; a name found in several roots gives no edge. Without the key, module names are counted from the repository root only. `harness health` warns about a pattern that matches no directory. |
-| `repo_map_policy.build_config_globs` | Array of glob strings for build/project configuration paths (defaults to built-in patterns such as `pyproject.toml`, `package.json`, `Cargo.toml`, `Makefile`) whose changes widen `ChangeImpact`. |
-| `repo_map_policy.capabilities_globs` | Array of glob strings for capability catalog paths (default `["harness/CAPABILITIES.json"]`) whose changes widen `ChangeImpact`. |
+| `repo_map_policy.build_config_globs` | Do not set it: the key is in the JSON Schema, but the coordinator rejects it as an `unknown field`. The built-in list `[".github/*", "scripts/verify.py", "scripts/verification/*"]` applies, plus names such as `pyproject.toml`, `package.json`, `Cargo.toml`, `Makefile`: when such a file changes, an ordinary plan runs all tests, not only the related ones. |
+| `repo_map_policy.capabilities_globs` | Do not set it: the key is in the JSON Schema, but the coordinator rejects it as an `unknown field`. The built-in list `["harness/CAPABILITIES.json", "skills/*"]` applies: when such a file changes, an ordinary plan runs all tests too. |
 | `repo_map_policy.max_files` | Integer ≥ 1, default `10000`: file-count limit. |
 | `repo_map_policy.max_file_bytes` | Integer ≥ 1, default `2000000`: file-processing size limit in bytes. |
 | `repo_map_policy.max_path_length` | Integer ≥ 1, default `4096`: maximum path length in characters. |
@@ -213,12 +213,12 @@ Only the six listed roles are allowed in `repo_map_policy.min_tier_by_role`. Oth
 the global minimum, or have no tier gate if it is absent. `tier: full` alone does not guarantee
 full parsing; `min_tier: full` blocks dispatch with a degraded map. Do not lower this minimum
 automatically to bypass an error. Bundle lock and hashes are verified; dispatch does not install
-it from the network. See
-[ADR 0008](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0008-repo-map.md).
+it from the network.
 
 ### Context Package budget
 
-Every value in optional `context_package_policy` is an integer ≥ 1.
+Every value in optional `context_package_policy` is an integer ≥ 1. The precedent-card limits
+`max_precedent_cards` and `precedent_cards_max_tokens` also accept `0`.
 
 | Field | Contract |
 | --- | --- |
@@ -330,8 +330,8 @@ automatically just to configure settings.
     Explain built-in exclusions, case-sensitive globs and that redact_paths excludes whole
     paths in the current implementation. Preserve existing privacy restrictions.
     Ask whether path-only minimal is sufficient or parser-backed full is needed, then agree
-    separately on global/per-role minimum tiers. Only architect, developer and code-review
-    have role overrides. Full generation can degrade; a required full tier blocks dispatch.
+    separately on global/per-role minimum tiers. Only architect, developer, code-review,
+    review-standards, review-spec and review-unslop have role overrides. Full generation can degrade; a required full tier blocks dispatch.
     Check local bundle provenance/availability without changing it. Explain blockers instead
     of lowering minimum tiers or inventing registry paths. Agree on justified size/time limits.
     Ask for the chosen model's supported context window if local evidence is insufficient.
@@ -357,3 +357,12 @@ After editing, run [canonical validation and health](index.md#config-validation)
 They check the contract but do not prove commands work in clean-room, an image is ready,
 a bundle is available or a package fits the model's real window. Run those checks separately
 on a suitable candidate; a saved passing run for another SHA does not replace new QA.
+
+## See also {#see-also}
+
+- [QA gate and Release Gate](../../../guides/qa-gate.md): which run publication needs and how it differs from focused checks.
+- [Clean-room QA](../../../guides/orchestration/qa.md): how `qa run` prepares the checkout and executes these commands.
+- [Context for roles](../../../guides/orchestration/context.md): what a Context Package contains and how to read a budget refusal.
+- [Repo Map](../../../concepts/repo-map.md): how the map limited by `repo_map_policy` is built.
+- [Mutation QA](../../../guides/mutation-qa.md): the check of the tests themselves after an accepted QA.
+- [project.json](../project.md): `qa_gate_commands`, `test_paths` and the mutation-analysis threshold.

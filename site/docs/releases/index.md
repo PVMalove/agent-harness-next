@@ -8,6 +8,7 @@ toc_depth: 2
 
 Короткая история изменений. У каждого релиза указаны дата и состав изменений, полные заметки
 свёрнуты. Канонический список с assets ведёт [GitHub Releases](https://github.com/PVMalove/agent-harness-next/releases).
+Как перейти на новую версию, описано в [руководстве по обновлению](../guides/update.md).
 
 <div class="ah-releases" markdown="1">
 
@@ -15,7 +16,7 @@ toc_depth: 2
 
 <p class="ah-release-meta">Добавлено: 21 · Изменено: 4 · Исправлено: 17 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.5.0">Открыть на GitHub</a></p>
 
-<p class="ah-release-summary">Главное: проект может описать собственный pipeline в `.harness/flows.json` — со своими скиллами, ролями, профилями ресурсов и гейтами; как это сделать, показывает руководство <a href="../guides/custom-flows/">«Свои скиллы и pipeline»</a>. Для UI-задач добавлены роль `frontend-developer`, ревью по трём осям и подготовка PR. Появились автопилот эпиков `/pilot`, структурированные логи и их просмотр в веб-консоли и TUI.</p>
+<p class="ah-release-summary">Главное: проект может описать собственный pipeline в `.harness/flows.json` — со своими скиллами, ролями, профилями ресурсов и гейтами; как это сделать, показывает руководство <a href="../guides/flow/build/">«Свои скиллы и pipeline»</a>. Для UI-задач добавлены роль `frontend-developer`, ревью по трём осям и подготовка PR. Появились автопилот эпиков `/pilot`, структурированные логи и их просмотр в веб-консоли и TUI.</p>
 
 ??? note "Полные заметки"
 
@@ -897,3 +898,11 @@ toc_depth: 2
     - Справочник харнесса и руководство по backend-оркестрации перенесены из `docs/agents/` в управляемый снимок `.harness/docs/{harness-guide,backend-orchestration}.md` (источник: `harness/docs/`) и обновляются командой `harness update`; прежние копии в `docs/agents/` целевого проекта больше не используются и удаляются вручную.
 
 </div>
+
+## Смотрите также {#see-also}
+
+- [Обновление Harness](../guides/update.md): как перевести проект на новую версию.
+- [Миграция на 2.0](../guides/upgrade-2-0.md): порядок перехода с 1.x и обратно.
+- [Выпуск версии](../guides/release.md): как вести такую же историю версий в своём проекте.
+- [Релизы Harness next](../agents/releases.md): как публикуется harness и как проверить архив релиза.
+- [Установка и обновление hooks](../hooks/install-and-update.md): что происходит с hooks при смене версии.

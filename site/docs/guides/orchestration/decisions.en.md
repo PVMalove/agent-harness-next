@@ -18,7 +18,7 @@ a transport failure are operational evidence (`verification-infrastructure` or `
 code finding. A context limit gives `context-pressure` only if a `critical` observation `context_pressure`
 is recorded for the reporting dispatch (see below). A bare claim gives `unknown`.
 
-**Failure domains.** Each routing record carries `failure`: exactly one ADR 0019 domain
+**Failure domains.** Each routing record carries `failure`: exactly one domain
 (`environment_preparation`, `infrastructure`, `policy`, `tooling`, `code_test`, `timeout`,
 `cancelled`, `unknown`) with the evidence that shows this domain: `domain`, `method`,
 `matched`, and `source`. `method` is `structured` (a report, stage, or runtime field), `heuristic`
@@ -46,7 +46,7 @@ never spend it. When developer retries are counted for the `budget-exhausted` st
 only such records are counted.
 
 The coordinator refuses a developer retry on a code-review, qa, verification, or publish report if the
-domain is not `code_test`. The refusal is typed as `UnprovenFailureError` and carries `failure`; `batch decide
+domain is not `code_test`. The refusal carries `failure`; `batch decide
 --decision retry` returns `failure` and a remedy and writes nothing. Under `approval_policy: auto`, the same
 refusal becomes the stop `no-automatic-route`/`unknown-reason`, and its evidence keeps `failure`.
 The same stop ends an automatic developer retry with the `unknown` domain, because such a
@@ -110,7 +110,7 @@ route, and only a shifted candidate still leads to `developer-retry`. The route 
 `bypass-rerun`: a new dispatch of the same stage on the same SHA (for verification, on its
 registered candidate) without a new candidate commit. `batch decide` requires a `--note` that
 describes the violation, and the report itself is not accepted and is not closed through override-warning. The new
-dispatch always requires an explicit approval (`--approved-by`) under any `approval_policy` except `auto`,
+dispatch always requires an explicit approval (`--approved-by`) under any `approval_policy` except `auto` and `auto_pilot`,
 and `bypass-rerun` does not spend `retry_policy.max_developer_retries`. For architect, developer, and
 publish, `block-bypass` is rejected: such a report still gets a `retry` with a developer category
 (`code`, `requirements`, `candidate-change`) or `block`.
@@ -172,7 +172,7 @@ A report after an amend, squash, or reset is rejected with the message `develope
 not descend from snapshot_commit <snapshot>: the retry rewrote the history it continues (amend,
 squash or reset)`. Remedy: restore the rewritten commits from `git reflog`, repeat the fix
 with new commits without amend and squash, and report the new HEAD. The retry of a rebase report of a legacy
-stale-base record (`base_rebase_required`, recorded before ADR 0014) is still checked against its rebase
+stale-base record (`base_rebase_required`, recorded by an older Harness version) is still checked against its rebase
 target.
 
 Rebase-fix-forward is also a route of the existing developer-retry, not a new transition. A `retry`
@@ -188,7 +188,7 @@ A fetch error rejects `batch decide --decision retry` with a remedy. `decision-p
 in `route_preview.retry`.
 The decision only proposes the target: the `integration_base_commit` of the batch does not change before accept.
 
-The `rebase` route (ADR 0034) carries an already accepted candidate without a developer. The
+The `rebase` route carries an already accepted candidate without a developer. The
 coordinator chooses it when the base moved forward and nothing needs a fix: an accept of a
 code-review or qa report without incomplete items, or a retry of a code-review, qa, or publish
 report with `--reason-category candidate-change`, no carried items, and no `--retry-role developer`.
@@ -205,7 +205,7 @@ not resolve a conflict about meaning: its `blocked` report goes to a developer-r
 `rebase-fix-forward` route.
 
 The target enters a brief only through a dispatch with an explicit approval under any `approval_policy` except
-`auto`. The approval of another policy is rejected for it. `dispatch propose` shows the transition with the field
+`auto` and `auto_pilot`. The approval of another policy is rejected for it. `dispatch propose` shows the transition with the field
 `rebase_target_sha`, and the brief gets `rebase_target_commit`. Besides this, the brief field is filled
 only for the developer-retry of a superseding batch (see "Superseding batch" below). In all other briefs, it
 is `null`, including the developer dispatch of a legacy stale-base record:
@@ -244,7 +244,7 @@ is shown for delta-review. Accepting such a report pins `integration_base_commit
 and accepting a later retry whose candidate already stands on this target acts the same way. A retry of a not-yet-accepted
 rebase report, like its `tooling-retry`, counts both `changed_files` and the commits of
 `carried_item_closure` from the target. If the tip moves again, review and QA check the pinned candidate, and the branch
-is updated by `integration refresh` when the PR is prepared (ADR 0014).
+is updated by `integration refresh` when the PR is prepared.
 
 A batch created on a branch with commits of an earlier batch of the same ticket (its `branch_start_commit`
 is a strict descendant of `integration_base_commit`) counts its changes from `branch_start_commit`. The
@@ -376,7 +376,7 @@ What is carried over:
 - `rebase_target_commit` is this base, if `start_commit` does not contain it. Then the first developer is a
   developer-retry of the rebase route inside the retry. It rebases the commits onto the target, fixes
   on top, and submits the `rebased_from` pairs. `report submit` returns `rebase_check`. Such a dispatch
-  requires an explicit approval with a transition digest under any `approval_policy` except `auto`. The target
+  requires an explicit approval with a transition digest under any `approval_policy` except `auto` and `auto_pilot`. The target
   stays in the brief until the snapshot being continued contains it. This happens, for example, after a retry of
   a report that was not yet rebased.
 
@@ -427,7 +427,7 @@ ledger.
 out to need a file outside the scope (a registry, a generated pair, a test of the changed module),
 the report was refused, and the batch had to be abandoned with `batch abandon` and recreated with
 `batch create --supersedes`, repeating the flags, approvals, and stages. The `scope-extension` route
-(ADR 0045) appends the approved paths to the same batch: the `batch_id` stays, and accepted stages
+appends the approved paths to the same batch: the `batch_id` stays, and accepted stages
 do not repeat. `supersede` remains for a dead end but is not needed for a missing path.
 
 **Request in the report.** A role asks for a path with the optional report field
@@ -450,13 +450,12 @@ reason. The coordinator refuses a field of any other shape with a remedy.
 - An architect puts a path outside `allowed_paths` into `commit_plan` only when it declares the
   path in `scope_extension`: a registry, a generated pair, or a companion test goes into the plan
   and into `scope_extension`, never only into `risks`. `report submit` does not record a plan with
-  an undeclared path outside the scope and names the paths (FMEA `report-plan-outside-scope`).
+  an undeclared path outside the scope and names the paths.
 - Another write role (conflict-resolver, rebaser, a specialist writer) that reports
-  `changed_files` outside `write_paths` is also refused by `report submit`, with the files listed
-  (FMEA `report-changed-files-outside-scope`). The recovery: undo that part of the commit and
+  `changed_files` outside `write_paths` is also refused by `report submit`, with the files listed. The recovery: undo that part of the commit and
   submit a `blocked` report with `scope_extension`, so the role runs again inside the extended
   scope. A developer change outside `write_paths` is still recorded as `scope_warnings` (see
-  [step 4](run.md#4-coordinator-cli-and-lifecycle) in "Run and report").
+  ["Coordinator CLI and lifecycle"](run.md#4-coordinator-cli-and-lifecycle) in "Run and report").
 
 **Who approves the extension.** Under `approval_policy: auto`, the policy itself appends the
 extension with `approved_by: policy:auto`, in the `report submit` chain or in `batch auto-decide`,
@@ -478,9 +477,8 @@ scopes and has no `allowed_paths`, when every path is already inside the scope, 
 reason, and when the paths go beyond the writer's write ceiling. The answer contains
 `added_paths`, the effective `allowed_paths`, the number of `scope_extensions` entries, and
 `next_action`. After the extension, the report is decided as usual. The coordinator refuses a
-manual `accept` or `override-warning` of a report whose extension is not applied yet (FMEA
-`scope-extension-pending`): otherwise the next dispatch would get paths outside its scope. Under
-`approval_policy: auto`, `batch auto-decide` appends such an extension itself.
+manual `accept` or `override-warning` of a report whose extension is not applied yet: otherwise the next dispatch would get paths outside its scope. Under
+an automatic policy, `batch auto-decide` appends such an extension itself.
 
 **Record and effective scope.** The batch's `allowed_paths` always equals the plan. An approved
 extension is appended to the `scope_extensions` list of the batch record as `{paths, reason,
@@ -504,26 +502,26 @@ A test of the changed module is the most frequent extension. The `scope_hints` f
 ### The `route` field: routing record, decision packet, and audit
 
 Every `retry` and `abandon` decision in `batch decide` records the selected recovery route in
-`routing.route`, one value of the closed set `RECOVERY_ROUTES`: `developer-retry`,
+`routing.route`, one value of a closed set: `developer-retry`,
 `same-candidate-rerun` (a new code-review, qa, or publish on the same SHA), `verification`,
 `architect-retry`, and `abandon`. `batch decide` either records the other values under special
 conditions or does not record them at all:
 
 - `batch decide` does not record `report-completion`. It is named by `completion` in `report submit`
-  when the policy chain stopped after the recorded report (see [step 4](run.md#4-coordinator-cli-and-lifecycle) in "Run and report" and
+  when the policy chain stopped after the recorded report (see ["Coordinator CLI and lifecycle"](run.md#4-coordinator-cli-and-lifecycle) and
   ["Busy ledger"](operations.md#busy-ledger-report-complete-and-ledger-release-lock)).
 - `carry-over` is recorded by `accept` or `override-warning` with `--findings-file` and by `batch carry-over`
-  (see [step 4](run.md#4-coordinator-cli-and-lifecycle)). This is a routing record with `previous_role: developer`, `next_role` and `next_action`
+  (see ["Coordinator CLI and lifecycle"](run.md#4-coordinator-cli-and-lifecycle)). This is a routing record with `previous_role: developer`, `next_role` and `next_action`
   `code-review`, `candidate_commit`, `carried_item_ids`, and `rationale`, without `reason_category` and
   `decided_at`; it does not apply to `next_action`, and the next step goes through the risk assessment, as with
   any developer accept. The same route is recorded by `accept` or `override-warning` of a read-only
-  report with `--carry-incomplete` (see [step 4](run.md#4-coordinator-cli-and-lifecycle)): then `previous_role` is the stage of the report, and `next_role` and
+  report with `--carry-incomplete` (see ["Coordinator CLI and lifecycle"](run.md#4-coordinator-cli-and-lifecycle)): then `previous_role` is the stage of the report, and `next_role` and
   `next_action` are the ordinary next step of its accept.
 - `tooling-retry` is recorded by `retry` with the category `tooling` (see above), and also by `retry --narrowed`
   if an item carries a `tooling_blocker`.
 - `bypass-rerun` is recorded by `retry` with the category `block-bypass` (see above).
 - `narrowed-retry` is recorded by `retry --narrowed` for the unfinished items of a read-only report (see
-  [step 4](run.md#4-coordinator-cli-and-lifecycle)); its routing record additionally names `carried_item_ids`.
+  ["Coordinator CLI and lifecycle"](run.md#4-coordinator-cli-and-lifecycle)); its routing record additionally names `carried_item_ids`.
 - `fix-forward` is recorded by a `retry` that leads to `developer-retry` with a non-empty closed list
   of carried items (see above).
 - `rebase-fix-forward` is recorded by a `retry` that leads to `developer-retry` while the integration base
@@ -593,13 +591,14 @@ The `batch carry-over` decision writes the same detail with `route: "carry-over"
 `"dispatch_id": null`, `decision` and `route` `supersede`, a reference to the abandoned batch in `evidence`
 (`batch_id`, `last_accepted`, `architect`), and `{"kind": "human", ...}`. The approver kind is set by the path
 through which the decision was approved, not by the name string. The detail is part of the same audit record and the same
-checksum as the batch transition. The coordinator rejects a route outside `RECOVERY_ROUTES` with a
+checksum as the batch transition. The coordinator rejects a route outside the closed set with a
 remedy on write and on batch read.
 
 ## Automatic path `approval_policy: auto` {#automatic-path-approval_policy-auto}
 
-The `auto` policy applies while the project configuration and the batch plan select `auto` and the batch has no
-`auto_stop`. The session does not pass `--approved-by` or `--approved-at`. The policy approves:
+[`approval_policy`](../../getting-started/settings/orchestration/policies.md) sets the automatic policy: `auto` or `auto_pilot`. It applies while the project
+configuration and the batch plan select the same value and the batch is not stopped. This section covers both
+values; the section [Autopilot](#autopilot) describes what `auto_pilot` adds. The session does not pass `--approved-by` or `--approved-at`. The policy approves:
 
 - `batch approve`: `coordinator_approval.approved_by` equals `policy:auto`;
 - `dispatch create`, including the milestones `publish`, `risk-trigger`, `risk-reassessment-required`,
@@ -609,7 +608,7 @@ The `auto` policy applies while the project configuration and the batch plan sel
 - a scope extension from the report field `scope_extension` when the paths stay inside the
   writer's write ceiling (see ["Batch scope extension"](#scope-extension)).
 
-An explicit `--approved-by` under `auto` remains a human approval. Each policy approval is one hashable record
+An explicit `--approved-by` under an automatic policy remains a human approval. Each policy approval is one hashable record
 in `batch.auto_decisions` (`sequence`, `kind`, `dispatch_id`, `approved_by`, `approved_at`, `rationale`,
 `evidence`). Ledger validation recomputes `record_sha256` and checks the record against the approval it names.
 
@@ -652,11 +651,13 @@ The coordinator writes the stop once in `batch.auto_stop`, together with the fin
 The command only prints `ledger-validation-failed`: the ledger is untrustworthy. The policy writes the
 `operational-hold` stop when the runtime store holds the batch: the policy does not decide the report and does not
 abandon, and only `recovery resume` releases the hold (section ["Batch hold and the `recovery` commands"](recovery.md#batch-hold-and-the-recovery-commands)).
-A stop creates no decision and does not weaken validation. After a stop, every batch step requires `--approved-by`,
-and the batch cannot return to `auto`.
+A stop creates no decision and does not weaken validation. After a stop, every batch step requires `--approved-by`.
+Only a human can return the batch to the automatic path: `batch resume-stop --resume-auto` or
+`batch rewind --resume-auto` applies until the next stop, if the configuration and the batch plan still select the
+automatic policy. Without the flag, the batch stays on manual approval.
 
-The policy also writes the `no-automatic-route`/`unknown-reason` stop when a read-only stage or publish fails with
-`UnprovenFailureError` (see "Failure domains"): the decision is not written, and the stop evidence keeps `failure`.
+The policy also writes the `no-automatic-route`/`unknown-reason` stop when a read-only stage or publish fails
+without a proven cause (see "Failure domains"): the decision is not written, and the stop evidence keeps `failure`.
 The policy writes the same stop with `sign: read-only-check` instead of `retry` when a code-review report has no
 findings and its only obstacle is a check that did not pass (`fail` or `not_run`): no defect of the diff is proven, so
 a developer retry would fix nothing and must not spend `retry_policy.max_developer_retries`. The evidence lists those
@@ -724,8 +725,108 @@ python .harness/orchestration/coordinator.py --repo . batch auto-report --batch 
 ```
 
 If no report is recorded, the command records the stop that the ledger shows, or prints a live report with
-`recorded: false`. The policy does not open or merge a PR: a PR opens only after explicit human confirmation, and
-auto-merge is prohibited.
+`recorded: false`. `batch auto-decide` does not open or merge a PR. Under `auto`, a PR opens only after explicit
+human confirmation. Under `auto_pilot`, the Autopilot process opens and merges PRs, but the merge into the base
+branch always stays with a human.
+
+## Autopilot: the ticket queue of an epic {#autopilot}
+
+Autopilot takes the ticket queue of one epic to the final PR. It works inside the `harness-runtime serve` process:
+it takes tickets in dependency order, finds their PRs or runs a command that creates them, merges these PRs into
+`integration/*`, and opens a PR from `integration/*` into the base branch. A human merges the final PR. Only the
+`pilot start` command or the [`/pilot`](../../skills/pilot.md) skill, which collects the ticket queue itself, starts
+a run.
+
+### Turn Autopilot on {#autopilot-enable}
+
+1. In `.harness/orchestration.json`, set `approval_policy: "auto_pilot"`. It also requires
+   `human_approval_gate: "trusted"` and `worker_attestation_required: true`.
+2. Set [`autopilot_policy`](../../getting-started/settings/orchestration/policies.md#autopilot): the `dev`, `stage`,
+   or `prod` profile, the accepted risk triggers, and the action for a failed ticket.
+3. Start `harness-runtime serve --repo .` yourself: in a separate terminal or as a [service](setup.md#runtime). The
+   process that the [autostart](operations.md#runtime-autostart) hook started does not fit: it stops when the turn of
+   the session ends and interrupts the Autopilot run. A policy edit does not require a restart of `serve`:
+   `pilot start` reads `.harness/orchestration.json` again on every call.
+4. Install and authenticate `gh` in the environment of this process: Autopilot works with PRs only on GitHub. Create
+   the `pr::integration` label in the repository; without it, `gh` does not open the final PR.
+
+The `auto_accept_risk_triggers` list applies when `report submit` or `qa run` itself accepts a clean report. A report
+with a trigger outside the list stays undecided. The same happens when the profile blocks the trigger: `dev` blocks
+nothing, `stage` blocks `authorization-security`, and `prod` also blocks `data-migration`, `schema-change`, and
+`transactions`. This does not require a human decision: `batch auto-decide` accepts such a clean report, as under
+`auto`, and records the triggers in `accepted_risks`.
+
+### Start an epic {#autopilot-start}
+
+Describe the queue in a JSON file. Without `--tickets-file`, the queue is empty.
+
+```json
+[
+  {"ticket_id": "101", "branch": "feature/issue-101-schema"},
+  {"ticket_id": "102", "branch": "feature/issue-102-api", "depends_on": ["101"]}
+]
+```
+
+`ticket_id` and `branch` are required. `depends_on` sets only the order: if a ticket failed and the failure action is
+`defer` or `skip`, the tickets that depend on it still run. An ID has 1 to 64
+characters: Latin letters, digits, `.`, `_`, `-`, and it starts with a letter or a digit. The `#` character is not
+allowed. An unknown dependency or a cycle stops the run.
+
+```bash
+python .harness/orchestration/coordinator.py --repo . pilot start \
+  --epic 100 --integration-branch integration/payments --tickets-file queue.json
+python .harness/orchestration/coordinator.py --repo . pilot status
+python .harness/orchestration/coordinator.py --repo . pilot stop
+```
+
+- `--base-branch` sets the target of the final PR. The default is `base_branch` from `.harness/project.json`, or
+  `master` when the field is absent.
+- `--worker-command` sets the command for a ticket that has no open PR yet. The program must be `claude`, `codex`, or
+  `harness`. Autopilot appends the ticket ID, its branch, and the integration branch to the command. The command is
+  limited to 300 seconds, and `pilot stop` cancels it.
+
+A repository has one Autopilot run at a time. A second `pilot start` is refused.
+
+### What a run does {#autopilot-run}
+
+1. Autopilot takes tickets one by one in dependency order.
+2. For a ticket, it looks for an open non-draft PR from the ticket branch into `integration/*`. If there is none, it
+   runs `--worker-command` and looks again. If the command failed or there is still no PR, the ticket counts as failed.
+3. Autopilot merges the ticket PR into `integration/*` with squash if its HEAD SHA did not change since Autopilot
+   found the PR. Otherwise the PR goes to `skipped_prs` and stays open.
+4. After the queue, it checks the PRs that are still open in `integration/*`. `CHANGES_REQUESTED` or a failed CI ends
+   the run without a final PR. Unfinished checks also end the run without it: wait for them and repeat `pilot start`.
+5. If nothing blocks the epic, Autopilot opens the final PR with the `pr::integration` label and waits for a human
+   (`awaiting_human_merge`).
+
+!!! warning "Autopilot does not check CI or reviews before it merges a ticket PR"
+    It looks at checks and reviews only after the queue, and only for open PRs. If they must block a merge, turn on
+    protection of the `integration/*` branches on GitHub.
+
+The `on_ticket_failure` field handles a failed ticket: `stop` stops the run; `defer` and `skip` move to the next
+ticket. The `stage` and `prod` profiles run `skip` as `stop`. An error of `gh`, a timeout of the command, or a refusal
+of GitHub to merge a PR ends the run under any value of the field.
+
+The final PR may lack a failed or skipped ticket, so compare `merged_prs` with the queue. Before you repeat
+`pilot start`, remove the merged tickets from the queue and from `depends_on`: they have no open PR any more, and
+Autopilot counts them as failed.
+
+### Check the state {#autopilot-status}
+
+`pilot status` shows whether a run is in progress (`running`), which run started last (`active`), the report of the
+last finished run (`last_report`), and the error that ended a run (`last_error`). After such an error, `last_report`
+stays from the earlier run, so compare `saga_id`. In the report, look at:
+
+| Field | What it shows |
+| --- | --- |
+| `state` | `awaiting_human_merge`: the final PR is open; `stopped`: the run was stopped; `idle`: the run ended without a final PR because of a review or CI |
+| `merged_prs`, `skipped_prs` | merged and skipped ticket PRs |
+| `final_pr` | the final PR that waits for a human |
+| `stop_reason`, `breaker` | why the run stopped |
+| `saga_id` | the ID for `saga status` and for the filter in the Logs tab |
+
+The status lives in the memory of the process and is lost after its restart. The steps of the run stay in the
+[Saga](recovery.md#saga).
 
 ## Approval bound to the transition digest {#approval-bound-to-the-transition-digest}
 
@@ -750,7 +851,7 @@ non-blocking warning described above remains. `repo_map_policy` may contain `min
 repository) and/or `min_tier_by_role` (a per-role override; the keys are exactly
 `architect`/`developer`/`code-review`/`review-standards`/`review-spec`/`review-unslop`). The resolution order is then: the role override, then `min_tier`, then no
 gate. If a minimum is set for the role and the actual tier of the pinned Context Package is worse than required
-(the tier order follows ADR 0008: `minimal` < `full`), the coordinator rejects both `dispatch propose` and
+(the tier order is `minimal` < `full`), the coordinator rejects both `dispatch propose` and
 `dispatch create` before any approval. The reason names the role and the actual and required tier. This check runs
 in the shared path before the `propose`/`create` branch. So a ready `--transition-digest` does not bypass it. A
 role that is not listed in `min_tier_by_role` keeps the default behavior (no block) when there is no common
@@ -803,3 +904,12 @@ the flag. The last command simply evaluates the batch now. Only a human clears t
 `batch attention resolve --batch <id> --note '…' --approved-by … --approved-at …` acknowledges the open findings
 (the same event is not raised again) and writes an event to `attention_events`. If `human_notifier` is configured,
 it is called when the flag is set. An adapter failure is recorded as `failed` and does not cancel the flag.
+
+## See also {#see-also}
+
+- [Policies](../../getting-started/settings/orchestration/policies.md): the `approval_policy` and `autopilot_policy` fields and the retry budgets.
+- [Recovery](recovery.md): how to release a batch hold, repeat a stage and read a Saga.
+- [Clean-room QA](qa.md): where the decision on a QA report comes from.
+- [Code review](../code-review.md): which findings return work to the developer.
+- [Error stops and RCA](../../concepts/error-stops.md): how to read the cause and the remedy of a refusal.
+- [Publish and PR](publish.md): what happens after the `completed` decision.

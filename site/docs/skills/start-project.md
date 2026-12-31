@@ -38,8 +38,8 @@ description: Начинает новый проект с идеи или соз�
 2. Определите основную работу проекта: программное обеспечение, контент, исследования и знания, операции,
    личное или другая явная область. Класс выбирает рабочие процессы, но не ограничивает, чем проект может стать.
 3. Примите решения, от которых зависит следующий артефакт. Для неоформленной идеи прочитайте
-   `skills/vendor/mattpocock/productivity/grilling/SKILL.md` и следуйте ему. `research`, `to-questionnaire`,
-   `prototype` или `domain-modeling` берите, только если их описание в реестре подходит к текущей ветке решений.
+   `skills/vendor/mattpocock/productivity/grilling/SKILL.md` и следуйте ему. [`research`](vendor/research.md), [`to-questionnaire`](vendor/to-questionnaire.md),
+   [`prototype`](vendor/prototype.md) или [`domain-modeling`](vendor/domain-modeling.md) берите, только если их описание в реестре подходит к текущей ветке решений.
    Процессы, которым нужен трекер, например `to-spec` и `wayfinder`, начинаются, когда уже есть репозиторий и
    его контракт с трекером.
 4. Черновые размышления оставляйте в сессии. Когда известны цель, ожидаемый результат, повторяющаяся работа и
@@ -72,8 +72,8 @@ Seed закончен, когда путь к репозиторию прове�
      инструкций для агентов;
    - `mattpocock-suite` для неизменённых upstream-скиллов программной инженерии;
    - `engineering-suite` вместо `mattpocock-suite` для процесса этого харнесса: тикеты, ревью, QA и PR
-     с настройками в `.harness/project.json`;
-   - `backend-orchestration`, которая включает `engineering-suite`, только для gated-маршрута `/implement`;
+     с настройками в [`.harness/project.json`](../getting-started/settings/project.md);
+   - [`backend-orchestration`](../backend-orchestration.md), которая включает `engineering-suite`, только для gated-маршрута [`/implement`](implement.md);
    - никаких дополнительных пакетов только потому, что они доступны.
 3. Если владелец называет командный пресет или в проекте есть `.harness/catalogs.json`, покажите пресеты
    командой `harness catalogs <repo>`, а нужный откройте в режиме предпросмотра:
@@ -97,7 +97,7 @@ Seed закончен, когда путь к репозиторию прове�
    Для `engineering-suite` и `backend-orchestration` передайте также каждое значение, подтверждённое в
    манифесте: `--language`, `--pr-base-branch`, `--branch-pattern`, `--qa-gate-command` (повторяется в порядке
    запуска), `--tracker-type`, `--tracker-host`, `--tracker-project`, `--test-path` (повторяется). Без терминала
-   `harness init` молча берёт значение по умолчанию для каждого пропущенного флага.
+   [`harness init`](../reference/cli.md) молча берёт значение по умолчанию для каждого пропущенного флага.
 
    В Windows/PowerShell нет `python3` (используйте `python`), а перенос строки там `` ` ``, а не `\`.
 
@@ -112,7 +112,7 @@ Seed закончен, когда путь к репозиторию прове�
    Не выбирайте `minimal` или `strict`, если владелец этого не просил. Остальные capability не создают ни
    `.harness/project.json`, ни хуков.
 
-   Если в манифесте есть `backend-orchestration`, новому проекту до первого `batch create` нужно хранилище
+   Если в манифесте есть `backend-orchestration`, новому проекту до первого [`batch create`](../guides/orchestration/run.md) нужно хранилище
    runtime. Для него требуется одобрение человека, поэтому не запускайте команду сами. Покажите владельцу
    команду с реальным путём, попросите запустить её с его собственным одобрением и дождитесь подтверждения:
 
@@ -125,8 +125,8 @@ Seed закончен, когда путь к репозиторию прове�
 6. Для существующего харнесса выполните `harness diff` перед `harness update`. `harness adopt
    --replace-conflicts` используйте только для явной миграции и только после проверки конфликтов одинаковых имён.
    `harness update` не записывает `hook_policy`. `hook_policy` существующего проекта оставьте его владельцу.
-7. MCP-серверы, плагины, хуки и настройки runtime храните в их родных файлах проекта. Если такие файлы есть,
-   внесите в инвентарь `.harness/integrations.json` их относительные пути, хэши, runtime, действие проверки и
+7. [MCP](../concepts/mcp.md)-серверы, плагины, хуки и настройки runtime храните в их родных файлах проекта. Если такие файлы есть,
+   внесите в инвентарь [`.harness/integrations.json`](../getting-started/settings/integrations.md) их относительные пути, хэши, runtime, действие проверки и
    имена переменных окружения с секретами. Учётные данные никогда не копируйте в Git.
 
 Сборка закончена, когда подтверждённый манифест представлен закоммиченными файлами проекта, у каждого пакета
@@ -147,7 +147,7 @@ Seed закончен, когда путь к репозиторию прове�
 Если текущая сессия не может заново просканировать скиллы (discovery), сообщите шаги 4 и 5 как точную проверку,
 которая осталась для новой сессии. В конце назовите тип проекта, установленные capabilities, исключённые
 поверхности, доказательства проверки и следующее полезное действие. Если трекер — GitHub или GitLab, а
-capability — `engineering-suite` или `backend-orchestration`, это действие — `/setup-labels`.
+capability — `engineering-suite` или `backend-orchestration`, это действие — [`/setup-labels`](setup-labels.md).
 
 #### `references/engineering-setup.md` { #engineering-setup }
 
@@ -165,7 +165,7 @@ capability — `engineering-suite` или `backend-orchestration`, это дей
   (по умолчанию `--base-branch`).
 - `--branch-pattern`: регулярное выражение для issue-веток (по умолчанию `^feature/issue-[0-9]+-.+`).
 - `--qa-gate-command`: повторяется для каждой команды в порядке запуска и становится `qa_gate_commands`
-  (по умолчанию список пуст, и тогда `/qa-gate` останавливается и спрашивает).
+  (по умолчанию список пуст, и тогда [`/qa-gate`](qa-gate.md) останавливается и спрашивает).
 - `--tracker-type github|gitlab|local`, `--tracker-host`, `--tracker-project`: по умолчанию выводятся из `origin`.
 - `--test-path` (повторяется) и `--test-runner-command`: зона записи и раннер автора тестов; значения по
   умолчанию нет.
@@ -184,7 +184,7 @@ capability — `engineering-suite` или `backend-orchestration`, это дей
   `"access": "install-allowed"` и SHA-256 проверенного индекса в `sha256`. Это изменение — решение владельца
   после проверки индекса и пресета.
 - `pr_checklist` в `.harness/project.json` содержит до 32 однострочных вопросов проекта, на которые каждое
-  тело PR отвечает свидетельствами проекта (`.harness/instructions/git-workflow.md`). У `harness init` нет флага для него:
+  тело PR отвечает свидетельствами проекта ([`.harness/instructions/git-workflow.md`](../agents/git-workflow.md)). У `harness init` нет флага для него:
   добавьте его через пресет или правкой файла, затем запустите `harness health`.
 
 ##### Явный вызов
@@ -232,9 +232,9 @@ capability — `engineering-suite` или `backend-orchestration`, это дей
 ##### Только для `backend-orchestration`
 
 - **Хранилище runtime.** Владелец запускает `harness-runtime init`, как показывает шаг 5 раздела Assemble.
-- **`pre_qa_commands`** в `.harness/orchestration.json`: проверки проекта, которые QA-гейт запускает на кандидате
+- **`pre_qa_commands`** в [`.harness/orchestration.json`](../getting-started/settings/orchestration/index.md): проверки проекта, которые QA-гейт запускает на кандидате
   после подготовки окружения. Диспатчи developer и review их не запускают, а новый батч закрепляет список.
-  Заполните его проверками CI, которые нашёл аудит и подтвердил владелец. `/fast-implement` и `/qa-gate` этот
+  Заполните его проверками CI, которые нашёл аудит и подтвердил владелец. [`/fast-implement`](fast-implement.md) и `/qa-gate` этот
   список не используют.
 - **Оверлеи workflow.** `harness workflow-overlays <repo> --manifest <file>` показывает правки именованных слотов
   (`post-developer`, `pre-review`, `qa-preparation`, `pre-qa`) в `.harness/orchestration.json`, а `--apply`
@@ -251,3 +251,11 @@ capability — `engineering-suite` или `backend-orchestration`, это дей
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/global-skills/start-project/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [Быстрый старт](../getting-started/index.md): установка харнесса и первый запуск.
+- [/integrate-project](integrate-project.md): подключение харнесса к существующему проекту.
+- [Интеграции](../getting-started/settings/integrations.md): как учитываются MCP, plugins и hooks проекта.
+- [/setup-labels](setup-labels.md): создание меток в трекере.
+- [/grill-with-docs](grill-with-docs.md): интервью, которое обновляет глоссарий и решения.

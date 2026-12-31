@@ -54,8 +54,8 @@ there are differences. `--json` prints a machine-readable report.
 | `local_changed` | Changed only in the project | Stops |
 | `conflict` | Changed both in the project and in harness | Stops |
 
-`seed_differing` lines describe seed files: hooks, rules, subagents and instructions that a project may
-edit itself. They do not stop `update`.
+`seed_differing` lines describe seed files: [hooks](../concepts/hooks.md), rules, subagents and instructions that
+a project may edit itself. They do not stop `update`.
 
 ## 3. Update the project: update {#update}
 
@@ -104,8 +104,8 @@ ask for confirmation.
 harness health /path/to/repository
 ```
 
-On `fail`, the command prints the cause and the fix command. The [CLI reference](../reference/cli.md#health)
-lists the flags, and [Troubleshooting](troubleshooting.md) explains common messages.
+On `fail`, the command prints the cause and the fix command. [Useful commands](commands.md#health) explains how to
+read the report, and [Troubleshooting](troubleshooting.md) explains common messages.
 
 Codex runs project hooks only after you confirm them. If `update` changed `.codex/hooks.json`, confirm
 them again. The other AIs must trust the project folder. The line
@@ -137,9 +137,13 @@ Restart a `systemd` service through `systemd` itself:
 
 The [Runtime](orchestration/setup.md#runtime) section covers startup, the `systemd` service and autostart.
 
-## Next
+<span id="next"></span>
 
-- [CLI and configuration](../reference/cli.md)
-- [Hook installation and update](../hooks/install-and-update.md)
-- [Updating through the web console](../console-configuration.md)
-- [Upgrade to 2.0](upgrade-2-0.md)
+## See also {#see-also}
+
+- [Releases](../releases/index.md): what changed in each version of harness.
+- [Upgrade to 2.0](upgrade-2-0.md): the move from 1.x, the transfer of the orchestration state and the rollback.
+- [Hook installation and update](../hooks/install-and-update.md): how `update` merges hook settings and treats seed files.
+- [Project setup in the console](../console-configuration.md): the same update with a diff of each file.
+- [CLI and configuration](../reference/cli.md): the flags of `self-update`, `diff`, `update` and `health`.
+- [Troubleshooting](troubleshooting.md): the installer messages and what to do about them.

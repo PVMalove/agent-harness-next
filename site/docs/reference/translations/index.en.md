@@ -1,6 +1,12 @@
 # Translations
 
-Localized skills, hook descriptions, role manifests and agent guides. Command names and contract fields retain their original spelling. Upstream pages identify the pinned source separately from project overrides.
+This page is a single searchable index of the localized texts: skills, hooks, subagents and agent instructions.
+Use it when you know a name but not the section. The texts themselves live in their own menu places: skills in the
+[Skills](../../skills/index.md) catalog, hooks in the [Hooks](../../hooks/index.md) catalog, subagents and
+instructions in [Agents](../../agents/index.md).
+
+Command names and contract fields retain their original spelling. Upstream pages identify the pinned source
+separately from project overrides.
 
 <div data-ah-directory>
 <form class="ah-ref-glossary-search" role="search">
@@ -10,7 +16,7 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <p role="status" aria-live="polite"></p>
 <details data-ah-group><summary>Skills</summary>
 <ul><li data-ah-entry><a href="../../skills/">Map of skills and roles</a></li>
-<li data-ah-entry><a href="../skills/">Skills</a></li></ul>
+<li data-ah-entry><a href="../skills/">Quick skill index</a></li></ul>
 <details data-ah-group><summary>Idea and research</summary>
 <ul><li data-ah-entry><a href="../../skills/ask-matt/">Ask Matt — Ask Matt</a></li>
 <li data-ah-entry><a href="../../skills/wayfinder/">Wayfinder — Wayfinder</a></li>
@@ -21,22 +27,25 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 <li data-ah-entry><a href="../../skills/triage/">Triage — Triage</a></li></ul>
 </details>
 <details data-ah-group><summary>Specs and tickets</summary>
-<ul><li data-ah-entry><a href="../../skills/to-spec/">To Spec — Into a specification</a></li>
-<li data-ah-entry><a href="../../skills/publish-epic/">Publish Epic — Epic publication</a></li>
-<li data-ah-entry><a href="../../skills/to-tickets/">To Tickets — Into tickets</a></li>
-<li data-ah-entry><a href="../../skills/to-guide/">To Guide — Into a guide</a></li></ul>
+<ul><li data-ah-entry><a href="../../skills/to-spec/">/to-spec — Technical specification</a></li>
+<li data-ah-entry><a href="../../skills/publish-epic/">/publish-epic — Epic publication</a></li>
+<li data-ah-entry><a href="../../skills/to-tickets/">/to-tickets — Decomposition into tickets</a></li>
+<li data-ah-entry><a href="../../skills/to-guide/">/to-guide — Manual implementation guide</a></li></ul>
 </details>
 <details data-ah-group><summary>Implementation</summary>
 <ul><li data-ah-entry><a href="../../skills/architect/">Architect — Architect</a></li>
 <li data-ah-entry><a href="../../skills/implement/">Implement — Implementation</a></li>
-<li data-ah-entry><a href="../../skills/fast-implement/">Fast Implement — Fast implementation</a></li>
+<li data-ah-entry><a href="../../skills/fast-implement/">/fast-implement — Short implementation route</a></li>
+<li data-ah-entry><a href="../../skills/developer/">Developer — Developer</a></li>
 <li data-ah-entry><a href="../../skills/tdd/">tdd — Test-driven development</a></li></ul>
 </details>
 <details data-ah-group><summary>Quality and publishing</summary>
-<ul><li data-ah-entry><a href="../../skills/code-review/">Code Review — Code review</a></li>
+<ul><li data-ah-entry><a href="../../skills/code-review/">/code-review — Two-axis review</a></li>
 <li data-ah-entry><a href="../../skills/qa-gate/">QA Gate — Quality assurance gate</a></li>
 <li data-ah-entry><a href="../../skills/delivery-stats/">Delivery Stats — Delivery statistics</a></li>
-<li data-ah-entry><a href="../../skills/to-pull-requests/">To Pull Requests — To pull requests</a></li></ul>
+<li data-ah-entry><a href="../../skills/to-pull-requests/">/to-pull-requests — PR, ticket closure and integration PR</a></li>
+<li data-ah-entry><a href="../../skills/release/">Release — Release cut</a></li>
+<li data-ah-entry><a href="../../skills/fix-bug/">Fix bug — Bug fix</a></li></ul>
 </details>
 <details data-ah-group><summary>Setup</summary>
 <ul><li data-ah-entry><a href="../../skills/start-project/">Start Project — Start a project</a></li>
@@ -47,13 +56,12 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 </details>
 <details data-ah-group><summary>Orchestration roles</summary>
 <ul><li data-ah-entry><a href="../../skills/coordinator/">Coordinator — Coordinator</a></li>
-<li data-ah-entry><a href="../../skills/developer/">Developer — Developer</a></li>
 <li data-ah-entry><a href="../../skills/verification/">Verification: recheck the candidate</a></li>
 <li data-ah-entry><a href="../../skills/code-review-role/">Code Review — Code review</a></li>
 <li data-ah-entry><a href="../../skills/qa/">QA — Quality assurance</a></li>
 <li data-ah-entry><a href="../../skills/conflict-resolver/">Conflict Resolver — Conflict resolution</a></li>
 <li data-ah-entry><a href="../../skills/playbook/">Playbook — Orchestration playbook</a></li>
-<li data-ah-entry><a href="../../skills/pilot/">Pilot — Pilot baseline</a></li></ul>
+<li data-ah-entry><a href="../../skills/pilot/">Pilot: epic autopilot and baseline</a></li></ul>
 </details>
 <details data-ah-group><summary>Upstream</summary>
 <ul><li data-ah-entry><a href="../../skills/vendor/">Upstream skills</a></li></ul>
@@ -116,7 +124,7 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 </details>
 <details data-ah-group><summary>Hooks</summary>
 <ul><li data-ah-entry><a href="../../hooks/">Map of hooks</a></li>
-<li data-ah-entry><a href="../hooks/">Hooks</a></li></ul>
+<li data-ah-entry><a href="../hooks/">Hook policy and profiles</a></li></ul>
 <details data-ah-group><summary>Git and branches</summary>
 <ul><li data-ah-entry><a href="../../hooks/block-dangerous-git/">block-dangerous-git</a></li>
 <li data-ah-entry><a href="../../hooks/block-direct-master/">block-direct-master</a></li>
@@ -159,3 +167,10 @@ Localized skills, hook descriptions, role manifests and agent guides. Command na
 </details>
 </details>
 </div>
+
+## See also {#see-also}
+
+- [Quick skill index](../skills.md): which skill to invoke for a task.
+- [Hook policy and profiles](../hooks.md): which checks are mandatory and which depend on the profile.
+- [Glossary](../glossary.md): definitions of the terms used in the translations.
+- [Guides](../../guides/index.md): step-by-step scenarios that use these skills.

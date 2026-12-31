@@ -1,7 +1,7 @@
 # /fast-implement — Short implementation route
 
 Run `/fast-implement` explicitly (`$fast-implement` in Codex) for an `afk` ticket labeled
-`pipeline::fast`. The skill implements the ticket in the current session, test-first, with no
+[`pipeline::fast`](../reference/labels.md). The skill implements the ticket in the current session, test-first, with no
 architect step, independent QA role, or coordinator gates. It never opens a PR, runs `qa-gate`, or
 closes the ticket.
 
@@ -9,20 +9,20 @@ closes the ticket.
 
 - A named ticket, an epic, or nothing. For an epic, the skill takes the first open, unblocked,
   unclaimed `afk` ticket with `pipeline::fast` from the lowest wave and assigns it to itself.
-- A `hitl` ticket goes to `/to-guide`, a `pipeline::full` ticket to `/implement`. Without a ticket
-  under an Issue First rule, the skill asks you to prepare one with `/to-spec`, `/publish-epic` and
-  `/to-tickets`.
+- A `hitl` ticket goes to [`/to-guide`](to-guide.md), a `pipeline::full` ticket to `/implement`. Without a ticket
+  under an Issue First rule, the skill asks you to prepare one with [`/to-spec`](to-spec.md), [`/publish-epic`](publish-epic.md) and
+  [`/to-tickets`](to-tickets.md).
 
 ## Pre-flight
 
 1. Open blockers stop the work.
 2. The ticket label changes to `status::in-progress` with the command of
-   `.harness/instructions/issue-tracker.md` → Replace the status label; the claim follows Wayfinding
+   [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) → Replace the status label; the claim follows Wayfinding
    operations → Claim there.
 3. The integration branch comes from `## Integration Branch` or the local ticket's
    `**Integration branch:**` line, otherwise from the epic.
 4. When the current branch does not match `branch_pattern`, the skill creates the issue branch from the
-   integration branch and pushes it by `.harness/instructions/git-workflow.md` §2 steps 1–2; a matching current
+   integration branch and pushes it by [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md) §2 steps 1–2; a matching current
    branch stays the working branch.
 5. The ticket's `## Relevant Files (Discovery Context)`, `## Contract touchpoints` and
    `## Out of scope` bound the change, and its `Action -> Verify` criteria are the checks. A change
@@ -31,11 +31,11 @@ closes the ticket.
 ## Implementation and finish
 
 The implementation steps follow the `developer` skill: the seam is agreed before the first test,
-then `/tdd`, the optional test author under `tdd/references/test-author.md`, and the `Verify`
-checks. `/qa-gate` runs the full suite before the PR; it runs only `qa_gate_commands`, while
+then [`/tdd`](tdd.md), the optional test author under `tdd/references/test-author.md`, and the `Verify`
+checks. [`/qa-gate`](qa-gate.md) runs the full suite before the PR; it runs only `qa_gate_commands`, while
 `pre_qa_commands` and the QA overlays apply to `/implement` alone. The skill then asks whether to run code
 review, waits for permission to commit and push, and pushes the issue branch. Finally, it offers to
-run `/to-pull-requests <ticket>` manually. The ticket keeps `status::in-progress` until the merge:
+run [`/to-pull-requests <ticket>`](to-pull-requests.md) manually. The ticket keeps `status::in-progress` until the merge:
 then `/to-pull-requests` replaces it with `status::done`, closes the ticket and moves its unblocked dependents to `status::ready`.
 
 ## Test author
@@ -67,7 +67,7 @@ definition, the order before a stop and the RCA phase are the same as in
   to the human;
 - after the RCA phase, the skill takes the epic's next free ticket by the same selection as
   "Resolve the ticket" step 2 and starts it from the pre-flight in a clean checkout; when the
-  current checkout has uncommitted changes, the next ticket gets a new worktree;
+  current checkout has uncommitted changes, the next ticket gets a new [worktree](../concepts/worktrees.md);
 - the skill stops and reports the draft path and the reason when the ticket has no epic, no ticket
   qualifies, or a new worktree cannot be created.
 
@@ -76,3 +76,11 @@ your confirmation, auto-merge stays forbidden, and every other tracker write wai
 explicit "yes"; only the RCA phase's bug ticket or duplicate comment is written without asking.
 
 [Source SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/fast-implement/SKILL.md)
+
+## See also {#see-also}
+
+- [The /fast-implement guide](../guides/fast-implement.md): how to take a small ticket from the start to a PR.
+- [/implement](implement.md): the full pipeline of a ticket with roles and checks.
+- [/tdd](tdd.md): the test rules and the red → green → refactor cycle.
+- [/qa-gate](qa-gate.md): the full local run of checks before a PR.
+- [/to-pull-requests](to-pull-requests.md): opening a PR and closing the ticket after the merge.

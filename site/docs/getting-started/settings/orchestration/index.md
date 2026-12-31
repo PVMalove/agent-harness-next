@@ -9,7 +9,7 @@
 
 Когда вы устанавливаете capability `backend-orchestration`, установщик создаёт отсутствующий файл
 из управляемого примера `.harness/orchestration.example.json`. Дальше файл ведёт проект.
-`harness update` обновляет пример и не трогает `orchestration.json`, если вы его меняли. Файл без
+[`harness update`](../../../guides/update.md) обновляет пример и не трогает `orchestration.json`, если вы его меняли. Файл без
 локальных правок (равный своему baseline в `.harness/harness.lock`) `update` заменяет новым
 шаблоном и сохраняет прежние байты в бэкапе. Перезаписать изменённый файл можно только явно,
 флагом `--force-seed-file .harness/orchestration.json`; так одну настройку не вносят.
@@ -25,8 +25,8 @@
 | --- | --- |
 | `provider_profiles` | Профили провайдеров: capability, резервные профили и ограничения. |
 | `assignment_plans` | Назначения используемых ролей: runtime, model, effort, транспорт и потолок записи. Непустой набор должен включать `code-review`. |
-| `concurrency_budget` | Целое число не меньше `1`: сколько batch могут быть активны одновременно. Подробности в [политиках](policies.md). |
-| `verification_commands` | Массив строк: полный gate для независимого QA. Подробности в [верификации](verification.md). |
+| `concurrency_budget` | Целое число не меньше `1`: сколько batch могут быть активны одновременно. Подробности в [политиках](policies.md#concurrency-lease). |
+| `verification_commands` | Массив строк: полный gate для независимого QA. Подробности в [верификации](verification.md#full-gate). |
 
 Необязательные политики берут встроенные значения там, где это предусматривает контракт.
 Значение в управляемом примере может отличаться от значения по умолчанию.
@@ -56,12 +56,12 @@ Coordinator распознаёт эту заготовку как seed; это �
 | Страница | Что настраивается |
 | --- | --- |
 | [Роли и транспорт](roles.md) | `provider_profiles`, `assignment_plans`, `communication_policy`, `tool_policy`: исполнители, языки и рабочие наборы инструментов. |
-| [Политики](policies.md) | Согласование, повторы, продолжение сессии, preflight, параллелизм и lease. |
-| [Политика доступа](access.md) | `access_policy`, `extensions`, доступ к ресурсам, сеть и контейнерный исполнитель. |
+| [Политики](policies.md) | Согласование, повторы, продолжение сессии, preflight, параллелизм и lease, Autopilot и логирование. |
+| [Политика доступа](access.md) | `access_policy`, `operations`, `extensions`, доступ к ресурсам, сеть, контейнерный исполнитель и лимиты фазы `mutation-qa`. |
 | [Верификация](verification.md) | Команды и планы QA, профили проверки, Repo Map и Context Package. |
 
 Как запускать batch, согласовывать шаги и восстанавливаться после сбоев, описано в
-[руководстве по backend-оркестрации](../../../backend-orchestration.md).
+[обзоре оркестрации](../../../backend-orchestration.md).
 [Мастер консоли](../../../console-configuration.md) помогает выбрать конфигурацию и показывает
 диагностику.
 
@@ -85,8 +85,8 @@ harness health .
 зарегистрированные enum-поля и предупреждает об исправлении. ID, model, пути и команды он не
 нормализует. Ни чтение, ни обычная проверка файл не переписывают. Битый JSON, повторяющиеся ключи
 и секреты исправляйте сами. Чтобы записать нормализацию в файл, есть отдельный `--fix`. Сначала
-посмотрите результат `config validate --fix --dry-run --json`, как описано в
-[руководстве](../../../backend-orchestration.md).
+посмотрите результат `config validate --fix --dry-run --json`, как описано на странице
+[«Включение и конфигурация»](../../../guides/orchestration/setup.md).
 
 ## Настроить с агентом {#agent-setup}
 
@@ -129,3 +129,12 @@ harness health .
        installed entry points. Report results and anything not checked. Do not commit,
        launch workers, start a batch or open a PR as part of configuration.
     ```
+
+## Смотрите также {#see-also}
+
+- [Роли и транспорт](roles.md): профили провайдеров, назначения ролей и рабочие инструменты.
+- [Политики](policies.md): режимы `approval_policy`, лимиты повторов, Autopilot и логирование.
+- [Включение и конфигурация](../../../guides/orchestration/setup.md): установка capability, запуск runtime и предварительная оценка тикета.
+- [project.json](../project.md): соглашения проекта, которые `orchestration.json` не повторяет.
+- [Настройка проекта в консоли](../../../console-configuration.md): мастер, который меняет эти же поля через интерфейс.
+- [CLI и конфигурация](../../../reference/cli.md): команды проверки конфигурации и группы команд coordinator.

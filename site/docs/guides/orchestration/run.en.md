@@ -1,23 +1,31 @@
 # Run and report
 
-The coordinator tracks a batch, a unit of work for a ticket. Each dispatch gives a role an immutable brief. Follow planning, delivery and report acceptance in order.
+The [coordinator](../../skills/coordinator.md) tracks a batch, a unit of work for a ticket. Each dispatch gives a role an immutable brief. Follow planning, delivery and report acceptance in order.
 
 [Orchestration overview](../../backend-orchestration.md)
 
 ## Choosing roles and planning a batch {#3-choosing-roles-and-planning-a-batch}
 
-The base set has four write roles and four read-only roles.
+An ordinary batch goes through `architect → developer → code-review → qa → publish`. The other roles
+join on the condition in the table. The executor, model and transport of every role come from the
+[project assignments](../../getting-started/settings/orchestration/roles.md).
 
 | Role | Mode | When to assign |
 | --- | --- | --- |
 | `developer` | write | An ordinary backend change inside a service or bounded context. |
 | `database-migrations` | write | A schema/data migration and its rollout/rollback. |
 | `messaging-integration` | write | Outbox, routing, message schema, retry, or DLQ. |
+| `frontend-developer` | write | A user-interface change. Select it with `batch create --writer-role frontend-developer` or as a stage of your own [flow](../custom-flows.md). It needs the `modern-web-guidance` skill and, when the project sets assignments, an assignment for this role. |
+| `diagnostician` | write | The first role of a bugfix batch instead of the architect: it proves the cause and commits a test that reproduces it. |
 | `conflict-resolver` | write | A text conflict between the ticket branch and a shifted integration SHA; assigned only by the `integration resolve` route. |
+| `rebaser` | write | The base moved while the candidate is already accepted. The role carries it to the new tip without new code; it is never planned by hand. |
 | `architect` | read-only | A boundary decision that is hard to reverse. |
 | `qa` | read-only | Independent verification through a project-facing interface is needed. |
 | `code-review` | read-only | Mandatory for the listed high-risk triggers; produces separate Standards and Spec reports. |
 | `verification` | read-only | A developer report stopped for an operational reason (`verification-infrastructure`, `transport`, `context-pressure`), and the candidate already exists and did not change. The role re-runs the approved checks on the pinned candidate. |
+| `mutation-qa` | read-only | After an accepted QA, when the project enables [mutation QA](../mutation-qa.md). A runner executes the phase through `qa run`. |
+| `review-standards`, `review-spec`, `review-unslop` | read-only | A single-axis review in your own [flow](../custom-flows.md) instead of the composite `code-review`. |
+| `pr-preparation` | read-only | Verifiable data of the future PR in your own flow; see [Publish and PR](publish.md). |
 
 One task may pass through several roles. But the handoff inside one batch is always sequential, and
 a batch has only one active writer. Batches with overlapping files may run in parallel,
@@ -33,16 +41,17 @@ independent `code-review` reports: Standards and Spec.
 After a developer dispatch, the candidate commit gets a deterministic risk assessment from the DoD, the changed
 files, and the developer-reported triggers. The assessment decides when the composite read-only `code-review` is
 **mandatory**, but not when it is *allowed*. You can create a review for any candidate, and the
-`/implement` pipeline always does. The Standards and Spec axes stay separate evidence. A separate QA
+[`/implement`](../../skills/implement.md) pipeline always does. The Standards and Spec axes stay separate evidence. A separate QA
 dispatch is created only after an accepted review (if one is mandatory): the mandatory full QA gate
 in a clean room cannot be replaced by the developer's local check. Any new candidate commit after a
 finding or a failed QA goes through the risk assessment again.
+
 ## Coordinator CLI and lifecycle {#4-coordinator-cli-and-lifecycle}
 
 Runtime-neutral mode has no "start everyone" command. The coordinator CLI manages records through
 `planned → awaiting-approval ↔ active → completed`, with the recoverable states `paused`,
 `blocked`, `failed` and the final rejection `abandoned`. After a manual recovery, the effective
-policy is `manual_all` unless the human hands the batch back to `auto` with the `--resume-auto`
+policy is `manual_all` unless the human hands the batch back to the automatic path with the `--resume-auto`
 flag of `batch resume-stop` or `batch rewind`. Under `manual_all`, every
 report leaves its dispatch in `reported` until a human decides. Under `low_risk`, the coordinator
 automatically accepts a clean completed report batch if the whole batch scope lies inside
@@ -52,7 +61,9 @@ approval. Under `milestone`, the coordinator also automatically accepts a clean 
 QA, publish, and risky transitions remain manual milestones. Under `auto`, the coordinator walks the path
 from `batch approve` to an accepted publish without a human. The policy approves each step, and
 `batch auto-decide` decides on the reports (see ["Automatic path `approval_policy: auto`"](decisions.md#automatic-path-approval_policy-auto)
-in "Decisions and retries"). Opening a PR and the merge remain manual.
+in "Decisions and retries"). Opening a PR and the merge remain manual. Under `auto_pilot`, a batch
+follows the `auto` path, while [Autopilot](decisions.md#autopilot) drives the queue of epic tickets,
+their PRs into `integration/*` and the final PR. A human merges the final PR.
 
 1. Create a planned batch, then approve it separately:
 
@@ -87,7 +98,9 @@ in "Decisions and retries"). Opening a PR and the merge remain manual.
 3. Create and separately approve an architect dispatch, accept its report, and only then create the
    developer dispatch. The order is strict: the coordinator rejects `dispatch create --role developer`
    until the same batch has an architect report accepted through `batch decide --decision accept`.
-   The rule lives in `coordinator.py`, so it applies to both the manual CLI and `/implement`. The CLI
+   The rule lives in `coordinator.py`, so it applies to both the manual CLI and `/implement`. In a
+   bugfix batch, the `diagnostician` takes the place of the architect: the developer gets work after the
+   `confirm-cause` decision. The [`/fix-bug`](../fix-bug.md) guide explains how to start it. The CLI
    saves the immutable brief before the handoff:
 
    ```bash
@@ -167,7 +180,7 @@ in "Decisions and retries"). Opening a PR and the merge remain manual.
    Before the decision, the coordinator checks the report again, so an old recorded report
    with an unknown result is also refused. Do not edit an immutable report;
    for an already recorded report or a stopped batch, the operator chooses an existing
-   recovery route separately. After `resume-stop`, the `auto` policy returns only when the human
+   recovery route separately. After `resume-stop`, the automatic policy returns only when the human
    passed `--resume-auto`.
 
    Before the next dispatch, the coordinator records a separate decision. Under `manual_all` or with an unclean
@@ -407,8 +420,8 @@ log: the runtime writes the worker's stdout to `executions/<operation_id>/stdout
 to `stderr.log` next to it, in the orchestration state directory. `dispatch logs --dispatch <id>`
 returns a page of the same events; with `--follow`, it prints each event as a JSON line while the
 worker runs and ends with a summary line after the worker exits. The `--follow` loop does not hold
-the ledger lock, so it does not delay the self-report, heartbeat, or report submission. The web
-console worker screen shows the same log while the worker runs.
+the ledger lock, so it does not delay the self-report, heartbeat, or report submission. The
+[web console](../../demo/index.md) worker screen shows the same log while the worker runs.
 Opening the panel, refreshing, and reconnecting do not call the model; you can close the window without stopping the
 worker. A human confirms a native-permission request; it does not give dispatch approval.
 By default, the first self-report is awaited for 120 seconds, regardless of heartbeat stale. For a proven
@@ -424,9 +437,15 @@ with the base SHA is separate evidence, not a retroactive fix of the original re
 
 ## Optional external adapter {#5-optional-external-adapter}
 
-The `backend-orchestration` capability ships three standard adapters:
-`.harness/adapters/claude_worker.py` for Claude Code, `.harness/adapters/codex_worker.py` for Codex,
-and `.harness/adapters/gemini_worker.py` for Gemini CLI.
+The `backend-orchestration` capability ships four standard adapters in `.harness/adapters/`:
+
+| Runtime | Adapter |
+| --- | --- |
+| Claude Code | `claude_worker.py` |
+| Codex | `codex_worker.py` |
+| Gemini CLI | `gemini_worker.py` |
+| Antigravity | `antigravity_worker.py`, starts the `agy` program |
+
 `harness init`/`adopt` install them, and an ordinary `harness update <repo>` restores
 missing files and updates the managed versions. The console settings offer the states,
 plan preview, and explicit confirmation; the current capability set is preserved.
@@ -437,7 +456,7 @@ For an already approved dispatch with `external` chosen, use the adapter of the 
 python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/claude_worker.py
 ```
 
-For Codex, replace the adapter path with `/path/to/project/.harness/adapters/codex_worker.py`; for Gemini CLI, use `/path/to/project/.harness/adapters/gemini_worker.py`.
+For another runtime, replace the adapter name.
 The coordinator runs the `.py` file with its own Python in the worker checkout. The model and effort parameters
 come from the immutable brief. Under runtime supervision (a brief with `execution`), the adapter lives as long
 as the worker: it keeps the worker in its own process group, does not read its own stdin, and returns the
@@ -458,7 +477,8 @@ unprotected. When the hooks are not installed, the adapter refuses to start and 
 When a worker needs an operation that a hook stopped, the request appears in the Console among the other
 decisions: the hook waits up to 5 minutes for an answer, and a permission works once.
 
-Both adapters reject `qa`, `purpose: publish`, another transport, and a missing `allowed_tools`.
+The adapters reject the `qa` and `mutation-qa` roles, `purpose: publish`, another transport, and a
+missing `allowed_tools`.
 An early exit of a detached worker, even with code `0`, returns a launch error and the end of the log.
 `harness health` compares the installed adapters with the harness version (`orchestration.adapters`) and
 looks for `claude`, `codex`, and `gemini` on the PATH of the `harness-runtime serve` environment
@@ -468,7 +488,7 @@ assigned by the project (`assignment_plans.rebaser`), not installed, or not assi
 developer-retry `rebase-fix-forward` carries the moved base; the check lists batches pinned to a runtime
 without the rebaser and leaves their snapshots unchanged.
 To check a command without a model, there is `dispatch --dry-run`; for a test executable,
-`--claude-bin`/`--codex-bin`; for developer-retry lines, `--extra-prompt-file`.
+`--claude-bin`, `--codex-bin`, `--gemini-bin`, and `--agy-bin`; for developer-retry lines, `--extra-prompt-file`.
 
 For `transport: "external"`, the project passes `--adapter <path>` to `dispatch send`. This is a transport-only
 boundary. The coordinator passes the approved immutable brief to this executable through `--repo` and
@@ -482,15 +502,17 @@ under the general rules of the section ["Coordinator CLI and lifecycle"](#4-coor
 Do not set token limits or a "right" level of parallelism by eye. In the first pilot period,
 record for each closed ticket agent starts, tokens per batch, quality-gate wall time, and
 post-integration defects, including the source and the missing data. The form and the common counting rules
-are in `.harness/orchestration/pilot.md`.
+are in `.harness/orchestration/pilot.md`; the [Pilot](../../skills/pilot.md) page explains them.
 
 The full normative source is `.harness/orchestration/playbook.md`, and the boundaries of individual roles are
 in `.harness/orchestration/roles/`. If the convenience of a specific runtime conflicts with this
 contract, the manifest, the immutable brief, and the explicit approval take priority.
 
-The architectural contract of the route is recorded in full in
-[ADR 0003](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0003-orchestration-core.md): an opt-in capability, a separate
-approval for dispatch, review and QA for one SHA, local sanitized evidence, and an adapter
-only for transport. Turning `/implement` into a coordinator-driven pipeline by default, model
-self-report, the dispatch watchdog, per-role transport, and zero-config defaults are recorded in
-[ADR 0005](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0005-implement-pipeline.md).
+## See also {#see-also}
+
+- [Decisions and retries](decisions.md): what to decide on a report, how to return work and how to start Autopilot.
+- [Roles and transport](../../getting-started/settings/orchestration/roles.md): the runtime, model and transport of every role.
+- [/implement](../implement.md): the same path through a skill command, without manual coordinator calls.
+- [/fix-bug](../fix-bug.md): a bugfix batch with a diagnosis and a reproducing test.
+- [Flows: overview and structure](../custom-flows.md): another order of roles and your own stages.
+- [Diagnostics and state](operations.md): what to check when a worker is silent or the ledger is busy.

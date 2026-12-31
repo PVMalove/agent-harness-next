@@ -21,7 +21,7 @@ disable-model-invocation: true
 
 ### Выпуск релиза
 
-Вызывайте только по явному запросу (`/release [--line X.Y]` или `$release` в Codex). Сначала прочитайте `.harness/instructions/git-workflow.md` §1–§2, `.harness/instructions/triage-labels.md` и `.harness/instructions/issue-tracker.md`; если какого-то файла нет, попросите пользователя выполнить `harness update` и остановитесь. Модель релизов такая: PR тикетов добавляют фрагменты changelog, а `CHANGELOG.md` и файлы версии меняет только выпуск релиза.
+Вызывайте только по явному запросу (`/release [--line X.Y]` или `$release` в Codex). Сначала прочитайте [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md) §1–§2, [`.harness/instructions/triage-labels.md`](../agents/triage-labels.md) и [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md); если какого-то файла нет, попросите пользователя выполнить [`harness update`](../reference/cli.md) и остановитесь. Модель релизов такая: PR тикетов добавляют фрагменты changelog, а `CHANGELOG.md` и файлы версии меняет только выпуск релиза.
 
 Ниже `release_cut.py` означает `python .harness/skills/release/scripts/release_cut.py`. При успехе скрипт печатает JSON, а при ошибке выпуска завершается с кодом 1 и одной строкой в stderr. В GitLab указывайте проект так, как определяет `.harness/instructions/issue-tracker.md` → GitLab → Conventions.
 
@@ -29,9 +29,9 @@ disable-model-invocation: true
 
 #### 1. Определите выпускаемую ветку
 
-- Без `--line` выпускаемая ветка — `base_branch` из `.harness/project.json`.
+- Без `--line` выпускаемая ветка — `base_branch` из [`.harness/project.json`](../getting-started/settings/project.md).
 - С `--line X.Y` это `release/X.Y`. Выполните `git ls-remote --exit-code origin refs/heads/release/X.Y`; если ветки нет, остановитесь: release-ветку линии создаёт первый hotfix этой линии, а не этот скилл.
-- Рабочее дерево должно быть чистым (`git status --porcelain` ничего не печатает). Получите выпускаемую ветку через fetch и запишите её SHA: `git rev-parse origin/<released-branch>`.
+- [Worktree](../concepts/worktrees.md) должен быть чистым (`git status --porcelain` ничего не печатает). Получите выпускаемую ветку через fetch и запишите её SHA: `git rev-parse origin/<released-branch>`.
 - Выполните `git switch --detach <записанный SHA>`, чтобы план читал файлы самой выпускаемой ветки.
 
 #### 2. Покажите план
@@ -44,7 +44,7 @@ disable-model-invocation: true
 
 Только после первого подтверждения:
 
-1. Запишите тело тикета в `docs/tasks/release-vX.Y.Z/release-vX.Y.Z.md`: выпускаемую ветку, версию и список фрагментов из плана. Создайте тикет с заголовком `Release vX.Y.Z` на языке проекта из `language` (для `ru`: `Выпуск vX.Y.Z`) и метками `type::chore`, `hitl` и `status::in-progress`:
+1. Запишите тело тикета в `docs/tasks/release-vX.Y.Z/release-vX.Y.Z.md`: выпускаемую ветку, версию и список фрагментов из плана. Создайте тикет с заголовком `Release vX.Y.Z` на языке проекта из `language` (для `ru`: `Выпуск vX.Y.Z`) и метками [`type::chore`](../reference/labels.md), `hitl` и `status::in-progress`:
     - GitHub: `gh issue create --title '<title>' --body-file <path>`, затем `gh issue edit <ID> --add-label 'type::chore,hitl,status::in-progress'`.
     - GitLab: `glab issue create -R <project-url> --title '<title>' --description-file <path> --yes`, затем `glab issue update <ID> -R <project-url> --label 'type::chore,hitl,status::in-progress'`.
     - Локальный трекер: файл тикета в `.scratch/release-vX.Y.Z/issues/` по `.harness/instructions/issue-tracker.md`.
@@ -55,10 +55,10 @@ disable-model-invocation: true
 
 #### 4. Соберите выпуск
 
-1. Выполните `release_cut.py apply --repo . --version X.Y.Z`. Команда заново вычисляет версию и отклоняет другую: значит, фрагменты изменились после подтверждения, поэтому остановитесь и начните заново с шага 2 на новой ветке. При успехе она записала секцию `## [X.Y.Z] - <дата>` в changelog, удалила собранные фрагменты и записала `X.Y.Z` во все файлы версии.
+1. Выполните `release_cut.py apply --repo . --version X.Y.Z`. Команда заново вычисляет версию и отклоняет другую: значит, фрагменты изменились после подтверждения, поэтому остановитесь и начните заново с шага 2 на новой ветке. При успехе она записала секцию `## [X.Y.Z] - <дата>` в changelog, удалила собранные фрагменты и записала `X.Y.Z` во все файлы версии. Если рядом с обновлённым `pyproject.toml` лежит `uv.lock`, `apply` обновляет в нём версию локального пакета и добавляет файл в `changed`: тогда `uv sync --locked` проходит без ручного `uv lock`.
 2. Если в проекте есть проверка выпуска (в этом репозитории `python scripts/build_release.py --tag vX.Y.Z --check`), выполните её и остановитесь при ошибке.
 3. Добавьте в индекс только пути, которые ответ `apply` перечисляет в `changed` и `removed` (`git add -- <path>...`), затем сделайте коммит отдельной командой `git commit -m 'chore: <краткое описание выпуска>'` по правилам коммитов из `.harness/instructions/git-workflow.md`.
-4. Выполните полный `/qa-gate` на этом коммите и остановитесь при ошибке. Сделайте push: `git push -u origin <branch>`.
+4. Выполните полный [`/qa-gate`](qa-gate.md) на этом коммите и остановитесь при ошибке. Сделайте push: `git push -u origin <branch>`.
 
 #### 5. Подтвердите и откройте PR выпуска
 
@@ -77,7 +77,7 @@ PR выпуска без полного прогона на его финаль�
 
 - успешный прогон `/qa-gate` на этом SHA;
 - зелёный полный CI на этом SHA, а не лёгкий прогон тестов diff;
-- для проекта с opt-in `backend-orchestration` — пару, подтверждённую выбором `full`; evidence с выбором `ticket-impact` или `ticket-diff` выпуск не подтверждает.
+- для проекта с opt-in [`backend-orchestration`](../backend-orchestration.md) — пару, подтверждённую выбором `full`; evidence с выбором `ticket-impact` или `ticket-diff` выпуск не подтверждает.
 
 Если head SHA изменился, прежние доказательства недействительны: повторите прогон. Сообщите доказательства и попросите разработчика слить PR самому. Никогда не сливайте его. После того как разработчик подтвердит merge, проверьте его по состоянию PR (слит в выпускаемую ветку, head SHA равен финальному), затем отметьте тикет выполненным и закройте или проверьте его по `.harness/instructions/git-workflow.md` §2, шаг 7.
 
@@ -107,3 +107,11 @@ PR выпуска без полного прогона на его финаль�
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/release/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [Выпуск версии](../guides/release.md): как провести выпуск по шагам и что проверить.
+- [Правила выпуска](../agents/releases.md): линии версий, теги и порядок синхронизации.
+- [/fix-bug](fix-bug.md): исправление бага или hotfix через bugfix batch.
+- [/qa-gate](qa-gate.md): полный локальный прогон проверок перед PR.
+- [/to-pull-requests](to-pull-requests.md): открытие PR и закрытие тикета после merge.

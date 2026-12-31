@@ -69,11 +69,11 @@ Select a build. The diagram shows which snapshot ends up in the project. The nod
 | --- | --- |
 | Python | 3.12 or newer |
 | Git | The project directory is already initialized as a Git repository |
-| Runtime | Claude Code, Codex, or Gemini CLI: skills and hooks connect natively |
+| Runtime | Claude Code, Codex, or Gemini CLI: skills and hooks connect natively. Hooks also exist for Antigravity and Grok Build; [skill discovery](../runtime-discovery.md) lists the clients |
 | OS | Linux; on Windows, a supported runtime and a named pipe |
 | `uv` | Required for the console environment and local harness checks; absence produces `environment.uv: fail` |
 | `harness-runtime` | For backend orchestration; building from source requires Rust 1.100.1+ |
-| Optional | Docker or rootless Podman for the container worker and QA |
+| Optional | Docker or rootless Podman for the [container worker and QA](settings/container.md) |
 
 Harness does not install the project's own dependencies. Prepare them separately using the
 [environment guide](settings/environment.md).
@@ -81,7 +81,8 @@ Harness does not install the project's own dependencies. Prepare them separately
 ## 1. Install the global layer
 
 The global layer is installed once per machine. It holds a minimal instruction profile and the
-`start-project` and `integrate-project` skills. The `--runtime` option is repeatable.
+`start-project` and `integrate-project` skills. The `--runtime` option is repeatable. Besides the clients in the
+example, it accepts `antigravity`, `kimi`, `opencode`, and `hermes`.
 
 ```bash {.ah-code-wrap}
 python3 bin/install-global.py --target-home "$HOME" \
@@ -155,7 +156,7 @@ A capability sets the snapshot contents. Choose one build.
 | `engineering-suite` | On top of `mattpocock-suite`: the engineering workflow, epics and tickets, triage, two-axis review, `qa-gate`, and PR preparation. |
 | `backend-orchestration` | On top of `engineering-suite`: a coordinator, roles, briefs, worktrees, a ledger, and a QA lane. |
 
-You can add engineering standards to a build by repeating `--capability`. A build is complete without
+<span id="standards"></span>You can add [engineering standards](../guides/standards-library.md) to a build by repeating `--capability`. A build is complete without
 them.
 
 | Add-on | What it adds |
@@ -194,8 +195,8 @@ python3 harness/bin/harness.py health /path/to/repository --json
 | Flag | What it does |
 | --- | --- |
 | no flags | Local checks of files, directories, the environment, and the Repo Map. |
-| `--fix` | Creates the missing `.harness/` directories and regenerates a stale skill registry. It does not touch system settings or worktrees. |
-| `--online` | Adds tracker checks: `gh`/`glab` authorization, origin reachability, permissions, and labels. Without the flag, only the local `tracker.project` check runs; the other `tracker.*` checks are skipped. |
+| `--fix` | Creates the missing `.harness/` directories, regenerates a stale skill registry, the skill profile directories, and the standards index, and adds the test-author block to the hook settings. It does not touch system settings or worktrees. |
+| `--online` | Adds tracker checks: `gh`/`glab` authorization, origin reachability, permissions, and labels. Without the flag, only the local `tracker.project` check runs; the other `tracker.*` checks are skipped. Together with `--fix` it creates the missing labels. |
 | `--json` | Prints a machine-readable report with `schema_version: 1`. |
 
 Each line is marked `✅` ok, `⚠️` warn, `❌` fail, or `-` skipped. On `fail` the command prints the
@@ -229,7 +230,7 @@ in the agent once: the skill creates the labels in the tracker. Then pass the ti
 | `afk`, `pipeline::full` | [`/implement`](../guides/implement.md) | Roles pass the gates from the plan to QA. Requires `backend-orchestration`. |
 | `hitl` | [`/to-guide`](../skills/to-guide.md) | The agent prepares a guide, and a person writes the code. |
 
-When the branch is ready, invoke `/to-pull-requests`: the PR opens after your confirmation, and you
+When the branch is ready, invoke [`/to-pull-requests`](../skills/to-pull-requests.md): the PR opens after your confirmation, and you
 perform the merge. The [workflow guide](../guides/workflow.md) describes the path from an idea to a PR.
 
 These commands show the state of the installation:
@@ -240,7 +241,8 @@ python3 harness/bin/harness.py diff /path/to/repository     # differences from t
 python3 harness/bin/harness.py console /path/to/repository  # tasks and reports, beta, needs uv
 ```
 
-The [CLI reference](../reference/cli.md) lists the other commands.
+The [Useful commands](../guides/commands.md) page collects everyday commands, and the
+[CLI reference](../reference/cli.md) has the full list.
 
 ??? quote ah-skill-text "Agent prompt: first commands"
 
@@ -267,20 +269,22 @@ to create the store, start the runtime and set up a `systemd` service.
 
 Once the first task is done, these pages describe the individual processes:
 
-- [Fixing a bug](../skills/fix-bug.md){#fix-bug}: the `/fix-bug` command first proves the cause with a
-  red test. The workflow guide describes [the order of work](../guides/workflow.md#bug).
-- [Releasing](../agents/releases.md){#release}: changelog fragments, the `/release` command and
+- [Fixing a bug](../guides/fix-bug.md){#fix-bug}: the `/fix-bug` command first proves the cause with a
+  red test, then changes the code.
+- [A custom pipeline](../guides/custom-flows.md): how to add a role, a skill, or a stage to the standard order.
+- [Mutation QA](../guides/mutation-qa.md): a check that the tests notice faults in the code.
+- [Releasing](../guides/release.md){#release}: changelog fragments, the `/release` command and
   publication. The [`release` object](settings/project.md#release) sets the version files.
 - [FMEA](../concepts/fmea.md){#fmea-rca} and [stop with RCA](../concepts/error-stops.md): what the agent
   recovers by itself and when it calls a human.
-- [Engineering standards library](../guides/standards-library.md){#standards}: shared rules for the
-  roles and search over them.
 
-## Next
+<span id="next"></span>
 
-- [Workflow](../guides/workflow.md)
-- [CLI and configuration](../reference/cli.md)
-- [Architecture overview](../architecture/overview.md)
-- [Rust runtime](../architecture/runtime.md)
-- [Reference](../reference/index.md)
-- [Web console](../demo/index.md)
+## See also {#see-also}
+
+- [How Harness works](../harness-guide.md): what exactly you installed and how the parts relate.
+- [Workflow](../guides/workflow.md): the path of a task from an idea to the merge.
+- [Project settings](settings/index.md): which files to configure after installation.
+- [Updating](../guides/update.md): how to move to a new version and keep your edits.
+- [Web console](../demo/index.md): tasks, orchestration and reports in the browser.
+- [Troubleshooting](../guides/troubleshooting.md): installation error messages and what to do with them.

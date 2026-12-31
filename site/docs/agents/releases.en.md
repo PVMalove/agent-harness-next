@@ -1,5 +1,8 @@
 # Harness next releases
 
+This page describes how the repository of the harness itself releases versions. To set up changelog fragments and
+release versions of your own project, read [Releasing a version](../guides/release.md).
+
 ## Version and contents
 
 The harness uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`. The same version
@@ -21,12 +24,12 @@ a `2.2.4` release after `2.3.0` does not become the latest.
 The Release Notes body is taken from the `[X.Y.Z]` section in `CHANGELOG.md`.
 
 The archive contains `harness/`, `skills/`, `global/`, `global-skills/`, `bin/`, `third_party/`,
-the `native/` sources to build `harness-runtime`, the built web console `harness/console/frontend/dist/`,
+the `native/` sources to build `harness-runtime`, the built [web console](../demo/index.md) `harness/console/frontend/dist/`,
 `README.md`, and the license files. `docs/`, `tests/`, and `.github/` are not in the archive.
 
 ## Release model
 
-ADR 0053 describes the model. Its basis: a ticket PR never touches the version, and a separate PR releases it.
+A ticket PR never touches the version: a separate PR releases it.
 
 - **Changelog fragments.** A ticket PR that changes behavior for the user adds the fragment
   `changelog.d/<issue>.md`: the `bump` level, a Keep a Changelog category and one entry. A ticket PR
@@ -41,15 +44,15 @@ ADR 0053 describes the model. Its basis: a ticket PR never touches the version, 
   explicit choice of line allows an older one. A fix already merged into `master` after the line's tag
   reaches the release branch through a separate hotfix ticket that cherry-picks the commit. A
   `type::bug` ticket goes into the epic's integration branch.
-- **Rule G1.** After a human confirms, a bug without an epic becomes a child ticket of the epic of its
+- **Bug without an epic.** After a human confirms, a bug without an epic becomes a child ticket of the epic of its
   target integration branch, so the epic's integration PR counts it as an ordinary child ticket.
-- **Sync-PR.** The released changes of a release branch return through a chain of Sync-PRs labeled `pr::sync`.
+- **Sync-PR.** The released changes of a release branch return through a chain of Sync-PRs labeled [`pr::sync`](../reference/labels.md).
 
 ## Release
 
 A human chooses the moment of release, and one version may collect several tickets.
 
-1. Run `/release` for `master` or `/release --line X.Y` for `release/X.Y`. The skill computes the
+1. Run [`/release`](../skills/release.md) for `master` or `/release --line X.Y` for `release/X.Y`. The skill computes the
    version: the branch's current version raised by the highest level of its fragments. It shows the
    version and every fragment and waits for the first confirmation; without fragments it stops.
 2. After the first "yes", the skill creates the ticket "Release vX.Y.Z" (`type::chore`) and its issue
@@ -60,7 +63,7 @@ A human chooses the moment of release, and one version may collect several ticke
    The release PR title is exactly the ticket title, "Release vX.Y.Z" ("Выпуск vX.Y.Z" in a `ru`
    project), with no prefix: the CI changelog check recognizes a release PR only by it and otherwise
    rejects the `CHANGELOG.md` and version edits. A
-   release PR may be merged only after a full run on its final SHA: the full `/qa-gate` and full CI; a
+   release PR may be merged only after a full run on its final SHA: the full [`/qa-gate`](../skills/qa-gate.md) and full CI; a
    light diff test run and the `ticket-impact` selection never confirm a release. The developer does
    the merge.
 4. After the merge, the `release` workflow publishes the version automatically: it creates the tag
@@ -97,7 +100,7 @@ A separate verified parser bundle has a manual workflow,
 successful main release, with `release_tag` pointing to the same commit. It checks the pinned wheels,
 builds and audits the bundle, and attaches `parser-bundle.tar.gz` to the existing Release. The main
 archive installs independently of this additional Asset. When the parser
-bundle is missing, Repo Map returns the `minimal` level.
+bundle is missing, [Repo Map](../concepts/repo-map.md) returns the `minimal` level.
 
 Release CD is implemented for GitHub only. The installable workflow of the target project may
 use `glab` for tickets and merge requests; there is no GitLab release pipeline in this repository.
@@ -213,3 +216,12 @@ is caught by the push check (unpublished commits) and `make verify`:
   also inside `$(...)` and backticks. Not recognized: `sudo`, `bash -c`, `eval`, `xargs`,
   shell aliases, aliases from the git configuration, and an alias from `-c alias.*` that refers to another
   alias.
+
+## See also {#see-also}
+
+- [Releasing a version](../guides/release.md): how to set up changelog fragments and release a version of your own project.
+- [The release skill](../skills/release.md): the exact release steps and commands the agent runs.
+- [Releases](../releases/index.md): the history of harness versions.
+- [Git workflow](git-workflow.md): branches, commits, the PR body template and ticket closure.
+- [Updating](../guides/update.md): how to get a new harness version into a project.
+- [Labels](../reference/labels.md): a short table of ticket and PR labels.

@@ -84,7 +84,7 @@ python .harness/orchestration/coordinator.py --repo . batch resume-stop \
 Команда сохраняет принятые отчёты, исходную остановку и `next_action`, помечает сорванный dispatch
 как `abandoned` и переводит batch в `awaiting-approval`. Следующему `dispatch create` нужно новое
 approval, и он сохраняет контракт прерванной роли. По умолчанию approval даёт человек; с флагом
-`--resume-auto` его снова даёт политика `auto` до следующей остановки. Ограничения описаны в разделе
+`--resume-auto` его снова даёт автоматическая политика до следующей остановки. Ограничения описаны в разделе
 [«Ручное восстановление и повтор этапа»](recovery.md#_8). Если причина неизвестна или нужно
 вернуться к прежнему gate, используйте `batch rewind`. Состояния `completed` и `abandoned`
 окончательны.
@@ -309,17 +309,17 @@ python .harness/orchestration/coordinator.py --repo . ledger release-lock
 | --- | --- |
 | Процесс владельца жив (на этом host, в том же PID-пространстве и загрузке) | отказ `owner-alive` при любом возрасте lock |
 | Владелец на другом host | отказ `owner-on-another-host`: запустите команду на том host |
-| Владелец из другого PID-пространства или другой загрузки, lock младше `LEDGER_LOCK_STALE_SECONDS` | отказ `owner-in-other-environment`: pid воркера из sandbox (`--unshare-pid`) указывает на чужой процесс, поэтому его не проверить |
-| Владелец из другого PID-пространства или другой загрузки, lock старше `LEDGER_LOCK_STALE_SECONDS` | снимается, `owner-unknown-stale` |
+| Владелец из другого PID-пространства или другой загрузки, lock младше порога 3600 секунд | отказ `owner-in-other-environment`: pid воркера из sandbox (`--unshare-pid`) указывает на чужой процесс, поэтому его не проверить |
+| Владелец из другого PID-пространства или другой загрузки, lock старше порога | снимается, `owner-unknown-stale` |
 | Процесс владельца завершился (на этом host) | снимается, `owner-dead` |
-| Нет читаемой записи владельца, lock младше `LEDGER_LOCK_STALE_SECONDS` (3600 с) | отказ `owner-unknown-recent`; remedy называет, через сколько секунд lock можно снять |
-| Нет читаемой записи владельца, lock старше `LEDGER_LOCK_STALE_SECONDS` | снимается, `owner-unknown-stale` |
+| Нет читаемой записи владельца, lock младше порога 3600 секунд | отказ `owner-unknown-recent`; remedy называет, через сколько секунд lock можно снять |
+| Нет читаемой записи владельца, lock старше порога | снимается, `owner-unknown-stale` |
 
 Читаемой записи владельца нет в двух случаях. Первый: lock взял старый runtime, и записи нет
 совсем. Второй: владелец создал `owner.json`, но умер, не записав его, и запись пустая или
 нечитаемая. Возраст нечитаемой записи считается от mtime `owner.json`, а без записи от mtime
 каталога lock. Пока lock моложе порога, владелец ещё может записывать себя, поэтому команда
-отказывает. Владелец, который за `LEDGER_LOCK_STALE_SECONDS` так и не заполнил созданную запись,
+отказывает. Владелец, который за 3600 секунд так и не заполнил созданную запись,
 считается завершившимся.
 
 Успех возвращает `{"released": true, "reason": ..., "lock": {...}}`, а если lock нет,
@@ -400,8 +400,8 @@ python .harness/orchestration/coordinator.py --repo . ledger release-lock --forc
 
 Без `--approved-by`, `--approved-at` или `--reason` команда отказывает. Одобрение `policy:...` она
 отвергает, а при `human_approval_gate: tty` одобрение нужно подтвердить на терминале. Ни одна
-политика, включая `auto`, эту команду не запускает. Перед снятием команда пишет запись аудита с
-контрольной суммой (`record_sha256`) в `lock-audit/` каталога state: кто и когда одобрил, причина,
+политика, включая `auto` и `auto_pilot`, эту команду не запускает. Перед снятием команда пишет запись
+аудита с контрольной суммой (`record_sha256`) в `lock-audit/` каталога state: кто и когда одобрил, причина,
 вердикт проверки и прежнее состояние lock. Если после записи снять lock не удалось, вторая запись
 `ledger-lock-force-release-failed` ссылается на первую. `ledger validate` проверяет контрольные
 суммы этих записей, но подмену записи вместе с её суммой или удаление файла не обнаруживает. В
@@ -409,7 +409,7 @@ python .harness/orchestration/coordinator.py --repo . ledger release-lock --forc
 
 ## Автозапуск runtime {#runtime-autostart}
 
-В Claude Code `harness-runtime serve` запускает hook `runtime-autostart` (ADR 0031), а не
+В Claude Code `harness-runtime serve` запускает [hook](../../hooks/index.md) `runtime-autostart`, а не
 разработчик и не агент. Hook работает вне песочницы агента, поэтому serve видит Docker.
 
 - **Старт.** Перед каждой командой `.harness/orchestration/coordinator.py` hook вызывает
@@ -426,23 +426,25 @@ python .harness/orchestration/coordinator.py --repo . ledger release-lock --forc
   останавливается никогда.
 - **Журнал.** `<каталог runtime>/<repo-id>.serve.log` (права `0600`). Путь называет сообщение
   hook.
-- **Устаревшая сборка.** Hook запускает только `native/harness-runtime/target/release/harness-runtime`,
-  свежий по dep-info `harness-runtime.d`, `Cargo.lock` и `Cargo.toml`. Устаревшую сборку hook не
+- **Бинарник.** Если в основном checkout есть исходники `native/harness-runtime/Cargo.toml`, hook
+  берёт их release-сборку `native/harness-runtime/target/release/harness-runtime`. В остальных
+  проектах он берёт установленный `harness-runtime` из `PATH`.
+- **Устаревшая сборка.** Это правило касается только сборки из исходников. Hook проверяет её
+  свежесть по dep-info `harness-runtime.d`, `Cargo.lock` и `Cargo.toml`. Устаревшую сборку он не
   запускает: он только подключается к работающему serve, а если serve нет, предупреждает «сборка
   устарела». Пересоберите: `cargo build --release --manifest-path native/harness-runtime/Cargo.toml`.
 - **Окружение.** Serve получает окружение Claude Code без переменных, которые приложение добавляет
-  только hook (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_PROJECT_DIR` и другие из ADR 0031).
+  только hook (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_PROJECT_DIR` и других).
 - **Отказ.** Отказ serve (код 2), таймаут, отсутствие бинарника или песочница дают предупреждение
   `[runtime-autostart-failed]` с причиной и журналом. Hook ничего не блокирует.
-- **Чужой checkout.** Hook запускает только бинарник основного checkout проекта сессии
+- **Чужой checkout.** Hook обслуживает только основной checkout проекта сессии
   (`CLAUDE_PROJECT_DIR`). Если coordinator из другого репозитория, путь к нему только упомянут в
   команде или `CLAUDE_PROJECT_DIR` пуста, hook выдаёт предупреждение `[runtime-autostart-failed]
   coordinator репозитория … не относится к основному checkout проекта сессии` и бинарник не
   запускает. Запустите serve этого репозитория вручную.
-- **Доверие к сборке.** Hook исполняет `native/harness-runtime/target/release/harness-runtime`
+- **Доверие к сборке.** Hook исполняет сборку из `native/harness-runtime/target/release`
   основного checkout вне песочницы агента. Проверка по dep-info отсекает устаревшую сборку, но не
-  подмену файла. Не разрешайте агенту запись в `target/release` основного checkout (ADR 0031,
-  раздел 5).
+  подмену файла. Не разрешайте агенту запись в `target/release` основного checkout.
 
 Codex и Windows автозапуска не получают: запустите `harness-runtime serve --repo <repo>` вручную вне
 песочницы агента. То же говорит remedy ошибки `[runtime_unavailable]`. Hook появляется в проекте
@@ -451,19 +453,16 @@ Codex и Windows автозапуска не получают: запустит�
 ## Запись lifecycle в эпохе runtime store {#lifecycle-runtime-store}
 
 После `harness-runtime migrate` (`ledger.json` версии 4) каждую мутацию batch и dispatch принимает
-Rust runtime, а не файловая запись и не lock `.coordinator.lock` (ADR 0020, ADR 0021, раздел 4).
+Rust runtime, а не файловая запись и не lock `.coordinator.lock`.
 Python не открывает `runtime.db` и не имеет запасного пути записи. Если runtime не запущен, команда
 записи отказывает с кодом 2 и `[runtime_unavailable]` и ничего не создаёт и не меняет.
 
-- **Единица записи.** Блок `_ledger_lock` команды стал её единицей записи. Примитивы ledger
-  (`write_immutable`, `write_artifact`, `replace`, `delete`) только накапливают мутации, а команда
-  читает свои записи из своего view. При чистом выходе из блока coordinator отправляет одну
-  операцию `state.write` на каждый batch. Исключение внутри блока не отправляет ничего, кроме
+- **Единица записи.** Команда накапливает мутации и читает собственные записи до отправки.
+  При успешном завершении coordinator отправляет одну
+  операцию `state.write` на каждый batch. Прерванная команда не отправляет ничего, кроме
   записей, которые отказ сохраняет сам: запись попытки при отказе доступа `qa run` и флаг
-  `needs_attention` при отказе `dispatch create`. Перед исключением они вызывают `persist_writes`,
-  как их держал файловый ledger. Каждый внешний блок `_ledger_lock` и каждый `read_state` читает
-  свежий снимок store, поэтому опрос `dispatch wait` видит новый `reported` и новые heartbeat.
-  Чтения команды до блока видят снимок её начала. Вложенный блок присоединяется к внешней единице.
+  `needs_attention` при отказе `dispatch create`. Каждый опрос `dispatch wait` читает свежий снимок
+  store, поэтому видит новый `reported` и новые heartbeat.
   Если мутации касаются двух batch, они уходят двумя транзакциями: каждая атомарна, но не обе
   вместе.
 - **CAS по revision.** `state.read` отдаёт `revision` каждой строки (`batch`, `dispatch`,
@@ -480,7 +479,7 @@ Python не открывает `runtime.db` и не имеет запасног�
 - **Идемпотентность.** Строка `operations` (`intent`, `committed` или `failed`) пишется в той же
   транзакции. Повтор с тем же `operation_id` и тем же digest запроса возвращает сохранённый
   результат. Тот же `operation_id` с другим запросом даёт `idempotency_conflict`. `operation_id`
-  равен `sha256(batch_id, expected_revision, operation, payload_digest)` (ADR 0021, раздел 4).
+  равен `sha256(batch_id, expected_revision, operation, payload_digest)`.
   Полезная нагрузка содержит время, поэтому команда, перезапущенная после SIGKILL coordinator,
   строит новый ключ. Тогда CAS по `revision` отвечает `revision_conflict`, а не сохранённым
   результатом, и команду нужно повторить.
@@ -496,8 +495,7 @@ Python не открывает `runtime.db` и не имеет запасног�
 Каждый отказ завершает команду с кодом 2, а первая строка `REMEDY:` начинается с кода в скобках.
 Команды, которые ждали занятый ledger, считают `store_busy` занятым ledger: `dispatch status`
 отвечает `ledger_busy`, а опрос `dispatch wait` пропускает занятый такт и повторяет его. В эпохе
-store блок `_ledger_lock` не ждёт замка: `store_busy` приходит из `state.read` или из отправки
-записи, то есть уже внутри блока. Поэтому освобождение QA-lane после `qa run` не ждёт 30 секунд,
+store команда не ждёт замка: `store_busy` приходит при чтении или отправке записи. Поэтому освобождение QA-lane после `qa run` не ждёт 30 секунд,
 как при файловом lock, а сразу пробрасывает `store_busy`. Lease и запись очереди остаются до
 истечения lease, и их снимает `qa clear-stale-lease`.
 
@@ -509,8 +507,8 @@ store блок `_ledger_lock` не ждёт замка: `store_busy` прихо�
 запись двигает checkpoint в своей транзакции. Если checkpoint нет или он повреждён, проверка идёт
 полностью, и следующая запись или `ledger validate` перестраивает его без ошибки. Запись строит
 недостающий checkpoint до транзакции `BEGIN IMMEDIATE`: полная проверка идёт в снимке чтения,
-который не блокирует писателей. Поэтому внутри транзакции проверяется только хвост цепочки
-(ADR 0020, раздел 3). Если store не читается при проверке, команда получает `store_busy` (занят
+который не блокирует писателей. Поэтому внутри транзакции проверяется только хвост цепочки.
+Если store не читается при проверке, команда получает `store_busy` (занят
 замок) или `internal`, а не `invariant_violation`. Отправлять оператора восстанавливать снимок нужно
 только при несошедшейся цепочке.
 
@@ -531,6 +529,78 @@ store блок `_ledger_lock` не ждёт замка: `store_busy` прихо�
 В эпохе runtime store `ledger migrate`, `ledger clean` и `ledger reset` отказывают с кодом 2:
 история уже импортирована, store не держит осиротевших записей, а сбросить его команда не может.
 `ledger status` показывает эпоху и число записей audit.
+
+## Журнал и телеметрия {#telemetry}
+
+Harness собирает два независимых вида данных. Журнал runtime записывает события процесса
+`harness-runtime`: шаги Saga, запуски Autopilot, предупреждения и ошибки. Команда
+[`dispatch telemetry`](#dispatch-telemetry) записывает расход токенов одной роли. Итоги по эпику
+считает скилл [`/delivery-stats`](../../skills/delivery-stats.md).
+
+### Файлы журнала {#runtime-log}
+
+Runtime пишет журнал в `.harness/.sandboxes/logs/runtime/`:
+
+- `runtime-<дата>.clef.jsonl`: события построчно в JSON. При превышении размера runtime
+  переименовывает файл в `runtime-<дата>.<n>.clef.jsonl`: чем больше `n`, тем старше события;
+- `telemetry.sqlite3`: те же события в SQLite.
+
+Каталог не попадает в Git. По умолчанию runtime скрывает секреты до записи. Уровни, размер файлов и
+срок хранения задаёт секция `logging` [политик оркестрации](../../getting-started/settings/orchestration/policies.md#logging).
+
+### Вкладка «Логи» в веб-консоли {#logs}
+
+Вкладка показывает события консоли и runtime в реальном времени. Откройте
+[веб-консоль](../../demo/index.md), раздел «Оркестрация», вкладку «Логи».
+
+- **Уровень.** Кнопки «Все», «INF+», «WRN+» и «ERR+» оставляют события этого уровня и серьёзнее:
+  информационные, предупреждения или ошибки.
+- **Источник и batch.** Списки «Все источники» и «Все batch» сужают поток. Поиск проверяет
+  сообщение и properties.
+- **Фильтры полей.** `source_context`, `saga_id`, `epic_id`, `dispatch_id`, `ticket`,
+  `correlation_id`.
+- **Дерево Saga.** Клик по Saga оставляет её события, а «Полоса этапов» показывает шаги и их статус. Что
+  означают шаги, описано в разделе [«Saga»](recovery.md#saga).
+- **Пауза.** Кнопка «Пауза» останавливает ленту, новые события копятся. «Возобновить» добавляет их.
+
+Раскройте строку, чтобы увидеть все поля события. Клик по `correlation_id` показывает связанные
+события. Вкладка хранит последние 2000 событий, поэтому старые ищите в файлах журнала.
+Если вкладка показывает «runtime недоступен», запустите `harness-runtime serve`.
+
+### Команды на события сессии {#runtime-events}
+
+`harness runtime-events` не относится к телеметрии: команда подключает ваши скрипты к началу
+сессии, её завершению и остановке агента. Опишите их в `.harness/runtime-events.json`:
+
+```json
+{
+  "runtimes": ["claude", "codex"],
+  "events": {
+    "session_start": ["python3 scripts/on_start.py"],
+    "stop": ["python3 scripts/on_stop.py"]
+  }
+}
+```
+
+```bash
+harness runtime-events . --list-adapters
+harness runtime-events .
+```
+
+Первая команда показывает поддерживаемые runtime и ничего не меняет. Вторая записывает команды в
+файлы hooks выбранных runtime:
+
+| Runtime | Файл | События |
+| --- | --- | --- |
+| `claude` | `.claude/settings.json` | `session_start`, `session_end`, `stop` |
+| `codex` | `.codex/hooks.json` | `session_start`, `session_end`, `stop` |
+| `gemini` | `.gemini/settings.json` | `session_start`, `session_end`, `stop` |
+| `antigravity` | `.agents/hooks.json` | `session_start`, `stop` |
+| `cursor` | `.cursor/hooks.json` | `session_start`, `session_end`, `stop` |
+
+Скрипт получает JSON события от runtime через stdin. Чтобы отключить команду, удалите её из
+`.harness/runtime-events.json` и запустите `harness runtime-events .` ещё раз: Harness убирает только свои неизменённые записи и не
+трогает чужие. В Codex подтвердите новые hooks командой `/hooks`. Секреты в файле запрещены.
 
 ## Отчётность и мониторинг токенов: `dispatch telemetry` {#dispatch-telemetry}
 
@@ -559,9 +629,9 @@ Baseline из `playbook.md` («Baseline metrics») так же остаётся 
 
 ## Checkpoint и новая worker session {#checkpoint-worker-session}
 
-Write-роль (developer, database-migrations, messaging-integration, conflict-resolver) может
+Write-роль (например, developer или conflict-resolver) может
 растянуть один dispatch на несколько worker session, если весь TDD-цикл в одной сессии раздувает
-её контекст. Read-only роль (architect, verification, qa, code-review) так не может: попытку
+её контекст. Read-only роль (например, architect или code-review) так не может: попытку
 checkpoint для неё coordinator сразу отклоняет.
 
 Вместо completion report текущая worker session записывает промежуточный checkpoint. Это отдельная
@@ -638,3 +708,12 @@ snapshot есть ошибка continuation, сохраните checkpoint и и
 исходную integration base, полный DoD и план коммитов и сохранённый HEAD writer. Review и QA
 проверяют весь итоговый candidate. Записанные brief, reports и runtime snapshots старого batch
 остаются audit evidence.
+
+## Смотрите также {#see-also}
+
+- [Восстановление](recovery.md): порядок действий для удержания batch и зависшей Saga.
+- [Политики](../../getting-started/settings/orchestration/policies.md): сроки `stale`, пороги контекста и настройки журнала.
+- [CLI](../../reference/cli.md): флаги команд `harness` и группы coordinator.
+- [delivery-stats](../../skills/delivery-stats.md): сколько токенов и времени ушло на эпик.
+- [Решение проблем](../troubleshooting.md): сбои установки, health и песочницы вне оркестрации.
+- [Веб-консоль](../../demo/index.md): где увидеть состояние runtime, batch и lock.

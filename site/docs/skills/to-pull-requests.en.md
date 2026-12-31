@@ -1,9 +1,9 @@
 # /to-pull-requests — PR, ticket closure and integration PR
 
-Run `/to-pull-requests <ticket>` manually (in Codex, use `$to-pull-requests`) after `/implement` or
-`/fast-implement` pushed the issue branch. The skill opens the PR/MR only after your separate
+Run `/to-pull-requests <ticket>` manually (in Codex, use `$to-pull-requests`) after [`/implement`](implement.md) or
+[`/fast-implement`](fast-implement.md) pushed the issue branch. The skill opens the PR/MR only after your separate
 confirmation. Once you confirm the merge, it closes the ticket, unblocks dependent tickets and removes
-the worktree. The skill itself never merges.
+the [worktree](../concepts/worktrees.md). The skill itself never merges.
 
 ## Resuming
 
@@ -15,10 +15,10 @@ merged one to the merge checks, the ticket closure and the cleanup.
 ## Child ticket PR
 
 1. The target branch is `--target <branch>` when the flag is given; else the target of the
-   ticket's bugfix batch that `/fix-bug` drove; else the ticket's `## Integration Branch` or the local
+   ticket's [bugfix batch](../guides/fix-bug.md) that [`/fix-bug`](fix-bug.md) drove; else the ticket's `## Integration Branch` or the local
    ticket's `**Integration branch:**` line, and without them `base_branch`. If `--target` differs
    from the bugfix batch target, the skill stops. A `release/*` target is allowed only for a
-   `type::hotfix` ticket, and a `type::bug` ticket of a bugfix batch goes only to `integration/*`.
+   [`type::hotfix`](../reference/labels.md) ticket, and a `type::bug` ticket of a bugfix batch goes only to `integration/*`.
    The ticket also gives its one
    `type::*` label: with none or more than one, the skill stops and asks for the type instead of
    inferring it from the title or the diff.
@@ -30,10 +30,10 @@ merged one to the merge checks, the ticket closure and the cleanup.
    `glab api projects/<project-id>/merge_requests -X POST`, because `glab mr create` writes
    `.git/config` before its API request.
 3. QA first, then confirmation. Without the backend-orchestration opt-in, and for `pipeline::fast`,
-   the skill runs `/qa-gate`. In an opt-in project it validates the accepted QA evidence of the exact
-   SHA and calls `integration next` per `references/integration-route.md`, part A, instead of
+   the skill runs [`/qa-gate`](qa-gate.md). In an opt-in project it validates the accepted QA evidence of the exact
+   SHA and calls [`integration next`](../guides/orchestration/publish.md) per `references/integration-route.md`, part A, instead of
    rerunning QA.
-4. The PR body follows the `git-workflow.md` §3 template and is built from the ticket and the
+4. The PR body follows the [`git-workflow.md`](../agents/git-workflow.md) §3 template and is built from the ticket and the
    verification evidence, not from the diff alone. Under Verification, each `Action -> Verify`
    criterion appears with its command and result; a criterion without evidence goes under Not
    verified & risks. The ticket's `Out of scope` and the epic's Non-Goals state what the PR
@@ -45,8 +45,11 @@ merged one to the merge checks, the ticket closure and the cleanup.
    PR of an epic-less ticket into `base_branch`. The labels tell a ticket PR from an integration PR
    and let you filter PRs by type.
 6. A `task-report::required` report is published in the `## Completion report` format of
-   `project-memory.md`; otherwise `memory sync` skips it.
-7. After the PR opens in an opt-in project, part B of `references/integration-route.md` collects CI
+   [`project-memory.md`](../concepts/memory.md); otherwise `memory sync` skips it.
+7. On GitHub the skill links the open PR to the ticket in the `Development` field when the tracker has not
+   done it itself, for example for a PR into `integration/*` or `release/*`. On a failure the skill only
+   warns and continues.
+8. After the PR opens in an opt-in project, part B of `references/integration-route.md` collects CI
    through `integration collect-ci` or runs `integration local-qa`. With
    `verification_plan_policy.ticket_diff_selection` on, a ticket PR into `integration/*` is confirmed
    by the run of its own diff (`ticket-diff`, CI `verify-light`), and the `light_check` reason never
@@ -64,12 +67,14 @@ moves to `status::ready` the tickets that no longer have an open blocker. Drafts
 not tickets. The `status::done` label is set before an explicit close, or right after the verified
 close when the tracker closed the ticket by `Closes #<ID>`. The ticket closes right after the merge
 into `integration/*`, without waiting for the integration PR, so native `blocked_by` links clear.
-A managed worktree is removed with `coordinator.py worktree remove`, a session worktree
+In an opt-in project the skill marks the batch of an epic-less ticket merged into `base_branch` for
+deletion with `batch mark-delete --after-merge --merge-commit <sha>` and names the marked and skipped
+batches; a refusal does not reopen the ticket. A managed worktree is removed with `coordinator.py worktree remove`, a session worktree
 with the runtime's tool. When the sandbox blocks the removal, the skill hands you the command.
 
 The skill deletes the local branch only after a proven merge and your consent. For a PR/MR, the PR
 itself proves the merge: its merged state and a head SHA equal to the branch, because after a squash or
-rebase merge `git branch -d` does not see the merge. `harness branch-delete <repo> <branch-name>`
+rebase merge `git branch -d` does not see the merge. [`harness branch-delete <repo> <branch-name>`](../reference/cli.md)
 deletes the branch: it refuses when the branch does not match `branch_pattern`, is checked out in a
 worktree, or has a tip that is neither reachable from `origin` nor the head of a merged PR/MR. For a
 local tracker without a PR, `git branch -d` deletes the branch after the `git merge-base --is-ancestor`
@@ -85,7 +90,7 @@ Following `references/release.md`, the mode opens the integration PR of the epic
 into `base_branch` or, with `--target <branch>`, into another `integration/*` branch. It checks that
 every child ticket is closed and runs the full `/qa-gate` on the head of the integration branch in its
 clean checkout or in a worktree of its own. In an opt-in project the integration PR passes the same
-Release Gate as a ticket PR: `integration prepare --ticket "#<epic>" --branch "<integration-branch>"`
+[Release Gate](../guides/qa-gate.md) as a ticket PR: `integration prepare --ticket "#<epic>" --branch "<integration-branch>"`
 records the pair of the integration branch head and the target (another `integration/*` through
 `--target`), and `integration next` takes it through `confirm-pr`, a CI or local-QA check of that
 pair, and `handoff`. The pair always requires the full check, and a moved head or target is a new
@@ -102,7 +107,7 @@ footer is `Closes #<epic>` only for the `base_branch` target, otherwise `Related
 confirmation applies to the verified SHA; you do the merge.
 
 After a confirmed merge into `base_branch`, the skill closes the epic, replaces its `status::specs`
-with `status::done` and offers `/delivery-stats <epic>`. When the epic has no `status::specs` or
+with `status::done` and offers [`/delivery-stats <epic>`](delivery-stats.md). When the epic has no `status::specs` or
 more than one `status::*` label, the skill stops and asks you. A merge into another `integration/*`
 branch leaves the epic open. The skill removes only the worktree it created and never deletes the
 integration branch: it asks whether the branch is needed for the next epic and, on a no, gives you
@@ -116,3 +121,12 @@ the integration branch into the target. After your confirmation, it checks the m
 ![PR continuation after an accepted publish](../diagrams/previews/pr-continuation.workflow.png)
 
 [Source SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/to-pull-requests/SKILL.md)
+
+## See also {#see-also}
+
+- [Git workflow](../agents/git-workflow.md): the rules for branches, commits, PRs, and closing a ticket.
+- [Publish and PR](../guides/orchestration/publish.md): the path from an accepted QA to the merge and the checks of the SHA pair.
+- [The require-qa-gate hook](../hooks/require-qa-gate.md): why a PR does not open without passed checks.
+- [The pr-composer subagent](../agents/pr-composer.md): how the PR body is filled in.
+- [/delivery-stats](delivery-stats.md): what a closed epic cost.
+- [Label reference](../reference/labels.md): the meaning of every label and who sets it.

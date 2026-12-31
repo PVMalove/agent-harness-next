@@ -17,10 +17,9 @@ hook события: установка `engineering-suite` копирует с�
 зон записи runner ничего не импортирует и не исполняет. Режима запуска без изоляции нет: любой
 провал до запуска теста даёт отказ.
 
-**Настройки.** Runner читает только `.harness/project.json` checkout и принимает из CLI лишь
+**Настройки.** Runner читает только [`.harness/project.json`](../getting-started/settings/project.md) checkout и принимает из CLI лишь
 идентификатор теста. Поэтому вызывающий не может расширить зону записи или подменить команду.
-Оба поля необязательны. Runner проверяет их теми же функциями, что и `harness health`
-(`test_paths_problems`, `test_runner_problems` в `harness/health/project_files.py`):
+Оба поля необязательны. Runner проверяет их по тем же правилам, что и `harness health`:
 
 - `test_paths`: непустой список уникальных относительных glob без сегментов `..`; это тестовые
   пути и единственная зона записи тест-автора;
@@ -64,10 +63,10 @@ Symlink внутри зоны безопасен: запись через нег
 `reports/`. `/tmp` устроен как hermetic `/tmp` в Bazel: это не каталог хоста, а свой пустой каталог
 `<run>/tmp-*` на каждый запуск bwrap (probe, сборка, тест), который после запуска удаляется. Внутри
 путь остаётся коротким `/tmp`, поэтому сокеты базы данных укладываются в лимит AF_UNIX в 107 байт.
-Общего кеша между запусками нет: через него тест подложил бы `.pyc` production-модуля следующему
+Общего кэша между запусками нет: через него тест подложил бы `.pyc` production-модуля следующему
 запуску.
 
-**Песочница.** Набор флагов из ADR 0035 не ослабляется:
+**Песочница.** Набор флагов фиксирован, настройки его не ослабляют:
 
 ```text
 bwrap --ro-bind / / --dev /dev --proc /proc --bind <run>/tmp-* /tmp --tmpfs /run
@@ -117,9 +116,9 @@ user manager в `/run/user/<uid>`, движки контейнеров. Чере
 любого другого отказывает с `language_not_supported` на любой ОС. Мутант ищет ядро мутаций из
 `backend-orchestration`; без него ответом будет `mutation_unavailable`. Для `.cs` раннер сначала
 проверяет зарегистрированный адаптер `stryker-net`, а если его нет или он не вернул совпадений,
-использует встроенный детерминированный поиск `isolated_runner_csharp.py` по четырём категориям
-ADR 0054. Для команд `dotnet`/`dotnet.exe` runner дополняет окружение переменными для работы в
-read-only песочнице (`DOTNET_CLI_HOME=/tmp`, `NUGET_SCRATCH=/tmp/nuget-scratch`,
+использует встроенный детерминированный поиск `isolated_runner_csharp.py` по четырём
+категориям [мутационного QA](../guides/mutation-qa.md). Для команд `dotnet`/`dotnet.exe` runner
+дополняет окружение переменными для работы в read-only песочнице (`DOTNET_CLI_HOME=/tmp`, `NUGET_SCRATCH=/tmp/nuget-scratch`,
 `UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`, pass-through `DOTNET_ROOT` и
 `NUGET_PACKAGES`, а без `test_runner.build` ещё `UseArtifactsOutput=true` и
 `ArtifactsPath=/tmp/dotnet-artifacts`). Если `test_runner.build` не задан, ненулевой код `dotnet`
@@ -206,8 +205,7 @@ runner откажет с `probe_failed`. Runner скрывает только с
 [run-test.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/run-test.sh),
 [isolated_runner.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner.py),
 [isolated_runner_mutant.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/isolated_runner_mutant.py),
-[project_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/project_files.py),
-ADR 0035, ADR 0054
+[project_files.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/health/project_files.py)
 
 ### Сборка и тестовая БД
 
@@ -254,3 +252,11 @@ Clean-room сценарий `scripts/clean_room/isolated_test_runner_build_db.py
 `test_paths`, а также отказы `build_failed` и `database_unavailable`, которые не считаются Red.
 Сценарий не заменяет проверку на реальном Claude Code (`make test-author-probe`) и не измеряет
 качество тестов, написанных моделью.
+
+## Смотрите также {#see-also}
+
+- [TDD](../guides/tdd.md): как красный и зелёный прогон используют runner.
+- [Настройка test-author](../getting-started/settings/test-author.md): поля `test_paths` и `test_runner`.
+- [test-author-guard](test-author-guard.md): почему субагент запускает тесты только так.
+- [test-author-preflight](test-author-preflight.md): проверка песочницы до запуска агента.
+- [Мутационный QA](../guides/mutation-qa.md): откуда берутся мутанты для `--mutant-ref`.

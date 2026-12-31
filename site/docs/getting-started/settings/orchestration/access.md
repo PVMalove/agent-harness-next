@@ -36,7 +36,7 @@ native-исполнитель готов.
 | `access_policy.defaults.network.hosts` | Массив точных DNS-имён без URL, порта и wildcard; имя до 253 символов, метка до 63. Внутри заданного `network` поле обязательно. Если сетевого компонента нет, resolver берёт `[]`. |
 | `access_policy.defaults.filesystem[].resource` | Обязателен в каждой записи: `checkout`, `git_common`, `shared_storage`, `cache`. Массив `filesystem` необязателен; без него план получает `[]`. |
 | `access_policy.defaults.filesystem[].path` | Непустая строка без NUL. Обязательна для `cache` и запрещена для остальных ресурсов. Относительный путь считается от worktree; `~` раскрывает resolver. |
-| `access_policy.defaults.filesystem[].variable` | Необязательное имя переменной окружения, только у `cache`, по шаблону `[A-Za-z_][A-Za-z0-9_]*`. Контейнерный исполнитель сам передаёт контейнеру `--env <имя>=<разрешённый путь кэша>`, например `CARGO_HOME`. Значение берётся из плана, а не из окружения serve. Имя уникально среди кэшей компонента, не совпадает с именем из `environment` и не входит в имена, которые задаёт runtime (`HOME`, `TMPDIR`, `CARGO_TARGET_DIR`, имена прокси и другие из [ADR 0032](https://github.com/PVMalove/agent-harness-next/blob/master/docs/adr/0032-qa-cargo-cache.md)). |
+| `access_policy.defaults.filesystem[].variable` | Необязательное имя переменной окружения, только у `cache`, по шаблону `[A-Za-z_][A-Za-z0-9_]*`. Контейнерный исполнитель сам передаёт контейнеру `--env <имя>=<разрешённый путь кэша>`, например `CARGO_HOME`. Значение берётся из плана, а не из окружения serve. Имя уникально среди кэшей компонента, не совпадает с именем из `environment` и не входит в имена, которые задаёт runtime (`HOME`, `TMPDIR`, `CARGO_TARGET_DIR`, имена прокси и другие). |
 | `access_policy.defaults.filesystem[].access` | Обязателен в каждой записи: `read` или `write`. Реальные права среды проверяются отдельно; из текста конфига они не следуют. |
 
 Ресурсы `checkout`, `git_common` и `shared_storage` resolver находит сам по worktree и хранилищу
@@ -46,8 +46,10 @@ scratch resolver добавляет отдельно: `filesystem: []` не от
 
 ## Overrides ролей {#role-overrides}
 
-`access_policy.roles.<ключ>` принимает имена manifest'ов: `architect`, `developer`, `code-review`,
-`qa`, `verification`, `conflict-resolver`, `database-migrations`, `messaging-integration`.
+`access_policy.roles.<ключ>` принимает имена manifest'ов поставки: `architect`, `diagnostician`,
+`developer`, `database-migrations`, `messaging-integration`, `frontend-developer`, `code-review`,
+`review-standards`, `review-spec`, `review-unslop`, `verification`, `qa`, `mutation-qa`,
+`conflict-resolver`, `rebaser`, `pr-preparation`. Другие имена схема отклоняет.
 Override заменяет **названный компонент целиком**; остальные компоненты берутся из defaults.
 Формат и ограничения полей те же, что в таблице выше:
 
@@ -77,12 +79,13 @@ coordinator, поэтому resolver берёт defaults и override опера�
 Поэтому операция coordinator может писать в clean-room checkout, Git metadata или общее хранилище,
 даже если роль QA read-only. Операционные требования проверяются отдельно. `qa run` и publish
 берут закреплённый план, а интеграционные команды local QA, refresh и resolve читают план
-операции из текущей конфигурации. Подробности в [backend-руководстве](../../../backend-orchestration.md).
+операции из текущей конфигурации. Как подготовить доступ перед запуском, описано на странице
+[«План доступа worker»](../../../guides/orchestration/access.md).
 
 ## Фаза mutation-qa: operations.mutation_qa {#mutation-qa}
 
 `operations` — отдельный объект верхнего уровня, а не часть `access_policy.operations`. Он задаёт
-контейнер и лимиты фазы мутационного QA. Когда фаза включена и какой порог она проверяет, решает
+контейнер и лимиты фазы [мутационного QA](../../../guides/mutation-qa.md). Когда фаза включена и какой порог она проверяет, решает
 [`quality_metrics.mutation`](../project.md) файла `project.json`. Объект и все его поля
 необязательны, кроме `path` и `access` у каждого кэша.
 
@@ -318,10 +321,19 @@ container, environment и network: его контейнер используе�
     extensions, build/pull images, migrate state, change Git, commit or open a PR.
     ```
 
-## Проверка и дальше
+## Проверка {#validation}
 
 Начните с [проверки конфигурации](index.md#config-validation). Затем `dispatch preflight`
 проверяет среду конкретного запуска, не создавая контейнер. Берите параметры из help
 установленного coordinator и не выдумывайте ID dispatch. Движок, образы, переменные и
 доказательства доступа проверяются отдельно от JSON. Устраните отказ до send; не снимайте
-ограничения, чтобы обойти блокер. Команды QA описаны в [верификации](verification.md).
+ограничения, чтобы обойти блокер.
+
+## Смотрите также {#see-also}
+
+- [План доступа worker](../../../guides/orchestration/access.md): как план проверяется, запускается и очищается в работе.
+- [Контейнер](../container.md): подготовка движка, образов и сети.
+- [Секреты и токены](../secrets.md): где хранить значения, имена которых перечислены в `environment`.
+- [Чистый QA](../../../guides/orchestration/qa.md): что использует план операции `qa`.
+- [Мутационный QA](../../../guides/mutation-qa.md): порог, инструменты и отчёт фазы, лимиты которой заданы здесь.
+- [call-guard](../../../hooks/call-guard.md): какие команды и записи hook запрещает независимо от этой политики.

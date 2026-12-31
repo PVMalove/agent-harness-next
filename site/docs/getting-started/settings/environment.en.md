@@ -172,3 +172,11 @@ A separate test-author also needs a working runner and isolation; see the
    relevant preflight. Do not print secret values in diagnostics.
 
 Migration requires human approval: [command and arguments](container.md#host).
+
+## See also {#see-also}
+
+- [Container](container.md): building images and the host requirements.
+- [Secrets and tokens](secrets.md): how to pass credentials without writing them to project files.
+- [Enable and configure](../../guides/orchestration/setup.md): running `harness-runtime` as a service.
+- [Platforms](../../project/platforms.md): the systems on which CI checks the harness.
+- [Troubleshooting](../../guides/troubleshooting.md): installation and Python version errors.

@@ -1,10 +1,10 @@
 # Test-author
 
-`test-author` пишет за developer **один поведенческий тест** для следующего шага
+[`test-author`](../../agents/test-author.md) пишет за developer **один поведенческий тест** для следующего шага
 Red → Green → Refactor и запускает его через защищённый runner. Это необязательный помощник.
 Production-код, скелет, рефакторинг и orchestration остаются за developer. test-author работает
 как субагент внутри сессии developer, отдельной роли в ledger у него нет. Если защита недоступна,
-developer продолжает обычный TDD, а незащищённого автора не запускает.
+developer продолжает обычный [TDD](../../guides/tdd.md), а незащищённого автора не запускает.
 
 ## Как включить тест-автора {#enable}
 
@@ -48,7 +48,7 @@ harness health --fix
 | `test_runner.database.test_ids` | Обязательный непустой массив уникальных непустых строк, это селекторы `fnmatchcase`. БД запускается только для теста, который совпал с селектором. |
 | `test_runner.database.command` | Обязательный непустой argv без `{test_id}` и NUL. Запускает отдельный сервер БД в foreground внутри песочницы. |
 | `test_runner.database.ready_command` | Обязательный непустой argv без `{test_id}` и NUL. Проверяет, что сервер готов. Shell-подстановки в argv нет. |
-| `test_author.runtime` | Обязателен в short-профиле: ID по `[A-Za-z0-9][A-Za-z0-9_-]*`. Защищённые адаптеры доступны для `claude`, `codex` и `gemini`. Для остальных ID автор возвращает `runtime_unsupported`. |
+| `test_author.runtime` | Обязателен в short-профиле: ID по `[A-Za-z0-9][A-Za-z0-9_-]*`. Защищённые адаптеры доступны для `claude`, `codex`, `gemini` и `antigravity`. Для остальных ID автор возвращает `runtime_unsupported`. |
 | `test_author.model` | Обязателен: ID модели или alias в CLI по `[A-Za-z0-9][A-Za-z0-9._:-]*`, без пробелов. Модели по умолчанию нет. |
 | `test_author.effort` | Обязателен: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` или `ultra`. Значение, которое принимает схема, выбранный CLI может не поддерживать. Значения по умолчанию нет. |
 
@@ -61,10 +61,10 @@ production-движке. Подробности в [контракте runner](.
 
 ## Короткий маршрут /fast-implement {#short-route}
 
-Короткий маршрут берёт runtime, model и effort **из `test_author` проекта**, даже если у текущей
-сессии другая модель. До первого теста developer согласует требование и seam, то есть публичную
-границу, на которой проверяется поведение. В этом маршруте нет coordinator, architect и
-независимой QA.
+Короткий маршрут [`/fast-implement`](../../guides/fast-implement.md) берёт runtime, model и effort **из
+`test_author` проекта**, даже если у текущей сессии другая модель. До первого теста developer согласует
+требование и seam, то есть публичную границу, на которой проверяется поведение. В этом маршруте нет
+coordinator, architect и независимой QA.
 
 В корне установленного целевого проекта проверьте выбор и защиту:
 
@@ -92,9 +92,9 @@ launcher не заменяет его другим.
 
 ## Полный маршрут /implement {#full-route}
 
-Автор берёт `resolved_runtime`, `resolved_model` и `resolved_effort` из **утверждённого brief
-developer**. Short-профиль и последующие правки orchestration этот выбор не меняют.
-Шаблон `.claude/agents/test-author.md` не задаёт ни `model`, ни своего effort.
+В маршруте [`/implement`](../../guides/implement.md) автор берёт `resolved_runtime`, `resolved_model` и
+`resolved_effort` из **утверждённого brief developer**. Short-профиль и последующие правки orchestration
+этот выбор не меняют. Шаблон `.claude/agents/test-author.md` не задаёт ни `model`, ни своего effort.
 Developer вызывает `Agent(test-author)`, не переопределяя model и effort.
 
 Для external developer harness и защита должны быть установлены **в worker worktree**.
@@ -124,7 +124,8 @@ worktree общие: `<main>/.harness/.sandboxes/runs/isolated-test-<run_id>/log
 `python3 -I -B <worker_worktree>/.harness/health/test_author.py run --repo <worker_worktree> --brief <brief> --prompt-file <файл>`.
 При отказе developer продолжает обычный TDD и записывает причину. Отказ автора не создаёт
 новый dispatch, blocker или запись ledger. Цикл и требование независимо выводить ожидание теста
-описаны в полном [контракте test-author](../../agents/test-author.md).
+описаны в
+[полном контракте test-author](../../agents/test-author.md).
 
 ## Условия активации {#activation}
 
@@ -145,21 +146,25 @@ worktree общие: `<main>/.harness/.sandboxes/runs/isolated-test-<run_id>/log
   trust-файл: откройте проект и примите диалог.
 - Для Claude Code preflight проверяет agent и scoped hook. Живое срабатывание подтверждается
   отдельно.
-- Для Codex передайте сигнатуры и исходный текст выбранного тестового файла в prompt. Адаптер
-  принимает одну правку и один pytest node ID. Он применяет правку только в разрешённых путях
-  и отдаёт JSON изолированного runner. Сам тест получает checkout в режиме чтения.
+- Для Codex, Gemini и Antigravity передайте сигнатуры и исходный текст выбранного тестового файла в
+  prompt. Адаптер принимает одну правку и один pytest node ID. Он применяет правку только в разрешённых
+  путях и отдаёт JSON изолированного runner. Сам тест получает checkout в режиме чтения.
+- Для Antigravity в `PATH` нужна программа `agy`. Адаптер передаёт ей `effort` только со значением `none`,
+  `low`, `medium`, `high`, `xhigh` или `max`.
 
-Guard разрешает автору `Write` и `Edit` только в тестовой зоне, а `Bash` только для одного вызова
-`run-test.sh <test-id>`, при необходимости с `--mutant-ref <finding_ref>` (в том числе через
-доверенный системный Bash). Правку, которая удаляет из Python-теста тестовую функцию, ассерт или
-случай параметризации, guard тоже отклоняет. Shell-метасимволы, `--probe`
+[Guard](../../hooks/test-author-guard.md) разрешает автору `Write` и `Edit` только в тестовой зоне, а
+`Bash` только для одного вызова `run-test.sh <test-id>` (в том числе через доверенный системный Bash).
+При [усилении тестов по мутантам](../../guides/tdd.md#mutation-hardening) к вызову добавляется
+`--mutant-ref <finding_ref>`. Правку, которая удаляет из теста на Python или C# тестовую функцию, ассерт
+или случай параметризации, guard тоже отклоняет. Shell-метасимволы, `--probe`
 и другие команды автора guard отклоняет. `--probe` вызывают preflight и developer, автору он
 недоступен, чтобы тот не обошёл guard.
 
 ## Причины отказа preflight {#refusals}
 
-Preflight останавливается на первом отказе. Исправьте причину и повторите проверку. Не отключайте
-guard ради `ok`. В таблице собраны отказы выбора исполнителя и проверок защищённого адаптера.
+[Preflight](../../hooks/test-author-preflight.md) останавливается на первом отказе. Исправьте причину и
+повторите проверку. Не отключайте guard ради `ok`. В таблице собраны отказы выбора исполнителя и
+проверок защищённого адаптера.
 
 | Код | Причина → действие |
 | --- | --- |
@@ -183,14 +188,15 @@ guard ради `ok`. В таблице собраны отказы выбора 
 | `orchestration_unavailable` | Диагностика плана не может загрузить orchestration → проверьте установленный backend. Short-профиль за пользователя при этом не выбирается. |
 | `preflight_failed` | Ответ неизвестный, невалидный или слишком длинный, либо preflight упал → исследуйте установленную защиту и не принимайте произвольный текст за `ok`. |
 
-`agent_tool_unavailable` не входит в JSON-причины общего preflight: так developer помечает своё
-решение, если в brief нет инструмента `Agent`. Launcher может отказать с `runtime_unavailable`,
+`agent_tool_unavailable` означает, что утверждённый brief не разрешает инструмент `Agent`. Для Codex,
+Gemini и Antigravity эту причину возвращает сам preflight. Для Claude Code её записывает developer, когда
+принимает решение не вызывать автора. Launcher может отказать с `runtime_unavailable`,
 `prompt_missing`, `prompt_unavailable` или `author_unavailable`. Проверьте выбранный CLI, файл
 задания и завершение процесса. Ни один из этих отказов не разрешает незащищённый запуск.
 
 ## Живая проверка {#live-check}
 
-`harness health .` показывает `hooks.test_author`, выбранные runtime, model, effort и их источник.
+[`harness health .`](../../reference/cli.md) показывает `hooks.test_author`, выбранные runtime, model, effort и их источник.
 Health проверяет план developer с пометкой `planned`, а если плана нет, проверяет short-профиль.
 Approved brief эта проверка не заменяет. Если проект не включил test-author, проверка
 пропускается. Если необязательный автор недоступен, health предупреждает, а обычный маршрут
@@ -267,3 +273,12 @@ TDD, и новый blocker или состояние в ledger не появля
 
     --8<-- "agent-prompt.txt:finish"
     ```
+
+## Смотрите также {#see-also}
+
+- [Test-author](../../agents/test-author.md): полный контракт агента и цикл работы с ним.
+- [TDD](../../guides/tdd.md): правила теста и усиление тестов по мутантам.
+- [Роли](orchestration/roles.md): где задать исполнителя developer и разрешить инструмент `Agent`.
+- [run-test](../../hooks/run-test.md): как runner изолирует один тест.
+- [test-author-guard](../../hooks/test-author-guard.md): что guard запрещает автору.
+- [Диагностика](../../guides/troubleshooting.md): что делать, если проверка не проходит.

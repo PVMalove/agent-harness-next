@@ -2,7 +2,8 @@
 
 Every command has the form `harness <command> <repo> [flags]`, where `<repo>` is the path to the target project, not
 necessarily the current directory. Harness itself does not become a dependency of the project: it works on the
-repository at that path and copies a verifiable snapshot into it.
+repository at that path and copies a verifiable snapshot into it. [Useful commands](../guides/commands.md)
+collects the frequent scenarios.
 
 ## Commands
 
@@ -12,25 +13,25 @@ repository at that path and copies a verifiable snapshot into it.
 | `adopt` | Installation over a project that already has its own skills with the same names | yes |
 | `diff` | Compares the project with the locked snapshot | no |
 | `update` | Pulls in a new version of the capability; on a version-3 ledger with `--approved-by`, `--approved-at` and `--reason` it runs `harness-runtime migrate` ([upgrade to 2.0](../guides/upgrade-2-0.md)) | yes |
-| `registry` | Rebuilds the project skill registry | yes |
+| `registry` | Rebuilds the project [skill](skills.md) registry | yes |
 | `lock-project-skills` | Fixes the hashes of the skills that the project itself owns | yes |
 | `fmea show` | Prints an [FMEA catalog](../concepts/fmea.md) entry by `title` or GUID from the harness clone's `.harness/fmea.db`; takes no `<repo>` | no |
 | `standards index/search/eval/validate/lock-local/verify-local/rag-install/rag-runtime-install` | [Engineering standards library](../guides/standards-library.md): index, search, catalog validation, local standards and vector search installation | `index`, `lock-local`, `verify-local`, `rag-install` — yes; `rag-runtime-install` — into the Python that runs harness; `search`, `eval`, `validate` — no |
-| `memory build/search/rebuild/sync/eval` | Local memory index and pointers to allowed sources | `build`, `rebuild`, `sync` — yes; `search`, `eval` — no |
-| `parsers status/install` | Project graph parsers: bundle state and language installation | `install` — yes; `status` — no |
+| `memory build/search/rebuild/sync/eval` | [Project memory](../concepts/memory.md): the local index and pointers to allowed sources | `build`, `rebuild`, `sync` — yes; `search` — only updates the index in the main checkout; `eval` — no |
+| `parsers status/install` | [Repo Map](../concepts/repo-map.md) parsers: bundle state and language installation | `install` — yes; `status` — no |
 | `health` | Diagnostics of the installation and the environment | only with `--fix` |
 | `context-budget` | Estimates the start context per runtime and profile | no |
-| `flows` | Validates `.harness/flows.json` and prints the selected flow; `--flow` takes precedence over `default_flow` | no |
+| `flows` | Validates `.harness/flows.json` and prints the selected [flow](../guides/custom-flows.md); `--flow` takes precedence over `default_flow` | no |
 | `workflow-overlays` | Validates `workflow_overlays` in `.harness/orchestration.json` and prints the resolved slots; `--manifest` substitutes the set from a JSON or YAML file | only with `--manifest` and `--apply` |
 | `catalogs` | Prints the project's catalog sources, their access mode and presets; `--source` keeps one source | no |
 | `presets` | Shows which configuration files a team preset would change; the source is a `--manifest` file or a catalog entry given by `--catalog` and `--entry` | only with `--apply` |
-| `runtime-events` | Writes the events of `.harness/runtime-events.json` into the hook files of the selected runtimes and leaves foreign entries alone; `--list-adapters` prints the supported runtimes | yes; no with `--list-adapters` |
-| `mcp` | Serves read-only tools over stdio as an MCP server: skills, installed artifacts, Repo Map, Context Package and the accepted QA result | no |
-| `ticket-status` | Moves a spec's ticket to a task-board column: replaces its `status::*` label on GitHub, GitLab or in the local tracker when the transition is allowed | only for the local `.scratch/` tracker |
+| `runtime-events` | Writes the events of `.harness/runtime-events.json` into the [hook](../concepts/hooks.md) files of the selected runtimes and leaves foreign entries alone; `--list-adapters` prints the supported runtimes | yes; no with `--list-adapters` |
+| `mcp` | Serves read-only tools over stdio as an [MCP server](../concepts/mcp.md): skills, installed artifacts, Repo Map, [Context Package](../concepts/context.md) and the accepted QA result | no |
+| `ticket-status` | Moves a spec's ticket to a task-board column: replaces its `status::*` [label](labels.md) on GitHub, GitLab or in the local tracker when the transition is allowed | only for the local `.scratch/` tracker |
 | `list` | List of installed skills | no |
 | `inventory` | Shows the origin and state of skills, hooks, templates and discovery links; `--json` prints a machine-readable report | no |
 | `cleanup` | Plan and removal of disposable `.harness` data and abandoned container resources | only with `--apply`; `--mode hard` also requires `--confirm HARD` |
-| `worktree-remove` | Removes a managed worktree and keeps the branch | yes |
+| `worktree-remove` | Removes a managed [worktree](../concepts/worktrees.md) and keeps the branch | yes |
 | `branch-delete` | Deletes the local branch of a merged ticket: the branch matches `branch_pattern`, no worktree has it checked out, and its tip is reachable from `refs/remotes/origin/*` or is the head of a merged PR/MR; a refusal names the unmet condition | yes |
 | `allow` | Shows the action a hook stopped and asks whether to allow it once; the answer of the hook names `<code>`. Only a person answers, in their own terminal; no `<repo>` is needed | yes, in the user state directory |
 | `run` | Starts an AI (`codex`, `gemini`, `antigravity`, `grok`, `cursor`) in the current project so that the hooks also check the `git`, `gh`, and `glab` calls inside its scripts ([call-guard](../hooks/call-guard.md)). The AI gets the other arguments; no `<repo>` is needed | no |
@@ -40,7 +41,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `resource-snapshots` | Lists the immutable resource snapshots of worktree profiles with their holders; `--prune` removes those nothing holds | only with `--prune` |
 | `self-update` | Moves the harness clone this CLI runs from to the latest commit of an `origin` branch (`--ref`, default `origin/HEAD`); takes no `<repo>` | yes, in the harness clone |
 | `uninstall` | Plan and full removal of harness from the project; changed files are saved in `.harness-uninstall-backup/` | only with `--apply --confirm UNINSTALL` |
-| `console` | Interactive console: TUI; `--web` starts a server | through the selected commands |
+| `console` | Interactive [console](../demo/index.md): TUI; `--web` starts a server | through the selected commands |
 | `console-server` | Starts the console server without the interactive shell | no |
 
 ## Which command to choose
@@ -72,7 +73,7 @@ repeatable, so standards are installed together with the selected build.
 
 The contract is strict: an unknown field is an error, not a warning. `language`, `base_branch`,
 `branch_pattern`, and `qa_gate_commands` are required; the other fields are optional. Each field is read by its own
-consumer.
+consumer. The [project.json](../getting-started/settings/project.md) page has the values and examples.
 
 | Field | Purpose |
 | --- | --- |
@@ -84,7 +85,7 @@ consumer.
 | `shell` | Shell for `qa_gate_commands`: `bash` or `powershell` |
 | `tracker` | Project tracker: `type` (`github`, `gitlab`, `local`), `host`, `project` |
 | `ci_required_checks` | Names of CI checks whose evidence is accepted instead of local QA |
-| `test_paths` | Relative glob paths of tests: the only write zone of test-author; without the field, test-author is off |
+| `test_paths` | Relative glob paths of tests: the only write zone of [test-author](../getting-started/settings/test-author.md); without the field, test-author is off |
 | `test_runner` | Command that runs a single test in isolation; together with `test_paths`, required for test-author |
 | `test_author` | Executor of the short test-author route: `runtime`, `model`, `effort` |
 | `hook_policy` | Hooks policy: `profile` (`minimal`, `standard`, `strict`) and `escalations` |
@@ -92,6 +93,9 @@ consumer.
 | `memory` | Enables the local project memory |
 | `memory_policy` | Allowed sources, redact rules, threshold, and memory budget |
 | `pr_checklist` | Up to 32 single-line project questions that PR preparation answers |
+| `release` | [Version release](../guides/release.md) settings: version files, changelog and fragments directory |
+| `standards_rag` | Local search over engineering standards: switch, number of results and evaluation thresholds |
+| `quality_metrics` | Quality metric policies; now one field `mutation`, the [mutation QA](../guides/mutation-qa.md) policy |
 
 Inside `tracker`, only `type`, `host`, and `project` are allowed. Certificates, proxies, and credentials
 are not written here: they stay in the personal configuration of the tracker CLI. Inside `hook_policy`, escalations
@@ -108,7 +112,7 @@ The names in `ci_required_checks` are full checks: `verify`, `rust` and the othe
 `verify-light` job runs only for a pull request into `integration/**`, and `collect-ci` answers such
 a check with the reason `light_check` when the pair requires full QA. The field lives in the local
 `.harness/project.json`, which is not committed. The operator sets it once when enabling CI
-evidence and describes that step in the pull request text (ADR 0016, addendum #937).
+evidence and describes that step in the pull request text.
 
 ```bash
 python3 .harness/orchestration/coordinator.py --repo . integration collect-ci \
@@ -134,13 +138,16 @@ python3 .harness/orchestration/coordinator.py --repo . integration next --ticket
 | Flag | What it does |
 | --- | --- |
 | no flags | Files, directories, environment, and project graph |
-| `--fix` | Creates missing `.harness` directories and rebuilds a stale skill registry; does not touch worktrees |
+| `--fix` | Creates missing `.harness` directories, rebuilds the skill registry, the skill profiles and the standards index, and adds a missing `test_author` block from the developer plan. With `--online` it also creates missing tracker labels. Does not touch worktrees |
+| `--check <id>` | With `--fix`, repairs only the named check; repeatable |
+| `--hook <id>` | Explains a single managed hook |
 | `--online` | Adds tracker checks: CLI authorization, remote availability, permissions, and labels (up to 10 s per check); without the flag, every `tracker.*` check except `tracker.project` is skipped |
 | `--json` | Machine-readable report for scripts and dashboards |
 
 The "Orchestration" group appears only when `backend-orchestration` is installed: it shows
 the authority (`runtime-store`) and the schema version, unfinished batches, dispatches without activity, and
-unaccounted worktrees.
+unaccounted worktrees. [Diagnostics and state](../guides/orchestration/operations.md) explains what to do
+with its findings.
 
 ## context-budget
 
@@ -149,7 +156,8 @@ instruction file (`CLAUDE.md` with expanded `@` imports for Claude Code, `AGENTS
 `.claude/rules/*.md`, skill metadata, and the descriptions of `.claude/agents/*.md`. A skill whose
 explicit invocation is hidden counts as 0 in the runtime where that hiding is confirmed. The table
 covers the full skill set and, when `.harness/skill-profiles.json` exists, the `interactive`,
-`worker.default`, and role profiles; with `context_window_tokens` it shows the share of the window.
+`worker.default`, and role profiles; with `context_window_tokens` it shows the share of the window. The profiles are
+described in [skill profile settings](../getting-started/settings/skill-profiles.md).
 
 The estimate is an upper bound from the calibrated estimator, whose version the header prints; it is
 not provider billing. The "outside the project" row shows the user's global profile
@@ -164,10 +172,11 @@ before any run. Without the file the command prints `{"source": "builtin"}`: the
 applies. With the file it first validates the whole file, then selects the flow from `--flow`, or
 `default_flow` without the flag, and prints JSON with `flow`, `selected_by` (`explicit` or
 `default`), `start` and `stages`. `--flow builtin-backend` shows the standard stages and needs no file;
-with [mutation QA](../guides/custom-flows.md#mutation-qa) enabled, they include `mutation-qa`.
+with [mutation QA in a flow](../guides/flow/mutation-qa.md) enabled, they include `mutation-qa`.
 A schema error, an unknown flow, or `--flow` with another name and no file ends
 the command with a non-zero code and the list of every problem found. The command writes nothing;
 the `files.flows` check in `harness health` reports the same result.
+[Flow diagnostics](../guides/flow/troubleshooting.md) covers the typical errors.
 
 ## worktree-skills
 
@@ -234,18 +243,20 @@ with code 1 and a `remedy` and removes nothing. `harness cleanup` leaves snapsho
 
 ## Project memory
 
-`harness memory` works offline and makes no network calls.
+Only `memory sync` needs the network: it downloads closed tickets and PRs from the tracker. The other
+commands work offline.
 
 ```bash
 python3 harness/bin/harness.py memory build /path/to/repository
-python3 harness/bin/harness.py memory search /path/to/repository "правила ретраев"
+python3 harness/bin/harness.py memory search /path/to/repository "retry rules"
 python3 harness/bin/harness.py memory rebuild /path/to/repository
 ```
 
 Search returns pointers — the title, status, path, and hash of the source — not the document text:
 open the source only when needed. The index is derived: deleting it loses nothing, and
 `rebuild` restores it from scratch. Without an explicit allowlist in `memory_policy`, nothing
-is indexed.
+is indexed. The [Project memory](../concepts/memory.md#commands) page describes the sources, the answer
+statuses and `memory eval`.
 
 ## FMEA catalog
 
@@ -266,7 +277,8 @@ The catalog format and entry rules are on the [FMEA catalog](../concepts/fmea.md
 Repo Map builds the project graph with tree-sitter parsers. `parsers status` shows the state of the parser
 bundle, and `parsers install --language <language>` downloads the pinned wheels and builds the bundle; the
 languages are `python`, `typescript`, `javascript`, `go`, `java`, `csharp`, and the flag is repeatable. Without parsers, the project graph degrades explicitly: checks
-show this on a separate line and do not silently narrow the impact of changes.
+show this on a separate line and do not silently narrow the impact of changes. `parsers status --json`
+prints a machine-readable report.
 
 ```bash
 python3 harness/bin/harness.py parsers status /path/to/repository
@@ -276,23 +288,26 @@ python3 harness/bin/harness.py parsers install /path/to/repository --language py
 ## Coordinator
 
 When `backend-orchestration` is installed, the project gets
-`.harness/orchestration/coordinator.py` — the orchestration CLI. Orchestration state is read only through its
-commands; commands marked read-only change nothing. The `harness-runtime serve` process holds the state: while it
-is not running, orchestration commands refuse with `[runtime_unavailable]`.
+`.harness/orchestration/coordinator.py`, the [orchestration](../backend-orchestration.md) CLI. Read the
+orchestration state only through its commands; commands marked read-only change nothing. The
+`harness-runtime serve` process holds the state: while it is not running, orchestration commands refuse
+with `[runtime_unavailable]`.
 
 | Group | Purpose |
 | --- | --- |
 | `config` | Validation and normalization of the orchestration configuration |
 | `ledger` | Integrity of the audit chain, lock, status |
 | `runtime` | Query to the runtime process: handshake and state |
+| `pilot` | Start, state and stop of [Autopilot](../guides/orchestration/decisions.md#autopilot) |
+| `saga` | Unfinished [runtime operations](../guides/orchestration/recovery.md#saga); read-only |
 | `batch` | Batch lifecycle: plan, approval, reports, decisions |
 | `dispatch` | Launch, observation, and stopping of roles |
-| `qa` | QA run and its evidence |
+| `qa` | [QA run](../guides/orchestration/qa.md) and its evidence |
 | `integration` | Integration record, CI evidence, next step |
 | `risk` | Change risk assessment |
 | `context-package` | Registration of a deterministic context package |
 | `report` | Intake of role reports (`report submit`) and the report policy steps (`report complete`) |
-| `recovery` | Status, reload, resume, fix, and abort of a stopped batch |
+| `recovery` | [Recovery](../guides/orchestration/recovery.md): status, reload, resume, fix, and abort of a stopped batch |
 | `worktree` | Issue worktree creation and removal, the in-process writer commit, rebase, and merge through the runtime, session access preparation and check |
 
 The gate order and batch handling are described in the [`/implement`](../guides/implement.md) guide.
@@ -303,13 +318,18 @@ The gate order and batch handling are described in the [`/implement`](../guides/
 recovery. The console is beta. It needs `uv`, and the first run downloads dependencies, so network
 access is required. If `uv` is not in `PATH`, the command shows the `harness health` report.
 
-`--web` starts the console server or finds a running one, prints a URL with a token, and opens the browser; `--no-open` prints the
-URL without opening it. The console server is the same interface as the TUI, but for the browser: thin
-endpoints and a React/TS client.
+`--web` starts the console server or finds a running one, prints a URL with a token, and opens the
+browser; `--no-open` prints the URL without opening it. The web version works with the same data as the TUI.
+[Configure a project in the console](../console-configuration.md) describes how to change project settings
+there.
 
-## Next
+<span id="next"></span>
 
-- [“/implement”](../guides/implement.md)
-- [QA gate and Release Gate](../guides/qa-gate.md)
-- [Labels](labels.md)
-- [Reference](index.md)
+## See also {#see-also}
+
+- [Useful commands](../guides/commands.md): what to run every day and in which order.
+- [orchestration.json](../getting-started/settings/orchestration/index.md): the configuration of roles, policies and access.
+- [Project memory](../concepts/memory.md): how to set up the sources and read a search answer.
+- [Updating](../guides/update.md): the order of `diff` and `update`, and the overwrite flags.
+- [QA gate and Release Gate](../guides/qa-gate.md): when CI evidence replaces a local run.
+- [Troubleshooting](../guides/troubleshooting.md): what to do when a command refuses.

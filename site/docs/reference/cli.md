@@ -2,7 +2,8 @@
 
 Команды имеют вид `harness <command> <repo> [флаги]`. `<repo>` задаёт путь к целевому проекту, это
 не обязательно текущий каталог. Harness не становится зависимостью проекта: он работает с
-репозиторием по пути и копирует в него проверяемый снимок.
+репозиторием по пути и копирует в него проверяемый снимок. Частые сценарии собраны на странице
+[«Полезные команды»](../guides/commands.md).
 
 ## Команды
 
@@ -12,25 +13,25 @@
 | `adopt` | Установка поверх проекта, где уже есть свои скиллы с теми же именами | да |
 | `diff` | Сверяет проект с залоченным снимком | нет |
 | `update` | Подтягивает новую версию capability; на ledger версии 3 с `--approved-by`, `--approved-at` и `--reason` выполняет `harness-runtime migrate` ([миграция на 2.0](../guides/upgrade-2-0.md)) | да |
-| `registry` | Пересобирает реестр скиллов проекта | да |
+| `registry` | Пересобирает реестр [скиллов](skills.md) проекта | да |
 | `lock-project-skills` | Фиксирует хеши скиллов, которыми владеет сам проект | да |
 | `fmea show` | Печатает запись [каталога FMEA](../concepts/fmea.md) по `title` или GUID из `.harness/fmea.db` клона harness; `<repo>` не принимает | нет |
 | `standards index/search/eval/validate/lock-local/verify-local/rag-install/rag-runtime-install` | [Библиотека инженерных стандартов](../guides/standards-library.md): индекс, поиск, проверка каталога, локальные стандарты и установка векторного поиска | `index`, `lock-local`, `verify-local`, `rag-install`: да; `rag-runtime-install`: в Python, которым запущен harness; `search`, `eval`, `validate`: нет |
-| `memory build/search/rebuild/sync/eval` | Локальный индекс памяти и указатели на разрешённые источники | `build`, `rebuild`, `sync`: да; `search`, `eval`: нет |
-| `parsers status/install` | Парсеры графа проекта: состояние bundle и установка языков | `install`: да; `status`: нет |
+| `memory build/search/rebuild/sync/eval` | [Память проекта](../concepts/memory.md): локальный индекс и указатели на разрешённые источники | `build`, `rebuild`, `sync`: да; `search`: только обновляет индекс в основном checkout; `eval`: нет |
+| `parsers status/install` | Парсеры [Repo Map](../concepts/repo-map.md): состояние bundle и установка языков | `install`: да; `status`: нет |
 | `health` | Диагностика установки и окружения | только с `--fix` |
 | `context-budget` | Оценка стартового контекста по runtime и профилям | нет |
-| `flows` | Проверяет `.harness/flows.json` и печатает выбранный flow; `--flow` важнее `default_flow` | нет |
+| `flows` | Проверяет `.harness/flows.json` и печатает выбранный [flow](../guides/custom-flows.md); `--flow` важнее `default_flow` | нет |
 | `workflow-overlays` | Проверяет `workflow_overlays` в `.harness/orchestration.json` и печатает итоговые слоты; `--manifest` подставляет набор из файла JSON или YAML | только с `--manifest` и `--apply` |
 | `catalogs` | Печатает источники каталогов проекта, их режим доступа и пресеты; `--source` оставляет один источник | нет |
 | `presets` | Показывает, какие файлы конфигурации изменит пресет команды; источник — файл `--manifest` или запись каталога `--catalog` с `--entry` | только с `--apply` |
-| `runtime-events` | Записывает события из `.harness/runtime-events.json` в файлы hooks выбранных runtime и не трогает чужие записи; `--list-adapters` печатает поддерживаемые runtime | да; с `--list-adapters` нет |
-| `mcp` | Запускает через stdio MCP-сервер с инструментами только для чтения: скиллы, установленные артефакты, Repo Map, Context Package и принятый результат QA | нет |
-| `ticket-status` | Переносит тикет спеки в колонку доски: заменяет его метку `status::*` на GitHub, GitLab или в локальном трекере, если переход разрешён | только для локального трекера `.scratch/` |
+| `runtime-events` | Записывает события из `.harness/runtime-events.json` в файлы [hooks](../concepts/hooks.md) выбранных runtime и не трогает чужие записи; `--list-adapters` печатает поддерживаемые runtime | да; с `--list-adapters` нет |
+| `mcp` | Запускает через stdio [MCP-сервер](../concepts/mcp.md) с инструментами только для чтения: скиллы, установленные артефакты, Repo Map, [Context Package](../concepts/context.md) и принятый результат QA | нет |
+| `ticket-status` | Переносит тикет спеки в колонку доски: заменяет его [метку](labels.md) `status::*` на GitHub, GitLab или в локальном трекере, если переход разрешён | только для локального трекера `.scratch/` |
 | `list` | Список установленных скиллов | нет |
 | `inventory` | Показывает происхождение и состояние скиллов, hooks, шаблонов и discovery-ссылок; `--json` печатает машиночитаемый отчёт | нет |
 | `cleanup` | План и удаление одноразовых данных `.harness` и брошенных ресурсов контейнеров | только с `--apply`; `--mode hard` требует ещё `--confirm HARD` |
-| `worktree-remove` | Удаляет управляемый worktree, сохраняя ветку | да |
+| `worktree-remove` | Удаляет управляемый [worktree](../concepts/worktrees.md), сохраняя ветку | да |
 | `branch-delete` | Удаляет локальную ветку слитого тикета: ветка соответствует `branch_pattern`, не извлечена ни в одном worktree, а её вершина достижима из `refs/remotes/origin/*` или совпадает с head слитого PR/MR; при отказе называет невыполненное условие | да |
 | `allow` | Показывает действие, которое остановил hook, и спрашивает, разрешить ли его один раз; `<code>` называет ответ hook. Отвечает только человек в своём терминале, `<repo>` не нужен | да, в каталоге состояния пользователя |
 | `run` | Запускает ИИ (`codex`, `gemini`, `antigravity`, `grok`, `cursor`) в текущем проекте так, чтобы hooks проверяли и вызовы `git`, `gh`, `glab` внутри его скриптов ([call-guard](../hooks/call-guard.md)). Остальные аргументы получает ИИ, `<repo>` не нужен | нет |
@@ -40,7 +41,7 @@
 | `resource-snapshots` | Показывает неизменяемые снимки ресурсов профилей worktree и тех, кто их удерживает; `--prune` удаляет снимки, которые никто не удерживает | только с `--prune` |
 | `self-update` | Переводит клон harness, из которого запущен CLI, на последний коммит ветки `origin` (`--ref`, по умолчанию `origin/HEAD`); `<repo>` не принимает | да, в клоне harness |
 | `uninstall` | План и полное удаление harness из проекта; изменённые файлы сохраняет в `.harness-uninstall-backup/` | только с `--apply --confirm UNINSTALL` |
-| `console` | Интерактивная консоль: TUI; с `--web` поднимает сервер | через выбранные команды |
+| `console` | Интерактивная [консоль](../demo/index.md): TUI; с `--web` поднимает сервер | через выбранные команды |
 | `console-server` | Запускает сервер консоли без интерактивной оболочки | нет |
 
 ## Какую команду выбрать
@@ -72,7 +73,7 @@ Capability задаёт состав снимка. Сборки: `project-founda
 
 Контракт строгий: незнакомое поле считается ошибкой. Обязательны `language`, `base_branch`,
 `branch_pattern` и `qa_gate_commands`, остальные поля необязательны. Каждое поле читает свой
-потребитель.
+потребитель. Значения и примеры — на странице [project.json](../getting-started/settings/project.md).
 
 | Поле | Назначение |
 | --- | --- |
@@ -84,7 +85,7 @@ Capability задаёт состав снимка. Сборки: `project-founda
 | `shell` | Оболочка для `qa_gate_commands`: `bash` или `powershell` |
 | `tracker` | Трекер проекта: `type` (`github`, `gitlab`, `local`), `host`, `project` |
 | `ci_required_checks` | Имена CI-проверок, доказательство по которым принимается вместо локального QA |
-| `test_paths` | Относительные glob-пути тестов: единственная зона записи test-author; без поля test-author выключен |
+| `test_paths` | Относительные glob-пути тестов: единственная зона записи [test-author](../getting-started/settings/test-author.md); без поля test-author выключен |
 | `test_runner` | Команда изолированного запуска одного теста; вместе с `test_paths` нужна для test-author |
 | `test_author` | Исполнитель короткого маршрута test-author: `runtime`, `model`, `effort` |
 | `hook_policy` | Политика hooks: `profile` (`minimal`, `standard`, `strict`) и `escalations` |
@@ -92,6 +93,9 @@ Capability задаёт состав снимка. Сборки: `project-founda
 | `memory` | Включение локальной памяти проекта |
 | `memory_policy` | Разрешённые источники, redact-правила, порог и бюджет памяти |
 | `pr_checklist` | До 32 однострочных вопросов проекта, на которые отвечает подготовка PR |
+| `release` | Настройки [выпуска версии](../guides/release.md): файлы версии, changelog и каталог фрагментов |
+| `standards_rag` | Локальный поиск по инженерным стандартам: включение, число результатов и пороги оценки |
+| `quality_metrics` | Политики метрик качества; сейчас одно поле `mutation` — [мутационный QA](../guides/mutation-qa.md) |
 
 Внутри `tracker` допустимы только `type`, `host` и `project`. Сертификаты, прокси и учётные данные
 сюда не пишут: они остаются в личной конфигурации CLI трекера. Внутри `hook_policy` эскалации только
@@ -108,7 +112,7 @@ coordinator принимает доказательство от трекера 
 идёт только для PR в `integration/**`, и если пара требует полного QA, `collect-ci` отвечает на такую
 проверку причиной `light_check`. Поле хранится в локальном `.harness/project.json`, который не
 коммитится. Оператор задаёт его один раз, когда включает CI-доказательство, и описывает этот шаг в
-тексте PR (ADR 0016, дополнение #937).
+тексте PR.
 
 ```bash
 python3 .harness/orchestration/coordinator.py --repo . integration collect-ci \
@@ -134,13 +138,16 @@ python3 .harness/orchestration/coordinator.py --repo . integration next --ticket
 | Флаг | Что делает |
 | --- | --- |
 | без флагов | Файлы, каталоги, окружение и граф проекта |
-| `--fix` | Создаёт недостающие каталоги `.harness` и пересобирает устаревший реестр скиллов; worktree не трогает |
+| `--fix` | Создаёт недостающие каталоги `.harness`, пересобирает реестр скиллов, профили скиллов и индекс стандартов, добавляет отсутствующий блок `test_author` из плана developer. Вместе с `--online` создаёт недостающие метки трекера. Worktree не трогает |
+| `--check <id>` | Вместе с `--fix` исправляет только указанную проверку; флаг можно повторять |
+| `--hook <id>` | Объясняет один управляемый hook |
 | `--online` | Добавляет проверки трекера: авторизация CLI, доступность remote, права и метки (до 10 с на проверку); без флага выполняется только локальная `tracker.project`, остальные проверки `tracker.*` пропускаются |
 | `--json` | Машиночитаемый отчёт для скриптов и дашбордов |
 
 Группа «Оркестрация» появляется только при установленной `backend-orchestration`. Она показывает
 authority (`runtime-store`) и версию схемы, незавершённые batch, dispatch без активности и
-неучтённые worktree.
+неучтённые worktree. Что делать с её находками, описано в главе
+[«Диагностика и состояние»](../guides/orchestration/operations.md).
 
 ## context-budget
 
@@ -149,7 +156,8 @@ authority (`runtime-store`) и версию схемы, незавершённы
 `.claude/rules/*.md`, метаданные скиллов и описания `.claude/agents/*.md`. Скилл со скрытым явным
 вызовом считается как 0 в том runtime, где скрытие подтверждено. Таблица строится для полного набора
 скиллов и, если задан `.harness/skill-profiles.json`, для профилей `interactive`, `worker.default` и
-ролей; при `context_window_tokens` показывается доля окна.
+ролей; при `context_window_tokens` показывается доля окна. Профили описаны в
+[настройках профилей скиллов](../getting-started/settings/skill-profiles.md).
 
 Оценка — верхняя граница по калиброванному оценщику, его версия печатается в заголовке; это не биллинг
 провайдера. Строка «вне проекта» показывает глобальный профиль пользователя (`~/.claude/CLAUDE.md`,
@@ -164,10 +172,11 @@ authority (`runtime-store`) и версию схемы, незавершённы
 pipeline. С файлом она сначала проверяет его целиком, затем выбирает flow из `--flow`, а без флага —
 `default_flow`, и печатает JSON с полями `flow`, `selected_by` (`explicit` или `default`), `start` и
 `stages`. `--flow builtin-backend` показывает штатные стадии и файла не требует; если включён
-[мутационный QA](../guides/custom-flows.md#mutation-qa), среди них есть `mutation-qa`.
+[мутационный QA в flow](../guides/flow/mutation-qa.md), среди них есть `mutation-qa`.
 Ошибка схемы, неизвестный flow или `--flow` с другим именем без файла завершают команду с ненулевым кодом
 и списком всех найденных проблем. Команда ничего не пишет; тот же результат показывает проверка
-`files.flows` в `harness health`.
+`files.flows` в `harness health`. Типовые ошибки разобраны в
+[диагностике flow](../guides/flow/troubleshooting.md).
 
 ## worktree-skills
 
@@ -233,7 +242,8 @@ SessionStart команду не запускает. Профиль сокращ
 
 ## Память проекта
 
-`harness memory` работает офлайн и не делает сетевых вызовов.
+Сеть нужна только `memory sync`: она скачивает закрытые тикеты и PR из трекера. Остальные команды
+работают офлайн.
 
 ```bash
 python3 harness/bin/harness.py memory build /path/to/repository
@@ -244,6 +254,8 @@ python3 harness/bin/harness.py memory rebuild /path/to/repository
 Поиск возвращает указатели на источник (заголовок, статус, путь и хеш), без текста документа.
 Источник открывают, только если он нужен. Индекс производный: если его удалить, ничего не потеряется,
 `rebuild` восстановит его с нуля. Без явного allowlist в `memory_policy` индекс остаётся пустым.
+Источники, статусы ответа и `memory eval` описаны на странице
+[«Память проекта»](../concepts/memory.md#commands).
 
 ## Каталог FMEA
 
@@ -265,7 +277,7 @@ Repo Map строит граф проекта с помощью парсеров
 bundle парсеров. `parsers install --language <язык>` скачивает закреплённые wheels и собирает bundle;
 языки: `python`, `typescript`, `javascript`, `go`, `java`, `csharp`, флаг можно повторять. Без
 парсеров граф проекта работает в упрощённом режиме, и проверки показывают это отдельной строкой.
-Влияние изменений молча не сужается.
+Влияние изменений молча не сужается. `parsers status --json` печатает машиночитаемый отчёт.
 
 ```bash
 python3 harness/bin/harness.py parsers status /path/to/repository
@@ -275,23 +287,25 @@ python3 harness/bin/harness.py parsers install /path/to/repository --language py
 ## Coordinator
 
 С `backend-orchestration` в проекте появляется `.harness/orchestration/coordinator.py`, CLI
-оркестрации. Состояние оркестрации читают только через его команды; команды с пометкой read-only
-ничего не меняют. Состояние хранит процесс `harness-runtime serve`: пока он не запущен, команды
-оркестрации отказывают с `[runtime_unavailable]`.
+[оркестрации](../backend-orchestration.md). Состояние оркестрации читают только через его команды;
+команды с пометкой read-only ничего не меняют. Состояние хранит процесс `harness-runtime serve`: пока
+он не запущен, команды оркестрации отказывают с `[runtime_unavailable]`.
 
 | Группа | Назначение |
 | --- | --- |
 | `config` | Проверка и нормализация конфигурации оркестрации |
 | `ledger` | Целостность аудиторской цепочки, блокировка, статус |
 | `runtime` | Запрос к процессу runtime: рукопожатие и состояние |
+| `pilot` | Запуск, состояние и остановка [Autopilot](../guides/orchestration/decisions.md#autopilot) |
+| `saga` | Просмотр незавершённых [операций runtime](../guides/orchestration/recovery.md#saga); только чтение |
 | `batch` | Жизненный цикл batch: план, approval, отчёты, решения |
 | `dispatch` | Запуск, наблюдение и остановка ролей |
-| `qa` | Прогон QA и его доказательства |
+| `qa` | [Прогон QA](../guides/orchestration/qa.md) и его доказательства |
 | `integration` | Запись интеграции, CI-доказательство, следующий шаг |
 | `risk` | Оценка риска изменения |
 | `context-package` | Регистрация детерминированного пакета контекста |
 | `report` | Приём отчётов ролей (`report submit`) и шаги политики отчёта (`report complete`) |
-| `recovery` | Статус, перезагрузка, возобновление, исправление и прерывание остановленного batch |
+| `recovery` | [Восстановление](../guides/orchestration/recovery.md): статус, перезагрузка, возобновление, исправление и прерывание остановленного batch |
 | `worktree` | Создание и удаление worktree задачи, коммит, rebase и merge in-process writer через runtime, подготовка и проверка доступа сессии |
 
 Порядок гейтов и работа с batch описаны в руководстве [`/implement`](../guides/implement.md).
@@ -303,12 +317,15 @@ python3 harness/bin/harness.py parsers install /path/to/repository --language py
 нужен доступ к сети. Если `uv` нет в `PATH`, команда показывает отчёт `harness health`.
 
 `--web` запускает сервер консоли или находит работающий, печатает URL с токеном и открывает
-браузер; с `--no-open` браузер не открывается. Веб-версия даёт тот же интерфейс, что и TUI, но в
-браузере: тонкие эндпоинты и клиент на React/TS.
+браузер; с `--no-open` браузер не открывается. Веб-версия работает с теми же данными, что и TUI.
+Как менять настройки проекта из консоли, описано на странице
+[«Настройка проекта в консоли»](../console-configuration.md).
 
-## Дальше
+## Смотрите также {#see-also}
 
-- [«/implement»](../guides/implement.md)
-- [QA gate и Release Gate](../guides/qa-gate.md)
-- [Метки](labels.md)
-- [Справочник](index.md)
+- [Полезные команды](../guides/commands.md): что запускать каждый день и в каком порядке.
+- [orchestration.json](../getting-started/settings/orchestration/index.md): конфигурация ролей, политик и доступа.
+- [Память проекта](../concepts/memory.md): как настроить источники и читать ответ поиска.
+- [Обновление](../guides/update.md): порядок `diff`, `update` и флаги перезаписи.
+- [QA gate и Release Gate](../guides/qa-gate.md): когда CI-доказательство заменяет локальный прогон.
+- [Troubleshooting](../guides/troubleshooting.md): что делать, если команда отказала.

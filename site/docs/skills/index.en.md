@@ -1,39 +1,88 @@
 # Map of skills and roles
 
-This directory is a short static memory of the harness. Each document records the localized name, triggers, responsibility, and the Input/Output contract; some pages also have an Archify PNG diagram. The detailed primary sources stay in `skills/first-party/engineering/`, `harness/orchestration/roles/`, `harness/orchestration/playbook.md`, and `harness/orchestration/pilot.md`.
+This section describes the skills and roles of the harness. You start a skill yourself or the model picks it;
+the `/implement` coordinator assigns the roles. Each page has the localized name, the triggers, the
+responsibility, and the Input/Output contract. The [quick index](../reference/skills.md) lists every skill in
+one table, and the [Workflow](../guides/workflow.md) page shows the order in which they run.
+The [diagram gallery](../diagrams/index.md) holds the diagrams of single processes such as `/implement`,
+`/wayfinder`, and `/triage`.
 
-## Command skills
+The sources are in `skills/first-party/engineering/`, `global-skills/`, `harness/orchestration/roles/`,
+`harness/orchestration/playbook.md`, and `harness/orchestration/pilot.md`.
 
-- [ask-matt](ask-matt.md), [wayfinder](wayfinder.md), [triage](triage.md)
-- [diagnosing-bugs](diagnosing-bugs.md), [tdd](tdd.md)
-- [architect](architect.md#architect_1) — manual comparison of architectural options
-- [developer](developer.md#developer_1) — implementation of an agreed change with a report on changes, checks and risks
-- [grill-me](grill-me.md), [grilling](grilling.md), [grill-with-docs](grill-with-docs.md)
-- [to-spec](to-spec.md), [publish-epic](publish-epic.md), [to-tickets](to-tickets.md), [to-guide](to-guide.md)
-- [implement](implement.md), [fast-implement](fast-implement.md), [code-review](code-review.md), [qa-gate](qa-gate.md), [to-pull-requests](to-pull-requests.md), [release](release.md), [fix-bug](fix-bug.md)
-- [start-project](start-project.md), [integrate-project](integrate-project.md), [setup-labels](setup-labels.md), [delivery-stats](delivery-stats.md)
+<span id="command-skills"></span>
 
-## Pipeline roles
+## Idea and research
 
-- [Coordinator](coordinator.md), [Architect](architect.md), [Developer](developer.md)
-- [Code Review](code-review-role.md), [QA](qa.md)
-- [Messaging Integration](messaging-integration.md), [Database Migrations](database-migrations.md), [Conflict Resolver](conflict-resolver.md)
-- [Playbook](playbook.md), [Pilot](pilot.md)
+- [ask-matt](ask-matt.md): suggests the skill or flow that fits the situation
+- [wayfinder](wayfinder.md): keeps a decision map for work that does not fit into one session
+- [grilling](grilling.md): runs an interview that stress-tests a plan
+- [grill-me](grill-me.md): the same interview that also collects the paths that matter for the task
+- [grill-with-docs](grill-with-docs.md): an interview that maintains the glossary and architectural decisions
+- [diagnosing-bugs](diagnosing-bugs.md): finds the cause of a hard bug and documents an error stop
+- [triage](triage.md): checks incoming tickets and prepares them for work
 
-## Pinned upstream skills
+## Specs and tickets
 
-The Russian descriptions of all 25 skills from `skills/vendor/mattpocock/` are in [vendor/](vendor/index.md).
-Their original `SKILL.md` files are pinned in the upstream snapshot and are not edited by hand. First-party
-overrides with matching names are described separately here, against the current `engineering-suite` version.
+- [to-spec](to-spec.md): writes the agreed decision as a specification
+- [publish-epic](publish-epic.md): publishes the epic and creates the integration branch
+- [to-tickets](to-tickets.md): splits the specification into tickets with dependencies
+- [to-guide](to-guide.md): writes a guide for a ticket that a human codes
 
-## Related documents
+## Implementation
 
-- Discovery Context (the list of paths that matter for the task) starts in `/grilling` through the
-  opt-in `Live Artifact`, persisted in the spec's `artifacts/discovery-context.md`, and passes through
-  the spec's `Relevant Files` and the ticket-specific Path inventory. The backend batch uses the LLM-free
-  `Context Package` and checkpoint/continuation for the write role. The operating
-  rules are collected in [backend-orchestration](../backend-orchestration.md); ADR 0003 describes the current
-  design, and ADR 0005 describes the pipeline.
-- Agents: [Agents](../agents/index.md)
-- Hooks: [Hooks](../hooks/index.md)
-- Diagrams of specific processes (`/implement`, `/to-spec`, `/wayfinder`, `/triage`, and others): [Diagrams](../diagrams/index.md)
+- [architect](architect.md#architect_1): compares architectural options
+- [implement](implement.md): takes a ticket through roles and checks
+- [fast-implement](fast-implement.md): completes a small ticket in one session
+- [developer](developer.md#developer_1): makes an agreed change and reports on it
+- [tdd](tdd.md): runs the red-green-refactor cycle
+
+## Quality and publishing
+
+- [code-review](code-review.md): reviews the changes along two axes
+- [qa-gate](qa-gate.md): runs the project's full set of checks
+- [delivery-stats](delivery-stats.md): reports what an epic cost
+- [to-pull-requests](to-pull-requests.md): opens a PR and completes the ticket after the merge
+- [release](release.md): releases a version from changelog fragments
+- [fix-bug](fix-bug.md): fixes a bug or a hotfix through a separate batch
+
+## Setup
+
+- [start-project](start-project.md): creates a new project with the harness
+- [integrate-project](integrate-project.md): connects the harness to an existing project
+- [setup-labels](setup-labels.md): creates the labels in the tracker
+
+<span id="pipeline-roles"></span>
+
+## Orchestration roles
+
+- [Coordinator](coordinator.md): runs the batch and accepts reports
+- [Architect](architect.md): prepares the decision and the commit plan
+- [Developer](developer.md): makes the change in the issue branch
+- [Database Migrations](database-migrations.md): replaces the developer for schema and data migrations
+- [Messaging Integration](messaging-integration.md): replaces the developer for work on queues and messages
+- [Verification](verification.md): repeats the checks of a finished candidate
+- [Code Review](code-review-role.md): reviews the candidate independently
+- [QA](qa.md): runs the checks in a clean checkout
+- [Conflict Resolver](conflict-resolver.md): resolves a conflict with the integration branch
+- [Playbook](playbook.md): the rules the coordinator follows
+- [Pilot](pilot.md): the epic autopilot and the measurements of the first batches
+
+<span id="pinned-upstream-skills"></span>
+
+## Upstream { #upstream }
+
+The [Upstream](vendor/index.md) section describes all 25 skills of the pinned set
+`skills/vendor/mattpocock/`. Their original `SKILL.md` files are not edited by hand. When a skill has a
+project version with the same name, the page in this section describes that version.
+
+<span id="related-documents"></span>
+
+## See also {#see-also}
+
+- [Quick index of skills](../reference/skills.md): every skill in one table.
+- [Useful commands](../guides/commands.md): checking, starting, and cleaning up from the terminal.
+- [Workflow](../guides/workflow.md): the order of the skills and the points where you decide.
+- [Agents](../agents/index.md): the project subagents and the shared instructions.
+- [Skill discovery](../runtime-discovery.md): the directories agents load skills from.
+- [Skill profiles](../getting-started/settings/skill-profiles.md): how to set the skill set of the project and of a role.

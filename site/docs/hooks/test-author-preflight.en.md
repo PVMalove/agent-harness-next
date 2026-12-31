@@ -15,7 +15,7 @@ exits with code 0: `{"status":"ok"}` or `{"status":"disabled","reason":"<reason>
 orchestration state, and the developer continues the usual route.
 
 A refusal with a verified recovery carries a `fmea` field with the GUID of its
-[FMEA catalog](../concepts/fmea.en.md) entry: `project_dir_mismatch`
+[FMEA catalog](../concepts/fmea.md) entry: `project_dir_mismatch`
 (`test-author-project-dir-mismatch`: run the developer in a session of its own worktree; the
 Claude adapter sets the worker's `CLAUDE_PROJECT_DIR` to that worktree), `checkout_mismatch`
 (`test-author-checkout-mismatch`: call the preflight of your own worktree) and a missing agent,
@@ -72,7 +72,7 @@ main checkout when the checkout is its linked worktree. The main checkout is the
 `git rev-parse --git-common-dir`; it must list the checkout in `git worktree list`. A missing
 file, broken JSON, foreign projects, trust given only to a parent directory, an unregistered
 directory, and any value except the boolean `true` give `project_untrusted`. This is the safe
-direction of the error (ADR 0033).
+direction of the error.
 
 **Claude Code modes.** The variables `CLAUDE_CODE_SIMPLE` and `CLAUDE_CODE_SAFE_MODE` turn off
 hooks; with the value `1` the script answers `claude_code_unsupported`. Both variables are present in the
@@ -125,5 +125,12 @@ another project, and `.claude.json` is missing.
 [test-author-preflight.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/test-author-preflight.sh),
 [test_preflight.py](https://github.com/PVMalove/agent-harness-next/blob/master/tests/test_author/test_preflight.py),
 [claude_probe.py](https://github.com/PVMalove/agent-harness-next/blob/master/scripts/clean_room/claude_probe.py),
-[.harness/instructions/test-author.md](../agents/test-author.md),
-ADR 0035, ADR 0033
+[.harness/instructions/test-author.md](../agents/test-author.md)
+
+## See also {#see-also}
+
+- [Test-author settings](../getting-started/settings/test-author.md): the activation conditions and the refusal reasons in plain words.
+- [test-author-guard](test-author-guard.md): what exactly the guard protects.
+- [run-test](run-test.md): the sandbox that the preflight checks.
+- [/fast-implement](../guides/fast-implement.md): what the route does when the test author is unavailable.
+- [The test-author agent](../agents/test-author.md): the role and the limits of the subagent.

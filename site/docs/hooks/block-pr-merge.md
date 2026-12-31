@@ -8,7 +8,7 @@
 Запрет автослияния PR/MR: агент не может выполнить `gh pr merge` и `glab mr merge` (включая алиас `glab mr accept`), поэтому слияние остаётся за человеком.
 ```
 ## 2. Полное описание
-Хук `PreToolUse(Bash)` не даёт агенту слить Pull Request или Merge Request. Так хук проверяет правило "Zero Auto-Merge" из `.harness/instructions/git-workflow.md`, одинаково для GitHub (`gh`) и GitLab (`glab`).
+Хук `PreToolUse(Bash)` не даёт агенту слить Pull Request или Merge Request. Так хук проверяет правило "Zero Auto-Merge" из [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md), одинаково для GitHub (`gh`) и GitLab (`glab`).
 
 Решение принимает `pr_commands.py`: общий разбор `shell_parser.py` называет ему программы, которые запускает команда.
 
@@ -26,3 +26,11 @@
 ## Источник
 
 [pr_commands.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/pr_commands.py)
+
+## Смотрите также {#see-also}
+
+- [Git workflow](../agents/git-workflow.md): кто и когда сливает PR.
+- [/to-pull-requests](../skills/to-pull-requests.md): что агент делает вместо слияния: открывает PR и ведёт его до решения человека.
+- [Публикация и PR](../guides/orchestration/publish.md): как публикацию и PR ведёт coordinator.
+- [call-guard](call-guard.md): запрет слияния внутри скрипта.
+- [Hooks и профили](../concepts/hooks.md): почему этот отказ нельзя снять.

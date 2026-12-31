@@ -12,7 +12,7 @@
 ## 2. Полный перевод текста скила
 
 Ядро навыка лежит в `SKILL.md`, а процедуры по условию — в `references/`: рантайм Claude Code
-(`claude-code-runtime.md`), тест-автор полного маршрута (`test-author.md`), worktree задачи
+(`claude-code-runtime.md`), тест-автор полного маршрута (`test-author.md`), [worktree](../concepts/worktrees.md) задачи
 (`issue-worktree.md`), план коммитов
 (`commit-plan.md`), автоматический путь (`auto-path.md`), остановки и восстановление (`recovery.md`),
 ожидание и наблюдение воркеров (`workers.md`). Ниже перевод всего текста. Порядок разделов
@@ -31,7 +31,7 @@ disable-model-invocation: true
 
 **Цель:** провести ровно один тикет через `architect → developer → code-review → qa → publish` или через
 стадии flow, выбранного для тикета («Подготовка batch» → «Выбор flow»), затем предложить
-`/to-pull-requests`. Эта сессия **и есть** coordinator: она создаёт dispatch и наблюдает за ними, но
+[`/to-pull-requests`](to-pull-requests.md). Эта сессия **и есть** coordinator: она создаёт dispatch и наблюдает за ними, но
 сама тикет не реализует.
 
 Языковой контракт: агенты общаются между собой и пишут свободный текст протокола и доказательств
@@ -47,14 +47,14 @@ disable-model-invocation: true
 
 #### Маршрут
 
-Это opt-in маршрут `backend-orchestration`. Проверьте, что установленный coordinator работает:
+Это opt-in маршрут [`backend-orchestration`](../backend-orchestration.md). Проверьте, что установленный coordinator работает:
 
 ```bash
 python .harness/orchestration/coordinator.py --repo . dispatch status
 ```
 
-Если команда недоступна или не читает своё состояние, остановитесь. Для тикета `pipeline::fast`
-предложите `/fast-implement`. Для тикета `pipeline::full` объясните, что маршруту нужна capability
+Если команда недоступна или не читает своё состояние, остановитесь. Для тикета [`pipeline::fast`](../reference/labels.md)
+предложите [`/fast-implement`](fast-implement.md). Для тикета `pipeline::full` объясните, что маршруту нужна capability
 `backend-orchestration`, или что разработчик может сменить метку на `pipeline::fast` в трекере и
 запустить `/fast-implement`. Ответ `ledger_busy` не означает недоступность: блокировку ledger держит другая
 операция coordinator, поэтому повторите команду через `retry_after_seconds`. Не выводите и не чините
@@ -74,10 +74,10 @@ worktree задачи примените процедуру своего runtime
 Если другой batch держит тот же незавершённый тикет, ветку или worktree либо исчерпан
 `concurrency_budget`, проверьте `batch list --open`, конфликтующий dispatch и его decision packet.
 Сообщите разработчику, какой batch блокирует работу и как завершить его штатно. Если его воркер
-больше не может прислать report, сначала запустите `batch auto-report`, `batch decision-packet`,
+больше не может прислать report, сначала запустите `batch auto-report`, [`batch decision-packet`](../guides/orchestration/decisions.md),
 `dispatch status` и `ledger validate` и процитируйте оценку `startup` этого dispatch: состояние
 воркера, классификацию сбоя и то, что осталось неизвестным. Объясните, какой вариант подходит:
-ожидание, исправление запуска, одобренный человеком `batch resume-stop`, `batch rewind` или отмена
+ожидание, исправление запуска, одобренный человеком [`batch resume-stop`](../guides/orchestration/recovery.md), `batch rewind` или отмена
 неотправленного dispatch. Объясните, почему не подходят остальные. Только после этого предложите
 `batch abandon` как отдельное явное решение человека обо всём batch. Покажите готовую к копированию
 команду с фактическим ID batch, проверенным именем оператора,
@@ -98,9 +98,9 @@ Coordinator берёт любую процедуру только из исто�
 coordinator останавливается, сообщает о нём разработчику и не восстанавливает шаг сам.
 
 Начинайте эти шаги только после pre-flight тикета из раздела «Контракт coordinator»
-(блокеры, `status::in-progress`). Сначала прочитайте `approval_policy` в `.harness/orchestration.json`.
+(блокеры, `status::in-progress`). Сначала прочитайте [`approval_policy`](../getting-started/settings/orchestration/policies.md) в [`.harness/orchestration.json`](../getting-started/settings/orchestration/index.md).
 При `approval_policy: auto` прочитайте `references/auto-path.md` до шага 5: он определяет, кто
-запускает `batch approve` и даёт все последующие одобрения.
+запускает [`batch approve`](../guides/orchestration/run.md) и даёт все последующие одобрения.
 
 **Выбор flow.** Выберите flow тикета до шага 1. Не угадывайте его и не правьте тикет, чтобы записать
 выбор. Файл flow — `<repo>/.harness/flows.json`.
@@ -113,15 +113,15 @@ coordinator останавливается, сообщает о нём разр�
   `developer`. Примените первое подходящее правило:
   1. Тикет называет несколько flow, ни один flow не подходит всем его путям или им не подходит flow,
      который дают правила 2 и 3: остановитесь и спросите разработчика. Укажите flow, который назван в
-     тикете, если он есть. Тикет со смешанными путями предложите разделить через `/to-tickets`.
+     тикете, если он есть. Тикет со смешанными путями предложите разделить через [`/to-tickets`](to-tickets.md).
   2. Тикет называет один flow: используйте его.
   3. Имени нет, а `default_flow` называет flow из `flows`: используйте `default_flow`.
   4. Имени нет, а `default_flow` равен `builtin-backend`: остановитесь и спросите разработчика, какой
      flow нужен.
-- **Показ выбора.** Выполните `harness flows . --flow <name>`; ошибка команды — блокер. До
+- **Показ выбора.** Выполните [`harness flows . --flow <name>`](../reference/cli.md); ошибка команды — блокер. До
   `batch create` покажите разработчику имя flow, причину выбора (поле тикета, `default_flow` или ответ
   разработчика) и напечатанные стадии при любой `approval_policy`. Если во flow из файла нет стадии
-  `qa` или стадии с `purpose: publish`, предупредите, что `integration prepare` и `/to-pull-requests`
+  `qa` или стадии с `purpose: publish`, предупредите, что [`integration prepare`](../guides/orchestration/publish.md) и `/to-pull-requests`
   откажут его результату, и спросите, продолжать ли.
 - **Передача.** Укажите выбранное имя в `--flow` у `batch create`; `batch preflight` этого флага не
   принимает. Если `batch create --supersedes` отклоняет `--flow`, потому что исходный batch создан без
@@ -137,7 +137,7 @@ coordinator останавливается, сообщает о нём разр�
   `batch review-gate` и запускайте его только с `--approved-by` и `--approved-at` разработчика.
 - **Красный QA во flow.** Правило действует и для `builtin-backend`. При `approval_policy: auto` код
   возвращает writer сам `batch auto-decide`, если упала проверка кода и у стадии writer остались
-  визиты; иначе он ставит batch на паузу. Во всех остальных случаях прочитайте отчёт `qa` и предложите
+  посещения; иначе он ставит batch на паузу. Во всех остальных случаях прочитайте отчёт `qa` и предложите
   маршрут по причине. Каждая предложенная команда требует одобрения разработчика. Если batch на паузе,
   перед командой `batch decide` предложите `batch resume-stop`.
   - **Причина в изменении.** Если у стадии `qa` есть переход `changes_requested`, предложите
@@ -145,9 +145,9 @@ coordinator останавливается, сообщает о нём разр�
     повторяет стадию `qa`: предложите `batch decide --decision fail`, если переход `failed` ведёт к
     стадии writer, иначе `batch rewind --to <стадия writer>`.
   - **Причина в окружении.** Если у стадии `qa` есть переход `changes_requested`, не предлагайте `retry`:
-    он тратит визит writer. Когда окружение исправлено, предложите `batch decide --decision block`, затем
+    он тратит посещение writer. Когда окружение исправлено, предложите `batch decide --decision block`, затем
     `batch resume-stop`. Стадия `qa` без перехода `blocked` после этого повторяется на том же commit.
-  - **У стадии writer не осталось визитов.** Ни `retry`, ни `batch rewind` не вернут код на эту стадию.
+  - **У стадии writer не осталось посещений.** Ни `retry`, ни `batch rewind` не вернут код на эту стадию.
     Предложите `batch abandon` и новый batch.
 
 1. **Integration ref.** Возьмите значение секции `## Integration Branch` тикета (строку
@@ -175,7 +175,7 @@ coordinator останавливается, сообщает о нём разр�
    **Цена пайплайна.** После успешного `batch preflight` и до `batch create` сравните метку
    `pipeline::full` с фактическим объёмом тикета. Покажите разработчику оценку: `expected_files` и
    `expected_changed_lines` из preflight, `## Story Points` тикета и `story_points.fast_threshold` из
-   `.harness/project.json`. Если все ожидаемые файлы — документация или тексты скиллов (`*.md`,
+   [`.harness/project.json`](../getting-started/settings/project.md). Если все ожидаемые файлы — документация или тексты скиллов (`*.md`,
    `docs/**`, `site/**`, `skills/**`) или Story Points не больше `fast_threshold`, предложите сменить
    метку на `pipeline::fast` в трекере и запустить `/fast-implement`. Решает разработчик: дождитесь
    ответа при любой `approval_policy`. Если он не выбрал `/fast-implement`, переходите к шагу 4, иначе
@@ -297,7 +297,7 @@ Coordinator остаётся в основном checkout. Никогда не �
     `skill_profile_sha256` для этой роли, но ни снимок, ни профили `worker.roles` и `worker.default`
     набор субагента не сужают. Если роль должна работать со своим профилем, выберите для неё путь
     `external`. Внешний worker получает суженный набор, только когда его adapter применяет снимок
-    brief (ADR 0044 §2).
+    brief.
 
 **Тест-автор в полном маршруте** (`references/test-author.md`). Маршрут (preflight, исполнитель,
 разрешение brief, корень логов, launcher для `in-process` и отказы) задаёт роль developer:
@@ -369,7 +369,7 @@ commands» в `.harness/orchestration/playbook.md`.
 как `policy:auto`; следуйте разделу «Automatic path» в `.harness/orchestration/playbook.md`. Не пишите
 `--approved-by` и `--approved-at`: запускайте `batch approve`, `dispatch create` и плановый
 `dispatch resume --trigger` без них. Для каждого ожидающего отчёта, который цепочка `report submit`
-или `qa run` не приняла, включая отчёт publish, запустите `batch auto-decide --batch <id>`. Перед
+или [`qa run`](../guides/orchestration/qa.md) не приняла, включая отчёт publish, запустите `batch auto-decide --batch <id>`. Перед
 `batch auto-decide` по отчёту developer с упавшей проверкой выполните проверку из раздела «Упавшая
 проверка, которую дифф может не вызывать» ниже. Это единственное исключение: если доказательства
 показывают, что падение вызывает не дифф, `batch auto-decide` не запускайте и ждите решения
@@ -391,7 +391,7 @@ commands» в `.harness/orchestration/playbook.md`.
 инфраструктурный бюджет исчерпан, batch остаётся на паузе до такого решения человека. Используйте
 процедуру «Operator recovery» из playbook. Исходная остановка остаётся в истории; все дальнейшие
 одобрения, включая распознанные продолжения после 429, идут по `manual_all`, если команда
-восстановления человека не содержит `--resume-auto` (ADR 0047). Предлагая человеку `batch resume-stop`
+восстановления человека не содержит `--resume-auto`. Предлагая человеку `batch resume-stop`
 или `batch rewind`, добавляйте `--resume-auto`, если он не просил оставить batch ручным; тогда
 автоматический путь продолжает `batch auto-decide`. Учитывайте одобрение, которое человек уже явно
 дал в этой сессии на конкретную операцию; никогда не придумывайте его и не пишите в `--approved-by`
@@ -470,7 +470,7 @@ retry. Примите отчёт через `batch decide --findings-file <path>
 Каждый воркер записывает model self-report, и за ним следит событийный watchdog. Эти факты служат
 доказательствами и никогда не дают повода править неизменяемый brief.
 
-Используйте общий ID Context Package из brief для architect, developer и возобновлённых сессий
+Используйте общий ID [Context Package](../guides/orchestration/context.md) из brief для architect, developer и возобновлённых сессий
 воркеров, пока закреплённые base/candidate не изменились. До эскалации читайте только его стартовые
 файлы и прямо упомянутые символы. Изменённый candidate получает один новый общий пакет для своего
 review, а не дубль для каждой роли. Продолжения и retry останавливаются на бюджете проекта; 429 не
@@ -512,7 +512,7 @@ lease мёртвого владельца (`owner-dead`) не требует `--
 видит процессы coordinator.
 
 Никогда не запускайте `harness-runtime serve` из своего Bash. В Claude Code его запускает hook
-`runtime-autostart` перед первой командой coordinator и освобождает в конце хода (ADR 0031); в Codex
+`runtime-autostart` перед первой командой coordinator и освобождает в конце хода; в Codex
 и на Windows его запускает разработчик. При предупреждении `[runtime-autostart-failed]` или отказе
 `[runtime_unavailable]` остановите маршрут и передайте разработчику причину, remedy и путь к журналу
 (`<repo-id>.serve.log`).
@@ -673,7 +673,7 @@ PR, не пишите в integration-ветку и не закрывайте т�
 
 ### Worktree задачи coordinator (`references/issue-worktree.md`) { #issue-worktree }
 
-Прочитайте это перед `batch create` и всякий раз, когда сессии нужен доступ на запись в существующий worktree задачи. Это процедура coordinator; worker готовит свой checkout по разделу «Окружение worker checkout» в `.harness/instructions/worktrees.md`, а правила веток — в `.harness/instructions/git-workflow.md`.
+Прочитайте это перед `batch create` и всякий раз, когда сессии нужен доступ на запись в существующий worktree задачи. Это процедура coordinator; worker готовит свой checkout по разделу «Окружение worker checkout» в [`.harness/instructions/worktrees.md`](../agents/worktrees.md), а правила веток — в `.harness/instructions/git-workflow.md`.
 
 Coordinator (`/implement`) обязан создать worktree задачи до `batch create`. `batch create` отказывает, если `git worktree list` не показывает worktree: `worktree '<path>' is not registered by git worktree`. Coordinator выполняет команды ниже в основном checkout и в новом worktree не работает:
 
@@ -806,7 +806,7 @@ PR). Не считается ею и остановка, которую `SKILL.m
 1. **Строка `FMEA: <guid> (<title>)`**: примените `recovery` этой записи [каталога FMEA](../concepts/fmea.md) —
    это и есть напечатанный remedy, а `harness fmea show <title|id>` печатает запись, — и повторите
    упавший шаг. На одну ошибку делается не больше двух таких попыток восстановления; третье её
-   появление — остановка (ADR 0046). Источник предусматривает и поле `fmea` рядом с `reason_code`
+   появление — остановка. Источник предусматривает и поле `fmea` рядом с `reason_code`
    в JSON-ответе хука, но сейчас хуки его не возвращают: их remedy остаются подсказками. Dispatch
    воркера по-прежнему повторяется только по маршрутам и бюджетам, которые показывает
    `batch decision-packet`.
@@ -826,7 +826,7 @@ PR). Не считается ею и остановка, которую `SKILL.m
    Баг-тикет или комментарий к его дубликату фаза публикует сама, без вопроса.
 3. Одной строкой сообщите остановленный тикет, его batch, путь черновика и ссылку на баг-тикет: это
    и есть вызов человека. Затем возьмите следующий свободный тикет: выполните frontier-запрос из
-   `.harness/instructions/issue-tracker.md` → Wayfinding operations по родительскому эпику
+   [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md) → Wayfinding operations по родительскому эпику
    остановленного тикета и оставьте только тикеты `afk` + `pipeline::full`: тикет `pipeline::fast`
    идёт через `/fast-implement`. Первым берётся тикет в порядке самого запроса. На GitHub или GitLab
    назначьте его операцией Claim того же раздела. Запустите его с раздела «Route» `SKILL.md` со
@@ -926,3 +926,12 @@ extra-prompt-file и ручная строка Retry reason больше не н
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/implement/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [Руководство «/implement»](../guides/implement.md): как запустить тикет по шагам и что ответить на запросы координатора.
+- [Роль Coordinator](coordinator.md): кто принимает отчёты и ведёт batch.
+- [Включение и конфигурация](../guides/orchestration/setup.md): как установить и включить `backend-orchestration`.
+- [Политики](../getting-started/settings/orchestration/policies.md): режимы `approval_policy`, лимиты retry и автопилот.
+- [Восстановление](../guides/orchestration/recovery.md): как продолжить batch после остановки или сбоя.
+- [/to-pull-requests](to-pull-requests.md): открытие PR и закрытие тикета после merge.

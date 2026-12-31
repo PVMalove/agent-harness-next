@@ -1,11 +1,20 @@
 # Карта hooks
 
-Правила hooks Harness Next: что перехватывает каждый хук, какой контракт у входа и выхода и где лежит исходник.
-Каждый управляемый hook отвечает единым JSON-вердиктом ([hook-response](hook-response.md)) и подчиняется профилю
-политики проекта; критические guards профилем не отключаются. Остановленное действие человек может
-[разрешить один раз](../concepts/hooks.md#_4). Окончательны только отказы `block-direct-master`,
-`block-pr-merge`, `protect-hook-policy` (кроме списка серверов MCP) и отказ `protect-secrets` отправить
-секрет.
+Hook проверяет действие агента до или после того, как оно выполнено. Карта показывает, какой hook отвечает
+за нужную проверку, на каком событии он срабатывает и где читать подробности. События названы так, как их
+называет Claude Code; для остальных ИИ ядро переводит их само. `PreToolUse(Bash)` включает и команды
+PowerShell, и вызовы MCP, которые запускают команды или меняют репозиторий, а `PreToolUse(Write/Edit)` —
+правку патчем и запись файлов через MCP.
+
+## С чего начать {#start}
+
+| Вопрос | Страница |
+| --- | --- |
+| Зачем нужны hooks, какие ИИ поддерживаются и как защищены скрипты | [Как устроены hooks](../concepts/hooks.md) |
+| Как задать профиль, что значит код причины и какой отказ окончательный | [Политика и профили](../reference/hooks.md) |
+| Hook остановил нужное действие | [Полезные команды](../guides/commands.md): `harness allow <код>` |
+| Как поставить, обновить и проверить hooks | [install-and-update](install-and-update.md) |
+| Какие настройки проекта читают hooks | [project.json](../getting-started/settings/project.md) |
 
 ## Git и ветки
 
@@ -34,19 +43,19 @@
 | --- | --- | --- |
 | [require-qa-gate](require-qa-gate.md) | `PreToolUse(Bash)` | Блокировка создания PR/MR без успешного QA. |
 | [record-qa-gate-pass](record-qa-gate-pass.md) | вызывается скиллом | Фиксация успешного прохождения QA gate для текущего состояния. |
-| [mark-qa-gate-passed](mark-qa-gate-passed.md) | `PostToolUse(Bash)` | Маркировка прохождения QA-гейта после последней команды `qa_gate_commands`. |
+| [mark-qa-gate-passed](mark-qa-gate-passed.md) | `PostToolUse(Bash)` | Только Claude Code: маркировка прохождения QA gate после последней команды `qa_gate_commands`. |
 | [check-edited-file](check-edited-file.md) | `PostToolUse` (Bash и инструменты файлов) | Предупреждение о файле, который после правки не разбирается. |
 | [require-bounded-check](require-bounded-check.md) | `PreToolUse(Bash)` | Ограниченный вывод полного тестового прогона через обёртку `test_summary.py`. |
 | [targeted-check-reminder](targeted-check-reminder.md) | `PreToolUse(Write/Edit)`, `Stop`, `SubagentStop` | Напоминание в конце хода роли отчитать targeted-проверки brief. |
 | [run-test](run-test.md) | скрипт, не hook | Изолированный запуск одного выбранного теста в bubblewrap. |
-| [runtime-autostart](../guides/orchestration/operations.md#runtime-autostart) | `PreToolUse(Bash)`, `Stop`, `SubagentStop` | Только Claude Code: запуск `harness-runtime serve` перед командой coordinator и освобождение в конце хода (ADR 0031). |
+| [runtime-autostart](../guides/orchestration/operations.md#runtime-autostart) | `PreToolUse(Bash)`, `Stop`, `SubagentStop` | Только Claude Code: запуск `harness-runtime serve` перед командой coordinator и освобождение в конце хода. |
 
 ## Политика и рискованные пути
 
 | Hook | Событие | Назначение |
 | --- | --- | --- |
 | [protect-hook-policy](protect-hook-policy.md) | `PreToolUse` (Bash и инструменты файлов), `PostToolUse(Bash)` | Защита настроек и hooks каждого ИИ, Git-hooks, списка серверов MCP, ключей `hook_policy` и `quality_metrics.mutation` и файла `.harness/mutation-waivers.json`. |
-| [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Черновики задач пишутся только в `docs/tasks/` внутри проекта. |
+| [block-scratch-outside-docs-tasks](block-scratch-outside-docs-tasks.md) | `PreToolUse(Write/Edit)` | Файлы пишутся внутри проекта, а тела PR и комментариев — только в `.harness/.sandboxes/pr_body/`. |
 | [impact-first-touch](impact-first-touch.md) | `PreToolUse(Write/Edit)` | Предупреждение о первом касании рискованного пути в операции. |
 | [sensitive-path-recheck](sensitive-path-recheck.md) | `PreToolUse(Write/Edit)`, профиль `strict` | Предупреждение о каждой новой правке чувствительного пути. |
 
@@ -54,7 +63,7 @@
 
 | Hook | Событие | Назначение |
 | --- | --- | --- |
-| [test-author-guard](test-author-guard.md) | `PreToolUse` (подключён frontmatter агента) | Защитный hook субагента test-author: ровно три вида разрешённых вызовов. |
+| [test-author-guard](test-author-guard.md) | `PreToolUse` (подключён frontmatter агента) | Защитный hook субагента test-author: запись только в тестовую зону и запуск одного теста. |
 | [test-author-preflight](test-author-preflight.md) | скрипт, не hook | Проверка, что test-author можно включить без потери защиты. |
 
 ## Служебные
@@ -63,12 +72,15 @@
 | --- | --- | --- |
 | [hook-response](hook-response.md) | ядро | Единый вход `guard.sh`: таблица правил, адаптер каждого ИИ, JSON-вердикт и профиль политики. |
 | [install-and-update](install-and-update.md) | установка | Слияние управляемых записей в настройках каждого ИИ, проверки `hooks.policy` и `hooks.activity`. |
-| [session-start](call-guard.md) | `SessionStart` | Только Claude Code: обёртки `git`, `gh` и `glab` в `PATH` сессии. |
+| [`session-start`](call-guard.md) | `SessionStart` | Только Claude Code: обёртки `git`, `gh` и `glab` в `PATH` сессии. |
 | [session-context](session-context.md) | `SessionStart`, `SubagentStart`, `PreCompact` | Памятка модели о ветке, тикете и запретах, открытые ошибки после сжатия контекста, сообщение человеку о пробелах защиты. |
 | [count-skill-usage](count-skill-usage.md) | `PreToolUse(Skill)` | Учёт вызовов скиллов, best-effort, никогда не блокирует. |
 
-## Связанные документы
+## Смотрите также {#see-also}
 
-- Навыки и роли конвейера: [карта навыков](../skills/index.md)
-- Агенты и руководства: [карта агентов](../agents/index.md)
-- Справочник по hooks: [reference/hooks](../reference/hooks.md)
+- [Как устроены hooks](../concepts/hooks.md): ядро, адаптеры ИИ, Git-hooks, обёртки и разрешения.
+- [Политика и профили](../reference/hooks.md): ключ `hook_policy`, коды причин и журнал решений.
+- [Полезные команды](../guides/commands.md): `harness allow` и проверка установки.
+- [Настройки проекта](../getting-started/settings/index.md): где задать профиль, ветки, QA-команды и тестовую зону.
+- [QA gate](../guides/qa-gate.md): как пройти проверку, которой требует `require-qa-gate`.
+- [Карта скиллов](../skills/index.md): какие скиллы работают вместе с hooks.

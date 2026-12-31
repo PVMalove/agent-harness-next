@@ -54,8 +54,8 @@ harness diff /path/to/repository
 | `local_changed` | Изменён только в проекте | Остановится |
 | `conflict` | Изменён и в проекте, и в harness | Остановится |
 
-Строки `seed_differing` относятся к seed-файлам: hooks, правилам, субагентам и инструкциям, которые
-проект может править сам. Из-за них `update` не останавливается.
+Строки `seed_differing` относятся к seed-файлам: [hooks](../concepts/hooks.md), правилам, субагентам и
+инструкциям, которые проект может править сам. Из-за них `update` не останавливается.
 
 ## 3. Обновите проект: update {#update}
 
@@ -102,8 +102,8 @@ harness update /path/to/repository
 harness health /path/to/repository
 ```
 
-При `fail` команда печатает причину и команду исправления. Флаги перечислены в
-[справочнике CLI](../reference/cli.md#health), а частые сообщения разобраны в
+При `fail` команда печатает причину и команду исправления. Как читать отчёт, описано в
+[«Полезных командах»](commands.md#health), а частые сообщения разобраны в
 [Troubleshooting](troubleshooting.md).
 
 Codex запускает hooks проекта только после подтверждения. Если `update` изменил `.codex/hooks.json`,
@@ -136,9 +136,11 @@ harness-runtime restart --repo /path/to/repository
 
 Запуск, сервис `systemd` и автозапуск описаны в разделе [Runtime](orchestration/setup.md#runtime).
 
-## Дальше
+## Смотрите также {#see-also}
 
-- [CLI и конфигурация](../reference/cli.md)
-- [Установка и обновление hooks](../hooks/install-and-update.md)
-- [Обновление через веб-консоль](../console-configuration.md)
-- [Миграция на 2.0](upgrade-2-0.md)
+- [Релизы](../releases/index.md): что изменилось в каждой версии harness.
+- [Миграция на 2.0](upgrade-2-0.md): переход с 1.x, перенос состояния оркестрации и откат.
+- [Установка и обновление hooks](../hooks/install-and-update.md): как `update` сливает настройки hooks и что с seed-файлами.
+- [Настройка проекта в консоли](../console-configuration.md): то же обновление с просмотром diff каждого файла.
+- [CLI и конфигурация](../reference/cli.md): флаги `self-update`, `diff`, `update` и `health`.
+- [Troubleshooting](troubleshooting.md): сообщения установщика и что с ними делать.

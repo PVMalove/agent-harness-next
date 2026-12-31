@@ -71,7 +71,7 @@ checkout, любой worktree, Claude Code и Codex. `CLAUDE_PROJECT_DIR` не �
 `git rev-parse --git-common-dir`, и он обязан перечислять checkout в `git worktree list`. Ответ
 `project_untrusted` дают: отсутствие файла, битый JSON, чужие проекты, доверие только к
 родительскому каталогу, незарегистрированный каталог и любое значение, кроме булева `true`. Так
-ошибка уходит в безопасную сторону (ADR 0033).
+ошибка уходит в безопасную сторону.
 
 **Режимы Claude Code.** Переменные `CLAUDE_CODE_SIMPLE` и `CLAUDE_CODE_SAFE_MODE` отключают
 hooks, поэтому при значении `1` скрипт отвечает `claude_code_unsupported`. Обе переменные есть в
@@ -124,5 +124,12 @@ production-код не изменён. Изолированный `HOME` с ре
 [test-author-preflight.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/test-author-preflight.sh),
 [test_preflight.py](https://github.com/PVMalove/agent-harness-next/blob/master/tests/test_author/test_preflight.py),
 [claude_probe.py](https://github.com/PVMalove/agent-harness-next/blob/master/scripts/clean_room/claude_probe.py),
-[.harness/instructions/test-author.md](../agents/test-author.md),
-ADR 0035, ADR 0033
+[.harness/instructions/test-author.md](../agents/test-author.md)
+
+## Смотрите также {#see-also}
+
+- [Настройка test-author](../getting-started/settings/test-author.md): условия активации и причины отказа простыми словами.
+- [test-author-guard](test-author-guard.md): что именно защищает guard.
+- [run-test](run-test.md): песочница, которую проверяет preflight.
+- [/fast-implement](../guides/fast-implement.md): что делает маршрут, если тест-автор недоступен.
+- [Агент test-author](../agents/test-author.md): роль и границы субагента.

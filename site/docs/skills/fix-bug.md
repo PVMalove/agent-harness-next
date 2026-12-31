@@ -22,9 +22,9 @@ disable-model-invocation: true
 ### Исправление бага
 
 Вызывайте только по явному запросу (`/fix-bug <ticket> [--target hotfix|hotfix=X.Y|integration=<branch>] [--qa full]`
-или `$fix-bug` в Codex). Сначала прочитайте `.harness/instructions/git-workflow.md` §1–§2,
-`.harness/instructions/triage-labels.md` и `.harness/instructions/issue-tracker.md`; если какого-то
-файла нет, попросите пользователя выполнить `harness update` и остановитесь.
+или `$fix-bug` в Codex). Сначала прочитайте [`.harness/instructions/git-workflow.md`](../agents/git-workflow.md) §1–§2,
+[`.harness/instructions/triage-labels.md`](../agents/triage-labels.md) и [`.harness/instructions/issue-tracker.md`](../agents/issue-tracker.md); если какого-то
+файла нет, попросите пользователя выполнить [`harness update`](../reference/cli.md) и остановитесь.
 
 Ниже `coordinator.py` означает `python .harness/orchestration/coordinator.py --repo .`. Каждая запись
 в трекер идёт через CLI трекера с файлом тела, одной командой публикации на вызов shell, как
@@ -38,13 +38,13 @@ disable-model-invocation: true
 #### 1. Проверьте opt-in
 
 Выполните `coordinator.py dispatch status`. Если команды нет или она отказывает, потому что проект
-не выбрал `backend-orchestration`, остановитесь до любой записи. Назовите причину и предложите
-`/fast-implement` или включение capability `backend-orchestration`, как описывает `/implement` →
+не выбрал [`backend-orchestration`](../backend-orchestration.md), остановитесь до любой записи. Назовите причину и предложите
+[`/fast-implement`](fast-implement.md) или включение capability `backend-orchestration`, как описывает [`/implement`](implement.md) →
 Route.
 
 #### 2. Прочитайте тикет
 
-Получите тикет через CLI трекера. На нём должна быть ровно одна из меток `type::bug` и `type::hotfix`
+Получите тикет через CLI трекера. На нём должна быть ровно одна из меток [`type::bug`](../reference/labels.md) и `type::hotfix`
 и никакой другой метки `type::*`; иначе остановитесь до любой записи и назовите найденные метки и
 две допустимые.
 
@@ -92,7 +92,7 @@ batch не создаётся, и ничего не записывается.
 
 #### 6. Создайте bugfix batch
 
-Поставьте `status::in-progress`, создайте issue-worktree так же, как `/implement`
+Поставьте `status::in-progress`, создайте [issue-worktree](../concepts/worktrees.md) так же, как `/implement`
 (`.harness/skills/implement/references/issue-worktree.md`), затем выполните
 `coordinator.py batch create --kind bugfix --target <target_ref>` с `--qa-scope full` только для
 `--qa full`, `--required-gate review --required-gate qa`, значениями `--allowed-path` тикета и
@@ -105,7 +105,7 @@ batch не создаётся, и ничего не записывается.
 
 1. Отправьте `diagnostician`, затем выполните `coordinator.py batch red-test --batch <id>`.
 2. Подтвердите причину: `coordinator.py batch auto-decide --batch <id> --ticket-rca-file <path>` или
-   решение человека `batch decide --decision accept`. Hotfix всегда требует человека.
+   решение человека [`batch decide --decision accept`](../guides/orchestration/decisions.md). Hotfix всегда требует человека.
 3. Отправьте developer, выполните `risk assess` и всегда отправляйте `code-review`.
 4. На стадии `changelog` напишите запись по правилу «Changelog entries» из Technical Russian с
    окончанием `(#<ID>)` и выполните `coordinator.py batch changelog --batch <id> --entry-file <path>`.
@@ -116,7 +116,7 @@ batch не создаётся, и ничего не записывается.
 
 #### 8. Завершите
 
-Маршрут заканчивается принятым publish. Предложите `/to-pull-requests <ID>`: он открывает PR в цель
+Маршрут заканчивается принятым publish. Предложите [`/to-pull-requests <ID>`](to-pull-requests.md): он открывает PR в цель
 batch после своего подтверждения. Никогда не открывайте PR здесь и никогда не делайте merge.
 
 </div>
@@ -126,10 +126,18 @@ batch после своего подтверждения. Никогда не о
 - **Вход (Input/Brief):** тикет с меткой `type::bug` или `type::hotfix`, проект с opt-in
   `backend-orchestration`; необязательные `--target hotfix|hotfix=X.Y|integration=<branch>` и
   `--qa full`.
-- **Выход (Output/Report):** bugfix batch с принятым publish, фрагмент changelog `patch`/`Fixed` в
+- **Выход (Output/Report):** [bugfix batch](../guides/fix-bug.md) с принятым publish, фрагмент changelog `patch`/`Fixed` в
   candidate до QA, при подтверждении — привязка бага к эпику или созданная ветка `release/X.Y`;
   PR открывает `/to-pull-requests`.
 
 ## Источник
 
 [SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/fix-bug/SKILL.md)
+
+## Смотрите также {#see-also}
+
+- [Руководство «/fix-bug»](../guides/fix-bug.md): весь путь бага и hotfix по шагам.
+- [/diagnosing-bugs](diagnosing-bugs.md): поиск причины бага и фаза RCA.
+- [/release](release.md): сборка changelog, версия и PR выпуска.
+- [/to-pull-requests](to-pull-requests.md): открытие PR и закрытие тикета после merge.
+- [Чистый QA](../guides/orchestration/qa.md): как работает clean-room прогон, его область и очередь.
