@@ -131,7 +131,7 @@ def state(repo: Path) -> GitHooks | None:
     # Git называет каталог hooks относительно checkout-а.
     named = repo.resolve() / found[1]
     if os.path.realpath(named) != os.path.realpath(folder):
-        return GitHooks(folder, elsewhere=str(named))
+        return GitHooks(folder, elsewhere=named.as_posix())
     wanted = _script(repo, folder).encode("utf-8")
     stale: list[Path] = []
     taken: list[str] = []
