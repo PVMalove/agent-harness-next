@@ -16,19 +16,18 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterator, List, Optional, Sequence
+from typing import TYPE_CHECKING, List, Optional, Sequence
 
 if TYPE_CHECKING:
-    from harness.project.hooks import pr_commands, tracker_issue
+    from harness.project.hooks import checkouts, tracker_issue
     from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.git_calls import GitCall, git_calls
     from harness.project.hooks.guard_rules import Finding
 else:
-    import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    import checkouts  # sibling in the installed hooks directory (sys.path[0])
     import tracker_issue
+    from git_calls import GitCall, git_calls
     from guard_rules import Finding
-
-    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
-        raise ImportError("pr_commands.py is truncated")
 
 DEFAULT_PATTERN = "^feature/issue-[0-9]+-.+"
 RELEASE_LINE = re.compile(r"release/[0-9]+\.[0-9]+")
@@ -36,7 +35,6 @@ CREATE = {
     "checkout": ("-b", "-B"),
     "switch": ("-c", "-C", "--create", "--force-create"),
 }
-LOCATION_OPTIONS = ("-C", "--git-dir", "--work-tree")
 GIT_TIMEOUT_SECONDS = 10
 
 
@@ -89,10 +87,9 @@ def problem(
 
 def _repository(location: Sequence[str], start: str) -> str:
     """Общий каталог git, с которым работает git с этими опциями; "" — git не ответил."""
-    query = ["rev-parse", "--path-format=absolute", "--git-common-dir"]
     try:
         done = subprocess.run(
-            ["git", *location, *query],
+            ["git", *location, "rev-parse", "--absolute-git-dir"],
             cwd=start,
             capture_output=True,
             text=True,
@@ -100,46 +97,29 @@ def _repository(location: Sequence[str], start: str) -> str:
         )
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return ""
-    return os.path.realpath(done.stdout.strip()) if done.returncode == 0 else ""
+    if done.returncode:
+        return ""
+    return os.path.realpath(checkouts.shared(Path(done.stdout.strip())))
 
 
-def _created(words: List[str], event: Event) -> Iterator[str]:
-    """Ветки, которые git с этими аргументами создаёт в проекте."""
-    index = 0
-    location: List[str] = []
-    while index < len(words) and words[index].startswith("-"):
-        size = 2 if words[index] in pr_commands.GIT_VALUE_OPTIONS else 1
-        if words[index].startswith(LOCATION_OPTIONS):
-            location += words[index : index + size]
-        index += size
-    options = CREATE.get(words[index]) if index < len(words) else None
-    if options is None:
-        return
-    if location:
+def _created(call: GitCall, event: Event) -> List[str]:
+    """Ветки, которые этот вызов git создаёт в проекте."""
+    if call.action not in CREATE or call.idle:
+        return []
+    if call.location:
         # `git -C <путь>` может назвать другой репозиторий, у которого свои имена веток.
-        target = _repository(location, event.text("cwd"))
+        target = _repository(call.location, event.text("cwd"))
         if not target or target != _repository((), event.project):
-            return
-    rest = words[index + 1 :]
-    for option, value in zip(rest, [*rest[1:], ""]):
-        if option == "--":
-            break
-        name, _, attached = option.partition("=")
-        if option in options:
-            yield value
-        elif name in options and name.startswith("--"):
-            yield attached
+            return []
+    return call.args.given(*CREATE[call.action])
 
 
 def check_branches(event: Event) -> Optional[Finding]:
     """Правило hook-а: имена веток, которые создаёт команда."""
-    parsed = pr_commands.parse(pr_commands.expand_literals(event.field("command")))
     names = [
         name
-        for argv in parsed.commands
-        for start in pr_commands.positions(argv)
-        if pr_commands.program(argv[start]) == "git"
-        for name in _created(argv[start + 1 :], event)
+        for call in git_calls(event.field("command"))
+        for name in _created(call, event)
         if name
     ]
     return problem(

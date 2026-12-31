@@ -21,12 +21,16 @@ import importlib
 import os
 import re
 import subprocess
+from fnmatch import fnmatchcase
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Callable,
     Dict,
+    FrozenSet,
+    Iterable,
     Iterator,
     List,
     NamedTuple,
@@ -56,7 +60,9 @@ if TYPE_CHECKING:
     )
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.secret_patterns import CONFIGS, KEYS, Secret
-    from harness.project.hooks.shell_parser import program
+    from harness.project.hooks.command_options import Args
+    from harness.project.hooks.shell_parser import SAYS, calls, program
+    from harness.project.hooks.shell_paths import Paths, Unknown
 else:
     import adapters  # sibling in the installed hooks directory (sys.path[0])
     import apply_patch_payload
@@ -69,7 +75,9 @@ else:
     from file_effects import ADDS, LOCAL, MODE, READS, WRITES
     from guard_rules import Finding
     from secret_patterns import CONFIGS, KEYS, Secret
-    from shell_parser import program
+    from command_options import Args
+    from shell_parser import SAYS, calls, program
+    from shell_paths import Paths, Unknown
 
 ACCESS = "secret-access"
 LEAK = "secret-leak"
@@ -96,16 +104,37 @@ STORES = (
 READ_LIMIT = 256 * 1024
 STORE_FILES = 200
 GIT_SECONDS = 5
+# Сколько файлов каталога просмотреть в поисках `.env` и где его не бывает.
+WALK_LIMIT = 3000
+SKIPPED = frozenset(
+    {".git", ".tox", ".venv", "__pycache__", "node_modules", "target", "venv"}
+)
 ANY = Secret("<ключ>", "<ключ>")
 PROCESS_ENVIRONMENT = re.compile(r"/proc/[^/]+/environ")
-# Команды, которые печатают секрет из хранилища.
+# Команды, которые печатают секрет из хранилища: программа с подкомандами, без опций.
 REVEALS = re.compile(
-    r"(?:gh|glab) auth token|gh auth status .*(?:-t\b|--show-token)|op read|pass (?:show )?\S+/\S+"
+    r"(?:gh|glab) auth token|op read|pass (?:show )?\S+/\S+"
     r"|gcloud auth (?:application-default )?print-|az account get-access-token|heroku auth:token"
     r"|aws configure (?:export-credentials|get \S*(?:secret|token))|git credential fill"
-    r"|security find-(?:generic|internet)-password .*-w|vault (?:read|kv get)"
-    r"|kubectl get secrets? .*(?:-o|--output)"
+    r"|vault (?:read|kv get)"
 )
+# Эти печатают его только с опцией.
+REVEALS_WITH: Tuple[Tuple[str, FrozenSet[str]], ...] = (
+    (r"(?:gh|glab) auth status", frozenset({"-t", "--show-token"})),
+    (r"security find-(?:generic|internet)-password", frozenset({"-w"})),
+    (
+        r"(?:kubectl|oc) get (?:\S+,)?secrets?(?:[/,. ].*)?",
+        frozenset({"-o", "--output"}),
+    ),
+)
+# Опции этих программ, после которых стоит значение, а не подкоманда.
+VAULT_VALUES = frozenset(
+    "-n -l -o -u --account --address --cluster --context --endpoint-url --hostname --kubeconfig"
+    " --namespace --output --profile --project --query --region --resource --selector --subscription"
+    " --user --vault".split()
+)
+ONLY_NAMES = frozenset({"name", "wide"})
+SEARCH_VALUES = file_effects.PROGRAMS["rg"].values | {"--exclude-dir"}
 VARIABLE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::?[-=?][^}]*)?\})")
 # Отправляют данные на другую машину. Файлы для `scp` и `rsync` называет сам `Effect.to`.
 NETWORK = frozenset(
@@ -165,12 +194,11 @@ def _named(path: Path) -> bool:
     return any(store in (path, *path.parents) for store in _stores(Path.home()))
 
 
-def _tracked(path: Path) -> bool:
-    """Лежит ли файл в Git: тогда он не секрет."""
-    query = ["git", "-C", str(path.parent), "ls-files", "--error-unmatch", path.name]
+def _git_says(path: Path, *query: str) -> bool:
+    """Ответил ли git о файле «да»."""
     try:
         done = subprocess.run(
-            query,
+            ["git", "-C", str(path.parent), *query, path.name],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=GIT_SECONDS,
@@ -181,30 +209,97 @@ def _tracked(path: Path) -> bool:
     return done.returncode == 0
 
 
-def _content(path: Path) -> List[Secret]:
-    """Секреты в файле, который назван как хранилище секретов."""
+def _tracked(path: Path) -> bool:
+    """Лежит ли файл в Git: тогда он не секрет."""
+    return _git_says(path, "ls-files", "--error-unmatch")
+
+
+def _text_of(path: Path) -> str:
+    """Начало файла; недоступный файл пуст."""
     try:
         with open(path, "rb") as handle:
-            data = handle.read(READ_LIMIT)
+            return handle.read(READ_LIMIT).decode("utf-8", "replace")
     except OSError:
-        return []
-    if KEYS.fullmatch(path.name) or b"\0" in data:
-        found = [ANY] if data.strip() else []
+        return ""
+
+
+def _content(path: Path) -> List[Secret]:
+    """Секреты в файле, который назван как хранилище секретов."""
+    text = _text_of(path)
+    if KEYS.fullmatch(path.name) or "\0" in text:
+        found = [ANY] if text.strip() else []
     else:
-        found = secret_patterns.find(data.decode("utf-8", "replace"))
+        found = secret_patterns.find(text)
     return [] if not found or _tracked(path) else found
+
+
+def _under(folder: str) -> Iterator[Path]:
+    """Файлы каталога, которые по имени хранят секреты; большой каталог просматривается не весь."""
+    left = WALK_LIMIT
+    for place, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name not in SKIPPED]
+        for name in files:
+            if CONFIGS.fullmatch(name) or KEYS.fullmatch(name):
+                yield Path(place, name)
+        left -= len(files) + len(folders)
+        if left < 0:
+            return
+
+
+def _secrets_in(files: Iterable[Path]) -> List[Secret]:
+    return [found for file in islice(files, STORE_FILES) for found in _content(file)]
 
 
 def secrets_of(path: str) -> List[Secret]:
     """Секреты файла, хранилища или файлов по шаблону; у остальных файлов их не ищут."""
     place = Path(path)
-    if any(char in place.name for char in "*?["):
-        files = [file for file in map(Path, glob.glob(path)) if _named(file)]
-    elif not _named(place):
+    if file_effects.GLOB.search(path):
+        return _secrets_in(file for file in map(Path, glob.glob(path)) if _named(file))
+    if not _named(place):
         return []
-    else:
-        files = list(place.rglob("*")) if place.is_dir() else [place]
-    return [found for file in files[:STORE_FILES] for found in _content(file)]
+    return _secrets_in(place.rglob("*") if place.is_dir() else [place])
+
+
+def _secrets_at(effect: file_effects.Effect, args: List[str]) -> List[Secret]:
+    """Секреты файлов, которые затронуло действие; `args` — слова программы."""
+    path = file_effects.real(effect)
+    if effect.selects is not None:
+        return _secrets_in(f for f in _under(path) if effect.selects(str(f)))
+    if effect.by in ("grep", "rg") and os.path.isdir(path):
+        searched = _searched(effect.by, args, path)
+        files = (file for file in _under(path) if searched(file))
+        return _secrets_in(
+            file
+            for file in files
+            if text_filters.finds([effect.by, *args], _text_of(file))
+        )
+    return secrets_of(os.path.join(path, "*") if effect.inside else path)
+
+
+def _searched(name: str, words: List[str], folder: str) -> Callable[[Path], bool]:
+    """Какие файлы каталога прочитает `grep -r` или `rg` с этими опциями."""
+    args = Args(words, SEARCH_VALUES)
+    given = [option for option, _ in args.options]
+    globs = args.given("-g", "--glob", "--iglob")
+    only = args.given("--include") + [g for g in globs if g[:1] != "!"]
+    skip = args.given("--exclude", "--exclude-dir")
+    skip += [g[1:].strip("/") for g in globs if g[:1] == "!"]
+    # `rg` сам пропускает скрытые файлы и то, что названо в `.gitignore`.
+    every = given.count("-u") + 2 * ("--unrestricted" in given)
+    hidden = name == "grep" or every > 1 or {"--hidden", "-."} & set(given)
+    ignored = name == "grep" or every or "--no-ignore" in given
+
+    def reads(file: Path) -> bool:
+        parts = file.relative_to(folder).parts
+        if only and not any(fnmatchcase(file.name, os.path.basename(g)) for g in only):
+            return False
+        if any(fnmatchcase(part, pattern) for part in parts for pattern in skip):
+            return False
+        if not hidden and any(part.startswith(".") for part in parts):
+            return False
+        return bool(ignored) or not _git_says(file, "check-ignore", "-q")
+
+    return reads
 
 
 def _variables(names: Optional[Sequence[str]] = None) -> List[Secret]:
@@ -220,9 +315,9 @@ def _variables(names: Optional[Sequence[str]] = None) -> List[Secret]:
 # --- что печатает команда ---
 
 
-def _pass(secrets: List[Secret], argv: List[str]) -> List[Secret]:
+def _pass(secrets: List[Secret], argv: List[str], loses: bool = False) -> List[Secret]:
     """Секреты, которые останутся в выводе программы, если она их прочитает."""
-    keep = text_filters.through(argv)
+    keep = text_filters.through(argv, loses)
     lines = [(keep(secret.line), secret.value) for secret in secrets]
     return [Secret(line, value) for line, value in lines if line and value in line]
 
@@ -231,39 +326,101 @@ def _read(step: Step) -> Iterator[Flow]:
     """Секреты из файлов, которые команда печатает сама."""
     argv = step.found.argv
     for effect in step.effects:
-        if effect.kind != READS or effect.server or effect.to:
+        if effect.kind != READS or effect.server or effect.to or not argv:
             continue
-        path = file_effects.real(effect)
+        start = next((i for i, w in enumerate(argv) if program(w) == effect.by), 0)
+        own = argv[start:]
+        if own[-1:] in ([";"], ["+"]):
+            own = own[:-1]
         if PROCESS_ENVIRONMENT.fullmatch(effect.path):
             secrets = _variables()
-        elif effect.by == "grep" and os.path.isdir(path):
-            # `grep -r` в отличие от `rg` читает и файлы, которых нет в Git.
-            limited = any(re.match("--include|--exclude.*env", word) for word in argv)
-            secrets = [] if limited else secrets_of(os.path.join(path, ".env*"))
         else:
-            secrets = secrets_of(os.path.join(path, "*") if effect.inside else path)
-        start = next((i for i, w in enumerate(argv) if program(w) == effect.by), 0)
-        yield Flow(effect.path, _pass(secrets, argv[start:]))
+            secrets = _secrets_at(effect, own[1:])
+        yield Flow(effect.path, _pass(secrets, own))
 
 
-def _printed(argv: List[str]) -> Flow:
+def _worded(step: Step, cwd: str) -> List[Flow]:
+    """Секреты, которые команда получает словами: `echo "$(cat .env)"`, `cat <(cat .env)`."""
+    texts = [w for w in (*step.found.argv, *step.found.stdin) if re.search(r"\(|`", w)]
+    folder = Paths("", cwd).folder(step.found.place.moves) or cwd
+    found: List[Flow] = []
+    for text in texts:
+        if not re.search(r"\$\(|`|[<>]\(", text):
+            continue
+        inner = file_effects.steps(f"true {text}", folder)
+        for index, nested in enumerate(inner):
+            if not nested.found.place.output:
+                continue
+            for flow in _flows(nested, folder):
+                secrets, last = _along(flow, inner, index)
+                into = inner[last].found.redirects
+                if not any(re.match("1?>", sign) for sign, _ in into):
+                    found.append(Flow(flow.what, secrets))
+    return [flow for flow in found if flow.secrets]
+
+
+def _flows(step: Step, cwd: str) -> Iterator[Flow]:
+    """Всё секретное, что напечатает команда."""
+    yield from _read(step)
+    if not step.found.argv:
+        return
+    yield from _printed(step.found.argv)
+    worded = _worded(step, cwd)
+    for flow in worded:
+        yield Flow(flow.what, _pass(flow.secrets, step.found.argv))
+    if step.found.stdin and text_filters.through(step.found.argv)("x"):
+        # `cat <<< "$TOKEN"`; тело heredoc — обычно файл, который команда и создаёт.
+        used = " ".join(text for text in step.found.stdin if "\n" not in text)
+        yield _of_variables(used)
+
+
+def _of_variables(text: str) -> Flow:
+    used = [short or braced for short, braced in VARIABLE.findall(text)]
+    return Flow(f"переменная {', '.join(used)}", _variables(used))
+
+
+def _printed(argv: List[str]) -> Iterator[Flow]:
     """Секреты, которые команда печатает не из файла: окружение, переменная, хранилище."""
-    name, args = program(argv[0]), argv[1:]
-    line = " ".join([name, *args])
-    dumps = (
-        name == "printenv"
-        or (name == "env" and all(word in ("-0", "--null") for word in args))
-        or (name in ("export", "declare", "typeset") and args in ([], ["-p"], ["-x"]))
-        or (name == "set" and not args)
-        or (name in ("gci", "get-childitem", "ls", "dir") and "env:" in line.lower())
+    for call in calls(argv):
+        name, args = call.name, call.args
+        line = " ".join([name, *args])
+        dumps = (
+            name == "printenv"
+            or (name == "env" and all(word in ("-0", "--null") for word in args))
+            or (
+                name in ("export", "declare", "typeset")
+                and args in ([], ["-p"], ["-x"])
+            )
+            or (name == "set" and not args)
+            or (
+                name in ("gci", "get-childitem", "ls", "dir") and "env:" in line.lower()
+            )
+        )
+        if dumps:
+            named = args if name == "printenv" and args else None
+            yield Flow("переменные окружения", _variables(named))
+        elif name in SAYS:
+            yield _of_variables(line)
+        elif _reveals(name, args):
+            yield Flow(f"`{line[:60]}`", [ANY])
+
+
+def _reveals(name: str, words: List[str]) -> bool:
+    """Печатает ли команда секрет из хранилища; её опции могут стоять где угодно."""
+    args = Args(words, VAULT_VALUES)
+    if args.helps and name != "gh":
+        return False
+    line = " ".join([name, *args.operands])
+    if REVEALS.match(line):
+        return True
+    return any(
+        re.fullmatch(pattern, line)
+        and any(
+            option in needed and value not in ONLY_NAMES
+            for option, value in args.options
+        )
+        for pattern, needed in REVEALS_WITH
     )
-    if dumps:
-        named = args if name == "printenv" and args else None
-        return Flow("переменные окружения", _variables(named))
-    if name in ("echo", "printf", "write-output", "write-host"):
-        used = [short or braced for short, braced in VARIABLE.findall(line)]
-        return Flow(f"переменная {', '.join(used)}", _variables(used))
-    return Flow(f"`{line[:60]}`", [ANY] if REVEALS.match(line) else [])
 
 
 # --- куда уходит секрет ---
@@ -271,22 +428,20 @@ def _printed(argv: List[str]) -> Flow:
 
 def _network(argv: List[str]) -> List[str]:
     """Команда, которая отправляет данные на другую машину, без обёрток; [] — это другая команда."""
-    for index, word in enumerate(argv):
-        name = program(word)
-        if name in NETWORK:
-            sends = argv[index:]
-            kept = name in ("gh", "glab") and VAULTS & set(sends[1:2])
-            local = any(LOCAL.fullmatch(item) for item in sends[1:])
-            return [] if kept or local else sends
-        if not index and name not in file_effects.WRAPPERS:
-            return []
+    for call in calls(argv):
+        if call.name not in NETWORK:
+            continue
+        sends = argv[call.start :]
+        kept = call.name in ("gh", "glab") and VAULTS & set(sends[1:2])
+        local = any(LOCAL.fullmatch(item) for item in sends[1:])
+        return [] if kept or local else sends
     return []
 
 
 def _uploaded(sends: List[str], step: Step, cwd: str) -> str:
     """Что секретное сетевая команда отправит сама: файл или ключ в её словах; "" — ничего."""
-    shell, name, before = file_effects.Shell("", cwd), program(sends[0]), ""
-    folder = shell.folder(step.found.place.moves)
+    paths, name, before = Paths("", cwd), program(sends[0]), ""
+    folder = paths.folder(step.found.place.moves)
     identity = IDENTITY | SSH_IDENTITY if name in ("sftp", "ssh") else IDENTITY
     for word in sends[1:]:
         option, before = before, word
@@ -303,12 +458,13 @@ def _uploaded(sends: List[str], step: Step, cwd: str) -> str:
         if named in WHOLE_FILES:
             path = value
         try:
-            place = shell.path(re.sub(r"^fileb?://", "", path), folder)
-        except file_effects.Unknown:
+            place = paths.path(re.sub(r"^fileb?://", "", path), folder)
+        except Unknown:
             continue
         if secrets_of(os.path.realpath(place)):
             return path
-    return next((flow.what for flow in _received(step) if flow.secrets), "")
+    received = [*_received(step), *_worded(step, cwd)]
+    return next((flow.what for flow in received if flow.secrets), "")
 
 
 def _received(step: Step) -> Iterator[Flow]:
@@ -318,39 +474,52 @@ def _received(step: Step) -> Iterator[Flow]:
             yield Flow(effect.path, secrets_of(file_effects.real(effect)))
 
 
-def _sent_as_word(steps: List[Step], index: int) -> bool:
-    """Стоит ли вывод команды `index` словом сетевой: `curl -d "$(cat .env)"`, `curl -d $(cat .env)`."""
-    last = (steps[index].found.argv or [""])[-1]
-    for number, step in enumerate(steps):
-        argv = step.found.argv
-        quoted = any(last in word and re.search(r"\$\(|`", word) for word in argv)
-        bare = number + 1 == index and argv[-1:] and argv[-1].endswith("$")
-        if (quoted or bare) and _network(argv):
-            return True
-    return False
-
-
-def _follow(flow: Flow, steps: List[Step], index: int) -> Optional[Finding]:
-    """Куда уйдёт секрет, который печатает команда `index`: в сеть, в файл, в слово, на экран."""
+def _along(flow: Flow, steps: List[Step], index: int) -> Tuple[List[Secret], int]:
+    """Что от секрета останется к концу конвейера и какая команда напечатает его последней."""
     secrets, last, first = flow.secrets, index, steps[index].found
     for number in range(index + 1, len(steps)):
         found = steps[number].found
         joined = found.pipeline == first.pipeline and found.place == first.place
-        if not secrets or not joined:
+        if not secrets or not joined or not found.argv:
             break
-        if _network(found.argv):
-            return Finding(SENDS.format(what=flow.what), LEAK)
         secrets, last = _pass(secrets, found.argv), number
-    if not secrets:
+    return secrets, last
+
+
+def _loop(steps: List[Step], pipeline: int, stage: int) -> Tuple[bool, bool]:
+    """Есть ли цикл, который читает этот ввод, и печатает ли он прочитанное:
+    `while read l; do echo $l; done < .env`."""
+    inner = [step.found for step in steps if (pipeline, stage) in step.found.within]
+    names = {name for found in inner for name in file_effects.reads(found)}
+    prints = any(
+        names & {short or braced for short, braced in VARIABLE.findall(" ".join(argv))}
+        for argv in (found.argv for found in inner if found.argv)
+        if program(argv[0]) in SAYS
+    )
+    return bool(inner), prints
+
+
+def _follow(flow: Flow, steps: List[Step], index: int) -> Optional[Finding]:
+    """Куда уйдёт секрет, который печатает команда `index`: в сеть, в файл, на экран."""
+    first = steps[index].found
+    for number in range(index + 1, len(steps)):
+        found = steps[number].found
+        if found.pipeline == first.pipeline and found.place == first.place:
+            sent, _ = _along(flow, steps[:number], index)
+            if sent and _network(found.argv):
+                return Finding(SENDS.format(what=flow.what), LEAK)
+    secrets, last = _along(flow, steps, index)
+    # Вывод подстановки получает другая команда: его проверяет она сама.
+    if not secrets or steps[last].found.place.output:
         return None
     found = steps[last].found
-    if found.place.output:
-        sent = _sent_as_word(steps, last)
-        return Finding(SENDS.format(what=flow.what), LEAK) if sent else None
     into = [target for sign, target in found.redirects if re.match("1?>", sign)]
     if into:
         hidden = all(t == os.devnull or _named(Path(t)) for t in into)
         return None if hidden else Finding(COPIES.format(what=flow.what), ACCESS)
+    reads, prints = _loop(steps, found.pipeline, found.stage + 1)
+    if reads and not prints:
+        return None
     return Finding(SHOWS.format(what=flow.what), ACCESS)
 
 
@@ -363,10 +532,13 @@ def _changed(effect: file_effects.Effect, argv: List[str]) -> Optional[Finding]:
         return None
     if effect.to and not away and _named(Path(effect.to)):
         return None
-    secrets = secrets_of(file_effects.real(effect))
+    secrets = _secrets_at(effect, [])
     if effect.kind == WRITES and effect.by in ("jq", "perl", "sed"):
         # Правка на месте: пропадают только ключи, которых не останется в строках.
-        kept = _pass(secrets, argv) if effect.by == "sed" else secrets
+        start = next((i for i, w in enumerate(argv) if program(w) == effect.by), 0)
+        kept = (
+            _pass(secrets, argv[start:], loses=True) if effect.by == "sed" else secrets
+        )
         secrets = [] if len(kept) == len(secrets) else secrets
     if not secrets:
         return None
@@ -384,8 +556,7 @@ def _committed(command: str, cwd: str) -> Optional[Finding]:
     for call in direct_commits.calls(command, Path(cwd)):
         if call.action != "commit" or call.cwd is None:
             continue
-        chosen = [word for option in call.location for word in option if word]
-        where = ["-C", str(call.cwd), *chosen]
+        where = ["-C", str(call.cwd), *call.location]
         found = commits.search(where, commits.compared(call.args))
         if found and importlib.import_module("git_hook").guarded_project(where):
             text = f"{commits.describe(found)}. {commits.ADVICE}"
@@ -409,9 +580,14 @@ def _check_command(event: Event) -> Optional[Finding]:
                 return finding
         if (sends := _network(argv)) and (what := _uploaded(sends, step, cwd)):
             return Finding(SENDS.format(what=what), LEAK)
-        for flow in (*_read(step), *([_printed(argv)] if argv else [])):
+        for flow in _flows(step, cwd):
             if flow.secrets and (finding := _follow(flow, steps, index)):
                 return finding
+        if not argv:
+            looped = _loop(steps, step.found.pipeline, step.found.stage)[1]
+            for flow in _received(step) if looped else ():
+                if flow.secrets:
+                    return Finding(SHOWS.format(what=flow.what), ACCESS)
     return _committed(event.field("command"), cwd)
 
 

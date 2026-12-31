@@ -31,9 +31,9 @@ if TYPE_CHECKING:
         git_hook,
         guard,
         guard_rules,
-        pr_commands,
     )
     from harness.project.hooks.adapters.base import SHELL, Adapter, Event
+    from harness.project.hooks.shell_parser import git_action
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import approvals
@@ -41,8 +41,8 @@ else:
     import git_hook
     import guard
     import guard_rules
-    import pr_commands
     from adapters.base import SHELL, Adapter, Event
+    from shell_parser import git_action
 
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPERS = "/.claude/hooks/wrappers"
@@ -70,7 +70,7 @@ def concerns(name: str, args: List[str]) -> bool:
     """Решают ли об этом вызове правила проекта."""
     if name != "git":
         return True
-    index = pr_commands.git_action(args)
+    index = git_action(args)
     options, sends = args[:index], args[index : index + 1] == ["push"]
     if not sends and not any("core.hookspath" in word.lower() for word in options):
         return False

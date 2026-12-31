@@ -23,13 +23,11 @@ if TYPE_CHECKING:
     from harness.project.hooks import pr_commands
     from harness.project.hooks.adapters.base import Event
     from harness.project.hooks.guard_rules import Finding
+    from harness.project.hooks.shell_parser import program, strict_steps
 else:
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
     from guard_rules import Finding
-
-    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
-        raise ImportError("pr_commands.py is truncated")
-
+    from shell_parser import program, strict_steps
 
 EVIDENCE_TIMEOUT_SECONDS = 60
 # Bound of each local git call: a git that does not answer ends the hook with exit 2, not a hang.
@@ -89,7 +87,7 @@ def wraps_qa_command(argv: list[str], qa_command: str) -> bool:
             (word for word in reversed(argv[: index - 1]) if not word.startswith("-")),
             "",
         )
-        if pr_commands.program(shell).lower() in SHELLS:
+        if program(shell) in SHELLS:
             return True
     return False
 
@@ -104,11 +102,11 @@ def runs_qa_command(command: str, qa_command: str) -> bool:
     текст QA-команды (`<qa_command> test_one`), и команда вне подмножества строгого лексера
     (`$(...)`, присваивание `FOO=1 <qa>`) QA-прогоном не считаются.
     """
-    steps = pr_commands.strict_steps(command)
+    steps = strict_steps(command)
     tail = command.rstrip()
     if steps is None or (tail.endswith("&") and not tail.endswith("&&")):
         return False
-    expected = pr_commands.strict_steps(qa_command) or []
+    expected = strict_steps(qa_command) or []
     for start, (link, argv) in enumerate(steps):
         if (
             expected
@@ -129,8 +127,6 @@ def runs_qa_command(command: str, qa_command: str) -> bool:
 
 def head_of(command: str) -> str | None:
     """Ветка создаваемого PR/MR: None — ветка checkout из cwd, "" — ветку не определить."""
-    if not pr_commands.CREATE_TEXT.search(command):
-        return None
     heads = pr_commands.create_heads(command)
     # More than one distinct branch is ambiguous: one checkout's QA evidence cannot cover it.
     return "" if len(heads) > 1 else next(iter(heads), None)

@@ -49,6 +49,10 @@ GIT = re.compile(
     r"(?:^|_)(add|am|branch|checkout|cherry_pick|clean|commit|config|merge|pull|push|rebase|reset"
     r"|restore|revert|rm|stash|switch|tag|worktree)(?=_|$)"
 )
+# Прямая запись в ветку на сервере: `update_ref {ref}`, `merge_branch {base}`.
+MOVES_REF = re.compile(
+    r"(?:^|_)(?:update|delete)_ref(?:_|$)|(?:^|_)merge_branch(?:_|$)"
+)
 GIT_READS = re.compile(r"_(?:base|details|diff|history|info|log|show|status)$")
 GIT_MODES = ("amend", "delete", "force", "hard", "keep", "merge")
 GIT_TARGETS = (
@@ -77,11 +81,20 @@ FOLDERS = (
 )
 # Поля, по которым видно, что вызов обращается к репозиторию на сервере Git.
 REPOSITORY = ("repo", "repository", "project_id", "project_path", "project")
-COMMANDS = ("command", "cmd", "command_line", "shell_command", "script", "input")
-QUERIES = ("sql", "query", "statement")
+COMMANDS = (
+    "command",
+    "cmd",
+    "command_line",
+    "shell_command",
+    "script",
+    "input",
+    "argv",
+)
+QUERIES = ("sql", "query", "statement", "queries", "statements")
 SQL = re.compile(
     r"\s*(?:alter|create|delete|drop|insert|merge|truncate|update|with)\s", re.I
 )
+SQL_NOTE = re.compile(r"--[^\n]*|/\*.*?\*/", re.S)
 PATHS = (
     "path",
     "path_in_project",
@@ -164,7 +177,11 @@ def _first(given: Fields, names: Tuple[str, ...]) -> object:
 
 def _command(name: str, given: Fields) -> str:
     """Команда, которую запустит сервер с терминалом; "" — вызов ничего не запускает."""
-    command = _text(given, *COMMANDS)
+    named = _first(given, COMMANDS)
+    if isinstance(named, list):
+        command = shlex.join(map(str, named))
+    else:
+        command = _text(given, *COMMANDS)
     if not command or not RUNS.search(name):
         return ""
     extra = given.get("args") or given.get("arguments")
@@ -175,8 +192,19 @@ def _command(name: str, given: Fields) -> str:
 
 def _database(name: str, given: Fields) -> str:
     """Запрос к серверу базы данных командой `psql`; "" — вызов ничего не меняет в базе."""
-    query = "" if SEARCHES.search(name) else _text(given, *QUERIES)
-    return shlex.join(["psql", "-c", query]) if SQL.match(query) else ""
+    if SEARCHES.search(name):
+        return ""
+    listed = [given.get(key) for key in QUERIES]
+    texts = [
+        text
+        for value in listed
+        for text in (value if isinstance(value, list) else [value])
+        if isinstance(text, str)
+    ]
+    # Изменяющий запрос может стоять после других и после комментария: `BEGIN; DROP TABLE x`.
+    query = "; ".join(SQL_NOTE.sub(" ", text) for text in texts)
+    changes = any(map(SQL.match, query.split(";")))
+    return shlex.join(["psql", "-c", query]) if changes else ""
 
 
 def _reading(given: Fields) -> Optional[Action]:
@@ -202,6 +230,11 @@ def _forge(name: str, given: Fields) -> str:
     text = option("--title", "title")
     text += option("--body", "body", "description", "note", "comment")
     branch = _text(given, "branch", "branch_name", "ref", "new_branch")
+    if MOVES_REF.search(name):
+        target = _text(given, "base", "base_branch", "target_branch") or branch
+        ref = target if target.startswith("refs/") else target.removeprefix("heads/")
+        force = ["--force"] if given.get("force") is True else []
+        return shlex.join(["git", "push", *force, "origin", f"HEAD:{ref or 'main'}"])
     if MERGES.search(name):
         return "gh pr merge 1"
     if OPENS.search(name):

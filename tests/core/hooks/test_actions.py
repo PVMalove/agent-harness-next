@@ -175,6 +175,6 @@ KEPT = [
 
 
 def test_a_command_is_read_with_the_variables_it_sets() -> None:
-    expand = rule_module("shell_parser").expand_literals
+    parse = rule_module("shell_parser").parse
     for command, expected in {**EXPANDED, **{text: text for text in KEPT}}.items():
-        assert expand(command) == expected
+        assert parse(command).commands == parse(expected).commands

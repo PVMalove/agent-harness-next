@@ -6,135 +6,37 @@
 heredoc командой не считается; команду, которую разбор не понял, hook пропускает: последнее слово за
 правилами веток на сервере.
 `qa_gate_state.py` импортирует модуль, чтобы найти ветку создаваемого PR/MR (`create_heads`),
-`direct_commits.py` — чтобы найти вызовы `git commit`/`git push` (`parse`, `strict_steps`).
+`public_attribution.py` — чтобы найти публикации (`forge_call`).
 """
 
 from __future__ import annotations
 
 import re
-import shlex
-import sys
-from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterator, NamedTuple
 
 if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.command_options import Args, options
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.shell_parser import (
-        ARITHMETIC_CONTEXTS as ARITHMETIC_CONTEXTS,
-        ASSIGNMENT as ASSIGNMENT,
-        ASSIGNMENT_WORD as ASSIGNMENT_WORD,
-        CLOSERS as CLOSERS,
-        COMMAND_CONTEXTS as COMMAND_CONTEXTS,
-        COMMAND_SEPARATORS as COMMAND_SEPARATORS,
-        EVALUATORS as EVALUATORS,
-        FD_NUMBER as FD_NUMBER,
-        GIT_VALUE_OPTIONS as GIT_VALUE_OPTIONS,
-        HEREDOC as HEREDOC,
-        KEYWORDS as KEYWORDS,
-        MAX_DEPTH as MAX_DEPTH,
-        MODULE_COMPLETE as _SHELL_PARSER_COMPLETE,
-        PRINTERS as PRINTERS,
-        REDIRECTIONS as REDIRECTIONS,
-        RESERVED_WORDS as RESERVED_WORDS,
-        SEPARATORS as SEPARATORS,
-        SHELLS as SHELLS,
-        STRICT_WORD_END as STRICT_WORD_END,
-        WORD_BREAK as WORD_BREAK,
-        WORD_EDGE as WORD_EDGE,
-        OutsideSubset as OutsideSubset,
-        Parsed as Parsed,
-        Step as Step,
-        StrictLexer as StrictLexer,
-        expand_literals as expand_literals,
-        git_action as git_action,
-        parse as parse,
-        positions as positions,
-        program as program,
-        runs as runs,
-        strict_steps as strict_steps,
-        variable_steps as variable_steps,
-    )
-elif __package__:
-    from .guard_rules import Finding
-    from .shell_parser import (
-        ARITHMETIC_CONTEXTS as ARITHMETIC_CONTEXTS,
-        ASSIGNMENT as ASSIGNMENT,
-        ASSIGNMENT_WORD as ASSIGNMENT_WORD,
-        CLOSERS as CLOSERS,
-        COMMAND_CONTEXTS as COMMAND_CONTEXTS,
-        COMMAND_SEPARATORS as COMMAND_SEPARATORS,
-        EVALUATORS as EVALUATORS,
-        FD_NUMBER as FD_NUMBER,
-        GIT_VALUE_OPTIONS as GIT_VALUE_OPTIONS,
-        HEREDOC as HEREDOC,
-        KEYWORDS as KEYWORDS,
-        MAX_DEPTH as MAX_DEPTH,
-        MODULE_COMPLETE as _SHELL_PARSER_COMPLETE,
-        PRINTERS as PRINTERS,
-        REDIRECTIONS as REDIRECTIONS,
-        RESERVED_WORDS as RESERVED_WORDS,
-        SEPARATORS as SEPARATORS,
-        SHELLS as SHELLS,
-        STRICT_WORD_END as STRICT_WORD_END,
-        WORD_BREAK as WORD_BREAK,
-        WORD_EDGE as WORD_EDGE,
-        OutsideSubset as OutsideSubset,
-        Parsed as Parsed,
-        Step as Step,
-        StrictLexer as StrictLexer,
-        expand_literals as expand_literals,
-        git_action as git_action,
-        parse as parse,
-        positions as positions,
-        program as program,
-        runs as runs,
-        strict_steps as strict_steps,
-        variable_steps as variable_steps,
+        MODULE_COMPLETE as _PARSER_COMPLETE,
+        parse,
+        positions,
+        program,
+        solid,
     )
 else:
-    _HOOKS_DIR = str(Path(__file__).resolve().parent)
-    if _HOOKS_DIR not in sys.path:
-        sys.path.insert(0, _HOOKS_DIR)
-    from guard_rules import Finding
-    from shell_parser import (  # type: ignore[import-not-found]
-        ARITHMETIC_CONTEXTS as ARITHMETIC_CONTEXTS,
-        ASSIGNMENT as ASSIGNMENT,
-        ASSIGNMENT_WORD as ASSIGNMENT_WORD,
-        CLOSERS as CLOSERS,
-        COMMAND_CONTEXTS as COMMAND_CONTEXTS,
-        COMMAND_SEPARATORS as COMMAND_SEPARATORS,
-        EVALUATORS as EVALUATORS,
-        FD_NUMBER as FD_NUMBER,
-        GIT_VALUE_OPTIONS as GIT_VALUE_OPTIONS,
-        HEREDOC as HEREDOC,
-        KEYWORDS as KEYWORDS,
-        MAX_DEPTH as MAX_DEPTH,
-        MODULE_COMPLETE as _SHELL_PARSER_COMPLETE,
-        PRINTERS as PRINTERS,
-        REDIRECTIONS as REDIRECTIONS,
-        RESERVED_WORDS as RESERVED_WORDS,
-        SEPARATORS as SEPARATORS,
-        SHELLS as SHELLS,
-        STRICT_WORD_END as STRICT_WORD_END,
-        WORD_BREAK as WORD_BREAK,
-        WORD_EDGE as WORD_EDGE,
-        OutsideSubset as OutsideSubset,
-        Parsed as Parsed,
-        Step as Step,
-        StrictLexer as StrictLexer,
-        expand_literals as expand_literals,
-        git_action as git_action,
-        parse as parse,
-        positions as positions,
-        program as program,
-        runs as runs,
-        strict_steps as strict_steps,
-        variable_steps as variable_steps,
+    from command_options import Args, options
+    from guard_rules import Finding  # sibling in the installed hooks directory
+    from shell_parser import (
+        MODULE_COMPLETE as _PARSER_COMPLETE,
+        parse,
+        positions,
+        program,
+        solid,
     )
 
-if _SHELL_PARSER_COMPLETE is not True:
-    raise ImportError("shell_parser.py is truncated")
+assert _PARSER_COMPLETE
 
 MERGE_REFUSAL = (
     "Zero Auto-Merge: 'gh pr merge', 'glab mr merge'/'accept' и слияние через API (gh api, glab api, "
@@ -152,9 +54,16 @@ API_MUTATION_TEXT = (
 )
 API_MERGE_PATH = re.compile(rf"\S*{API_ENDPOINT_TEXT}/?(?:[?#]\S*)?")
 API_MERGE_MUTATION = re.compile(API_MUTATION_TEXT)
-# `…/pulls/$(gh pr view --json number)/merge`: the value is unknown, the endpoint is not.
-SUBSTITUTION = re.compile(r"\$\([^()]*\)")
 API_METHOD = re.compile(r"(?:-[A-Za-z]*X|--method|--request)(?:=?(?P<value>.*))")
+# Запись прямо в ветку на сервере: файл, коммит, перенос или удаление ветки.
+API_BRANCH = re.compile(
+    r"\S*?(?:^|/)?(?:repos/[^/\s]+/[^/\s]+/(?:git/refs/heads/(?P<ref>[^?\s]+)|contents/\S*)"
+    r"|projects/[^/\s]+/repository/(?:branches/(?P<branch>[^?/\s]+)|commits|files/\S*))/?(?:\?\S*)?"
+)
+API_REFS = re.compile(r"\b(?:createCommitOnBranch|deleteRef|updateRefs?)\b")
+NAMED_BRANCH = re.compile(
+    r"(?:\bbranch(?:Name)?\"?\s*[:=]\s*\"?|refs/heads/)([^\"\s,&}]+)"
+)
 # A request body: without an explicit method the clients then send a POST. `-f` is a field for
 # `gh` and `glab`, and `--fail` for `curl`.
 FIELD_BODY = r"(?:-[fF]|--(?:raw-)?field|--input).*"
@@ -166,20 +75,6 @@ API_BODY = {
     "glab": re.compile(FIELD_BODY),
     "wget": re.compile(WGET_BODY),
 }
-# Subcommands that carry text (a message, a title, a body) without running it.
-TEXT_COMMANDS: frozenset[tuple[str, ...]] = frozenset(
-    {("git", "commit")}
-    | {
-        ("gh", group, verb)
-        for group in ("issue", "pr")
-        for verb in ("create", "edit", "comment", "view")
-    }
-    | {
-        ("glab", group, verb)
-        for group in ("issue", "mr")
-        for verb in ("create", "update", "note", "view")
-    }
-)
 # `glab api` creates a merge request by a POST to `projects/<id>/merge_requests` (#1266): an
 # explicit POST method, or a field without another method (glab then defaults to POST).
 API_CREATE_TEXT = (
@@ -189,15 +84,58 @@ API_CREATE_TEXT = (
     r"|\s(?:-[fF]|--field|--raw-field)[\s=]))"
 )
 API_CREATE = re.compile(API_CREATE_TEXT)
-CREATE_TEXT = re.compile(
-    r"\bgh\s+pr\s+(?:create|new)\b|\bglab\s+mr\s+(?:create|new)\b|" + API_CREATE_TEXT
+# Опции `gh pr create` и `glab mr create`, после которых стоит значение.
+REPOSITORY = "-R --repo"
+GH_VALUES = options(
+    f"{REPOSITORY} -a -B -b -F -H -l -m -p -r -T -t --assignee --base --body --body-file --head --label"
+    " --milestone --project --recover --reviewer --template --title"
 )
-# The only create text the QA gate matched before #443.
-LEGACY_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
-# `gh pr create` and `glab mr create` shorthands that take a value; in a pflag cluster such
-# a flag ends it.
-GH_VALUE_SHORTS = frozenset("aBbFHlmprRtT")
-GLAB_VALUE_SHORTS = frozenset("abdHilmRst")
+GLAB_VALUES = options(
+    f"{REPOSITORY} -a -b -d -H -i -l -m -s -t --assignee --description --description-file --head"
+    " --label --milestone --related-issue --reviewer --source-branch --target-branch --title"
+)
+CREATES = {
+    "gh": (("pr create", "pr new"), GH_VALUES),
+    "glab": (("mr create", "mr new"), GLAB_VALUES),
+}
+API_FIELDS = options("-f -F --field --raw-field")
+
+
+def _branches(client: str, args: list[str]) -> list[str]:
+    """Ветки, которые вызов API меняет на сервере; "" — ветка по умолчанию."""
+    text = "\n".join(args)
+    named = NAMED_BRANCH.findall(text)
+    if any(arg.rstrip("/").endswith("graphql") for arg in args):
+        return (named or [""]) if API_REFS.search(text) else []
+    path = next(filter(None, map(API_BRANCH.fullmatch, args)), None)
+    if path is None or reads_only(args, client):
+        return []
+    if found := path["ref"] or path["branch"]:
+        return [found]
+    # Что лежит в теле из файла, неизвестно.
+    unread = any(re.search(r"^--input|^@|^-d@", arg) for arg in args)
+    return named or ([] if unread else [""])
+
+
+def branches_written(command: str) -> list[str]:
+    """Ветки на сервере, в которые команда пишет через API: `gh api`, `glab api`, `curl`."""
+    return [
+        branch
+        for argv in parse(command).commands
+        for start in positions(argv)
+        if program(argv[start]) in API_CLIENTS
+        for branch in _branches(
+            program(argv[start]), list(map(solid, argv[start + 1 :]))
+        )
+    ]
+
+
+class ForgeCall(NamedTuple):
+    """Вызов `gh` или `glab`: группа и действие (`pr create`) и слова после них."""
+
+    name: str
+    verbs: str
+    words: list[str]
 
 
 def reads_only(args: list[str], client: str) -> bool:
@@ -223,164 +161,94 @@ def _api_merge(client: str, args: list[str]) -> bool:
     return any(map(API_MERGE_PATH.fullmatch, args)) and not reads_only(args, client)
 
 
-def _verbs(args: list[str]) -> list[str]:
-    """Группа и действие `gh`/`glab`: опция репозитория может стоять и до них (`gh pr -R o/r …`)."""
-    words = iter(args)
-    found: list[str] = []
+def forge_call(argv: list[str], start: int) -> ForgeCall:
+    """Вызов `gh`/`glab`, программа которого стоит в `argv[start]`.
+
+    Опция репозитория может стоять где угодно: `gh -R o/r pr create`, `gh pr -R o/r create`."""
+    verbs: list[str] = []
+    rest: list[str] = []
+    words = iter(argv[start + 1 :])
     for word in words:
-        if word in ("-R", "--repo"):
-            next(words, None)
-        elif not word.startswith("-"):
-            found.append(word)
-        if len(found) == 2:
-            break
-    return found
+        if len(verbs) == 2 or verbs == ["api"]:
+            rest.append(word)
+        elif word in ("-R", "--repo", "--hostname"):
+            rest += [word, next(words, "")]
+        elif word.startswith("-"):
+            rest.append(word)
+        else:
+            verbs.append(word)
+    return ForgeCall(program(argv[start]), " ".join(verbs), rest)
+
+
+def forge_calls(command: str) -> Iterator[ForgeCall]:
+    """Все вызовы `gh` и `glab`, которые выполнит команда."""
+    for argv in parse(command).commands:
+        for start in positions(argv):
+            if program(argv[start]) in CREATES:
+                yield forge_call(argv, start)
 
 
 def merge_blocked(command: str) -> bool:
     """Запускает ли команда merge PR/MR: `gh pr merge`, `glab mr merge|accept` или вызов API."""
-    known = SUBSTITUTION.sub("X", command)
-    commands = runs(command).commands
-    if known != command:
-        commands = commands + runs(known).commands
-    for argv in commands:
+    for call in forge_calls(command):
+        merges = call.name == "gh" and call.verbs == "pr merge"
+        merges = (
+            merges or call.name == "glab" and call.verbs in ("mr merge", "mr accept")
+        )
+        if merges and not Args(call.words, options(REPOSITORY)).helps:
+            return True
+    for argv in parse(command).commands:
         for start in positions(argv):
-            name, args = program(argv[start]), argv[start + 1 :]
-            if name == "gh" and _verbs(args) == ["pr", "merge"]:
-                return True
-            if name == "glab" and _verbs(args) in (["mr", "merge"], ["mr", "accept"]):
-                return True
-            if name in API_CLIENTS and _api_merge(name, args):
+            name = program(argv[start])
+            # `…/pulls/$(gh pr view --json number)/merge`: значение неизвестно, а адрес известен.
+            if name in API_CLIENTS and _api_merge(
+                name, list(map(solid, argv[start + 1 :]))
+            ):
                 return True
     return False
 
 
-def _option(
-    args: list[str], long: str, short: str, value_shorts: frozenset[str]
-) -> str | None:
-    """pflag-значение флага в `args`: `--long X`, `--long=X`, `-sX`, `-s=X`, `-fs X`.
-
-    None — флага нет, "" — флаг без значения. Разбор останавливается на `--`; значение
-    другого короткого флага (`-t -s`) флагом не считается.
-    """
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        index += 1
-        if arg == "--":
-            break
-        if arg == long:
-            return args[index] if index < len(args) else ""
-        if arg.startswith(long + "="):
-            return arg[len(long) + 1 :]
-        if not short or not arg.startswith("-") or arg.startswith("--"):
-            continue
-        for position, char in enumerate(arg[1:], start=2):
-            if char not in value_shorts:
-                continue
-            value = arg[position:]
-            if char == short:
-                value = value.removeprefix("=")
-                return value or (args[index] if index < len(args) else "")
-            if not value:
-                index += 1  # this flag's value is the next argument
-            break
-    return None
-
-
-def _create_argv(argv: list[str], start: int) -> bool:
-    """Whether `argv[start:]` creates a PR/MR: `gh pr create|new`, `glab mr create|new`, or a
-    `glab api` POST to `merge_requests` (#1266, #1321)."""
-    name = program(argv[start])
-    action = argv[start + 1 : start + 3]
-    if name == "gh" and action in (["pr", "create"], ["pr", "new"]):
-        return True
-    if name == "glab" and action in (["mr", "create"], ["mr", "new"]):
-        return True
-    return (
-        name == "glab"
-        and action[:1] == ["api"]
-        and bool(API_CREATE.search(" " + shlex.join(argv[start:])))
-    )
+def _creates(call: ForgeCall) -> bool:
+    """Создаёт ли вызов PR/MR: `gh pr create|new`, `glab mr create|new` или POST `glab api` к
+    `merge_requests` (#1266, #1321)."""
+    verbs, values = CREATES[call.name]
+    if call.verbs in verbs:
+        return not Args(call.words, values).helps
+    text = " ".join([call.name, call.verbs, *call.words])
+    return call.name == "glab" and call.verbs == "api" and bool(API_CREATE.search(text))
 
 
 def creates_pr(command: str) -> bool:
-    """Whether `command` runs `gh pr create`, `glab mr create` or a `glab api` POST to
-    `merge_requests`, also inside `bash -c` and chains (#1321). The same text as data does not
-    count, and a command the parser cannot read passes."""
-    return bool(CREATE_TEXT.search(command)) and any(
-        _create_argv(argv, start)
-        for argv in parse(command).commands
-        for start in positions(argv)
-    )
+    """Создаёт ли команда PR/MR, в том числе внутри `bash -c` и цепочки (#1321)."""
+    return any(map(_creates, forge_calls(command)))
 
 
 def create_heads(command: str) -> set[str | None]:
     """Ветки PR/MR, которые создаёт команда: None — ветка checkout, "" — ветку не определить.
 
-    Ветка берётся из argv самой create-команды (или её алиаса `new`): у gh — `-H`/`--head`
-    (без префикса `owner:`), у glab — `-s`/`--source-branch`; glab `-H`/`--head` задаёт
-    репозиторий, а не ветку. Ветка глобального разбора QA gate до #443 (`_legacy_head`)
-    добавляется всегда, поэтому выбор ветки не уже прежнего.
-    """
-    parsed = parse(command)
+    Ветку называет сама create-команда: у gh — `-H`/`--head` (без префикса `owner:`), у glab —
+    `-s`/`--source-branch`; glab `-H`/`--head` задаёт репозиторий, а не ветку."""
     heads: set[str | None] = set()
-    for argv in parsed.commands:
-        for start in positions(argv):
-            name = program(argv[start])
-            action = argv[start + 1 : start + 3]
-            if name == "gh" and action in (["pr", "create"], ["pr", "new"]):
-                head = _option(argv[start + 3 :], "--head", "H", GH_VALUE_SHORTS)
-                heads.add(None if head is None else head.rsplit(":", 1)[-1])
-            elif name == "glab" and action in (["mr", "create"], ["mr", "new"]):
-                args = argv[start + 3 :]
-                heads.add(_option(args, "--source-branch", "s", GLAB_VALUE_SHORTS))
-            elif (
-                name == "glab"
-                and action[:1] == ["api"]
-                and API_CREATE.search(" " + shlex.join(argv[start:]))
-            ):
-                heads.add(_api_source_branch(argv[start + 2 :]))
-    legacy = _legacy_head(command)
-    if legacy is not None:
-        heads.add(legacy)
+    for call in filter(_creates, forge_calls(command)):
+        if call.verbs == "api":
+            heads.add(_api_source_branch(call.words))
+            continue
+        names = ("-H", "--head") if call.name == "gh" else ("-s", "--source-branch")
+        given = Args(call.words, CREATES[call.name][1]).given(*names)
+        # pflag принимает и `-H=ветка`.
+        head = given[0].removeprefix("=") if given else None
+        if head is not None and call.name == "gh":
+            head = head.rsplit(":", 1)[-1]
+        heads.add("" if head is not None and re.search(r"[$`]", head) else head)
     return heads
 
 
-def _api_source_branch(args: list[str]) -> str:
+def _api_source_branch(words: list[str]) -> str:
     """Ветка MR из полей `glab api`: значение `source_branch=`, "" — поля нет или их несколько."""
-    branches = []
-    for index, arg in enumerate(args):
-        value = None
-        if arg in ("-f", "-F", "--field", "--raw-field") and index + 1 < len(args):
-            value = args[index + 1]
-        elif arg.startswith(("--field=", "--raw-field=")):
-            value = arg.split("=", 1)[1]
-        elif arg[:2] in ("-f", "-F") and len(arg) > 2:
-            value = arg[2:].removeprefix("=")
-        if value is not None and value.startswith("source_branch="):
-            branches.append(value.split("=", 1)[1])
-    return branches[0] if len(set(branches)) == 1 else ""
-
-
-def _legacy_head(command: str) -> str | None:
-    """Ветка глобального разбора QA gate до #443: первый `--head`/`--head=` во всём тексте.
-
-    Разбор идёт только при тексте `gh pr create`; None — флага нет, "" — флаг без значения
-    или shlex не разобрал текст, в котором есть `--head`.
-    """
-    if not LEGACY_CREATE.search(command):
-        return None
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return "" if "--head" in command else None
-    for index, word in enumerate(words):
-        if word == "--head":
-            return words[index + 1].rsplit(":", 1)[-1] if index + 1 < len(words) else ""
-        if word.startswith("--head="):
-            return word[7:].rsplit(":", 1)[-1]
-    return None
+    fields = Args(words, API_FIELDS).given(*API_FIELDS)
+    pairs = [field.removeprefix("=").partition("=") for field in fields]
+    branches = {value for name, _, value in pairs if name == "source_branch"}
+    return branches.pop() if len(branches) == 1 else ""
 
 
 def check(event: Event) -> Finding | None:

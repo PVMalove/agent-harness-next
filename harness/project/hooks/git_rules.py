@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Необратимые git-команды: таблица правил hook-а `block-dangerous-git`.
 
-Вызовы git находит общий разбор `shell_parser.runs`, тот же, что у остальных hooks: цепочки,
+Вызовы git находит общий разбор (`git_calls.py`), тот же, что у остальных hooks: цепочки,
 `bash -c`, `eval`, подстановки, heredoc оболочки, переменные с буквальным значением. Текст в
 аргументе, сообщении или коде другого интерпретатора — данные. Опции распознаются и в сокращённом
 виде (`--forc`), который принимает git. Команду, которую разбор не понял, hook пропускает: запись в
@@ -9,7 +9,7 @@
 
 Правило есть только у операции, которая безвозвратно стирает работу или обходит Git-hooks. Обратимые
 и обычные операции (`merge --abort`, `tag -d`, `checkout -- <файл>`, `push --delete` своей ветки)
-разрешены.
+разрешены, как и справка (`git reset -h`) и пробный запуск (`--dry-run`).
 
 Перечень операций составлен по каталогу правил cc-safety-net
 (https://github.com/kenryu42/cc-safety-net, MIT, Copyright (c) 2026 J Liew) и сверен с git.
@@ -21,15 +21,18 @@ import re
 from typing import TYPE_CHECKING, Callable, Optional
 
 if TYPE_CHECKING:
-    from harness.project.hooks import pr_commands
     from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.command_options import Args
+    from harness.project.hooks.git_calls import GitCall, git_calls
     from harness.project.hooks.guard_rules import Finding
+    from harness.project.hooks.shell_parser import parse, positions, program
 else:
-    import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    from command_options import (
+        Args,
+    )  # sibling in the installed hooks directory (sys.path[0])
+    from git_calls import GitCall, git_calls
     from guard_rules import Finding
-
-    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
-        raise ImportError("pr_commands.py is truncated")
+    from shell_parser import parse, positions, program
 
 NEEDS_PERSON = "такую операцию выполняют только с разрешения человека."
 SAVE_FIRST = (
@@ -96,53 +99,7 @@ UNSAFE_SETTINGS = {
 VARIABLE_COMMANDS = frozenset({"declare", "export", "typeset", "unset"})
 # `--no-verify` and the abbreviations git accepts; `-n` means it for `commit`, a dry run for `push`.
 NO_VERIFY = re.compile(r"--no-verif?y?")
-COMMIT_NO_VERIFY = re.compile(r"-[aeiopqsvz]*n")
-# `git commit` options that take the next word as their value: a message is not an option.
-COMMIT_VALUE = re.compile(
-    r"-[aeiopqsvz]*[CFcmt]|--(?:author|cleanup|date|file|fixup|message|reedit-message|reuse-message"
-    r"|squash|template|trailer)"
-)
-PRUNE_NOW = re.compile(r"--prune=(?:now|all)")
-
-
-class Args:
-    """Аргументы подкоманды git: опции до `--` и операнды.
-
-    `value_letters` — короткие опции со значением: остаток их слова (`-bname`) или следующее слово
-    опциями не являются.
-    """
-
-    def __init__(self, words: list[str], value_letters: str = "") -> None:
-        self.words = words
-        self.letters: set[str] = set()
-        self.long: list[str] = []
-        self.operands: list[str] = []
-        rest = iter(words)
-        for word in rest:
-            if word == "--":
-                self.operands += rest
-            elif word.startswith("--"):
-                self.long.append(word)
-            elif len(word) > 1 and word.startswith("-"):
-                for index, letter in enumerate(word[1:], start=2):
-                    self.letters.add(letter)
-                    if letter in value_letters:
-                        if index == len(word):
-                            next(rest, None)
-                        break
-            else:
-                self.operands.append(word)
-
-    def has(self, option: str, letter: str = "") -> bool:
-        """Задана ли опция: короткой буквой, полным именем или сокращением (`--forc`)."""
-        names = (word.split("=", 1)[0] for word in self.long)
-        return (letter != "" and letter in self.letters) or any(
-            len(name) > 2 and option.startswith(name) for name in names
-        )
-
-    def whole_tree(self) -> bool:
-        """Есть ли операнд, который означает весь каталог: `.`, `./`, `:/`, `*`, `..`."""
-        return any(map(_whole_tree, self.operands))
+PRUNE_NOW = frozenset({"now", "all"})
 
 
 def _whole_tree(operand: str) -> bool:
@@ -152,96 +109,80 @@ def _whole_tree(operand: str) -> bool:
     )
 
 
-def _branch(words: list[str]) -> str:
-    args = Args(words, "u")
-    delete, force = args.has("--delete", "d"), args.has("--force", "f")
-    return "git branch -D" if "D" in args.letters or (delete and force) else ""
+def _covers_tree(args: Args) -> bool:
+    """Есть ли операнд, который означает весь каталог: `.`, `./`, `:/`, `*`, `..`."""
+    return any(map(_whole_tree, args.operands))
 
 
-def _checkout(words: list[str]) -> str:
-    args = Args(words, "bB")
-    if args.has("--force", "f"):
+def _branch(args: Args) -> str:
+    delete, force = args.has("--delete", "-d"), args.has("--force", "-f")
+    return "git branch -D" if args.has("-D", "-D") or (delete and force) else ""
+
+
+def _checkout(args: Args) -> str:
+    if args.has("--force", "-f"):
         return "git checkout -f"
-    return "git checkout ." if args.whole_tree() else ""
+    return "git checkout ." if _covers_tree(args) else ""
 
 
-def _clean(words: list[str]) -> str:
-    args = Args(words, "e")
-    forced = args.has("--force", "f") and not args.has("--dry-run", "n")
-    return "git clean -f" if forced else ""
+def _clean(args: Args) -> str:
+    return "git clean -f" if args.has("--force", "-f") else ""
 
 
-def _gc(words: list[str]) -> str:
-    return "git gc --prune=now" if any(map(PRUNE_NOW.fullmatch, words)) else ""
+def _gc(args: Args) -> str:
+    return "git gc --prune=now" if PRUNE_NOW & set(args.given("--prune")) else ""
 
 
-def _prune(words: list[str]) -> str:
-    return "" if Args(words).has("--dry-run", "n") else "git prune"
+def _prune(args: Args) -> str:
+    return "git prune"
 
 
-def _push(words: list[str]) -> str:
-    args = Args(words, "o")
+def _push(args: Args) -> str:
     if args.has("--mirror"):
         return "git push --mirror"
-    refspecs = args.operands
-    if args.has("--force", "f") or any(
-        word.startswith("+") or ":+" in word for word in refspecs
-    ):
-        return "git push --force"
-    return ""
+    forced = any(word.startswith("+") or ":+" in word for word in args.operands)
+    return "git push --force" if forced or args.has("--force", "-f") else ""
 
 
-def _reflog(words: list[str]) -> str:
-    if words[:1] not in (["delete"], ["expire"]) or Args(words).has("--dry-run", "n"):
-        return ""
-    return f"git reflog {words[0]}"
+def _reflog(args: Args) -> str:
+    action = "".join(args.operands[:1])
+    return f"git reflog {action}" if action in ("delete", "expire") else ""
 
 
-def _reset(words: list[str]) -> str:
-    args = Args(words)
+def _reset(args: Args) -> str:
     if args.has("--hard"):
         return "git reset --hard"
     return "git reset --merge" if args.has("--merge") else ""
 
 
-def _restore(words: list[str]) -> str:
-    args = Args(words, "sU")
-    worktree = args.has("--worktree", "W") or not args.has("--staged", "S")
-    return "git restore ." if worktree and args.whole_tree() else ""
+def _restore(args: Args) -> str:
+    worktree = args.has("--worktree", "-W") or not args.has("--staged", "-S")
+    return "git restore ." if worktree and _covers_tree(args) else ""
 
 
-def _rm(words: list[str]) -> str:
-    args = Args(words)
-    safe = args.has("--cached") or args.has("--dry-run", "n")
-    forced = args.has("--force", "f") and args.whole_tree()
-    return "git rm -rf ." if forced and not safe else ""
+def _rm(args: Args) -> str:
+    forced = args.has("--force", "-f") and _covers_tree(args)
+    return "git rm -rf ." if forced and not args.has("--cached") else ""
 
 
-def _stash(words: list[str]) -> str:
-    # With an option first git takes the words as `stash push`: only the first word is the action.
-    return f"git stash {words[0]}" if words[:1] in (["drop"], ["clear"]) else ""
-
-
-def _switch(words: list[str]) -> str:
-    args = Args(words, "cC")
-    forced = args.has("--force", "f") or args.has("--discard-changes")
+def _switch(args: Args) -> str:
+    forced = args.has("--force", "-f") or args.has("--discard-changes")
     return "git switch -f" if forced else ""
 
 
-def _update_ref(words: list[str]) -> str:
-    args = Args(words, "m")
-    if "d" not in args.letters:
+def _update_ref(args: Args) -> str:
+    if not args.has("-d", "-d"):
         return ""
     branch = args.operands[:1] and args.operands[0].startswith("refs/heads/")
     return "git branch -D" if branch else "git update-ref -d"
 
 
-def _worktree(words: list[str]) -> str:
-    forced = words[:1] == ["remove"] and Args(words).has("--force", "f")
+def _worktree(args: Args) -> str:
+    forced = args.operands[:1] == ["remove"] and args.has("--force", "-f")
     return "git worktree remove --force" if forced else ""
 
 
-RULES: dict[str, Callable[[list[str]], str]] = {
+RULES: dict[str, Callable[[Args], str]] = {
     "branch": _branch,
     "checkout": _checkout,
     "clean": _clean,
@@ -252,41 +193,38 @@ RULES: dict[str, Callable[[list[str]], str]] = {
     "reset": _reset,
     "restore": _restore,
     "rm": _rm,
-    "stash": _stash,
     "switch": _switch,
     "update-ref": _update_ref,
     "worktree": _worktree,
 }
 
 
-def _skips_hooks(words: list[str], action: str) -> bool:
+def _skips_hooks(call: GitCall) -> bool:
     """Отключает ли опция `--no-verify` Git-hooks проекта; `-n` значит это только у `commit`."""
-    commit, message = action == "commit", action in ("commit", "merge")
-    value = False
-    for word in words:
-        if value:
-            value = False
-        elif word == "--":
-            break
-        elif NO_VERIFY.fullmatch(word) or (commit and COMMIT_NO_VERIFY.match(word)):
-            return True
-        else:
-            value = message and bool(COMMIT_VALUE.fullmatch(word))
-    return False
+    return any(
+        NO_VERIFY.fullmatch(name) or (name == "-n" and call.action == "commit")
+        for name, _ in call.args.options
+    )
 
 
-def _git(words: list[str], hooks_changed: bool) -> str:
-    """Опасная операция в аргументах `git`; "" — её нет."""
-    index = pr_commands.git_action(words)
-    action, args = "".join(words[index : index + 1]), words[index + 1 :]
-    settings = [word.lower() for word in words[:index]]
+def _operation(call: GitCall, hooks_changed: bool) -> str:
+    """Опасная операция вызова git; "" — её нет."""
+    if call.idle:
+        return ""
+    action, args = call.action, call.args
+    if action == "stash":
+        # With an option first git takes the words as `stash push`: only the first word is the action.
+        named = call.words[:1] in (["drop"], ["clear"])
+        return f"git stash {call.words[0]}" if named else ""
+    settings = [word.lower() for word in call.options]
     for setting, option in UNSAFE_SETTINGS.get(action, {}).items():
         if any(word.endswith(setting) for word in settings):
-            args = [option, *args]
+            name, _, value = option.partition("=")
+            args.options.append((name, value))
     found = RULES[action](args) if action in RULES else ""
     if not found and action in HOOKED:
         no_hooks = any("core.hookspath=" in word for word in settings)
-        if no_hooks or hooks_changed or _skips_hooks(args, action):
+        if no_hooks or hooks_changed or _skips_hooks(call):
             return f"git {action} --no-verify"
     return found
 
@@ -294,7 +232,7 @@ def _git(words: list[str], hooks_changed: bool) -> str:
 def _drops_settings(argv: list[str]) -> bool:
     """Отнимает ли команда у git настройки сессии: `export`, `unset`, `env GIT_CONFIG_…= git`,
     `env -i git`."""
-    names = [pr_commands.program(word) for word in argv]
+    names = [program(word) for word in argv]
     end = names.index("git") if "git" in names else len(argv)
     if names[0] not in VARIABLE_COMMANDS and end == len(argv):
         return False
@@ -305,20 +243,21 @@ def _drops_settings(argv: list[str]) -> bool:
 
 def dangerous(command: str) -> str:
     """Опасная операция, которую запустит команда; "" — её нет."""
-    parsed = pr_commands.runs(command)
+    commands = parse(command).simple
     hooks_changed = any(
-        HOOKS_VARIABLE.fullmatch(word)
-        and (not argv or "git" in map(pr_commands.program, argv))
-        for word, argv in parsed.assignments
-    ) or any(map(_drops_settings, parsed.commands))
-    for argv in parsed.commands:
-        for index in pr_commands.positions(argv):
-            name = pr_commands.program(argv[index])
-            words = argv[index + 1 :]
-            if name == "git" and (found := _git(words, hooks_changed)):
-                return found
+        # Присваивание без программы меняет окружение самой оболочки.
+        any(map(HOOKS_VARIABLE.fullmatch, found.assigned))
+        and (not found.argv or "git" in map(program, found.argv))
+        for found in commands
+    ) or any(_drops_settings(found.argv) for found in commands if found.argv)
+    for call in git_calls(command):
+        if operation := _operation(call, hooks_changed):
+            return operation
+    for found in commands:
+        for start in positions(found.argv):
+            name, words = program(found.argv[start]), found.argv[start + 1 :]
             if name in ("gh", "glab") and words[:2] == ["repo", "delete"]:
-                return f"{name} repo delete"
+                return "" if Args(words).helps else f"{name} repo delete"
     return ""
 
 

@@ -4,7 +4,8 @@
 Агент меняет файлы своего checkout, временных каталогов и кэшей. Команда, которая пишет, удаляет или
 меняет права в другом месте, остановлена (`outside-workspace`): там лежат файлы человека и других
 проектов. Внутри проекта остановлено удаление того, что не восстановить: самого checkout, `.git` и
-связанного worktree (`project-loss`). Инструменты правки файлов проверяет `scratch_location.py`.
+связанного worktree (`project-loss`). Потерю проекта правило останавливает и у инструментов правки
+файлов, а место новой правки проверяет `scratch_location.py`.
 
 Только стандартная библиотека, Python 3.9+.
 """
@@ -16,13 +17,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:
-    from harness.project.hooks import checkouts, file_effects, scratch_location
-    from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks import (
+        apply_patch_payload,
+        checkouts,
+        file_effects,
+        scratch_location,
+    )
+    from harness.project.hooks.adapters.base import MODIFY, Event
     from harness.project.hooks.guard_rules import Finding
 else:
-    import checkouts  # sibling in the installed hooks directory (sys.path[0])
+    import apply_patch_payload  # sibling in the installed hooks directory (sys.path[0])
+    import checkouts
     import file_effects
     import scratch_location
+    from adapters.base import MODIFY
     from guard_rules import Finding
 
 OUTSIDE = "outside-workspace"
@@ -31,6 +39,11 @@ DEVICE = re.compile(r"/dev/(?:null|zero|full|tty|stdin|stdout|stderr|fd/\d+)")
 CACHE = re.compile(r"cache", re.I)
 # Служебные файлы Git, которые можно менять руками: брошенный замок, черновик сообщения, исключения.
 LOOSE_GIT = re.compile(r".*\.lock|[A-Z_]*(?:MSG|DESCRIPTION)|info/.*")
+# Файлы, без которых репозитория нет: по ним видно, что шаблон или `find` задел каталог Git.
+GIT_FILES = (
+    "HEAD config index packed-refs refs/heads/master objects/00/0 objects/pack/pack-0.pack"
+    " objects/pack/pack-0.idx"
+).split()
 
 
 class Workspace:
@@ -59,27 +72,36 @@ class Workspace:
             return True
         return scratch_location.runtime_memory(path)
 
-    def loss(self, path: Path, deletes: bool) -> str:
+    def loss(self, effect: file_effects.Effect, path: Path) -> str:
         """Что пропадёт вместе с `path`; "" — ничего, что нельзя восстановить."""
+
+        def takes(folder: Path, inner: str = ".git") -> bool:
+            if effect.several:
+                return file_effects.touches(effect, folder / inner)
+            return path in (folder, *folder.parents)
+
         for git in self.git:
             loose = git in path.parents and LOOSE_GIT.fullmatch(
                 path.relative_to(git).as_posix()
             )
-            if git in (path, *path.parents) and not loose:
+            named = effect.selects is None and git in (path, *path.parents)
+            chosen = effect.several and any(takes(git, name) for name in GIT_FILES)
+            if (named and not loose) or chosen:
                 return (
-                    f"меняет служебные файлы Git: {path}. С ними пропадают коммиты, ветки и stash. "
-                    "Меняй репозиторий командами git."
+                    f"меняет служебные файлы Git: {git if chosen else path}. С ними пропадают "
+                    "коммиты, ветки и stash. Меняй репозиторий командами git, а в `find` исключи "
+                    "его: `-not -path './.git/*'`."
                 )
-        if not deletes:
+        if effect.kind != file_effects.DELETES:
             return ""
         for checkout in self.checkouts:
-            if path in (checkout, *checkout.parents):
+            if takes(checkout):
                 return (
                     f"удаляет каталог проекта {checkout} вместе с незакоммиченной работой. Назови "
                     "файл или каталог внутри проекта, который создала твоя работа."
                 )
         for worktree in checkouts.worktrees(self.main):
-            if path in (worktree, *worktree.parents) and worktree.is_dir():
+            if takes(worktree) and worktree.is_dir():
                 return (
                     f"удаляет worktree {worktree} вместе с незакоммиченной работой. Удали его "
                     f"командой `git worktree remove {worktree}`: она откажет, если работа не "
@@ -90,9 +112,13 @@ class Workspace:
 
 def check(event: Event) -> Optional[Finding]:
     """Правило hook-а: команда не трогает файлы, которые некому вернуть."""
+    try:
+        effects = file_effects.of(event)
+    except apply_patch_payload.PatchError:
+        return None  # Непонятный патч останавливает protect-hook-policy.
     changed: List[file_effects.Effect] = [
         effect
-        for effect in file_effects.of(event)
+        for effect in effects
         if effect.kind != file_effects.READS and not DEVICE.fullmatch(effect.path)
     ]
     if not changed:
@@ -108,8 +134,10 @@ def check(event: Event) -> Optional[Finding]:
                 OUTSIDE,
             )
         path = Path(file_effects.real(effect))
-        if loss := workspace.loss(path, effect.kind == file_effects.DELETES):
+        if loss := workspace.loss(effect, path):
             return Finding(f"команда {loss}", LOSS)
+        if event.profile == MODIFY and not event.remote:
+            continue
         # Сервер MCP может работать на другой машине, где свои каталоги проекта. Домашний каталог
         # целиком терять нельзя нигде.
         known = not event.remote or path in (Path.home(), *Path.home().parents)

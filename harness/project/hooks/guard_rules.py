@@ -104,7 +104,7 @@ RULES: Tuple[Rule, ...] = (
     Rule(
         "protect-files",
         "protect_files:check",
-        {"PreToolUse": SHELL},
+        {"PreToolUse": SHELL + MODIFY},
         ("outside-workspace", "project-loss"),
         critical=True,
         out_of_hook="песочница ИИ",

@@ -12,15 +12,18 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 import re
 import subprocess
 from typing import TYPE_CHECKING, Dict, List, NamedTuple, Sequence, Tuple
 
 if TYPE_CHECKING:
     from harness.project.hooks import secret_patterns
+    from harness.project.hooks.command_options import Args
+    from harness.project.hooks.git_calls import VALUES
 else:
     import secret_patterns  # sibling in the installed hooks directory (sys.path[0])
+    from command_options import Args
+    from git_calls import VALUES
 
 REASON = "secret-in-commit"
 ADVICE = (
@@ -42,8 +45,6 @@ FILE = re.compile(r'\+\+\+ "?b/(.+?)"?\t?')
 BINARY = re.compile(r'Binary files .* and "?b/(.+?)"? differ')
 # Образец файла с секретами: `.env.example`. Значений в нём нет.
 TEMPLATE = re.compile(r"(?i).+\.(?:dist|example|sample|template|tmpl)")
-# Опция `git commit`, с которой он берёт все изменённые файлы: `-a`, `-am`.
-EVERY_FILE = re.compile(r"--all|-[eiopqsvz]*a.*")
 
 
 class Found(NamedTuple):
@@ -57,18 +58,8 @@ class Found(NamedTuple):
 
 def compared(args: Sequence[str]) -> List[str]:
     """Что сравнить, чтобы увидеть коммит `git commit <args>`: индекс или сами файлы."""
-    valued = importlib.import_module("git_rules").COMMIT_VALUE
-    paths: List[str] = []
-    every, words = False, iter(args)
-    for word in words:
-        if word == "--":
-            paths += words
-        elif word.startswith("-"):
-            every = every or bool(EVERY_FILE.fullmatch(word))
-            if valued.fullmatch(word):
-                next(words, None)
-        else:
-            paths.append(word)
+    given = Args(args, VALUES["commit"])
+    every, paths = given.has("--all", "-a"), given.operands
     return ["HEAD", "--", *paths] if every or paths else ["--cached"]
 
 

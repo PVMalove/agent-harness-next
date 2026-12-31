@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Dict,
+    FrozenSet,
     Iterator,
     List,
     NamedTuple,
@@ -30,20 +31,22 @@ from typing import (
 if TYPE_CHECKING:
     from harness.project.hooks import adapters, approvals, mcp_calls, pr_commands
     from harness.project.hooks.adapters.base import MCP, Event
-    from harness.project.hooks.file_effects import LOCAL, WRAPPERS, WRITES, Step, steps
+    from harness.project.hooks.command_options import options
+    from harness.project.hooks.file_effects import LOCAL, WRITES, Step, steps
     from harness.project.hooks.guard_rules import Finding
     from harness.project.hooks.shell_parser import (
-        ASSIGNMENT,
         CODE,
+        CONTAINER,
         INTERPRETER,
-        MACHINES,
+        PASSES,
         PRINTERS,
+        PROGRAM,
         SHELLS,
-        WORD_BREAK,
-        Parsed,
+        Call,
+        calls,
+        only_shows,
         program,
         reads_code,
-        runs,
     )
 else:
     import adapters  # sibling in the installed hooks directory (sys.path[0])
@@ -51,19 +54,22 @@ else:
     import mcp_calls
     import pr_commands
     from adapters.base import MCP
-    from file_effects import LOCAL, WRAPPERS, WRITES, steps
+    from command_options import options
+    from file_effects import LOCAL, WRITES, steps
     from guard_rules import Finding
     from shell_parser import (
-        ASSIGNMENT,
         CODE,
+        CONTAINER,
         INTERPRETER,
-        MACHINES,
+        PASSES,
         PRINTERS,
+        PROGRAM,
         SHELLS,
-        WORD_BREAK,
+        Call,
+        calls,
+        only_shows,
         program,
         reads_code,
-        runs,
     )
 
 REMOTE = "remote-code"
@@ -80,6 +86,7 @@ class Danger(NamedTuple):
     `does` и `instead` продолжают сообщение «команда …». Строка `commands` — программы через `|`,
     затем слова подкоманды по порядку и опции, которые стоят где угодно. Слово и опция — регулярные
     выражения, `--опция=значение` совпадает и с `--опция значение`, `**` пропускает любые слова.
+    Значения глобальных опций (`aws --profile prod`) словами не считаются: их называет `VALUES`.
     С одним из слов `safe` команда ничего не меняет."""
 
     reason: str
@@ -91,7 +98,7 @@ class Danger(NamedTuple):
 
 # Скрипт или цель сборки, которая по имени выкладывает результат: `npm run deploy:prod`.
 DEPLOYS = (
-    r"(?!.*(?:build|check|dev|dry|local|plan|preview|test))(?:.*[:_-])?(?:deploy|publish)"
+    r"(?!.*(?:build|check|dev|dry|lint|local|plan|preview|status|test))(?:.*[:_-])?(?:deploy|publish)"
     r"(?:[:_-].*)?"
 )
 # Глаголы облачных CLI, которые меняют чужие ресурсы.
@@ -321,8 +328,13 @@ CATALOG: Tuple[Danger, ...] = (
         "Собери и проверь её локально, а выложить предложи человеку.",
         rf"""
         deploy|deploy.sh|deploy.py|deploy.js|deploy.mjs|deploy.ts|deploy.ps1
-        npm|pnpm|yarn|bun run {DEPLOYS}
-        yarn|pnpm|bun|make|just|task|mage|invoke|inv|fab|rake|cap|kamal|nx|turbo ** {DEPLOYS}
+        npm|pnpm|yarn|bun|turbo run {DEPLOYS}
+        yarn|pnpm|bun|nx|turbo {DEPLOYS}
+        yarn workspace \S+ {DEPLOYS}
+        yarn workspace \S+ run {DEPLOYS}
+        nx run \S+:{DEPLOYS}
+        nx run-many|affected -t=deploy|--target=deploy|--targets=.*deploy.*
+        make|just|task|mage|invoke|inv|fab|rake|cap|kamal ** {DEPLOYS}
         vercel deploy|promote|rollback|remove|rm
         vercel --prod
         netlify deploy --prod|-p
@@ -364,28 +376,40 @@ CATALOG: Tuple[Danger, ...] = (
     ),
 )
 
-# Запускают программу, которую называют их аргументы: `uv run`, `npm exec`.
-RUNNERS = re.compile(
-    r"(?:conda|hatch|mamba|micromamba|pdm|pipenv|pipx|pixi|poetry|rye|uv) run"
-    r"|(?:bun|npm|pnpm|yarn) (?:dlx|exec|x)|(?:aws-vault|bundle|chamber|direnv|mise) (?:exec|x)"
-    r"|(?:doppler|infisical|op) run"
-)
-# Сколько своих слов стоит у них перед программой: `timeout 5 make`, `ssh host reboot`.
-OPERANDS = {
-    "aws-vault": 1,
-    "chamber": 1,
-    "direnv": 1,
-    "flock": 1,
-    "ssh": 1,
-    "timeout": 1,
+# Опции до подкоманды и рядом с ней, после которых стоит значение.
+VALUES = {
+    name: options(line)
+    for names, line in {
+        "aws": "--profile --region --output --endpoint-url --query --ca-bundle --color"
+        " --cli-connect-timeout --cli-read-timeout",
+        "gcloud": "--account --configuration --format --project --region --zone",
+        "az": "-g -n -o --name --output --query --resource-group --subscription",
+        "kubectl oc": "-f -l -n -o --as --cluster --context --filename --kubeconfig --namespace"
+        " --output --selector --user",
+        "helm helmfile": "-e -f -n --environment --file --kube-context --kubeconfig --namespace"
+        " --set --values --version",
+        "docker podman nerdctl": "-c -f -H -l --config --context --file --host --log-level"
+        " --project-directory --project-name",
+        "docker-compose": "-f -p --file --project-directory --project-name",
+        "npm": "-w --prefix --workspace",
+        "pnpm": "-C -F --dir --filter",
+        "yarn bun": "-F --cwd --filter",
+        "turbo nx": "-p --filter --project --projects",
+        "make gmake": "-C -f -I -o -W --directory --file --makefile",
+        "just": "-d -f --justfile --set --working-directory",
+        "task": "-d -t --dir --taskfile",
+        "gh glab": "-R --repo --hostname",
+        "vault": "-address -namespace",
+    }.items()
+    for name in names.split()
 }
-VERSION = re.compile(r"(?<=.)@[^@/]*$")
 # Команда только рассказывает о себе или показывает, что сделала бы.
 HARMLESS = re.compile(
     r"--?help|--dry-?run(?:=(?!none|false).*)?|(?i:-whatif)|--server-dry-run"
 )
 LOADERS = frozenset(
-    "aria2c curl fetch http https invoke-restmethod invoke-webrequest irm iwr wget xh".split()
+    ".downloaddata .downloadfile .downloadstring aria2c curl fetch http https invoke-restmethod"
+    " invoke-webrequest irm iwr wget xh".split()
 )
 DECODES = re.compile(r"(?:base32|base64) (?:-d|-D|--decode)|xxd -r.*|openssl .* -d")
 KEEPS_NAME = re.compile(r"-[a-zA-Z]*O[a-zA-Z]*|--remote-name(?:-all)?")
@@ -435,14 +459,6 @@ class Pattern(NamedTuple):
     danger: Danger
 
 
-class Call(NamedTuple):
-    """Программа и её аргументы; `inside` — она работает в контейнере."""
-
-    name: str
-    args: List[str]
-    inside: bool
-
-
 def _patterns() -> Dict[str, List[Pattern]]:
     """Каталог по имени программы."""
     found: Dict[str, List[Pattern]] = {}
@@ -462,56 +478,33 @@ PATTERNS = _patterns()
 # --- какие программы запускает команда ---
 
 
-def _launched(name: str, args: List[str]) -> Iterator[int]:
-    """С каких слов `args` может начинаться программа, которую запустит `name`.
-
-    Значение опции не отличить от программы (`sudo -u postgres psql`), поэтому подходят оба слова."""
-    lead = " ".join([name, *args[:1]])
-    start, own = 0, OPERANDS.get(name, 0)
-    if name == "find":
-        yield from (
-            i + 1 for i, word in enumerate(args) if word in ("-exec", "-execdir")
+def _script(call: Call) -> int:
+    """Индекс файла скрипта в аргументах оболочки или интерпретатора; -1 — скрипта нет или его
+    только проверяют: `bash -n x.sh`, `node --check x.js`."""
+    shell = call.name in SHELLS
+    if not shell and not INTERPRETER.fullmatch(call.name):
+        return -1
+    for index, word in enumerate(call.args):
+        if word == "-m":
+            return index + 1 if index + 1 < len(call.args) else -1
+        if not word.startswith("-"):
+            return index
+        code = re.fullmatch(
+            r"-\w*[cn]\w*" if shell else r"-\w*[ce]|--(?:eval|check)", word
         )
-        return
-    if RUNNERS.fullmatch(lead):
-        start = 1
-    elif name in SHELLS or INTERPRETER.fullmatch(name):
-        if any(re.fullmatch(r"-\w*[ce]|--eval", word) for word in args):
-            return  # The code itself is data here.
-    elif name not in WRAPPERS and name != "ssh":
-        return
-    for index in range(start, len(args)):
-        word, before = args[index], args[index - 1] if index > start else ""
-        if word.startswith("-") or ASSIGNMENT.fullmatch(word):
-            continue
-        if before.startswith("-"):
-            yield index
-        elif own:
-            own -= 1
-        else:
-            yield index
-            return
+        if code:
+            return -1
+    return -1
 
 
-def _calls(argv: List[str], inside: bool) -> Iterator[Call]:
-    """Программа `argv` и программы, которые запускают её аргументы."""
-    if not argv:
-        return
-    name, args = VERSION.sub("", program(argv[0])), argv[1:]
-    if MACHINES.get(name) == "container":
-        yield Call(name, args, inside)
-        at = next(
-            (i for i, word in enumerate(args) if word in ("exec", "run")), len(args)
-        )
-        for index in range(at + 1, len(args)):
-            yield Call(program(args[index]), args[index + 1 :], True)
-        return
-    starts = list(_launched(name, args))
-    # The options after the program are not options of `sudo`.
-    own = args[: starts[0] + 1] if starts and name in WRAPPERS else args
-    yield Call(name, own, inside)
-    for index in starts:
-        yield from _calls(args[index:], inside)
+def _calls(argv: List[str], machine: str) -> Iterator[Call]:
+    """Программа `argv`, программы, которые запускают её аргументы, и их скрипты: `python x.py`."""
+    for call in calls(argv, machine):
+        yield call
+        index = _script(call)
+        if index >= 0:
+            name, rest = program(call.args[index]), call.args[index + 1 :]
+            yield Call(name, rest, call.machine, call.start + 1 + index)
 
 
 # --- совпадение со строкой каталога ---
@@ -532,27 +525,38 @@ def _harmless(args: Sequence[str], safe: str) -> bool:
     )
 
 
-def _ordered(words: Sequence[str], args: Sequence[str]) -> Optional[List[str]]:
-    """Слова подкоманды по порядку; опции и слова сразу после них можно пропустить."""
-    found: List[str] = []
-    index, anywhere = 0, False
-    for word in words:
-        if word == "**":
-            anywhere = True
+def _ordered(
+    words: Sequence[str], args: Sequence[str], values: FrozenSet[str]
+) -> Optional[List[str]]:
+    """Слова подкоманды по порядку; опции и их значения можно пропустить."""
+    given: List[Tuple[str, bool]] = []
+    after = ""
+    for word in args:
+        if word.startswith("-") and len(word) > 1:
+            after = word
             continue
-        while index < len(args):
-            option = args[index].startswith("-")
-            if not option and re.fullmatch(word, args[index]):
-                break
-            value = index > 0 and args[index - 1].startswith("-")
-            if not (option or value or anywhere):
+        if after not in values:
+            # Незнакомая опция: слово после неё — её значение или подкоманда.
+            given.append((word, bool(after)))
+        after = ""
+
+    def fits(at: int, index: int, anywhere: bool) -> Optional[List[str]]:
+        if at == len(words):
+            return []
+        if words[at] == "**":
+            return fits(at + 1, index, True)
+        while index < len(given):
+            word, doubtful = given[index]
+            if re.fullmatch(words[at], word):
+                rest = fits(at + 1, index + 1, False)
+                if rest is not None:
+                    return [word, *rest]
+            if not (doubtful or anywhere):
                 return None
             index += 1
-        if index == len(args):
-            return None
-        found.append(args[index])
-        index, anywhere = index + 1, False
-    return found
+        return None
+
+    return fits(0, 0, False)
 
 
 def _match(call: Call) -> Iterator[Tuple[Danger, str]]:
@@ -563,7 +567,8 @@ def _match(call: Call) -> Iterator[Tuple[Danger, str]]:
     given = [word.partition("=")[0] for word in call.args if word.startswith("-")]
     given += [*call.args, *_pairs(call.args)]
     for pattern in known:
-        words = _ordered(pattern.words, call.args)
+        values = VALUES.get(call.name, frozenset())
+        words = _ordered(pattern.words, call.args, values)
         chosen = [
             next((word for word in given if re.fullmatch(option, word)), "")
             for option in pattern.options
@@ -572,6 +577,7 @@ def _match(call: Call) -> Iterator[Tuple[Danger, str]]:
             words is None
             or not all(chosen)
             or _harmless(call.args, pattern.danger.safe)
+            or only_shows(call.name, call.args)
         ):
             continue
         yield pattern.danger, " ".join([call.name, *words, *chosen])[:SHOWN]
@@ -604,7 +610,7 @@ def _local_cluster(args: Sequence[str]) -> bool:
 def _excused(danger: Danger, call: Call, command: str) -> bool:
     """Не грозит ли команда ничем там, где она работает."""
     if danger.reason in (SYSTEM, REMOTE):
-        return call.inside or any(map(os.environ.get, CONTAINERS))
+        return call.machine == CONTAINER or any(map(os.environ.get, CONTAINERS))
     if danger.reason in (PUBLIC, SHARED):
         cluster = call.name in CLUSTER_CLIENTS and _local_cluster(call.args)
         return cluster or _local(call.args)
@@ -619,13 +625,16 @@ def _refusal(reason: str, does: str, shown: str, instead: str) -> Finding:
 
 
 def _started(argv: List[str]) -> str:
-    """Файл, который запускает команда: `./x.sh`, `bash x.sh`, `source x.sh`; "" — никакой."""
-    name = program(argv[0])
-    if "/" in argv[0]:
-        return argv[0]
-    if name in SHELLS or INTERPRETER.fullmatch(name) or name in (".", "source"):
-        return next((word for word in argv[1:] if not word.startswith("-")), "")
-    return ""
+    """Файл, который запускает команда, в том числе через обёртку: `./x.sh`, `timeout 5 bash x.sh`,
+    `source x.sh`; "" — никакой."""
+    last = list(calls(argv))[-1]
+    if last.name in (".", "source"):
+        return "".join(last.args[:1])
+    if last.name in SHELLS or INTERPRETER.fullmatch(last.name):
+        index = _script(last)
+        return last.args[index] if index >= 0 else ""
+    word = argv[last.start]
+    return word if "/" in word or last.start else ""
 
 
 def _saved(chain: List[Step], call: Call) -> Set[str]:
@@ -637,15 +646,13 @@ def _saved(chain: List[Step], call: Call) -> Set[str]:
 
 
 def _foreign_code(
-    found: List[Step], index: int, calls: List[Call]
+    found: List[Step], index: int, called: List[Call]
 ) -> Optional[Finding]:
     """Запускает ли команда то, что сама скачала или раскодировала: этого кода никто не видел."""
     step = found[index].found
-    source = next(
-        (call for call in calls if call.name in LOADERS and not _local(call.args)), None
-    )
+    source = next((c for c in called if c.name in LOADERS and not _local(c.args)), None)
     hidden = DECODES.match(" ".join([program(step.argv[0]), *step.argv[1:]]))
-    if step.place.machine == "container" or not (source or hidden):
+    if step.place.machine == CONTAINER or not (source or hidden):
         return None
     chain = [
         other
@@ -653,7 +660,7 @@ def _foreign_code(
         if other.found.pipeline == step.pipeline
         and other.found.place.output == step.place.output
     ]
-    runs_it = step.place.output == CODE or any(
+    runs_it = step.place.output in (CODE, PROGRAM) or any(
         reads_code(other.found.argv) for other in chain[1:]
     )
     if source and not runs_it:
@@ -672,22 +679,22 @@ def _foreign_code(
 
 
 def _sql(
-    found: List[Step], index: int, calls: List[Call], parsed: Parsed, command: str
+    found: List[Step], index: int, called: List[Call], command: str
 ) -> Optional[Finding]:
     """SQL, который сотрёт данные: в аргументах клиента базы и в том, что он получит на stdin."""
-    call = next((call for call in calls if call.name in CLIENTS), None)
+    call = next((call for call in called if call.name in CLIENTS), None)
     if call is None:
         return None
-    texts = [*call.args, *parsed.here_strings]
-    texts += [
-        body
-        for line, body in parsed.documents
-        if CLIENTS & {program(word) for word in WORD_BREAK.split(line)}
-    ]
-    for other in found[:index]:
+    own = found[index].found
+    texts = [*call.args, *own.stdin]
+    for other in found:
         step = other.found
-        if step.pipeline == found[index].found.pipeline and step.argv:
-            texts += step.argv[1:] if program(step.argv[0]) in PRINTERS else []
+        name = program(step.argv[0]) if step.argv else ""
+        if (step.pipeline, step.stage) in own.within:
+            texts += step.stdin  # `ssh host psql <<SQL`
+        elif step.pipeline == own.pipeline and step.stage < own.stage:
+            texts += step.argv[1:] if name in PRINTERS else []
+            texts += step.stdin if name in PASSES else ()
     guilty = [text for text in texts if DESTROYS.search(text) or EVERY_ROW.search(text)]
     if not guilty or all(map(TRIAL_TABLE.search, guilty)):
         return None
@@ -757,20 +764,18 @@ def check(event: Event) -> Optional[Finding]:
     if event.profile == MCP:
         return _check_call(event)
     command = event.field("command")
-    parsed = runs(command)
     found = steps(command, event.text("cwd"))
     for index, step in enumerate(found):
-        inside = step.found.place.machine == "container"
-        calls = list(_calls(step.found.argv, inside))
-        for call in calls:
+        called = list(_calls(step.found.argv, step.found.place.machine))
+        for call in called:
             for danger, shown in _match(call):
                 if not _excused(danger, call, command):
                     return _refusal(danger.reason, danger.does, shown, danger.instead)
             if finding := _settings(call) or _unrestricted(call):
                 return finding
-        if calls and (
-            finding := _foreign_code(found, index, calls)
-            or _sql(found, index, calls, parsed, command)
+        if called and (
+            finding := _foreign_code(found, index, called)
+            or _sql(found, index, called, command)
         ):
             return finding
     return None

@@ -11,9 +11,10 @@
 `integration/*` (/publish-epic) или `release/X.Y` (release-ветка линии), и отдельный коммит
 документов прожарки в ещё не опубликованную `integration/*`.
 
-Вызовы находит разбор `pr_commands.parse`. Checkout вызова — каталог запуска (`cd` раньше в команде,
-иначе `cwd` события, иначе `CLAUDE_PROJECT_DIR`) вместе с опциями git `-C`, `--git-dir`,
-`--work-tree`, `--bare`: ветку спрашивает git с теми же опциями.
+Вызовы находит общий разбор (`git_calls.py`). Checkout вызова — каталог, в котором его запустит
+оболочка (`cd` раньше в команде, иначе `cwd` события), вместе с опциями git `-C`, `--git-dir`,
+`--work-tree`, `--bare`: ветку спрашивает git с теми же опциями. Справка (`-h`), пробный запуск
+(`--dry-run`) и отправка одних тегов ветку не меняют.
 `git checkout|switch <ветка>` раньше в команде меняет ветку, в которую попадёт commit/push. Команду,
 которую разбор не понял, и вызов, checkout или ветку которого не определить, hook пропускает.
 Коммит во временном репозитории без remote, лежащем в системном temp вне проекта, разрешён в любой
@@ -26,52 +27,48 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import subprocess
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
     from harness.project.hooks import checkouts, pr_commands
     from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.command_options import Args
+    from harness.project.hooks.git_calls import VALUES, GitCall, git_calls
     from harness.project.hooks.guard_rules import Finding
+    from harness.project.hooks.shell_parser import strict_steps
+    from harness.project.hooks.shell_paths import Paths
 else:
     import checkouts  # sibling in the installed hooks directory (sys.path[0])
     import pr_commands
+    from command_options import Args
+    from git_calls import VALUES, GitCall, git_calls
     from guard_rules import Finding
-
-    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
-        raise ImportError("pr_commands.py is truncated")
+    from shell_parser import strict_steps
+    from shell_paths import Paths
 
 PROJECT_JSON = Path(".harness") / "project.json"
 GUIDE = "(.harness/instructions/git-workflow.md)"
 ISSUE_BRANCH = f"работай на issue-ветке {GUIDE}."
 # Environment variables that point git at a repository other than its working directory's.
 GIT_ENV = re.compile(r"\bGIT_(?:DIR|WORK_TREE)\b")
-DIR_COMMANDS = frozenset({"cd", "pushd", "popd"})
 # Subcommands that move HEAD to another branch, with the options that name a created branch.
 SWITCHES = {
     "checkout": ("-b", "-B", "--orphan"),
     "switch": ("-c", "-C", "--create", "--force-create", "--orphan"),
 }
 # With these options `git checkout` changes files or detaches HEAD: the branch stays.
-STAY_OPTIONS = frozenset({"--detach", "--ours", "--patch", "--theirs", "-p"})
-PIPES = frozenset({"|", "|&"})
+STAY_OPTIONS = frozenset({"--detach", "--ours", "--patch", "--theirs", "-d", "-p"})
 # Wrapper options that start the program in another directory (`env -C`, `sudo -D`).
 CHDIR_OPTIONS = frozenset({"-C", "--chdir", "-D"})
-# Global git options that choose the repository: replayed when asking for the branch.
-LOCATION_OPTIONS = frozenset({"-C", "--git-dir", "--work-tree"})
 # The only `git commit` options of the /publish-epic grill docs commit: a message and output flags.
 # Paths, `-a`, `--amend` and every other option commit more than the staged index.
 COMMIT_MESSAGE_OPTIONS = frozenset({"-m", "--message", "-F", "--file"})
 COMMIT_FLAGS = frozenset({"-q", "--quiet", "-s", "--signoff"})
 # Push options that update every matching branch, protected ones included.
 PUSH_EVERY_BRANCH_OPTIONS = frozenset({"--all", "--branches", "--mirror"})
-# Push options whose value is the next word, not the remote or a refspec.
-PUSH_VALUE_OPTIONS = frozenset(
-    {"-o", "--push-option", "--receive-pack", "--exec", "--repo"}
-)
 # The release branch of line X.Y: the only `release/*` name a push may create.
 RELEASE_LINE = re.compile(r"release/[0-9]+\.[0-9]+")
 # Bound of every git call, `ls-remote` included.
@@ -96,8 +93,8 @@ class Call:
     запуска (None — не определить) и argv git."""
 
     cwd: Path | None
-    # (option, value) of LOCATION_OPTIONS and `--bare`, in the order git applies them.
-    location: tuple[tuple[str, str], ...]
+    # Опции git, которые выбирают репозиторий, в исходном порядке.
+    location: tuple[str, ...]
     action: str
     args: tuple[str, ...]
 
@@ -107,9 +104,7 @@ def _git(call: Call, *args: str) -> subprocess.CompletedProcess[str] | None:
     не запустился либо не ответил за GIT_TIMEOUT_SECONDS."""
     if call.cwd is None:
         return None
-    argv = ["git", "-C", str(call.cwd)]
-    for option, value in call.location:
-        argv += [option] if option == "--bare" else [option, value]
+    argv = ["git", "-C", str(call.cwd), *call.location]
     try:
         return subprocess.run(
             [*argv, *args],
@@ -127,15 +122,27 @@ def _git(call: Call, *args: str) -> subprocess.CompletedProcess[str] | None:
 def calls(command: str, start: Path) -> list[Call]:
     """Вызовы git commit/push и смены ветки по порядку; у вызова с неизвестным checkout `cwd` —
     None."""
-    commands = pr_commands.parse(command).commands
-    found = _calls_in(commands, start)
-    walked: list[Call] | None = found
-    if any(_dir_change(argv) for argv in commands):
-        walked = _walk(command, start)
-    # The walk must account for every call: one in a heredoc a shell reads is not a step.
-    if GIT_ENV.search(command) or walked is None or len(walked) != len(found):
-        return [replace(call, cwd=None) for call in found]
-    return walked
+    paths = Paths(command, str(start))
+    return [
+        Call(_folder(call, paths), tuple(call.location), call.action, tuple(call.words))
+        for call in git_calls(command)
+        if not call.idle
+        and (
+            call.action in ("commit", "push")
+            or (call.action in SWITCHES and _switch_target(call.action, call.words))
+        )
+    ]
+
+
+def _folder(call: GitCall, paths: Paths) -> Path | None:
+    """Каталог, в котором оболочка запустит git; None — его не определить или его нет."""
+    before = call.found.argv[: call.start]
+    elsewhere = any(w in CHDIR_OPTIONS or w.startswith("--chdir=") for w in before)
+    unknown = call.found.place.machine or any(map(_dynamic, call.location))
+    if elsewhere or unknown or GIT_ENV.search(paths.command):
+        return None
+    folder = paths.folder(call.found.place.moves)
+    return Path(folder) if folder is not None and os.path.isdir(folder) else None
 
 
 def _dynamic(word: str) -> bool:
@@ -143,161 +150,21 @@ def _dynamic(word: str) -> bool:
     return "$" in word or "`" in word
 
 
-def _dir_change(argv: list[str]) -> list[str]:
-    """argv `cd`/`pushd`/`popd` команды, в том числе после `builtin`/`command`; [] — не они."""
-    while len(argv) > 1 and pr_commands.program(argv[0]) in ("builtin", "command"):
-        argv = argv[1:]
-    return argv if pr_commands.program(argv[0]) in DIR_COMMANDS else []
-
-
-def _calls_in(commands: list[list[str]], cwd: Path | None) -> list[Call]:
-    """Вызовы commit/push в simple commands, запущенных в каталоге `cwd`."""
-    found: list[Call] = []
-    for argv in commands:
-        for index in pr_commands.positions(argv):
-            if pr_commands.program(argv[index]) != "git":
-                continue
-            call = _git_call(argv[index + 1 :], cwd)
-            if call is None:
-                continue
-            if any(
-                word in CHDIR_OPTIONS or word.startswith("--chdir=")
-                for word in argv[:index]
-            ):
-                call = replace(call, cwd=None)
-            found.append(call)
-    return found
-
-
-def _walk(command: str, start: Path) -> list[Call] | None:
-    """Вызовы простой цепочки с учётом `cd`; None — команда вне подмножества строгого лексера.
-
-    `cd` меняет каталог последующих вызовов, только если выполнится наверняка: не в конвейере
-    и не в and-or списке с `||`. `cd` не первым в списке `&&` (`x && cd p`) действует до конца
-    списка; список, запущенный в фоне (`&`), каталог оболочки не меняет. Вызов в тексте, который
-    исполняет команда шага (`bash -c`), получает каталог шага, если в тексте нет своего `cd`.
-    """
-    steps = pr_commands.strict_steps(command)
-    if steps is None:
-        return None
-    lists: list[
-        list[tuple[str, list[str]]]
-    ] = []  # and-or lists: (operator before, argv)
-    starts: list[str] = []  # the separator that starts each list
-    for link, argv in steps:
-        kind = link.replace("\n", "")
-        if not lists or kind in ("", ";", "&"):
-            lists.append([])
-            starts.append(kind)
-            kind = ""
-        elif kind not in ("&&", "||", *PIPES):
-            return None
-        lists[-1].append((kind, argv))
-    found: list[Call] = []
-    current: Path | None = start
-    for number, items in enumerate(lists):
-        background = starts[number + 1 : number + 2] == ["&"]
-        has_or = any(kind == "||" for kind, _ in items)
-        entry = after = current
-        for position, (kind, argv) in enumerate(items):
-            nested = pr_commands.parse(shlex.join(argv)).commands
-            inner = nested[1:] if nested[:1] == [argv] else nested
-            found += _calls_in(
-                nested, None if any(map(_dir_change, inner)) else current
-            )
-            change = _dir_change(argv)
-            if not change:
-                continue
-            following = items[position + 1][0] if position + 1 < len(items) else ""
-            if (
-                pr_commands.program(change[0]) == "popd"
-                or has_or
-                or {kind, following} & PIPES
-            ):
-                current = after = None
-                continue
-            current = _cd(current, change[1:])
-            after = current if position == 0 else None
-        current = entry if background else after
-    return found
-
-
-def _cd(current: Path | None, args: list[str]) -> Path | None:
-    """Каталог после `cd args`; None — его не определить или `cd` не сработает."""
-    while args and args[0].startswith("-") and args[0] != "-":
-        option, args = args[0], args[1:]
-        if option == "--":
-            break
-    if not args:
-        return Path.home()
-    target = args[0]
-    if target == "-" or _dynamic(target):
-        return None
-    path = Path(os.path.expanduser(target))
-    if not path.is_absolute():
-        if current is None:
-            return None
-        path = current / path
-    return path if path.is_dir() else None
-
-
-def _git_call(args: list[str], cwd: Path | None) -> Call | None:
-    """Вызов commit/push из аргументов git после имени программы; None — другая подкоманда."""
-    location: list[tuple[str, str]] = []
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        if arg in pr_commands.GIT_VALUE_OPTIONS:
-            if index + 1 == len(args):
-                return None
-            if arg in LOCATION_OPTIONS:
-                location.append((arg, os.path.expanduser(args[index + 1])))
-            index += 2
-        elif arg.startswith(("--git-dir=", "--work-tree=")):
-            option, value = arg.split("=", 1)
-            location.append((option, value))
-            index += 1
-        elif arg == "--bare":
-            location.append((arg, ""))
-            index += 1
-        elif arg.startswith("-"):
-            index += 1
-        elif arg in ("commit", "push"):
-            if any(_dynamic(value) for _, value in location):
-                cwd = None
-            return Call(cwd, tuple(location), arg, tuple(args[index + 1 :]))
-        elif arg in SWITCHES:
-            if any(_dynamic(value) for _, value in location):
-                cwd = None
-            rest = tuple(args[index + 1 :])
-            moves = bool(_switch_target(arg, rest))
-            return Call(cwd, tuple(location), arg, rest) if moves else None
-        else:
-            return None
-    return None
-
-
-def _switch_target(action: str, args: tuple[str, ...]) -> str:
+def _switch_target(action: str, words: Sequence[str]) -> str:
     """Ветка, на которую переключает `git checkout|switch`; "" — HEAD остаётся на своей ветке.
 
     `git checkout <ref> -- <пути>` и `git checkout <ref> <путь>` меняют только файлы.
     """
-    if STAY_OPTIONS & set(args) or ("--" in args[:-1] and action == "checkout"):
+    args = Args(words, VALUES[action])
+    given = {name for name, _ in args.options}
+    if STAY_OPTIONS & given or ("--" in words[:-1] and action == "checkout"):
         return ""
-    plain: list[str] = []
-    for index, arg in enumerate(args):
-        for option in SWITCHES[action]:
-            if arg == option:
-                return args[index + 1] if index + 1 < len(args) else ""
-            if option.startswith("--") and arg.startswith(option + "="):
-                return arg[len(option) + 1 :]
-            if not option.startswith("--") and arg.startswith(option):
-                return arg[len(option) :]
-        if arg == "-" or not arg.startswith("-"):
-            plain.append(arg)
+    if created := args.given(*SWITCHES[action]):
+        return created[0]
+    plain = args.operands
     if not plain or (action == "checkout" and len(plain) > 1):
         return ""
-    if any(arg == "-t" or arg.startswith("--track") for arg in args):
+    if {"-t", "--track"} & given:
         # `--track origin/x` creates the local branch `x`.
         return plain[0].removeprefix("refs/remotes/").partition("/")[2]
     return plain[0]
@@ -318,16 +185,7 @@ def push_may_create(branch: str) -> bool:
 
 def _push_destinations(call: Call) -> tuple[str, list[str]]:
     """Remote push-вызова и целевые ветки его refspec без `+` и `refs/heads/`."""
-    positional: list[str] = []
-    args = iter(call.args)
-    for arg in args:
-        if arg == "--":
-            positional.extend(args)
-            break
-        if arg in PUSH_VALUE_OPTIONS:
-            next(args, None)
-        elif not arg.startswith("-"):
-            positional.append(arg)
+    positional = Args(call.args, VALUES["push"]).operands
     remote, refspecs = (positional[0], positional[1:]) if positional else ("", [])
     return remote, [
         re.sub(r"^refs/heads/", "", refspec.lstrip("+").rsplit(":", 1)[-1])
@@ -379,6 +237,8 @@ def _explicit_destinations(call: Call) -> bool:
     или `release/X.Y` проверяет `_push_block_reason`, вызванный раньше.
     """
     _, destinations = _push_destinations(call)
+    if not destinations and "--tags" in call.args:
+        return True  # без refspec уйдут одни теги
     return bool(destinations) and all(
         dest and dest not in ("HEAD", "@") for dest in destinations
     )
@@ -426,7 +286,7 @@ def _grill_docs_commit(command: str, call: Call, branch: str) -> bool:
     """
     if call.action != "commit" or not branch.startswith("integration/"):
         return False
-    steps = pr_commands.strict_steps(command)
+    steps = strict_steps(command)
     if steps is None or len(steps) != 1:
         return False
     _, argv = steps[0]
@@ -493,22 +353,22 @@ def _throwaway(call: Call, project: Path) -> bool:
     """Коммит во временном репозитории: он лежит в системном temp вне проекта и не имеет remote."""
     if call.action != "commit":
         return False
-    where = ("rev-parse", "--path-format=absolute", "--git-common-dir")
-    common = _answer(call, *where)
-    own = _answer(Call(project, (), "commit", ()), *where)
+    found = _answer(call, "rev-parse", "--absolute-git-dir")
+    checkout = checkouts.containing(project)
+    own = checkouts.common_dir(checkout) if checkout else None
     remotes = _git(call, "remote")
-    if not common or not own or remotes is None or remotes.returncode:
+    if not found or own is None or remotes is None or remotes.returncode:
         return False
+    common = checkouts.shared(Path(found))
     return (
-        Path(common).resolve() != Path(own).resolve()
-        and in_temp(common)
+        common.resolve() != own.resolve()
+        and in_temp(str(common))
         and not remotes.stdout.strip()
     )
 
 
 def refusal(command: str, start: Path, project: Path) -> Finding | None:
     """Причина запретить команду, запущенную в `start`; None — команду можно выполнить."""
-    command = pr_commands.expand_literals(command)
     base_branch = project_base_branch(project)
     switches: list[Call] = []
     for call in calls(command, start):
@@ -537,6 +397,13 @@ def refusal(command: str, start: Path, project: Path) -> Finding | None:
             return Finding(
                 f"Zero Direct Commits: коммит/push в защищённую ветку '{branch}' запрещён — "
                 f"{ISSUE_BRANCH}",
+                "direct-commit",
+            )
+    for branch in pr_commands.branches_written(command):
+        if not branch or is_protected(branch, base_branch or ""):
+            return Finding(
+                f"Zero Direct Commits: запись через API в ветку '{branch or 'по умолчанию'}' "
+                f"запрещена — {ISSUE_BRANCH}",
                 "direct-commit",
             )
     return None

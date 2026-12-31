@@ -10,16 +10,15 @@
 Короткий флаг читается так, как его понимает CLI этой команды: у `gh` `-d` — это `--draft`, у `glab`
 `-b` — `--target-branch`.
 
-Тело heredoc — данные stdin, а не слова оболочки: до поиска команд публикации оно вырезается, поэтому
-скрипт, который лишь упоминает `git commit`, ничего не публикует. Тело проверяется только через
-аргумент, в котором стоит его оператор: `-m "$(cat <<'EOF' …)"`.
+Команды публикации находит общий разбор оболочки, поэтому скрипт, который лишь упоминает `git commit`,
+ничего не публикует. Тело heredoc проверяется только через аргумент, в котором стоит его оператор:
+`-m "$(cat <<'EOF' …)"`. Путь файла считается от каталога, в котором работает команда (`cd`, `git -C`).
 """
 
 from __future__ import annotations
 
 import os
 import re
-import shlex
 import subprocess
 from typing import (
     TYPE_CHECKING,
@@ -34,11 +33,17 @@ from typing import (
 
 if TYPE_CHECKING:
     from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.git_calls import read
     from harness.project.hooks.guard_rules import Finding
-    from harness.project.hooks.shell_parser import program
+    from harness.project.hooks.pr_commands import CREATES, forge_call, reads_only
+    from harness.project.hooks.shell_parser import Simple, parse, positions, program
+    from harness.project.hooks.shell_paths import Paths, Unknown
 else:
+    from git_calls import read  # sibling in the installed hooks directory
     from guard_rules import Finding
-    from shell_parser import program  # sibling in the installed hooks directory
+    from pr_commands import CREATES, forge_call, reads_only
+    from shell_parser import Simple, parse, positions, program
+    from shell_paths import Paths, Unknown
 
 FORBIDDEN = re.compile(
     r"(?<![a-z0-9])co-authored[- ]by\s*:\s*(?:claude(?:\s+code)?|openai|chatgpt|copilot|gemini|codex"
@@ -49,20 +54,8 @@ FORBIDDEN = re.compile(
     r"|(?<![a-z0-9.-])(claude\.ai|chatgpt\.com|chat\.openai\.com)/",
     re.IGNORECASE,
 )
-# После имени программы может стоять расширение Windows и закрывающая кавычка её пути.
-_END = r"(?:\.exe)?['\"]?\s+"
-PR_COMMAND = (
-    rf"(?:gh{_END}pr|glab{_END}mr)\s+(?:create|new|edit|update)"
-    rf"|glab{_END}api\b[^\n]*/merge_requests(?![/\w-])"
-)
-# Команды, которые публикуют текст или коммиты; вторая — те, что отправляют коммиты.
-PUBLISHES = re.compile(
-    rf"git{_END}(?:commit|push)"
-    rf"|(?:gh|glab){_END}(?:issue|pr|mr)\s+(?:create|new|edit|update|comment|note)"
-    rf"|glab{_END}api|{PR_COMMAND}",
-    re.IGNORECASE,
-)
-SENDS_COMMITS = re.compile(rf"git{_END}push|{PR_COMMAND}", re.IGNORECASE)
+# Без этих слов команда ничего не публикует: разбирать её незачем.
+PUBLISHES = re.compile(r"\b(?:git|gh|glab)\b", re.I)
 GIT_TIMEOUT_SECONDS = 20
 
 NOT_CHECKED = "Невозможно проверить публичные Git-метаданные: "
@@ -91,14 +84,24 @@ class Flags(NamedTuple):
     ends: str = ""
 
 
-GIT_COMMIT = Flags(
+GIT_MESSAGE = Flags(
     {"m": "text", "F": "file"},
     {"--message": "text", "--trailer": "text", "--file": "file"},
     "CScut",
 )
 GH = Flags(
-    {"t": "text", "b": "text", "F": "file"},
-    {"--title": "text", "--body": "text", "--body-file": "file"},
+    {"t": "text", "b": "text", "F": "file", "c": "text"},
+    {
+        "--title": "text",
+        "--body": "text",
+        "--body-file": "file",
+        "--comment": "text",
+    },
+)
+GH_REVIEW = Flags({"b": "text", "F": "file"}, {"--body": "text", "--body-file": "file"})
+GH_RELEASE = Flags(
+    {"t": "text", "n": "text", "F": "file"},
+    {"--title": "text", "--notes": "text", "--notes-file": "file"},
 )
 GLAB = Flags(
     {"t": "text", "d": "text"},
@@ -106,22 +109,28 @@ GLAB = Flags(
 )
 NOTE = Flags({"m": "text"}, {"--message": "text"})
 API = Flags({"F": "field", "f": "raw"}, {"--field": "field", "--raw-field": "raw"})
-PUBLICATIONS: Tuple[Tuple[str, str, Flags], ...] = (
-    ("git commit", METADATA, GIT_COMMIT),
-    ("gh pr create|new|edit", METADATA, GH),
-    ("glab mr create|new|edit|update", METADATA, GLAB),
-    ("gh issue create|new|edit|comment", TRACKER, GH),
-    ("gh pr comment", TRACKER, GH),
-    ("glab issue create|new|update", TRACKER, GLAB),
-    ("glab issue note", TRACKER, NOTE),
-    ("glab mr note", TRACKER, NOTE),
-    ("glab api", TRACKER, API),
+PUBLICATIONS: Dict[str, Tuple[str, Flags]] = {
+    f"{start} {verb}": (message, flags)
+    for start, verbs, message, flags in (
+        ("git", "commit merge tag", METADATA, GIT_MESSAGE),
+        ("gh pr", "create new edit", METADATA, GH),
+        ("glab mr", "create new edit update", METADATA, GLAB),
+        ("gh issue", "create new edit comment close", TRACKER, GH),
+        ("gh pr", "comment close", TRACKER, GH),
+        ("gh pr", "review", TRACKER, GH_REVIEW),
+        ("gh release", "create edit", TRACKER, GH_RELEASE),
+        ("glab issue", "create new update", TRACKER, GLAB),
+        ("glab issue", "note", TRACKER, NOTE),
+        ("glab mr", "note", TRACKER, NOTE),
+        ("gh", "api", TRACKER, API),
+        ("glab", "api", TRACKER, API),
+    )
+    for verb in verbs.split()
+}
+# Вместе с PR/MR на сервер уходят и коммиты его ветки.
+SENDS_COMMITS = re.compile(
+    r"git push|(?:gh pr|glab mr) (?:create|new|edit|update)|glab api .*/merge_requests(?![/\w-]).*"
 )
-
-QUOTE = "'"
-METACHARACTERS = " \t\n|&;()<>"
-# Метка на месте оператора heredoc: номер его тела.
-MARKER = re.compile("\0([0-9]+)\0")
 
 
 class Refusal(Exception):
@@ -131,126 +140,6 @@ class Refusal(Exception):
         super().__init__(message)
         self.message = message
         self.reason = reason
-
-
-def _read_word(text: str, index: int) -> Tuple[str, int]:
-    word = []
-    while index < len(text) and text[index] not in METACHARACTERS:
-        char = text[index]
-        if char in (QUOTE, '"'):
-            end = text.find(char, index + 1)
-            if end < 0:
-                return "", index
-            word.append(text[index + 1 : end])
-            index = end + 1
-        elif char == "\\":
-            word.append(text[index + 1 : index + 2])
-            index += 2
-        else:
-            word.append(char)
-            index += 1
-    return "".join(word), index
-
-
-def _read_body(
-    text: str, index: int, delimiter: str, strip_tabs: bool
-) -> Tuple[str, int]:
-    lines = []
-    while index < len(text):
-        end = text.find("\n", index)
-        end = len(text) if end < 0 else end
-        line = text[index:end]
-        index = end + 1
-        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
-            break
-        lines.append(line)
-    return "\n".join(lines), index
-
-
-def cut_heredocs(text: str) -> Tuple[str, List[str]]:
-    """Текст оболочки с метками вместо операторов heredoc и сами тела."""
-    shell: List[str] = []
-    bodies: List[str] = []
-    pending: List[Tuple[str, bool]] = []
-    stack: List[str] = []
-    index = 0
-    while index < len(text):
-        char = text[index]
-        top = stack[-1] if stack else ""
-        step = 1
-        if top == QUOTE:
-            if char == QUOTE:
-                stack.pop()
-        elif char == "\\":
-            step = 2
-        elif top == "((":
-            if text.startswith("))", index):
-                stack.pop()
-                step = 2
-        elif text.startswith("$((", index):
-            stack.append("((")
-            step = 3
-        elif text.startswith("$(", index):
-            stack.append("(")
-            step = 2
-        elif char == "`":
-            if top == "`":
-                stack.pop()
-            else:
-                stack.append(char)
-        elif top == '"':
-            if char == '"':
-                stack.pop()
-        elif char in (QUOTE, '"'):
-            stack.append(char)
-        elif char == "#" and (index == 0 or text[index - 1] in " \t\n;&|()"):
-            end = text.find("\n", index)
-            step = (len(text) if end < 0 else end) - index
-        elif text.startswith("((", index):
-            stack.append("((")
-            step = 2
-        elif char == "(":
-            stack.append(char)
-        elif char == ")" and top == "(":
-            stack.pop()
-        elif text.startswith("<<<", index):
-            step = 3
-        elif text.startswith("<<", index):
-            start = index + 2
-            strip_tabs = text.startswith("-", start)
-            start += strip_tabs
-            while text[start : start + 1] in (" ", "\t"):
-                start += 1
-            delimiter, end = _read_word(text, start)
-            if delimiter:
-                shell.append(f"\0{len(bodies) + len(pending)}\0")
-                pending.append((delimiter, strip_tabs))
-                index = end
-                continue
-            step = 2
-        elif char == "\n" and pending:
-            shell.append(char)
-            index += 1
-            for delimiter, strip_tabs in pending:
-                body, index = _read_body(text, index, delimiter, strip_tabs)
-                bodies.append(body)
-            pending = []
-            continue
-        shell.append(text[index : index + step])
-        index += step
-    bodies.extend("" for _ in pending)
-    return "".join(shell), bodies
-
-
-def _words(shell: str) -> List[str]:
-    lexer = shlex.shlex(shell, posix=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    lexer.escape = ""
-    try:
-        return list(lexer)
-    except ValueError:
-        raise Refusal(NOT_CHECKED + "команда содержит незакрытую кавычку.") from None
 
 
 def flag_values(args: Sequence[str], flags: Flags) -> List[Tuple[str, str]]:
@@ -296,7 +185,7 @@ def _file_text(path: str, cwd: str) -> str:
             + "текст из stdin не проверяется, передай literal-путь к файлу.",
             "public-metadata-file-unreadable",
         )
-    full = os.path.join(cwd, path)
+    full = os.path.join(cwd, os.path.expanduser(path))
     if not os.path.isfile(full):
         raise Refusal(
             f"{NOT_CHECKED}файл сообщения {path} не найден на момент проверки — путь должен быть "
@@ -310,7 +199,7 @@ def _file_text(path: str, cwd: str) -> str:
         raise Refusal("Невозможно прочитать файл публичных Git-метаданных.") from None
 
 
-def _published(kind: str, value: str, bodies: Sequence[str], cwd: str) -> str:
+def _published(kind: str, value: str, cwd: str) -> str:
     """Текст, который опубликует флаг."""
     if kind in ("field", "raw"):
         field, _, value = value.partition("=")
@@ -318,27 +207,66 @@ def _published(kind: str, value: str, bodies: Sequence[str], cwd: str) -> str:
             return ""
         from_file = kind == "field" and value.startswith("@")
         kind, value = ("file", value[1:]) if from_file else ("text", value)
-    if kind == "file":
-        return _file_text(value, cwd)
-    return MARKER.sub(lambda match: bodies[int(match.group(1))], value)
+    return _file_text(value, cwd) if kind == "file" else value
+
+
+class Publication(NamedTuple):
+    """Команда публикации: `gh issue comment`, её слова и каталог, где она работает."""
+
+    name: str
+    words: List[str]
+    folder: str
+
+
+def _publication(found: Simple, start: int, paths: Paths) -> Publication:
+    folder = paths.folder(found.place.moves) or paths.cwd
+    if program(found.argv[start]) != "git":
+        call = forge_call(found.argv, start)
+        return Publication(f"{call.name} {call.verbs}", call.words, folder)
+    git = read(found, start)
+    for option, value in zip(git.location, git.location[1:]):
+        if option == "-C":
+            try:
+                folder = paths.path(value, folder)
+            except Unknown:
+                pass
+    return Publication(f"git {git.action}", git.words, folder)
+
+
+def _publications(command: str, cwd: str) -> Iterator[Publication]:
+    """Вызовы git, gh и glab, которые выполнит команда."""
+    if not PUBLISHES.search(command):
+        return
+    parsed, paths = parse(command), Paths(command, cwd)
+    found = [
+        _publication(simple, start, paths)
+        for simple in parsed.simple
+        for start in positions(simple.argv)
+        if program(simple.argv[start]) in ("git", *CREATES)
+    ]
+    yield from found
+    if parsed.unread and any(name in PUBLICATIONS for name in _named(command)):
+        raise Refusal(f"{NOT_CHECKED}{parsed.unread}.")
+
+
+def _named(command: str) -> Iterator[str]:
+    """Публикации, которые упоминает непрочитанный текст."""
+    words = command.split()
+    for index in range(len(words)):
+        for size in (2, 3):
+            yield " ".join(words[index : index + size])
 
 
 def _texts(command: str, cwd: str) -> Iterator[Tuple[str, str]]:
     """Тексты, которые опубликует команда: (что о них сказать при отказе, текст)."""
-    shell, bodies = cut_heredocs(command)
-    if not PUBLISHES.search(shell):
-        return
-    words = _words(shell)
-    programs = [program(word) for word in words]
-    for spec, message, flags in PUBLICATIONS:
-        *start, verbs = spec.split()
-        for verb in verbs.split("|"):
-            key = [*start, verb]
-            for index, name in enumerate(programs):
-                if [name, *words[index + 1 : index + len(key)]] != key:
-                    continue
-                for kind, value in flag_values(words[index + len(key) :], flags):
-                    yield message, _published(kind, value, bodies, cwd)
+    for call in _publications(command, cwd):
+        message, flags = PUBLICATIONS.get(call.name, ("", None))
+        if flags is None:
+            continue
+        if flags is API and reads_only(call.words, call.name.split()[0]):
+            continue
+        for kind, value in flag_values(call.words, flags):
+            yield message, _published(kind, value, call.folder)
 
 
 def published(command: str, cwd: str) -> List[str]:
@@ -367,14 +295,16 @@ def _unpushed_messages(project: str) -> str:
 
 def check(event: Event) -> Optional[Finding]:
     """Правило hook-а: в публикуемом тексте нет автоматической атрибуции."""
-    command = event.field("command")
-    if not PUBLISHES.search(command):
-        return None
+    command, cwd = event.field("command"), event.text("cwd")
     try:
-        for message, text in _texts(command, event.text("cwd")):
+        for message, text in _texts(command, cwd):
             if FORBIDDEN.search(text):
                 raise Refusal(message, "public-attribution")
-        sends = SENDS_COMMITS.search(cut_heredocs(command)[0])
+        sends = any(
+            SENDS_COMMITS.fullmatch(call.name)
+            or SENDS_COMMITS.fullmatch(" ".join([call.name, *call.words]))
+            for call in _publications(command, cwd)
+        )
         if sends and FORBIDDEN.search(_unpushed_messages(event.project)):
             raise Refusal(UNPUSHED, "public-attribution")
     except Refusal as refusal:

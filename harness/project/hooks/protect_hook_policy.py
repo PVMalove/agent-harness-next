@@ -41,7 +41,6 @@ import sys
 import time
 from fnmatch import fnmatchcase
 from pathlib import Path
-from types import ModuleType
 from typing import TYPE_CHECKING, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 if TYPE_CHECKING:
@@ -52,18 +51,21 @@ if TYPE_CHECKING:
         checkouts,
         file_effects,
         journal,
-        pr_commands,
     )
     from harness.project.hooks.adapters.base import Event
+    from harness.project.hooks.git_calls import GitCall, git_calls
     from harness.project.hooks.guard_rules import RULES, Finding
+    from harness.project.hooks.shell_parser import parse, positions, program
 else:
-    import adapters
+    import adapters  # sibling in the installed hooks directory (sys.path[0])
+    import apply_patch_payload
     import approvals
     import checkouts
     import file_effects
     import journal
-    import pr_commands
+    from git_calls import GitCall, git_calls
     from guard_rules import RULES, Finding
+    from shell_parser import parse, positions, program
 
 PROJECT = "project"
 CONFIG = "config"
@@ -192,6 +194,10 @@ def _approval_refusal() -> Refusal:
     )
 
 
+# Что бы они ни записали в файл настроек, прежних настроек в нём не останется.
+SPOILS = frozenset({"find", "truncate"})
+
+
 def _refuse_human_only(real: str, folders: List[Path]) -> None:
     """Отказ для пути, который агент не меняет ни при каком содержимом правки."""
     requests = approvals.directory(os.environ)
@@ -211,12 +217,11 @@ def _refuse_human_only(real: str, folders: List[Path]) -> None:
         raise _journal_refusal(real)
 
 
-def _sets_hooks_path(words: List[str]) -> bool:
-    """Меняет ли `git <words>` настройку `core.hooksPath`; чтение разрешено."""
-    index = pr_commands.git_action(words)
-    if words[index : index + 1] != ["config"]:
+def _sets_hooks_path(call: GitCall) -> bool:
+    """Меняет ли вызов git настройку `core.hooksPath`; чтение разрешено."""
+    if call.action != "config" or call.idle:
         return False
-    rest = [word.casefold() for word in words[index + 1 :]]
+    rest = [word.casefold() for word in call.words]
     if HOOKS_PATH not in rest or any(word.startswith("--get") for word in rest):
         return False
     value = rest[rest.index(HOOKS_PATH) + 1 :]
@@ -225,17 +230,17 @@ def _sets_hooks_path(words: List[str]) -> bool:
 
 def check_command(command: str, folders: List[Path], cwd: str) -> None:
     """Отказ, если команда отвечает на запрос вместо человека или отключает hooks проекта."""
-    for argv in pr_commands.runs(command).commands:
-        for index in pr_commands.positions(argv):
-            name, rest = pr_commands.program(argv[index]), argv[index + 1 :]
+    if any(map(_sets_hooks_path, git_calls(command))):
+        raise _config_refusal("core.hooksPath")
+    for argv in parse(command).commands:
+        for index in positions(argv):
+            name, rest = program(argv[index]), argv[index + 1 :]
             allows = HARNESS.fullmatch(name) and rest[:1] == ["allow"]
             answers = CONSOLE_ANSWER.fullmatch(name) and any(
                 word.startswith("--request-") for word in rest
             )
             if allows or answers:
                 raise _approval_refusal()
-            if name == "git" and _sets_hooks_path(rest):
-                raise _config_refusal("core.hooksPath")
             if HARNESS.fullmatch(name) and rest[:1] == ["uninstall"]:
                 named = [word for word in rest[1:] if not word.startswith("-")] or ["."]
                 if Path(_real(named[0], cwd)) in folders:
@@ -244,18 +249,29 @@ def check_command(command: str, folders: List[Path], cwd: str) -> None:
 
 def check_shell_files(event: Event, folders: List[Path]) -> None:
     """Отказ, если команда сама пишет, удаляет защищённый файл или меняет его права."""
+    requests = approvals.directory(os.environ)
+    guarded: Optional[List[Tuple[Path, bool]]] = None
     for effect in file_effects.of(event):
         if effect.kind == file_effects.READS or effect.server:
             continue
-        path = Path(file_effects.real(effect))
-        _refuse_human_only(str(path), folders)
-        deletes = effect.kind == file_effects.DELETES
-        if not deletes and not effect.deep:
+        deletes = effect.kind == file_effects.DELETES or effect.by in SPOILS
+        if effect.selects is None:
+            _refuse_human_only(file_effects.real(effect), folders)
+        elif requests and file_effects.touches(
+            effect, Path(os.path.realpath(requests), "запрос")
+        ):
+            raise _approval_refusal()
+        if not deletes and not effect.several:
             continue  # Что стало с `.harness/project.json`, покажет снимок.
-        patterns = (*GUARDED[PROJECT], *WATCHED) if deletes else WATCHED
-        for file in (file for folder in folders for file in _files(folder, patterns)):
-            chosen = path.parent in file.parents and fnmatchcase(file.name, path.name)
-            if path in (file, *file.parents) or (effect.deep and chosen):
+        if guarded is None:
+            guarded = [
+                (file, patterns is GUARDED[PROJECT])
+                for folder in folders
+                for patterns in (GUARDED[PROJECT], WATCHED, GUARDED[SERVERS])
+                for file in _files(folder, patterns)
+            ]
+        for file, project in guarded:
+            if (deletes or not project) and file_effects.touches(effect, file):
                 raise _config_refusal(str(file))
 
 
@@ -399,18 +415,12 @@ def _read_text(real: str) -> Optional[str]:
         ) from exc
 
 
-def _patch_adapter() -> ModuleType:
-    """Разбор apply_patch: импортируется только для патча, первый runtime его не требует."""
-    return importlib.import_module("apply_patch_payload")
-
-
-def check_patch_op(op: "apply_patch_payload.FileOp", folders: List[Path]) -> None:
+def check_patch_op(op: apply_patch_payload.FileOp, folders: List[Path]) -> None:
     """Операция патча с абсолютными путями: то же решение, что для Write/Edit по каждому пути.
 
     Для `.harness/project.json` защищённые ключи до и после вычисляются по семантике runtime:
     Add — содержимое патча, Delete и Move с файла — файла нет, Update — применённые чанки.
     """
-    adapter = _patch_adapter()
     source = os.path.realpath(op.path)
     target = None if op.move_to is None else os.path.realpath(op.move_to)
     for real in (source, target):
@@ -431,7 +441,7 @@ def check_patch_op(op: "apply_patch_payload.FileOp", folders: List[Path]) -> Non
             after_text = (
                 None
                 if before_text is None
-                else adapter.apply_update(before_text, op.chunks)
+                else apply_patch_payload.apply_update(before_text, op.chunks)
             )
             if after_text is None:
                 raise unknown
@@ -441,7 +451,7 @@ def check_patch_op(op: "apply_patch_payload.FileOp", folders: List[Path]) -> Non
         moved = (
             None
             if source_text is None
-            else adapter.apply_update(source_text, op.chunks)
+            else apply_patch_payload.apply_update(source_text, op.chunks)
         )
         if moved is None:
             raise unknown
@@ -450,11 +460,12 @@ def check_patch_op(op: "apply_patch_payload.FileOp", folders: List[Path]) -> Non
 
 def check_apply_patch(payload: Dict[str, object], folders: List[Path]) -> None:
     """Payload apply_patch второго runtime: каждая операция патча проверяется отдельно."""
-    adapter = _patch_adapter()
     try:
-        ops = adapter.operations(payload)
-    except adapter.PatchError as error:
-        raise Refusal(adapter.REASON, adapter.detail(error)) from None
+        ops = apply_patch_payload.operations(payload)
+    except apply_patch_payload.PatchError as error:
+        raise Refusal(
+            apply_patch_payload.REASON, apply_patch_payload.detail(error)
+        ) from None
     for op in ops:
         check_patch_op(op, folders)
 
@@ -463,13 +474,14 @@ def check_bash_patch(payload: object, command: str, folders: List[Path]) -> None
     """Вызов apply_patch внутри Bash: его пути известны до запуска, как у инструмента файлов."""
     if "apply_patch" not in command and "applypatch" not in command:
         return
-    adapter = _patch_adapter()
-    if not adapter.mentions_patch(command):
+    if not apply_patch_payload.mentions_patch(command):
         return
     try:
-        ops = adapter.bash_operations(payload)
-    except adapter.PatchError as error:
-        raise Refusal(adapter.REASON, adapter.detail(error)) from None
+        ops = apply_patch_payload.bash_operations(payload)
+    except apply_patch_payload.PatchError as error:
+        raise Refusal(
+            apply_patch_payload.REASON, apply_patch_payload.detail(error)
+        ) from None
     for op in ops or ():
         check_patch_op(op, folders)
 

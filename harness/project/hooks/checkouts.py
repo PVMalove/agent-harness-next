@@ -51,8 +51,13 @@ def git_dir(checkout: Path) -> Optional[Path]:
 def common_dir(checkout: Path) -> Optional[Path]:
     """Каталог Git, общий для всех worktree репозитория."""
     own = git_dir(checkout)
-    shared = _pointer(own / "commondir") if own is not None else ""
-    return (own / shared).resolve() if own is not None and shared else own
+    return None if own is None else shared(own)
+
+
+def shared(own: Path) -> Path:
+    """Общий каталог Git по каталогу Git одного checkout."""
+    named = _pointer(own / "commondir")
+    return (own / named).resolve() if named else own
 
 
 def main(checkout: Path) -> Path:
