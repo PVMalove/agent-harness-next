@@ -1,6 +1,6 @@
 # Карта hooks
 
-Каталог hook-скриптов Harness Next: что перехватывает каждый хук, какой контракт у входа и выхода и где лежит исходник.
+Правила hooks Harness Next: что перехватывает каждый хук, какой контракт у входа и выхода и где лежит исходник.
 Каждый управляемый hook отвечает единым JSON-вердиктом ([hook-response](hook-response.md)) и подчиняется профилю
 политики проекта; критические guards профилем не отключаются. Остановленное действие человек может
 [разрешить один раз](../concepts/hooks.md#_4). Окончательны только отказы `block-direct-master`,
@@ -23,7 +23,7 @@
 
 | Hook | Событие | Назначение |
 | --- | --- | --- |
-| [protect-files](protect-files.md) | `PreToolUse(Bash)` | Команда не меняет файлы вне проекта и не удаляет checkout, `.git` и чужой worktree. |
+| [protect-files](protect-files.md) | `PreToolUse` (Bash, инструменты файлов, MCP) | Действие не меняет файлы вне проекта и не удаляет checkout, `.git` и чужой worktree. |
 | [protect-secrets](protect-secrets.md) | `PreToolUse` (Bash, инструменты файлов, чтения и страниц, MCP), Git-hook `pre-commit` | Ключи не попадают в переписку и в коммит, не уходят в сеть и не пропадают. |
 | [check-prompt-secrets](check-prompt-secrets.md) | `UserPromptSubmit` | Предупреждение о ключе или пароле в запросе человека. |
 | [block-dangerous-commands](block-dangerous-commands.md) | `PreToolUse(Bash)`, MCP | Остановка команд, которые не отменить через Git: система, код из сети, публикация, инфраструктура, базы, ИИ без ограничений. |

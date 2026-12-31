@@ -1,6 +1,6 @@
 # Map of hooks
 
-A catalog of the hook scripts of Harness Next: what each hook intercepts, what the contract of the input and the output is, and where the source lives.
+The hook rules of Harness Next: what each hook intercepts, what the contract of the input and the output is, and where the source lives.
 Every managed hook answers with a single JSON verdict ([hook-response](hook-response.md)) and obeys the policy profile
 of the project; the profile does not turn critical guards off. A person can
 [allow a stopped action once](../concepts/hooks.md#when-you-need-the-stopped-action). Only the refusals of
@@ -23,7 +23,7 @@ refusal of `protect-secrets` to send a secret are final.
 
 | Hook | Event | Purpose |
 | --- | --- | --- |
-| [protect-files](protect-files.md) | `PreToolUse(Bash)` | A command does not change files outside the project and does not delete the checkout, `.git`, or a worktree of another task. |
+| [protect-files](protect-files.md) | `PreToolUse` (Bash, the file tools, MCP) | An action does not change files outside the project and does not delete the checkout, `.git`, or a worktree of another task. |
 | [protect-secrets](protect-secrets.md) | `PreToolUse` (Bash, the file, read, and page tools, MCP), the Git hook `pre-commit` | Keys do not get into the conversation or a commit, do not leave for the network, and are not lost. |
 | [check-prompt-secrets](check-prompt-secrets.md) | `UserPromptSubmit` | A warning about a key or a password in the prompt of a person. |
 | [block-dangerous-commands](block-dangerous-commands.md) | `PreToolUse(Bash)`, MCP | A stop for commands that Git cannot undo: the system, code from the network, publication, infrastructure, databases, an AI without limits. |

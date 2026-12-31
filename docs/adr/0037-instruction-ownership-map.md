@@ -157,8 +157,8 @@ Windows, правила тестов и QA). Это допустимое отл�
 | Local runtime storage | shared procedure | по запросу | coordinator, cleanup, QA | без переноса |
 
 **`harness/project/instructions/git-workflow.md`** — seed → `docs/agents/git-workflow.md`. Путь
-назван в сообщениях hooks (`harness/project/hooks/direct_commits.py:39`,
-`harness/project/hooks/tracker_issue.py:31`).
+назван в сообщениях hooks (`harness/project/hooks/direct_commits.py`,
+`harness/project/hooks/tracker_issue.py`).
 
 | Раздел | Класс | Область | Потребители | Срез |
 | --- | --- | --- | --- | --- |
@@ -281,7 +281,7 @@ Configuration validation and pinned evidence), поэтому перенос ф�
 | `harness/project/agents/code-review-spec.md` | skill-specific procedure (code-review) | по skill | code-review | без переноса |
 | `harness/project/agents/code-review-standards.md` | skill-specific procedure (code-review) | по skill | code-review | без переноса |
 | `harness/project/agents/pr-composer.md` | shared procedure (исполнитель `git-workflow.md` §3) | по запросу | to-pull-requests, to-guide | без переноса |
-| `harness/project/agents/test-author.md` | skill-specific procedure (tdd); frontmatter подключает `test-author-guard.py` | по skill | tdd, fast-implement, `harness/health/checks/hooks.py:56`, `harness/seed_links.py` | без переноса |
+| `harness/project/agents/test-author.md` | skill-specific procedure (tdd); frontmatter подключает `test-author-guard.py` | по skill | tdd, fast-implement, `harness/health/checks/hooks.py`, `harness/seed_links.py` | без переноса |
 
 ### 6. Инвентарь: skills
 
@@ -385,7 +385,10 @@ Codex исполняет проектные hooks только после дов
 `harness/project/hooks/scratch_location.py`, `harness/project/hooks/skill_usage.py`,
 `harness/project/hooks/protect_hook_policy.py`, `harness/project/hooks/direct_commits.py`,
 `harness/project/hooks/pr_commands.py`, `harness/project/hooks/git_rules.py`,
-`harness/project/hooks/shell_parser.py`, `harness/project/hooks/qa_gate_state.py`,
+`harness/project/hooks/shell_lexer.py`, `harness/project/hooks/shell_parser.py`,
+`harness/project/hooks/shell_paths.py`, `harness/project/hooks/command_options.py`,
+`harness/project/hooks/git_calls.py`, `harness/project/hooks/find_files.py`,
+`harness/project/hooks/qa_gate_state.py`,
 `harness/project/hooks/tracker_issue.py`, `harness/project/hooks/change_impact_hooks.py`,
 `harness/project/hooks/runtime_autostart.py`, `harness/project/hooks/session_start.py`,
 `harness/project/hooks/approvals.py`, `harness/project/hooks/checkouts.py`,
@@ -407,7 +410,7 @@ Git-hooks — файлы `harness/project/hooks/pre-commit`, `pre-push`, `refere
 Проверки вне hooks:
 
 - `harness health`: `harness/health/checks/tracker.py:57` читает таблицу меток из
-  `docs/agents/triage-labels.md`; `harness/health/checks/hooks.py:56` проверяет
+  `docs/agents/triage-labels.md`; `harness/health/checks/hooks.py` проверяет
   `.claude/agents/test-author.md`; `harness/health/checks/orchestration.py:790` ссылается на
   `.harness/instructions/container-executor.md`.
 - `harness diff` показывает отличия managed-файлов от снапшота и `seed_differing`

@@ -39,7 +39,7 @@ Hook проверяет действие агента до того, как он
 - **Команды, которые не отменить.** Hook останавливает изменения системы, код из сети, публикацию,
   правку инфраструктуры, удаление данных и запуск ИИ без ограничений.
 
-Два последних запрета и часть остальных человек может [снять один раз](../concepts/hooks.md#_4).
+Два последних запрета и часть остальных человек может [снять один раз](../concepts/hooks.md#_4). Отправку секрета в сеть не разрешает никто: опубликованный ключ остаётся только отозвать.
 
 ## Таблица hooks
 
@@ -55,7 +55,7 @@ Hook проверяет действие агента до того, как он
 | `require-qa-gate` | `PreToolUse(Bash)` | Создание PR/MR, если QA не проходил или провалился для текущего дерева |
 | `require-bounded-check` | `PreToolUse(Bash)` | Полный прогон набора проверок без обёртки сводкой; точечный тест не блокируется |
 | `block-dangerous-git` | `PreToolUse(Bash)` | Разрушительные операции: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify` и другие (`git_rules.py`) |
-| `protect-files` | `PreToolUse(Bash)` | Запись, удаление и смену прав вне проекта и на сервере, удаление checkout, `.git` и чужого worktree |
+| `protect-files` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, MCP | Запись, удаление и смену прав вне проекта и на сервере, удаление checkout, `.git` и чужого worktree |
 | `protect-secrets` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep, WebFetch, WebSearch)`, MCP; Git-hook `pre-commit` | Показ секрета модели, его копию под другим именем, потерю, отправку в сеть или публичный текст и коммит с ним |
 | `block-dangerous-commands` | `PreToolUse(Bash)`, MCP | Изменения системы (`sudo`, `crontab`), код из сети (`curl … \| sh`), публикацию, правку инфраструктуры, удаление данных в базе, запуск ИИ без ограничений |
 | `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Ничего: предупреждает о первом касании пути, влияние которого не вычисляется по графу |

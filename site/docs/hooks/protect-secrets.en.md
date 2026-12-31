@@ -26,6 +26,8 @@ A critical `PreToolUse` hook for commands, reads and searches of files, edits, o
 | `echo DEBUG=1 >> .env`, a replacement of `PORT=3000` in `.env` | `rm .env`, `echo PORT=1 > .env`, an edit that removes a key |
 | `curl -H "Authorization: Bearer $TOKEN" …`, `ssh -i id_ed25519 prod` | `curl -d @.env …`, `scp .env prod:/tmp/`, `gh gist create .env` |
 
+The hook stops a search over a directory (`grep -r`, `rg`) only when the expression finds a line with a secret: `grep -rn PORT .` passes also when the directory contains a `.env`.
+
 **What counts as a secret:**
 
 - the values of keys and passwords in the files that usually hold them: `.env*`, `*.pem`, `*.key`, `*.tfvars`, `credentials.json`, `secrets.yaml`, `.npmrc`, `.pypirc`, and similar ones;

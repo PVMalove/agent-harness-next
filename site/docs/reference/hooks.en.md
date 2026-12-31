@@ -40,7 +40,7 @@ These checks block in every profile, including `minimal`:
   of infrastructure, deletion of data, and a start of an AI without limits.
 
 A person can [lift once](../concepts/hooks.md#when-you-need-the-stopped-action) the last two prohibitions and some of the
-others.
+others. Nobody can allow a transfer of a secret to the network: a published key can only be revoked.
 
 ## Hooks table
 
@@ -56,7 +56,7 @@ others.
 | `require-qa-gate` | `PreToolUse(Bash)` | PR/MR creation if QA did not run or failed for the current tree |
 | `require-bounded-check` | `PreToolUse(Bash)` | A full run of the check suite without a summary wrapper; a targeted test is not blocked |
 | `block-dangerous-git` | `PreToolUse(Bash)` | Destructive operations: `reset --hard`, `clean -f`, `branch -D`, `checkout .`, `restore .`, `push --force`, `stash drop`, `stash clear`, `worktree remove --force`, `reflog expire`, `commit --no-verify`, `push --no-verify`, and others (`git_rules.py`) |
-| `protect-files` | `PreToolUse(Bash)` | A write, a deletion, or a change of permissions outside the project and on a server, a deletion of the checkout, `.git`, or a worktree of another task |
+| `protect-files` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit)`, MCP | A write, a deletion, or a change of permissions outside the project and on a server, a deletion of the checkout, `.git`, or a worktree of another task |
 | `protect-secrets` | `PreToolUse(Bash, Write, Edit, MultiEdit, NotebookEdit, Read, Grep, WebFetch, WebSearch)`, MCP; the Git hook `pre-commit` | A secret shown to the model, its copy under another name, its loss, its transfer to the network or a public text, and a commit with it |
 | `block-dangerous-commands` | `PreToolUse(Bash)`, MCP | Changes of the system (`sudo`, `crontab`), code from the network (`curl … \| sh`), publication, changes of infrastructure, deletion of data in a database, a start of an AI without limits |
 | `impact-first-touch` | `PreToolUse(Write, Edit, MultiEdit, NotebookEdit)` | Nothing: warns about the first touch of a path whose impact is not computed from the graph |

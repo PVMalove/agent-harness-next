@@ -26,6 +26,8 @@
 | `echo DEBUG=1 >> .env`, замена `PORT=3000` в `.env` | `rm .env`, `echo PORT=1 > .env`, правка, которая убирает ключ |
 | `curl -H "Authorization: Bearer $TOKEN" …`, `ssh -i id_ed25519 prod` | `curl -d @.env …`, `scp .env prod:/tmp/`, `gh gist create .env` |
 
+Поиск по каталогу (`grep -r`, `rg`) хук останавливает, только если выражение находит строку с секретом: `grep -rn PORT .` проходит и тогда, когда в каталоге лежит `.env`.
+
 **Что считается секретом:**
 
 - значения ключей и паролей в файлах, где их обычно держат: `.env*`, `*.pem`, `*.key`, `*.tfvars`, `credentials.json`, `secrets.yaml`, `.npmrc`, `.pypirc` и похожие;

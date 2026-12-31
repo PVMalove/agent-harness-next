@@ -40,10 +40,9 @@
 
 - Хук не видит команду, которую запускает другой интерпретатор (`python -c "os.system(...)"`), и содержимое файла, переданного в оболочку (`cat x | sh`, `bash script.sh`). Перезапись общей ветки окончательно запрещают правила веток на сервере.
 - Значение переменной, которое команда вычисляет при запуске, хуку неизвестно, поэтому `git $(cat x)` проходит.
-- При разборе heredoc оболочкой хук считает любое слово `sh`/`bash`/`zsh`/`dash`/`ksh` на его строке. Поэтому редкая команда вроде `grep bash <<EOF` с опасной строкой в теле блокируется.
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON вызова инструмента через stdin; команда лежит в поле `tool_input.command`.
-- **Выход (Output/Report):** код `0`, если опасных шаблонов нет. Если команда заблокирована, код `2` и сообщение в `stderr` с найденным шаблоном. Через [ядро hooks](hook-response.md) вердикт получает `reason_code` `dangerous-git`, а для `git branch -D` — `branch-force-delete` с записью FMEA `hook-branch-force-delete`: удалить слитую ветку командой `harness branch-delete <repo> <branch>` и повторить. Если Python 3.9+ не найден или рядом нет целых `git_rules.py`, `pr_commands.py` и `shell_parser.py`, хук блокирует любую команду кодом `2`.
+- **Выход (Output/Report):** код `0`, если опасных шаблонов нет. Если команда заблокирована, код `2` и сообщение в `stderr` с найденным шаблоном. Через [ядро hooks](hook-response.md) вердикт получает `reason_code` `dangerous-git`, а для `git branch -D` — `branch-force-delete` с записью FMEA `hook-branch-force-delete`: удалить слитую ветку командой `harness branch-delete <repo> <branch>` и повторить. Если Python 3.9+ не найден или рядом нет целых `git_rules.py`, `git_calls.py` и `shell_parser.py`, хук блокирует любую команду кодом `2`.
 ## Источник
 
 [git_rules.py](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/git_rules.py)
