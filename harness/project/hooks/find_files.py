@@ -129,7 +129,8 @@ class Search:
         self, start: str, relative: str, real: str
     ) -> Tuple[Set[Tuple[str, ...]], Set[Tuple[str, ...]]]:
         """Действия, до которых проверка файла может дойти, и те, до которых дойдёт точно."""
-        text = start if relative == "." else os.path.join(start, relative)
+        # find пишет путь через `/` и в Windows, поэтому `os.path.join` здесь не подходит.
+        text = start if relative == "." else f"{start.rstrip('/')}/{relative}"
         may: Set[Tuple[str, ...]] = set()
         must: Set[Tuple[str, ...]] = set()
 
